@@ -508,9 +508,9 @@
     {
       "name": "t5-draft-says-it",
       "claim": "The page of a draft says that its customer has a proof.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "          if (draftProofs.length) data = { ...data, draftProofs };",
-      "replacement": "          if (!draftProofs.length) data = { ...data, draftProofs };",
+      "file": "apps/web/src/engine-answers/papers.ts",
+      "original": "            return proofs.length",
+      "replacement": "            return !proofs.length",
       "test": {
         "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
       },
@@ -518,7 +518,7 @@
         {
           "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
           "name": "an invoice issued by clicking says why tax B is not charged",
-          "expected": "data-draft-proofs"
+          "expected": "not_charged"
         }
       ]
     },

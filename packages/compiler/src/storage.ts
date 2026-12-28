@@ -15,6 +15,7 @@ import {
   receiveMembers,
 } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { createHash } from 'node:crypto';
 import {
   deriveSearchSegments,
@@ -1167,6 +1168,8 @@ export function lowerStorageTargetV1(
         if (!declared || surface.lifecycle === 'retired') continue;
         const { body } = declared as ReportRevision;
         if (body.source.entityId !== entity.entityId) continue;
+        // BOOKS-REPORT-1: its rows are an engine's, not those of this table.
+        if (body.version === SOURCE_REPORT_VERSION) continue;
         const date = body.filters.find((f) => f.kind === 'dateRange');
         const dateColumn =
           date && columns.find((c) => c.canonicalFieldId === date.fieldId);

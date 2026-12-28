@@ -150,7 +150,7 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
-import { fileImportProblem } from '../../canonical-model/src/file-import.js';
+import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -846,7 +846,7 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // IMPORT-FILE-1: the same check Customize apply calls.
-  const fileProblem = fileImportProblem(packageRevision);
+  const fileProblem = fileImportStops(packageRevision);
   if (fileProblem)
     return failure(
       [

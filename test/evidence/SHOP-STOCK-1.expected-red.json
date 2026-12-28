@@ -190,41 +190,36 @@
     {
       "name": "ss1-free-given-twice",
       "claim": "What is free is given to one line only. The mutant gives it to each.",
-      "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "          free.set(shelf, left - given);",
-      "replacement": "          free.set(shelf, left);",
+      "file": "packages/canonical-model/src/pick-sheet.ts",
+      "original": "    left -= given;\n    const gets",
+      "replacement": "    const gets",
       "test": {
-        "files": ["test/postgres/shop-stock-pick.test.ts"]
+        "files": ["test/unit/pick-sheet.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
-          "expected": "Expected values to be strictly deep-equal"
+          "file": "test/unit/pick-sheet.test.ts",
+          "name": "PICK-LIST-1: 7 filters needed, 5 there, 2 short: 101 takes 4, 102 takes 1 of 3",
+          "expected": "Expected values to be strictly"
         },
         {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "what was taken is not listed again; the list itself wrote nothing",
-          "expected": "Expected values to be strictly deep-equal"
+          "file": "test/unit/pick-sheet.test.ts",
+          "name": "PICK-LIST-1: a chosen lot that is expired is served to nobody, and nobody first",
+          "expected": "Expected values to be strictly"
         },
         {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "what is past its date is not counted as here",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
-          "expected": "Expected values to be strictly deep-equal"
+          "file": "test/unit/pick-sheet.test.ts",
+          "name": "PICK-LIST-1: a chosen lot that is gone is served to nobody, and nobody first",
+          "expected": "Expected values to be strictly"
         }
       ]
     },
     {
       "name": "ss1-expired-counted-as-here",
       "claim": "Expired stock is not counted as here. The mutant counts it.",
-      "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "if (free && onHand !== 'withheld' && onHand.expired)",
-      "replacement": "if (free && onHand !== 'withheld' && onHand.expired === '-')",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "        if (onHand.expired)\n",
+      "replacement": "        if (false as boolean)\n",
       "test": {
         "files": ["test/postgres/shop-stock-pick.test.ts"]
       },
@@ -232,46 +227,29 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "what is past its date is not counted as here",
-          "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
-      "name": "ss1-free-told-without-the-right",
-      "claim": "What is here and short is told only to a person who may read reservations and stock. The mutant tells everybody.",
-      "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "wanted.length && stock && keptByBookings",
-      "replacement": "wanted.length && keptByBookings",
-      "test": {
-        "files": ["test/postgres/shop-stock-pick.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "a person who may not read reservations is not told what is here or short",
-          "expected": "Expected values to be strictly equal"
-        }
-      ]
-    },
-    {
-      "name": "ss1-list-not-added",
-      "claim": "A company that did not add the pick list has none. The mutant shows it all the same.",
-      "file": "apps/web/src/daily-stock.ts",
-      "original": "  if (!on)\n    return shown.owner",
-      "replacement": "  if (!on && company === '')\n    return shown.owner",
-      "test": {
-        "files": ["test/postgres/shop-stock-pick.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "nothing is there until it is opened and the owner adds it",
-          "expected": "The input did not match the regular expression"
+          "expected": "Expected values to be strictly"
         },
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "taken off again: the page is gone",
-          "expected": "The input did not match the regular expression"
+          "name": "2 boxes of an item counted in pieces: not known, and no lot is given to them",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "ss1-choice-page-for-a-colleague",
+      "claim": "Which records take from stock is the owner’s choice, and its page opens to nobody else. The mutant shows it.",
+      "file": "apps/web/src/daily-stock.ts",
+      "original": "  if (!shown.owner) return { kind: 'absent' };",
+      "replacement": "  if (false as boolean) return { kind: 'absent' };",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "nothing is there until it is opened and the owner says what counts",
+          "expected": "a colleague opened the owner’s page"
         }
       ]
     },
@@ -380,8 +358,25 @@
     {
       "name": "ss1-nothing-short-unknown",
       "claim": "\"Nothing is short\" is said only when every line is known. The mutant says it beside a line that is not.",
-      "file": "apps/web/src/daily-stock.ts",
-      "original": "      !unknown.length &&\n",
+      "file": "packages/postgres-provider/src/to-take-source.ts",
+      "original": ": !unknown && 'Nothing is short.'),",
+      "replacement": ": 'Nothing is short.'),",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "SHOP-STOCK-1 to take: it says nothing is short, or to take, only when it knows",
+          "expected": "was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "ss1-nothing-to-take-unread",
+      "claim": "\"Nothing is to be taken\" is not said where something could not be read. The mutant says it.",
+      "file": "packages/postgres-provider/src/to-take-source.ts",
+      "original": "      !sheet.unitsUnread.length &&\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/shop-stock.test.ts"]
@@ -389,51 +384,34 @@
       "kills": [
         {
           "file": "test/unit/shop-stock.test.ts",
-          "name": "SHOP-STOCK-1 pick list: it says nothing is short, or to take, only when it knows",
-          "expected": "The input was expected to not match the regular expression"
-        }
-      ]
-    },
-    {
-      "name": "ss1-nothing-to-take-unread",
-      "claim": "\"Nothing is to be taken\" is not said where something could not be read. The mutant says it.",
-      "file": "apps/web/src/daily-stock.ts",
-      "original": "? 'Nothing was found to take in what could be read.'",
-      "replacement": "? 'Nothing is to be taken.'",
-      "test": {
-        "files": ["test/unit/shop-stock.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/shop-stock.test.ts",
-          "name": "SHOP-STOCK-1 pick list: it says nothing is short, or to take, only when it knows",
-          "expected": "The input was expected to not match the regular expression"
+          "name": "SHOP-STOCK-1 to take: it says nothing is short, or to take, only when it knows",
+          "expected": "was expected to not match"
         }
       ]
     },
     {
       "name": "ss1-expired-not-told",
-      "claim": "Who may not see which lots are here gets no figure for an item with dates. The mutant shows the figure with expired stock in it.",
-      "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "if (onHand === 'withheld' && dated.has(line.item!))",
-      "replacement": "if (onHand === 'withheld' && dated.size < 0)",
+      "claim": "Who may not see which lots are here gets no figure for an item with lots. The mutant shows the figure with expired stock in it.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "          hidden = true;",
+      "replacement": "          hidden = false;",
       "test": {
         "files": ["test/postgres/shop-stock-pick.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
-          "expected": "Expected values to be strictly deep-equal"
+          "name": "who may not see movements gets no figure of an item with lots",
+          "expected": "a figure was told of an item with lots"
         }
       ]
     },
     {
       "name": "ss1-boxes-counted-as-pieces",
-      "claim": "Boxes are not counted as pieces of a lot. The mutant names 2 of the lot for 2 boxes.",
-      "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "        if (!same)\n",
-      "replacement": "        if (take < 0n)\n",
+      "claim": "Boxes are not counted as pieces. The mutant counts 2 boxes as 2 pieces.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "            ? inOwnUnit(unitsDecimal(take), factor)\n            : null;",
+      "replacement": "            ? inOwnUnit(unitsDecimal(take), factor)\n            : unitsDecimal(take);",
       "test": {
         "files": ["test/postgres/shop-stock-pick.test.ts"]
       },
@@ -441,7 +419,7 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "2 boxes of an item counted in pieces: not known, and no lot is given to them",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "Expected values to be strictly"
         }
       ]
     },

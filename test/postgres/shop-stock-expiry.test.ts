@@ -27,15 +27,25 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  lotsReport,
+  reportRows,
+  sourceReportUrl,
+  STOCK_LIST,
+} from '../helpers/source-report-designs.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
 import { words } from '../helpers/tracked-stock-world.js';
+
+const LOTS = lotsReport();
 
 test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
   await withEphemeralPostgres(
     'shop-stock-expiry',
     async ({ connection, pool }) => {
-      const w = await prepareLineStockWorld(connection, pool, 'shop-expiry');
+      const w = await prepareLineStockWorld(connection, pool, 'shop-expiry', {
+        before: [LOTS],
+      });
       try {
         const scope = {
           tenantId: w.app.runtime.identity.tenantId,
@@ -56,8 +66,8 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
           await day(20),
           await day(80),
         ] as [string, string, string];
-        const at = (item?: string, days?: number) =>
-          `${w.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, ...(item && { item }), ...(days !== undefined && { days: String(days) }) }).toString()}`;
+        const at = (item?: string) =>
+          `${w.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, ...(item && { item }) }).toString()}`;
         const open = async (url: string, cookie = MANAGER.headers.cookie) => {
           const response = await fetch(url, { headers: { cookie } });
           return { status: response.status, html: await response.text() };
@@ -223,11 +233,15 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
           'the list names what ends within the days asked, and no undated lot',
           async () => {
             const within = async (days: number) =>
-              [
-                ...(await open(at(undefined, days))).html.matchAll(
-                  /<tr data-lot="([^"]+)"/gu,
-                ),
-              ].map(([, lot]) => lot);
+              reportRows(
+                (
+                  await open(
+                    sourceReportUrl(w.app.baseUrl, LOTS, STOCK_LIST, COMPANY, {
+                      days: String(days),
+                    }),
+                  )
+                ).html,
+              ).flatMap((row) => (row[3] ? [row[3]] : []));
             assert.deepEqual(await within(19), []);
             assert.deepEqual(await within(20), ['X']);
             assert.deepEqual(await within(90), ['X', 'Y']);

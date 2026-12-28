@@ -69,7 +69,7 @@ test('X7 drafter: the member offers durations and shifts, and plain English draf
   // date-only request still chooses the member.
   assert.ok(
     seen[0]!.includes(
-      '- addDerivedValue: Use for a value the system computes instead of a person typing it: a number, a total, a date moved by days, or the time between two dates.',
+      '- addDerivedValue: A value the system computes: a number, a total, a date moved by days, or the time between two dates.',
     ),
     'the catalog line does not offer date maths',
   );

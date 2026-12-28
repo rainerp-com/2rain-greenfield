@@ -5,7 +5,6 @@ import type {
   SurfaceLauncher,
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
-import type { LateAnswer } from '../../../packages/canonical-model/src/step-deadline.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -25,11 +24,20 @@ import {
   needsWithheldName,
   startOfTodayUtc,
 } from './list-declaration.js';
-import { withheldListNames } from './withheld-names.js';
+import {
+  engineColumnsOf,
+  engineRowsWritten,
+  mayOpenList,
+  sourceOfList,
+  standsForRecord,
+} from './engine-list.js';
+import { queryMessageCode } from './gateway-error-codes.js';
+import { NOT_ALL_SHOWN, withheldListNames } from './withheld-names.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import {
   readCompiledSurfaceDataBinding,
   type CompiledSurfaceDefinition,
+  surfaceSourceEntityId,
 } from './surface-contract.js';
 
 /**
@@ -56,10 +64,15 @@ export interface LauncherTile {
     readonly list: SurfaceList;
     readonly viewId: string | null;
     readonly rows:
-      | readonly { readonly record: SemanticRecordDto; readonly href: string }[]
+      | readonly {
+          readonly record: SemanticRecordDto;
+          readonly href: string | null;
+        }[]
       | null;
     /** The label queries withheld from the person (SHARED-LISTS-2). */
     readonly withoutLabels: ReadonlySet<string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: true;
   };
 }
 
@@ -70,6 +83,8 @@ export interface LauncherRenderData {
     readonly label: string;
     readonly href: string;
     readonly value: string | null;
+    /** What is not in the number, or why there is none. */
+    readonly note?: string;
   }[];
   /** The company the page was entered in, carried by the scan form as the page carries it. */
   readonly scope: {
@@ -102,6 +117,8 @@ export type FirstPageShown =
       readonly href: string;
       /** Null: it could not be read just now. */
       readonly value: string | null;
+      /** What is not in the number, or why there is none. */
+      readonly note?: string;
     }
   | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
   | {
@@ -109,12 +126,6 @@ export type FirstPageShown =
       readonly key: string;
       readonly label: string;
       readonly href: string;
-    }
-  | {
-      readonly kind: 'late';
-      readonly key: string;
-      readonly href: string;
-      readonly answer: LateAnswer;
     };
 
 export async function launcherMetrics(
@@ -164,12 +175,14 @@ export async function launcherMetrics(
       !(await countEligible(
         view,
         queryGateway,
+        target,
         [binding.query.queryId, ...namedQueries(args)],
         scope ? company : null,
       ))
     )
       continue;
     let value: string | null = null;
+    let note: string | undefined;
     try {
       const coverage = await loadDeclaredListCounts(
         view,
@@ -181,10 +194,23 @@ export async function launcherMetrics(
         value = metric.sumField
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
-    } catch {
+      // Never a number that is not whole without saying so.
+      if (coverage?.partly) note = NOT_ALL_SHOWN;
+    } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
+      if (target.list.source)
+        note =
+          queryMessageCode(error) === 'LIST_TOO_MUCH'
+            ? 'Too much to count at once'
+            : 'It could not be counted just now';
     }
-    cards.push({ metricId: metric.metricId, label: metric.label, href, value });
+    cards.push({
+      metricId: metric.metricId,
+      label: metric.label,
+      href,
+      value,
+      ...(note && { note }),
+    });
   }
   return cards;
 }
@@ -305,6 +331,7 @@ export async function launcherDigest(
           !(await countEligible(
             view,
             queryGateway,
+            surface,
             [binding.query.queryId, ...namedQueries(args)],
             scope ? company : null,
           ))
@@ -467,6 +494,7 @@ export async function firstListRecord(
     !(await countEligible(
       view,
       queryGateway,
+      surface,
       [queryId, ...namedQueries(args)],
       null,
     ))
@@ -604,6 +632,7 @@ export async function launcherTiles(
     const parameters = new URLSearchParams({ surface: tile.surface });
     if (tile.view) parameters.set('view', tile.view);
     let count: number | null = null;
+    const source = sourceOfList(view, list);
     let preview: LauncherTile['preview'];
     if (surface && list) {
       try {
@@ -640,6 +669,7 @@ export async function launcherTiles(
           const eligible = await countEligible(
             view,
             queryGateway,
+            surface,
             [binding.query.queryId, ...namedQueries(listArguments)],
             scope ? company : null,
           );
@@ -654,11 +684,19 @@ export async function launcherTiles(
             count = coverage?.totalCount ?? null;
           }
           if (eligible && includePreviews && tile.preview) {
-            const page = surfaces.find(
-              (candidate) =>
-                candidate.surfaceId === tile.preview!.recordSurface,
-            )!;
-            const targetParameter = companyParameterFor(view, page);
+            const pageOf = (record: SemanticRecordDto) => {
+              const of = source ? standsForRecord(source, record) : null;
+              const page = surfaces.find((candidate) =>
+                source
+                  ? candidate.surfaceRole === 'record' &&
+                    candidate.lifecycle === 'active' &&
+                    surfaceSourceEntityId(view, candidate) === of?.entityId
+                  : candidate.surfaceId === tile.preview!.recordSurface,
+              );
+              return page
+                ? { page, recordId: of?.recordId ?? record.recordId }
+                : null;
+            };
             preview = { list, viewId: state.viewId, rows: null, withoutLabels };
             const result = requireSharedListResult(
               await queryGateway.invoke(view, {
@@ -682,11 +720,19 @@ export async function launcherTiles(
               list,
               viewId: state.viewId,
               withoutLabels,
-              rows: result.records.map((record) => {
+              ...(result.listCoverage.partly && { partly: true as const }),
+              rows: engineRowsWritten(
+                engineColumnsOf(view, list),
+                result.records,
+                result.listCoverage.on,
+              ).map((record) => {
+                const at = pageOf(record);
+                if (!at) return { record, href: null };
                 const parameters = new URLSearchParams({
-                  surface: page.surfaceId,
-                  record: record.recordId,
+                  surface: at.page.surfaceId,
+                  record: at.recordId,
                 });
+                const targetParameter = companyParameterFor(view, at.page);
                 if (targetParameter && company)
                   parameters.set(targetParameter, company);
                 return { record, href: `/?${parameters}` };
@@ -734,10 +780,14 @@ function namedQueries(value: unknown, found = new Set<string>()): Set<string> {
 async function countEligible(
   view: RuntimeViewContract.RequestRuntimeView,
   queryGateway: SemanticQueryGateway,
+  surface: CompiledSurfaceDefinition,
   queryIds: readonly string[],
   company: string | null,
 ): Promise<boolean> {
   try {
+    // SMART-LIST-1: rows an engine gives go by the engine's own rights.
+    if (surface.list?.source)
+      return await mayOpenList(view, queryGateway, surface, company);
     for (const queryId of new Set(queryIds))
       if (
         (await queryGateway.previewEligibility(view, queryId, company)) !==
@@ -847,7 +897,7 @@ export function renderQueuePreview(
   const preview = tile.preview!;
   // RUNNING-CHARGE: a queue preview reads no charge, and no total.
   const columns = orderedColumns(preview.list, preview.viewId).filter(
-    (column) => !column.charge && !column.total,
+    (column) => !column.total,
   );
   const body =
     preview.rows === null
@@ -867,12 +917,12 @@ export function renderQueuePreview(
                         preview.withoutLabels,
                       ) ?? '—',
                     );
-                    return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
+                    return `<td data-column-label="${h(column.label)}">${column.role === 'title' && href ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
                   })
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */
@@ -906,7 +956,7 @@ export function renderLauncherTiles(
       ? `<section aria-label="Metrics" class="launcher-tiles"><ul>${data.metrics
           .map(
             (card) =>
-              `<li><a class="launcher-tile" href="${h(card.href)}" data-launcher-metric="${h(card.metricId)}"><strong class="launcher-tile__label">${h(card.label)}</strong><span class="launcher-tile__count">${h(card.value ?? 'Unavailable')}</span></a></li>`,
+              `<li><a class="launcher-tile" href="${h(card.href)}" data-launcher-metric="${h(card.metricId)}"><strong class="launcher-tile__label">${h(card.label)}</strong><span class="launcher-tile__count">${h(card.value ?? 'Unavailable')}</span>${card.note ? `<span class="launcher-tile__description">${h(card.note)}</span>` : ''}</a></li>`,
           )
           .join('')}</ul></section>`
       : ''

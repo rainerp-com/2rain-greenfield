@@ -13,10 +13,7 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import {
-  pickSheetSaid,
-  type PickSheetView,
-} from '../../apps/web/src/daily-stock.js';
+import { toTakeSaid } from '../../packages/postgres-provider/src/to-take-source.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
@@ -27,7 +24,10 @@ import {
   draftBookingSlot,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { pickSheetRead } from '../../packages/postgres-provider/src/pick-sheet-read.js';
+import {
+  pickSheetRead,
+  type PickSheet,
+} from '../../packages/postgres-provider/src/pick-sheet-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -37,6 +37,7 @@ import { COMPANY, withAgentWorlds } from '../agent/agent-world.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
   managerIsOwner,
+  ofPlace,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
 import { ent, fld, rel } from '../helpers/line-stock-fixture.js';
@@ -242,14 +243,13 @@ test('PICK-LIST-1 booked units', { timeout: 600_000 }, async (t) => {
             from: MONDAY,
             to: MONDAY,
             undated: false,
-            place,
           }),
         );
         assert.ok(!('withheld' in sheet), JSON.stringify(sheet));
-        return sheet as PickSheetView;
+        return ofPlace(sheet as PickSheet, place);
       };
       /** [place, what, for, why its place is not known] */
-      const units = (sheet: PickSheetView) =>
+      const units = (sheet: PickSheet) =>
         sheet.groups.flatMap((group) =>
           group.units.map((unit) => [
             group.place,
@@ -273,7 +273,7 @@ test('PICK-LIST-1 booked units', { timeout: 600_000 }, async (t) => {
           const lost = [null, 'Trailer 1', 'Hire 9', 'empty'];
           assert.deepEqual(units(await read(south)), [lost]);
           assert.doesNotMatch(
-            pickSheetSaid(await read(south)).join(' '),
+            toTakeSaid(await read(south)).join(' '),
             /Nothing is to be taken/u,
           );
           assert.deepEqual(units(await read(north)), [

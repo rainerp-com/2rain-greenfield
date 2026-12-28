@@ -205,8 +205,9 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
       const off = await newOrder('W5a', [['1', '20']], parts);
       await s.press('work_order', 'action_write_off', off.id);
       const undo = async (id: string) =>
-        /data-step-undo.*?<\/section>/su.exec((await s.pageOf(id)).html)?.[0] ??
-        '';
+        /data-known="northstar\.presses:source\.how_to_undo".*?<\/section>/su.exec(
+          (await s.pageOf(id)).html,
+        )?.[0] ?? '';
       assert.equal(
         await undo(off.id),
         '',

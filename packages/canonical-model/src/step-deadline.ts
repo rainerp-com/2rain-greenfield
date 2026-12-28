@@ -1,4 +1,3 @@
-import { compareCodeUnits } from './diagnostics.js';
 import { clockStageOwners } from './clock-stages.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import type { StepDeadline } from './step-deadline-schema.js';
@@ -247,61 +246,4 @@ export function stepDueDay(
     if (left === 0) return text(day);
   }
   return null;
-}
-
-/** Why no day can be told: no date typed; no day it began; always closed. */
-export type LateGap = 'noDate' | 'noBegin' | 'noDay';
-export interface LateRow {
-  readonly entityId: string;
-  readonly entityLabel: string;
-  readonly recordId: string;
-  readonly title: string;
-  readonly stage: string;
-  /** The day it must be done by; null beside a gap. */
-  readonly dueOn: string | null;
-  /** Calendar days since then; 0 today; null beside a gap. */
-  readonly daysLate: number | null;
-  /** The day the stage began, where the rule counts from it. */
-  readonly began: string | null;
-  readonly gap: LateGap | null;
-  /** What the date it lacks is called. */
-  readonly fieldLabel?: string;
-  /** RENT-STOPS-1: where what it booked is: not late by who had it, once its
-   * charge stopped or it is on its way back. */
-  readonly place?: string;
-}
-export type LateAnswer =
-  | {
-      readonly kind: 'late';
-      readonly today: string;
-      readonly company: string;
-      readonly counts: {
-        readonly late: number;
-        readonly today: number;
-        readonly unknown: number;
-      };
-      /** Oldest first. */
-      readonly late: readonly LateRow[];
-      readonly dueToday: readonly LateRow[];
-      readonly unknown: readonly LateRow[];
-      /** Rules left out: this person may not read all they rest on. */
-      readonly withheld: number;
-    }
-  | { readonly kind: 'undeclared' | 'unavailable' | 'narrow' | 'failed' };
-/** Rows shown of each part; the rest is counted. */
-export const LATE_PAGE = 200;
-
-/** The three parts, each in its order, from rows in any order; the same on
- * every machine, whatever its language. */
-export function lateParts(all: readonly LateRow[]) {
-  const by = (a: LateRow, b: LateRow) =>
-    compareCodeUnits(a.dueOn ?? '', b.dueOn ?? '') ||
-    compareCodeUnits(a.title, b.title) ||
-    compareCodeUnits(a.recordId, b.recordId);
-  const part = (keep: (row: LateRow) => boolean) => all.filter(keep).sort(by);
-  return {
-    late: part((row) => row.daysLate !== null && row.daysLate > 0),
-    dueToday: part((row) => row.daysLate === 0),
-    unknown: part((row) => row.gap !== null),
-  };
 }

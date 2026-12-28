@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { require as loadFixture } from 'tsx/cjs/api';
 import type * as ApplicationFixture from '../../../../test/helpers/application-before-stock-count-workflow.js';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -16,6 +16,16 @@ import {
   withEphemeralPostgres,
 } from '../../../../test/helpers/postgres.js';
 import { equipmentList } from './customize-journey-shared.js';
+
+/** Waits for what Customize should show next; if it refuses, says its words. */
+async function shows(expected: Locator): Promise<void> {
+  const refusal = expected.page().locator('[data-customize-refusal]');
+  await expect(expected.or(refusal).first()).toBeVisible({ timeout: 180_000 });
+  if (!(await expected.count()))
+    throw new Error(
+      `Customize refused (${String(await refusal.first().getAttribute('data-customize-refusal'))}): ${await refusal.first().innerText()}`,
+    );
+}
 
 test('a person adds a count to Today, opens its list and rolls it back', async ({
   page,
@@ -45,12 +55,9 @@ test('a person adds a count to Today, opens its list and rolls it back', async (
         await page
           .getByRole('button', { name: 'Approve', exact: true })
           .click({ timeout: 180_000 });
-        await page
-          .getByRole('button', { name: 'Activate now' })
-          .click({ timeout: 180_000 });
-        await expect(
-          page.locator('[data-customize-result="activated"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.getByRole('button', { name: 'Activate now' }));
+        await page.getByRole('button', { name: 'Activate now' }).click();
+        await shows(page.locator('[data-customize-result="activated"]'));
         await page.goto(app.baseUrl);
         const metric = page.getByRole('link', { name: /^Location count/u });
         const count = await metric
@@ -66,9 +73,7 @@ test('a person adds a count to Today, opens its list and rolls it back', async (
         await page
           .getByRole('button', { name: 'Roll back the latest change' })
           .click();
-        await expect(
-          page.locator('[data-customize-result="rolledBack"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.locator('[data-customize-result="rolledBack"]'));
         await page.goto(app.baseUrl);
         await expect(metric).toHaveCount(0);
       } finally {
@@ -128,9 +133,7 @@ test('a person adds a record type on the Customize screen, uses it live, and rol
           .getByRole('button', { name: 'Draft this record type' })
           .click();
 
-        await expect(
-          page.locator('[data-customize-result="drafted"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.locator('[data-customize-result="drafted"]'));
         await expect(page.locator('[data-customize-diff] pre')).toContainText(
           'New record type "Equipment" with 4 fields',
         );
@@ -138,13 +141,9 @@ test('a person adds a record type on the Customize screen, uses it live, and rol
           'Status (one of "In service", "Under repair", "Retired")',
         );
         await page.getByRole('button', { name: 'Approve' }).click();
-        await expect(
-          page.getByRole('button', { name: 'Activate now' }),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.getByRole('button', { name: 'Activate now' }));
         await page.getByRole('button', { name: 'Activate now' }).click();
-        await expect(
-          page.locator('[data-customize-result="activated"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.locator('[data-customize-result="activated"]'));
 
         await page.getByRole('link', { name: 'Open Equipment' }).click();
         await expect(page).toHaveURL(
@@ -163,9 +162,7 @@ test('a person adds a record type on the Customize screen, uses it live, and rol
         await page
           .getByRole('button', { name: 'Roll back the latest change' })
           .click();
-        await expect(
-          page.locator('[data-customize-result="rolledBack"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.locator('[data-customize-result="rolledBack"]'));
         const hidden = await page.goto(
           `${application.baseUrl}/?surface=${encodeURIComponent(equipmentList)}`,
         );
@@ -258,9 +255,9 @@ test('a person groups Inspection outcomes, renames and retires the report, and r
           await page
             .getByRole('button', { name: 'Approve', exact: true })
             .click({ noWaitAfter: true });
-          await expect(
+          await shows(
             page.getByRole('heading', { name: 'Approved', exact: true }),
-          ).toBeVisible({ timeout: 180_000 });
+          );
           if (beforeActivation) {
             const form = page.locator('form').filter({
               has: page.getByRole('button', { name: 'Activate now' }),
@@ -272,9 +269,7 @@ test('a person groups Inspection outcomes, renames and retires the report, and r
           await page
             .getByRole('button', { name: 'Activate now' })
             .click({ noWaitAfter: true });
-          await expect(
-            page.locator('[data-customize-result="activated"]'),
-          ).toBeVisible({ timeout: 180_000 });
+          await shows(page.locator('[data-customize-result="activated"]'));
         };
         const editor = new URL('/?customize', app.baseUrl);
         editor.searchParams.set('report', listId);
@@ -368,9 +363,7 @@ test('a person groups Inspection outcomes, renames and retires the report, and r
         await page
           .getByRole('button', { name: 'Roll back the latest change' })
           .click();
-        await expect(
-          page.locator('[data-customize-result="rolledBack"]'),
-        ).toBeVisible({ timeout: 180_000 });
+        await shows(page.locator('[data-customize-result="rolledBack"]'));
         await page.goto(reportUrl);
         await expect(
           page

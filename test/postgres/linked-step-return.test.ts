@@ -35,8 +35,7 @@ import {
 } from '../helpers/linked-step-fixture.js';
 import { visitId } from '../helpers/booking-rule-fixture.js';
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
-import { linkedStepRunsSection } from '../../apps/web/src/surface-runtime.js';
-import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { linkedStepsHtml } from '../helpers/record-part-pages.js';
 import {
   PICKUP_COMPLETE,
   possessionOperation,
@@ -342,17 +341,10 @@ test('T19: one confirmation completes the pickup and returns the unit, at the co
         returnOp,
         s.visit.recordId,
       ),
-      html: await linkedStepRunsSection(
-        view,
-        readCompiledSurfaceManifest(view).surfaces,
-        visitId,
-        s.visit.recordId,
-        COMPANY,
-        {
-          queryGateway: s.world.runtime.queryGateway,
-          operationGateway: s.world.runtime.operationGateway,
-        } as never,
-      ),
+      html: await linkedStepsHtml(view, visitId, s.visit.recordId, COMPANY, {
+        queryGateway: s.world.runtime.queryGateway,
+        operationGateway: s.world.runtime.operationGateway,
+      } as never),
     }));
     assert.equal(shown.runs.length, 1);
     assert.equal(shown.runs[0]!.outcome, 'returned');

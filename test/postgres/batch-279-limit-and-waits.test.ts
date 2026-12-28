@@ -175,11 +175,10 @@ test(
             ).documentGenerations.find(
               ({ label }) => label === 'Bill what was taken',
             )!,
-            null,
           );
           assert.equal(read.status, 'read');
           return read.status === 'read'
-            ? read.rows.find(({ record }) => record.recordId === id)
+            ? read.rows.find(({ recordId }) => recordId === id)
             : undefined;
         });
         assert.equal(row?.amount, 'CAD 54.00');

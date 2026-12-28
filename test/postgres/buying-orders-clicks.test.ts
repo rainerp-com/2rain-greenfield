@@ -1,7 +1,7 @@
 // postgres-suite: postgres-547 (estimate 233 s)
 /**
- * BUY-FROM-LIST-1 in Chromium: a buyer opens the Buying worklist, ticks two
- * items, reads one order, changes a quantity and a price, confirms, and opens
+ * BUY-FROM-LIST-1 in Chromium: a buyer opens the list “What to order”, ticks two
+ * items, presses “Order”, reads one order, changes a quantity and a price, confirms, and opens
  * the draft from the page that names it. Clicked from the list to the draft.
  */
 import assert from 'node:assert/strict';
@@ -11,11 +11,12 @@ import { chromium, type Browser } from '@playwright/test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { BUYING } from '../helpers/buying-orders.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { withBuyingList, buyingPages } from '../helpers/buying-orders-pages.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
 import {
   companyDay,
   ns,
+  ORDER,
   withoutOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
@@ -32,8 +33,7 @@ test(
       'buying-orders-clicks',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          withoutOrderingFor(),
-          BUYING,
+          ...withBuyingList(withoutOrderingFor(), BUYING),
           'buying-orders-clicks',
           connection,
           pool,
@@ -64,40 +64,43 @@ test(
           const o = ownerClicks(tab, w.origin, w.origin);
           await o.visit(
             `${w.origin}/?${new URLSearchParams({
-              surface: `${ns}surface.item_buying_list`,
-              [`${ns}parameter.item_buying_list_legal_entity_scope`]: COMPANY,
+              surface: `${ns}surface.custom_what_to_order_list`,
+              [`${ns}parameter.${ORDER}_list_legal_entity_scope`]: COMPANY,
             }).toString()}`,
           );
           const main = tab.locator('main');
-          await main
-            .getByRole('link', { name: 'Order from this list' })
-            .click();
-          assert.equal(await o.heading(), 'Order from this list');
-          for (const item of ['Sample NUT', 'Sample PIN'])
-            await main.getByLabel(`Order ${item}`, { exact: true }).check();
-          await o.press('Read the orders');
-          assert.equal(await o.heading(), 'Read the orders');
+          assert.equal(await o.heading(), 'What to order');
+          for (const item of ['NUT', 'PIN'])
+            await main
+              .getByRole('checkbox', {
+                name: new RegExp(`Sample ${item}$`, 'u'),
+              })
+              .check();
+          await o.press('Order');
+          assert.equal(await o.heading(), 'Order');
           const field = (label: string) =>
             main.getByLabel(label, { exact: true });
-          assert.equal(await field('Quantity of Sample NUT').inputValue(), '3');
+          assert.equal(await field('Quantity, Sample NUT').inputValue(), '3');
           assert.equal(
-            await field('Price of one Sample NUT').inputValue(),
+            await field('Price of one, Sample NUT').inputValue(),
             '2.5',
           );
-          assert.equal(await field('Quantity of Sample PIN').inputValue(), '5');
+          assert.equal(await field('Quantity, Sample PIN').inputValue(), '5');
+          await o.press('Read what will happen');
           // 7.50 and 20.00.
-          assert.match(await o.text(), /Total before tax: CAD 27\.50/u);
-          await field('Quantity of Sample NUT').fill('12');
-          await field('Price of one Sample NUT').fill('2.25');
-          await o.press('Work out the amounts again');
-          assert.match(await o.text(), /Total before tax: CAD 47\.00/u);
+          assert.match(await o.text(), /CAD 27\.50/u);
+          await o.press('Change the answers');
+          await field('Quantity, Sample NUT').fill('12');
+          await field('Price of one, Sample NUT').fill('2.25');
+          await o.press('Read what will happen');
+          assert.match(await o.text(), /CAD 47\.00/u);
           if (process.env.BUYING_SHOTS)
             await tab.screenshot({
               path: process.env.BUYING_SHOTS,
               fullPage: true,
             });
-          await o.press('Confirm: make the drafts');
-          assert.equal(await o.heading(), 'Drafts made');
+          await o.press('Confirm: Order, CAD 47.00');
+          assert.match(await o.text(), /Done: 2 rows/u);
           const name = `Supplier A ${companyDay()}`;
           await main.getByRole('link', { name, exact: true }).click();
           assert.equal(await o.heading(), name);

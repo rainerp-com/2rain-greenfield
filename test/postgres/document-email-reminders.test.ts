@@ -1,8 +1,9 @@
 // postgres-suite: postgres-553 (estimate 236 s)
 /**
  * SEND-MAIL-1 on PostgreSQL: reminders of unpaid documents on the days the
- * company chose, each read and approved by itself, with the exact amount that
- * is still to pay; and a customer statement by email (test cases only).
+ * company chose, from the list "Reminders to send" and its button over the
+ * ticked rows (TICK-ACT-1), each gone or named by itself, with the exact amount
+ * that is still to pay; and a customer statement by email (test cases only).
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -12,8 +13,11 @@ import {
   STATEMENT_ENTITY,
   statementIssuePermission,
 } from '../../packages/canonical-model/src/customer-statement.js';
+import { REMINDERS_SOURCE } from '../../packages/canonical-model/src/reminder-source.js';
+import * as customization from '../../packages/customization/src/index.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { customerStatementTemplate } from '../helpers/customer-statement-fixture.js';
 import {
   ACCOUNT_EMAIL,
@@ -39,6 +43,13 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { readyList } from '../helpers/source-lists.js';
+import {
+  pageText,
+  tickBoxes,
+  tickFields,
+  tickPresses,
+} from '../helpers/tick-pages.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const DUE = note('due_date');
@@ -60,38 +71,36 @@ test(
         const opened = await w.customize();
         const { service } = opened;
         try {
-          const draft = await service.draft(
-            {
-              kind: 'changeSet',
-              patches: [
-                ...noteEmailTypes(),
-                {
-                  ...customerStatementTemplate(COMPANY),
-                  kind: 'addDocumentTemplateRevision',
-                  schemaVersion: 'northstar.document-template-revision/v1',
-                  previousRevisionId: null,
-                },
-                noteEmail({
-                  // An ordinary email that names what is still to pay.
-                  words:
-                    'Hello {customer},\n\n{owed} of {number} is still to pay.',
-                  remindDays: '7, 14, 30',
-                  remindSubject: 'Reminder: {number}',
-                  remindWords:
-                    'Hello {customer},\n\n{owed} of {number} is still open. It was due on {due}.',
-                }),
-                {
-                  kind: 'declareDocumentEmail',
-                  entity: ACCOUNT,
-                  template: customerStatementTemplate(COMPANY).templateId,
-                  address: ACCOUNT_EMAIL,
-                  subject: 'Statement {number}',
-                  words: 'Hello {customer},\n\nYour statement is attached.',
-                },
-              ],
-            },
-            'visualBuilder',
-          );
+          const sending = {
+            kind: 'changeSet',
+            patches: [
+              ...noteEmailTypes(),
+              {
+                ...customerStatementTemplate(COMPANY),
+                kind: 'addDocumentTemplateRevision',
+                schemaVersion: 'northstar.document-template-revision/v1',
+                previousRevisionId: null,
+              },
+              noteEmail({
+                // An ordinary email that names what is still to pay.
+                words:
+                  'Hello {customer},\n\n{owed} of {number} is still to pay.',
+                remindDays: '7, 14, 30',
+                remindSubject: 'Reminder: {number}',
+                remindWords:
+                  'Hello {customer},\n\n{owed} of {number} is still open. It was due on {due}.',
+              }),
+              {
+                kind: 'declareDocumentEmail',
+                entity: ACCOUNT,
+                template: customerStatementTemplate(COMPANY).templateId,
+                address: ACCOUNT_EMAIL,
+                subject: 'Statement {number}',
+                words: 'Hello {customer},\n\nYour statement is attached.',
+              },
+            ],
+          };
+          const draft = await service.draft(sending, 'visualBuilder');
           assert.equal(draft.status, 'drafted', JSON.stringify(draft));
           if (draft.status !== 'drafted') return;
           assert.match(
@@ -104,6 +113,23 @@ test(
           );
           await service.approve(draft.patchId);
           await service.activate(draft.patchId);
+          // The ready list, as Customize offers it now, in one press.
+          const sends = customization.applyCustomizationPatches(
+            fixture.authored,
+            [sending as unknown as customization.CustomizationPatch],
+          );
+          assert.ok(sends.status === 'applied', JSON.stringify(sends));
+          const listed = await service.draft(
+            readyList(REMINDERS_SOURCE)(sends.authored as never),
+            'visualBuilder',
+          );
+          assert.ok(listed.status === 'drafted', JSON.stringify(listed));
+          assert.match(
+            listed.renderedDiff,
+            /It sends something out of the company\. The customer of each row gets an email with the PDF/u,
+          );
+          await service.approve(listed.patchId);
+          await service.activate(listed.patchId);
 
           const companyB = randomUUID();
           await w.invoke('legal_entity_create', {
@@ -172,42 +198,78 @@ test(
           assert.ok(APPLICATION_TARGET);
           const listAt = (company: string = COMPANY) =>
             `/?${new URLSearchParams({
-              surface: `${NS}:surface.custom_fee_note_list`,
+              surface: `${NS}:surface.custom_reminders_to_send_list`,
               [`${NS}:parameter.custom_fee_note_list_legal_entity_scope`]:
                 company,
             }).toString()}`;
+          /** The rows as the page has them: who, how much, days late, day. */
           const due = async (company: string = COMPANY) => {
-            const { status, html } = await w.page(
-              `${listAt(company)}&emailReminders=due`,
-            );
+            const { status, html } = await w.page(listAt(company));
             assert.equal(status, 200, html);
+            const cell = (row: string, label: string) =>
+              pageText(
+                new RegExp(
+                  `<t[dh][^>]*data-column-label="${label}"[^>]*>([\\s\\S]*?)</t[dh]>`,
+                  'u',
+                ).exec(row)?.[1] ?? '',
+              );
             return {
               html,
-              rows: [
-                ...html.matchAll(
-                  /<tr><td><a[^>]*>([^<]*)<\/a><\/td><td>([^<]*)<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td><td>(\d+) days? after/gu,
+              rows: [...html.matchAll(/<tr\b[\s\S]*?<\/tr>/gu)]
+                .map(([row]) => row)
+                .filter((row) => row.includes('data-column-label="Days late"'))
+                .map((row) =>
+                  [
+                    'Customer',
+                    'Still to pay',
+                    'Days late',
+                    'Reminder after',
+                  ].map((label) => cell(row, label)),
                 ),
-              ].map(([, , customer, owed, when, days]) => [
-                customer,
-                owed,
-                /(\d+) days? late/u.exec(when!)?.[1],
-                days,
-              ]),
             };
           };
-          /** Read a reminder from the list, up to the page before the yes. */
-          const remind = async (id: string, days: number) => {
-            const at = w.path('fee_note', id);
-            const prepared = await w.page(at, {
-              emailAction: 'prepare',
-              expectedRevision: String((await w.read('fee_note', id)).revision),
-              remind: String(days),
-            });
-            if (prepared.status !== 200) return { at, ...prepared };
-            return {
-              at,
-              ...(await w.page(at, w.formOf(prepared.html, 'review'))),
+          const reminders = tickPresses(
+            (form) => w.page(listAt(), form),
+            'Send a reminder',
+          );
+          /** From the list to the page before the yes, as it starts. */
+          const remind = (...ids: string[]) => reminders.read(ids);
+          /** The right of the press itself, past every page. */
+          const direct = async (id: string, days: number) => {
+            const [last] = await w.outbox(id);
+            const { rows } = await pool.query<{ version: string }>(
+              `SELECT version_id::text AS version FROM platform.document_emails
+                WHERE record_id=$1 ORDER BY email_no LIMIT 1`,
+              [id],
+            );
+            const emails = (await w.outbox(id)).map(({ events }) => events);
+            const note_ = await w.read('fee_note', id);
+            const input = {
+              recordId: id,
+              expectedRevision: note_.revision,
+              arguments: {
+                to: last!.to,
+                toFieldId: last!.field,
+                subject: last!.subject,
+                words: last!.words,
+                versionId: rows[0]!.version,
+                digest: last!.digest,
+                earlier: emails.length,
+                earlierGone: emails.filter((events) =>
+                  /^(?:handing|sent|unknown)/u.test(events.at(-1) ?? ''),
+                ).length,
+                standingSend: (await w.sends(id)).at(-1)?.n ?? 0,
+                reminder: { days },
+                owed: String(note_.values[note('balance')]),
+                sender: testSender().sender.id,
+              },
             };
+            return w.world
+              .invoke('custom_fee_note_action_issue.send_email', input as never)
+              .then(
+                () => 'sent',
+                (error: unknown) => (error as Error).message,
+              );
           };
 
           const eight = await late('Eight', 8, '40');
@@ -222,10 +284,6 @@ test(
           await t.test(
             'only unpaid documents whose chosen day has come, each company its own, and nothing goes by itself',
             async () => {
-              assert.match(
-                (await w.page(listAt())).html,
-                /Reminders to send: some are due</u,
-              );
               assert.deepEqual((await due()).rows, [
                 ['Month', '75.00 CAD', '31', '30'],
                 ['Eight', '40.00 CAD', '8', '7'],
@@ -236,7 +294,6 @@ test(
                 ['Other'],
                 "another company's customer is offered",
               );
-              assert.match(other.html, /No email address to fill in/u);
               const { sender, handed } = testSender();
               await w.work(sender);
               assert.deepEqual(handed, [], 'a reminder went without a yes');
@@ -246,19 +303,37 @@ test(
           await t.test(
             'one yes sends one reminder with what is still to pay; it leaves the list',
             async () => {
-              const review = await remind(eight.id, 7);
+              const asked = await reminders.tick([eight.id]);
+              // It starts with the customer's own address.
+              assert.equal(
+                tickFields(asked.html)[`row_0_${eight.id}`],
+                'eight@late.test',
+              );
+              const review = await reminders.review(asked);
               assert.equal(review.status, 200, review.html);
               const number = String(
                 (await w.read('fee_note', eight.id)).values[note('number')],
               );
-              assert.ok(
-                review.html.includes(`40.00 CAD of ${number} is still open.`),
-                review.html,
+              const text = pageText(review.html);
+              assert.ok(text.includes(`40.00 CAD of ${number} is still`), text);
+              assert.match(text, /An email that went cannot be taken back\./u);
+              // The PDF opens from the page before the yes.
+              const file = /href="([^"]*)"[^>]*data-tick-file/u
+                .exec(review.html)![1]!
+                .replaceAll('&amp;', '&');
+              assert.equal((await w.page(file)).status, 200);
+              const yes = reminders.yes(review);
+              // Pressed twice at one moment, and once more after it.
+              const both = await Promise.all([
+                w.page(listAt(), yes),
+                w.page(listAt(), yes),
+              ]);
+              for (const page of [...both, await w.page(listAt(), yes)])
+                assert.equal(page.status, 200, pageText(page.html));
+              assert.match(
+                pageText((await w.page(listAt(), yes)).html),
+                /this form did it before\. It was not done again/u,
               );
-              const confirm = w.formOf(review.html, 'confirm');
-              assert.deepEqual([confirm.remind, confirm.owed], ['7', '40.00']);
-              assert.equal((await w.page(review.at, confirm)).status, 303);
-              assert.equal((await w.page(review.at, confirm)).status, 303);
               const { sender, handed } = testSender();
               await w.work(sender);
               assert.deepEqual(
@@ -270,26 +345,90 @@ test(
                 ['Month'],
               );
               assert.match(
-                (await w.page(review.at)).html,
+                (await w.page(w.path('fee_note', eight.id))).html,
                 /Reminder, 7 days after it was due\. Approved by/u,
               );
-              // The same day's reminder a second time, forced: refused.
-              const again = await remind(eight.id, 7);
-              assert.equal(
-                (await w.page(again.at, w.formOf(again.html, 'confirm')))
-                  .status,
-                422,
-                'one reminder was sent twice',
+              // The same day's reminder a second time, forced: refused, on the
+              // page and behind it; a day that has not come and one nobody chose.
+              const again = await w.page(listAt(), {
+                tickButton: 'Send a reminder',
+                [`tick_${eight.id}`]: '1',
+              });
+              assert.equal(again.status, 422);
+              assert.match(
+                pageText(again.html),
+                /No reminder of this document/u,
               );
-              // A day that has not come, and a day nobody chose.
-              for (const day of [14, 9]) {
-                const early = await remind(eight.id, day);
-                const answer =
-                  early.status === 200
-                    ? await w.page(early.at, w.formOf(early.html, 'confirm'))
-                    : early;
-                assert.equal(answer.status, 422, String(day));
-                assert.match(answer.html, /no longer due/u);
+              for (const day of [7, 14, 9])
+                assert.equal(
+                  await direct(eight.id, day),
+                  'openItem.emailReminder',
+                  day === 7
+                    ? 'one reminder was sent twice'
+                    : `a reminder for day ${String(day)} went`,
+                );
+            },
+          );
+
+          await t.test(
+            'three ticked: one has no address, one was paid meanwhile; the third goes, and both are named',
+            async () => {
+              const none = await late('Nobody', 15, '15', COMPANY, null);
+              const gone = await late('Gone', 15, '16');
+              const goes = await late('Goes', 15, '17');
+              const ids = [none.id, gone.id, goes.id];
+              const asked = await reminders.tick(ids);
+              assert.equal(tickFields(asked.html)[`row_0_${none.id}`], '');
+              const wrong = await reminders.review(asked, {
+                [`row_0_${none.id}`]: 'nobody at home',
+              });
+              assert.match(pageText(wrong.html), /type one email address/u);
+              await pay(gone.own, gone.id, '16');
+              const done = await reminders.press(wrong);
+              const text = pageText(done.html);
+              assert.match(text, /Done: 1 row/u);
+              assert.match(text, /Approved for goes@late\.test/u);
+              assert.match(text, /Gone/u);
+              const { sender, handed } = testSender();
+              await w.work(sender);
+              assert.deepEqual(
+                handed.map(({ to }) => to),
+                ['goes@late.test'],
+              );
+              assert.deepEqual(await w.outbox(gone.id), []);
+              assert.deepEqual(await w.outbox(none.id), []);
+              await pay(none.own, none.id, '15');
+            },
+          );
+
+          await t.test(
+            'who may not issue the document has no box and sends nothing, on a page read before too',
+            async () => {
+              const before = await remind(month.id);
+              const grants = (at: string) =>
+                pool.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at = ${at}
+                    WHERE permission_id LIKE '%custom_fee_note%issue%'`,
+                );
+              await grants('clock_timestamp()');
+              try {
+                const shown = await w.page(listAt());
+                assert.match(shown.html, /Month/u);
+                assert.deepEqual(tickBoxes(shown.html, [month.id]), {});
+                assert.doesNotMatch(shown.html, /name="tickButton"/u);
+                for (const forced of [
+                  await reminders.press(before),
+                  await w.page(listAt(), {
+                    tickButton: 'Send a reminder',
+                    [`tick_${month.id}`]: '1',
+                  }),
+                ]) {
+                  assert.equal(forced.status, 403, forced.html);
+                  assert.doesNotMatch(forced.html, /month@late\.test/u);
+                }
+                assert.deepEqual(await w.outbox(month.id), []);
+              } finally {
+                await grants('NULL');
               }
             },
           );
@@ -302,12 +441,14 @@ test(
               const listed = async () =>
                 (await due()).rows.some(([name]) => name === 'Tried');
               const yes = async () => {
-                const review = await remind(id, 7);
+                const review = await remind(id);
                 assert.equal(review.status, 200, review.html);
-                return w.page(at, w.formOf(review.html, 'confirm'));
+                const done = await reminders.press(review);
+                assert.match(pageText(done.html), /Done: 1 row/u);
+                return pageText(done.html);
               };
               // Refused by the mail service: it surely did not go.
-              assert.equal((await yes()).status, 303);
+              await yes();
               assert.equal(await listed(), false, 'it waits and is due');
               await w.work(
                 testSender(() => ({
@@ -334,7 +475,10 @@ test(
               );
               await mode('pilot');
               try {
-                assert.equal((await yes()).status, 303);
+                assert.match(
+                  await yes(),
+                  /nothing has gone yet\. Open Decisions/u,
+                );
                 assert.equal(await listed(), false, 'it can still be signed');
                 await pool.query(
                   'ALTER TABLE platform.document_emails DISABLE TRIGGER document_emails_immutable',
@@ -355,7 +499,7 @@ test(
                 await mode('demo');
               }
               // Handed over and never answered: it may have gone.
-              assert.equal((await yes()).status, 303);
+              await yes();
               await w.work(
                 testSender(() => {
                   throw new Error('gone');
@@ -372,11 +516,9 @@ test(
                 'a reminder that may have gone is offered again',
               );
               assert.match((await w.page(at)).html, /Unknown, check/u);
-              const again = await yes();
-              assert.equal(again.status, 422);
-              assert.match(
-                again.html,
-                /An earlier reminder of this document may have gone/u,
+              assert.equal(
+                await direct(id, 7),
+                'openItem.emailReminderUnknown',
               );
               assert.deepEqual(
                 (await w.outbox(id)).map(({ events }) => events),
@@ -515,21 +657,33 @@ test(
           );
 
           await t.test(
+            'without one list, each in turn, no other reminder',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: pool,
+                gateway: w.runtime.queryGateway,
+                run: (work) =>
+                  w.runtime.entry.run(MANAGER, (view) => work(view as never)),
+                company: COMPANY,
+              });
+              assert.deepEqual(asked, ['northstar.reminders:source.due']);
+            },
+          );
+
+          await t.test(
             'part paid between the page, the yes and the handing over: the old amount never goes',
             async () => {
-              const early = await remind(month.id, 30);
+              const early = await remind(month.id);
+              assert.match(pageText(early.html), /75\.00 CAD of/u);
               await pay(month.own, month.id, '25');
-              const refused = await w.page(
-                early.at,
-                w.formOf(early.html, 'confirm'),
-              );
-              assert.equal(refused.status, 422);
-              const review = await remind(month.id, 30);
-              assert.match(review.html, /50\.00 CAD of/u);
-              assert.equal(
-                (await w.page(review.at, w.formOf(review.html, 'confirm')))
-                  .status,
-                303,
+              const refused = await reminders.press(early);
+              assert.match(pageText(refused.html), /it changed, was done/u);
+              assert.deepEqual(await w.outbox(month.id), []);
+              const review = await remind(month.id);
+              assert.match(pageText(review.html), /50\.00 CAD of/u);
+              assert.match(
+                pageText((await reminders.press(review)).html),
+                /Done: 1 row/u,
               );
               await pay(month.own, month.id, '10');
               const { sender, handed } = testSender();
@@ -544,11 +698,12 @@ test(
                 [['stopped:amountChanged']],
               );
               // It was stopped, so it is due again, with the amount of now.
-              assert.deepEqual((await due()).rows, [
-                ['Month', '40.00 CAD', '31', '30'],
-              ]);
+              assert.deepEqual(
+                (await due()).rows.filter(([name]) => name === 'Month'),
+                [['Month', '40.00 CAD', '31', '30']],
+              );
               await pay(month.own, month.id, '40');
-              assert.match((await due()).html, /No reminder is due today/u);
+              assert.ok(!(await due()).rows.some(([name]) => name === 'Month'));
             },
           );
 

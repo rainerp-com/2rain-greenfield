@@ -4,6 +4,7 @@
  * budget. Invented figures.
  */
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { asDrafted } from './as-drafted.js';
 import { baseAuthored, authoredWith } from './change-history-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
@@ -36,6 +37,8 @@ export const isBudget: Json = {
   month: budgetField('month'),
   amountField: budgetField('amount'),
 };
+/** The same as it is drafted today: with the page for its rows. */
+export const newBudget = asDrafted({}, isBudget);
 export const noBudget: Json = {
   kind: 'declareBudget',
   entity: BUDGET,

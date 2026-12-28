@@ -12,6 +12,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import {
   FIXTURE_IDS,
+  FIXTURE_LANGUAGE_VERSION,
   ordinaryModuleV1,
 } from '../fixtures/g2/module-conformance/definitions.js';
 import {
@@ -29,6 +30,7 @@ import {
   prepare,
   prepareForAttempt,
   projectionPayload,
+  recordSwitched,
   refusal,
   roleOptionId,
   stage,
@@ -365,29 +367,62 @@ test('a refused record type whose table holds a row is not converged, and the re
   });
 });
 
+/** The words for a field a release that was live left: another label. */
+const wasLiveBefore =
+  /^INERT_STORAGE_CONFLICT: a design that was live before and is no longer .*another label/u;
+
+/**
+ * A choice field Gate with three choices goes live and v1 comes back; people
+ * may have written with it. A refused change's choices are kept when the field
+ * is proposed again with fewer; those of a release that was live are not: a
+ * record may hold the third one. (Restated by ROLLBACK-DRIFT-1 and -2: what
+ * such a release left stops nobody; only this difference is left to observe.)
+ */
+async function choiceFieldThatWasLive(harness: Harness) {
+  const v1 = await liveV1(harness);
+  const gate = (...labels: readonly string[]) =>
+    withFields(ordinaryModuleV1(), [
+      {
+        local: 'gate',
+        label: 'Gate',
+        type: {
+          kind: 'enumFieldType',
+          options: labels.map((label, index) => ({
+            kind: 'enumOption',
+            label,
+            optionId: `${FIXTURE_IDS.namespace}:option.gate_${label.toLowerCase()}`,
+            orderKey: 10 * (index + 1),
+            schemaVersion: FIXTURE_LANGUAGE_VERSION,
+          })),
+          schemaVersion: FIXTURE_LANGUAGE_VERSION,
+        },
+      },
+    ]);
+  const wide = await stage(harness, gate('Open', 'Shut', 'Ajar'), v1.compiled);
+  const { generationId } = await goLiveThroughAttempt(harness, wide);
+  await recordSwitched(harness, generationId);
+  await goLive(harness, v1);
+  const again = await stage(harness, gate('Open', 'Shut'), v1.compiled);
+  const generationIs = (state: 'EXPIRED' | 'READY_TO_SWAP') =>
+    harness.admin.query(
+      `UPDATE north_star_internal.module_storage_generations
+          SET state = $2 WHERE generation_id = $1`,
+      [generationId, state],
+    );
+  await generationIs('EXPIRED');
+  return {
+    again: () => refusal(goLiveThroughAttempt(harness, again)),
+    generationIs,
+    wide,
+  };
+}
+
 test('a release that was live once is never read as a refused change, even with a prepared generation', async () => {
   await withHarness('revise-was-live', async (harness) => {
-    const v1 = await liveV1(harness);
-    // Notes goes live (the activation history records the swap), then the
-    // pointer goes back to v1. The Notes release keeps a PREPARED generation
-    // and is no accounted root, but people may have written Notes: it is not
-    // inert, and its column is reported, never silently accepted.
-    const wide = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [
-        { local: 'notes', label: 'Notes', type: textType(200) },
-      ]),
-      v1.compiled,
-    );
-    await prepare(harness, wide);
-    await goLive(harness, wide);
-    await goLive(harness, v1);
+    const { again } = await choiceFieldThatWasLive(harness);
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      await again(),
+      wasLiveBefore,
       'a target the activation history shows was live is never inert',
     );
   });
@@ -454,17 +489,7 @@ test('a design another company staged and has not yet recorded is never converge
 // from it still proves it was live, so it is never read as inert.
 test('a release the history shows was swapped away from is never read as a refused change', async () => {
   await withHarness('revise-was-live-from', async (harness) => {
-    const v1 = await liveV1(harness);
-    const wide = await stage(
-      harness,
-      withFields(ordinaryModuleV1(), [
-        { local: 'notes', label: 'Notes', type: textType(200) },
-      ]),
-      v1.compiled,
-    );
-    await prepare(harness, wide);
-    await goLive(harness, wide);
-    await goLive(harness, v1);
+    const { again, generationIs, wide } = await choiceFieldThatWasLive(harness);
     // Only the swap away from it remains (rules and foreign-key triggers do
     // not fire in this session's replica role).
     const client = await harness.admin.connect();
@@ -480,26 +505,16 @@ test('a release the history shows was swapped away from is never read as a refus
       client.release();
     }
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      await again(),
+      wasLiveBefore,
       'a release a swap replaced is never inert',
     );
     // STORAGE-ON-1: nor when its generation went through its go-live, as every
     // past go-live's did.
-    await harness.admin.query(
-      `UPDATE north_star_internal.module_storage_generations
-          SET state = 'READY_TO_SWAP' WHERE target_release_id = $1`,
-      [wide.release],
-    );
+    await generationIs('READY_TO_SWAP');
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      await again(),
+      wasLiveBefore,
       'a past go-live is never read as one that failed',
     );
   });

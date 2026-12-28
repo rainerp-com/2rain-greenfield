@@ -65,6 +65,8 @@ export type RecordSupplyLineInPart = Pick<
 > & { readonly orders: readonly Omit<OrderedForLine, 'received'>[] };
 export type RecordSupply = {
   readonly orderEntityId: string;
+  /** Its lines' record type; absent, `<order>_lines`. */
+  readonly orderLineEntityId?: string;
   /** An order can be made for this record now. */
   readonly offered: boolean;
   /** DROP-SHIP-1: and one that the supplier delivers to the customer. */

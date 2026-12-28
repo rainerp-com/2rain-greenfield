@@ -8,6 +8,7 @@
  * these functions return compact summaries and, for selected ids only, one
  * compact contract.
  */
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -85,6 +86,16 @@ export interface ListPreset {
       readonly fieldId: string;
       readonly direction: 'ascending' | 'descending';
     }[];
+  }[];
+  /** SMART-LIST-1: an engine gives the rows of this list; the query under it
+   * only says in which company. It is never listed as that query's records. */
+  readonly source?: string;
+  /** Views that go by values, or by such rows: for a Today figure alone. */
+  readonly compared?: readonly {
+    readonly viewId: string;
+    readonly label: string;
+    readonly fieldFilters: readonly { fieldId: string; value: string }[];
+    readonly conditions?: BoundCondition;
   }[];
   readonly referenceLabels?: readonly {
     readonly fieldId: string;
@@ -194,7 +205,9 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
   const operationById = new Map(operations.map((op) => [op.operationId, op]));
   const queryById = new Map(queries.map((query) => [query.queryId, query]));
   const presetById = new Map(
-    (agent.listPresets ?? []).map((preset) => [preset.queryId, preset]),
+    (agent.listPresets ?? []).flatMap((preset) =>
+      preset.source === undefined ? [[preset.queryId, preset] as const] : [],
+    ),
   );
   // Older releases have no field declarations. Require confirmation for their setup records.
   const surfaces =

@@ -11,7 +11,9 @@ import {
   draftingSystemPrompt,
   parseCustomizationPatch,
   type DraftingModel,
+  READY_SOURCE_REPORTS,
 } from '../../packages/customization/src/index.js';
+import { draftSourceReport } from '../../packages/customization/src/report-revision.js';
 import { readFileSync } from 'node:fs';
 import {
   normalizeApplicationPackage,
@@ -691,6 +693,71 @@ test('the drafter binds a grouped Invoice balance from the generated report sche
     options,
   );
   assert.notEqual(invalid.status, 'parsed');
+});
+
+test('BOOKS-REPORT-1: the assistant drafts a report over an engine as the form saves it, from the sources and columns it is shown', async () => {
+  const application = normalizeApplicationPackage(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  );
+  const options = customizationTargets(application);
+  const over = options.sourceReports!;
+  const host = over.hosts[0]!;
+  const { choices } = READY_SOURCE_REPORTS.find((r) => r.id === 'cash_flow')!;
+  const draft = async (engine: unknown) => {
+    const seen: { system: string; toolNames: string[]; turns: number }[] = [];
+    const result = await draftPatchFromRequest(
+      scripted(
+        [
+          {
+            toolInput: {
+              kind: 'addReportRevision',
+              report: {
+                listSurfaceId: host.source.listSurfaceId,
+                label: 'Where the money went',
+                status: 'active',
+                engine,
+              },
+            },
+          },
+        ],
+        seen,
+      ),
+      'Make a cash flow statement.',
+      options,
+    );
+    return { result, seen };
+  };
+  const { result, seen } = await draft(choices);
+  assert.ok(result.status === 'parsed', JSON.stringify(result));
+  // The same member, but for the two IDs each new report gets of its own.
+  const member = (patch: unknown) => ({
+    ...(patch as Record<string, unknown>),
+    reportId: null,
+    revisionId: null,
+  });
+  assert.deepEqual(
+    member(result.patch),
+    member(
+      draftSourceReport(
+        over,
+        host.source.listSurfaceId,
+        'Where the money went',
+        choices,
+      ),
+    ),
+  );
+  const { system } = seen[0]!;
+  assert.ok(system.includes(host.source.listSurfaceId));
+  // Every source a person can choose on the form, with each of its columns.
+  assert.ok(over.sources.names.length > 7);
+  for (const { sourceId } of over.sources.names)
+    for (const { columnId } of over.sources.of(sourceId)!.columns)
+      assert.ok(system.includes(columnId), `${sourceId} ${columnId}`);
+  const invented = await draft({
+    ...choices,
+    sourceId: 'northstar.ledger:source.invented',
+  });
+  assert.notEqual(invented.result.status, 'parsed');
 });
 
 test('the drafter emits v2 reports and named measures from the generated schema: an aging report, a line report with distinct invoices, and a measure trial', async () => {

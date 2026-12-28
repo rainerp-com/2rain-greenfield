@@ -638,6 +638,24 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
     companyId: string,
   ) => ({ view, companyId, day: '', payload: { generateOperationId } });
   return {
+    /** These drafts, each compared with what its record comes to now. */
+    compared: async (
+      view: RequestRuntimeView,
+      generate: string,
+      company: string,
+      drafts: readonly PreparedDraft[],
+    ): Promise<readonly PreparedDraft[]> =>
+      comparedDrafts(
+        drafts,
+        await chargesNow(
+          view,
+          generate,
+          company,
+          drafts.flatMap(({ charges: own }) =>
+            own.map(({ recordId }) => recordId),
+          ),
+        ),
+      ),
     /** The next records something is due on, for a person who prepares them now:
      * the run's own reader, under that person's own rights. */
     due: (
@@ -699,7 +717,17 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
       view: RequestRuntimeView,
       generate: string,
       company: string,
-      page: number,
+      /** Which of them, those made first on top; and whether each is compared
+       * with what its record comes to now, which costs a read for each. */
+      {
+        size = PREPARED_PAGE,
+        skip = 0,
+        compare = true,
+      }: {
+        readonly size?: number;
+        readonly skip?: number;
+        readonly compare?: boolean;
+      } = {},
     ): Promise<PreparedBillsPage | null> {
       for (const { permission, resource, operation } of preparedBillsRights(
         view,
@@ -710,10 +738,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           !(await mayRead(view, permission, resource, company))
         )
           return null;
-      const { rules, invoice, entityId, quoteQueryId, lines } = preparedRules(
-        view,
-        generate,
-      );
+      const { rules, invoice, entityId, lines } = preparedRules(view, generate);
       const storage = await storageOf(pool, view);
       const found = await withTrustedRequestRead(
         pool,
@@ -721,13 +746,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         async (client) => {
           const { rows } = await client.query<LineRow>(
             'SELECT * FROM platform.billing_prepared_lines($1,$2,$3,NULL,$4,$5)',
-            [
-              view.release.releaseId,
-              company,
-              generate,
-              PREPARED_PAGE,
-              (page - 1) * PREPARED_PAGE,
-            ],
+            [view.release.releaseId, company, generate, size, skip],
           );
           const runs = (
             await client.query<{ runs: RunsRow }>(
@@ -841,70 +860,64 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           };
         },
       );
-      const now = await chargesNow([
+      if (!compare) return found;
+      const now = await chargesNow(view, generate, company, [
         ...found.drafts.flatMap((draft) =>
           draft.charges.map(({ recordId }) => recordId),
         ),
         ...found.left.map(({ recordId }) => recordId),
       ]);
-      const dues = [...now.values()].flatMap((charge) =>
-        charge.status === 'charge' && charge.due ? [charge.due] : [],
-      );
-      const stale = new Set(dues.flatMap((due) => due.stale ?? []));
-      const again = new Map(
-        dues.flatMap((due) => Object.entries(due.chargedAgain ?? {})),
-      );
       return {
         ...found,
-        drafts: found.drafts.map((draft) => ({
-          ...draft,
-          stale: stale.has(draft.documentId),
-          chargedAgain: again.get(draft.documentId),
-        })),
+        drafts: comparedDrafts(found.drafts, now),
         left: found.left.flatMap((one) => stillLeft(one, now)),
       };
-
-      /** What each of these records comes to now, by the charge so far. */
-      async function chargesNow(
-        records: readonly string[],
-      ): Promise<ReadonlyMap<string, ChargeSoFar>> {
-        const ids = [...new Set(records)];
-        const cells = new Map<string, ChargeSoFar>();
-        if (!ids.length) return cells;
-        const entity = storage.entities.find((e) => e.entityId === entityId)!;
-        const { rows } = await withTrustedRequestRead(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          (client) =>
-            withModuleRuntimeRole(client, () =>
-              client.query<{ recordId: string; revision: string }>(
-                `SELECT record_id::text AS "recordId", revision::text FROM ${fulfillmentTable(entity)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
-                    AND record_id=ANY($4::uuid[]) AND archived_at IS NULL ORDER BY record_id`,
-                [view.tenantId, view.environmentId, company, ids],
-              ),
-            ),
-        );
-        for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
-          const read = await charges.read(view, {
-            quoteQueryId,
-            records: rows
-              .slice(k, k + RUNNING_CHARGE_PAGE_LIMIT)
-              .map((row) => ({
-                recordId: row.recordId,
-                revision: Number(row.revision),
-              })),
-            company,
-            due: true,
-          });
-          if (read.status === 'read')
-            for (const [id, cell] of Object.entries(read.cells))
-              cells.set(id, cell);
-        }
-        return cells;
-      }
     },
   };
+
+  /** What each of these records comes to now, by the charge so far. */
+  async function chargesNow(
+    view: RequestRuntimeView,
+    generate: string,
+    company: string,
+    records: readonly string[],
+  ): Promise<ReadonlyMap<string, ChargeSoFar>> {
+    const { entityId, quoteQueryId } = preparedRules(view, generate);
+    const ids = [...new Set(records)];
+    const cells = new Map<string, ChargeSoFar>();
+    if (!ids.length) return cells;
+    const entity = (await storageOf(pool, view)).entities.find(
+      (e) => e.entityId === entityId,
+    )!;
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<{ recordId: string; revision: string }>(
+            `SELECT record_id::text AS "recordId", revision::text FROM ${fulfillmentTable(entity)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
+                    AND record_id=ANY($4::uuid[]) AND archived_at IS NULL ORDER BY record_id`,
+            [view.tenantId, view.environmentId, company, ids],
+          ),
+        ),
+    );
+    for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
+      const read = await charges.read(view, {
+        quoteQueryId,
+        records: rows.slice(k, k + RUNNING_CHARGE_PAGE_LIMIT).map((row) => ({
+          recordId: row.recordId,
+          revision: Number(row.revision),
+        })),
+        company,
+        due: true,
+      });
+      if (read.status === 'read')
+        for (const [id, cell] of Object.entries(read.cells))
+          cells.set(id, cell);
+    }
+    return cells;
+  }
 
   async function mayRead(
     view: RequestRuntimeView,
@@ -927,6 +940,26 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         'eligible'
     );
   }
+}
+
+/** Whether what a draft bills is still what is owed, and what of it was credited
+ * before. */
+function comparedDrafts(
+  drafts: readonly PreparedDraft[],
+  now: ReadonlyMap<string, ChargeSoFar>,
+): readonly PreparedDraft[] {
+  const dues = [...now.values()].flatMap((charge) =>
+    charge.status === 'charge' && charge.due ? [charge.due] : [],
+  );
+  const stale = new Set(dues.flatMap((due) => due.stale ?? []));
+  const again = new Map(
+    dues.flatMap((due) => Object.entries(due.chargedAgain ?? {})),
+  );
+  return drafts.map((draft) => ({
+    ...draft,
+    stale: stale.has(draft.documentId),
+    chargedAgain: again.get(draft.documentId),
+  }));
 }
 
 /** What a record that was left out still waits for, asked anew: a credit that

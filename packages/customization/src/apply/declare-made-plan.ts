@@ -277,7 +277,7 @@ export function madePlanSentences(from: Row, to: Row): string[] {
     madePlanHosts(def).find((h) => h.planning)?.label ?? 'records';
   if (!after)
     return [
-      `The Buying worklist no longer has “Plan for made parts”. The drafts of “${labelOf(from)}” it made stay.`,
+      `The design no longer has a plan for made parts, so a list over it shows no rows. The drafts of “${labelOf(from)}” it made stay.`,
     ];
   const field = (id: string | undefined) =>
     String(rows(to, 'fields').find((f) => f.fieldId === id)?.label);
@@ -286,7 +286,7 @@ export function madePlanSentences(from: Row, to: Row): string[] {
     .map((d) => `“${d.label}”`)
     .join(', ');
   return [
-    `The Buying worklist gets “Plan for made parts”: what is promised on ${orders} and on open sales orders is opened into parts, through every level of the parts lists, less what is on hand, on the way and on drafts at each level.`,
+    `Customize then offers the list “Plan for made parts” with the button “Make the drafts”, under “New list: What open orders need, made and bought”: what is promised on ${orders} and on open sales orders is opened into parts, through every level of the parts lists, less what is on hand, on the way and on drafts at each level.`,
     `A person ticks rows, reads the drafts and confirms: one “${label}” for each item to make, with its parts as lines, and one order for each supplier for what is bought. All of them are made or none. They stay drafts: nothing is started, sent, received or posted.`,
     `“${relationLabels(to)(after.makes)}” is what it makes and “${field(after.quantity)}” how many.${after.due ? ` “${field(after.due)}” is filled with the day it is needed.` : ''} ${
       after.neededOn

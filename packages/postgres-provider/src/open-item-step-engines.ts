@@ -1,0 +1,448 @@
+/**
+ * IMPORT-BOOKS-1: the open-item engine's half of two entries of `STEP_CATALOG`,
+ * for whoever runs them: a document that was open when the books start comes in
+ * (`carryIn`, MOVE-IN-1), and one whose amount is typed is issued
+ * (`issueBill`). Nothing here knows a page, a file or a list. The caller says
+ * in `operation` which operation of the type it means.
+ */
+import type { Pool } from 'pg';
+import {
+  isOpenItemCarryIn,
+  type OpenItemOperationBinding,
+} from '../../canonical-model/src/open-item.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { getOf } from './line-stock-position-read.js';
+import { openingBillSentence } from './opening-bill-words.js';
+import type { OpenAccountsGateway } from './open-accounts.js';
+import { withRecordRead } from './record-writer-transaction.js';
+import type {
+  StepAnswers,
+  StepEngine,
+  StepThing,
+  StepYes,
+} from './step-engines.js';
+
+interface Acting {
+  readonly pool: Pool;
+  readonly operationGateway: SemanticOperationGateway;
+  readonly mediation: SemanticOperationMediationAuthority;
+}
+type OperationView = Parameters<SemanticOperationGateway['invoke']>[0];
+
+const operationOf = (
+  view: RequestRuntimeView,
+  { entityId }: StepThing,
+  { operation }: StepAnswers,
+) => {
+  const found = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === operation && op.lifecycle === 'active');
+  const binding =
+    found && 'openItem' in found
+      ? (found.openItem as OpenItemOperationBinding | undefined)
+      : undefined;
+  return binding && 'item' in binding && binding.item.entityId === entityId
+    ? { operationId: found!.operationId, binding, item: binding.item }
+    : null;
+};
+const mayDo =
+  ({ operationGateway }: Acting): StepEngine['may'] =>
+  async (view, thing, answers) => {
+    const found = operationOf(view, thing, answers);
+    return (
+      found !== null &&
+      (await operationGateway.previewTaskEligibility(
+        view as OperationView,
+        [found.operationId],
+        thing.company,
+      )) === 'eligible'
+    );
+  };
+const press = async (
+  { operationGateway, mediation }: Acting,
+  view: RequestRuntimeView,
+  thing: StepThing,
+  operationId: string,
+  input: Parameters<
+    SemanticOperationMediationAuthority['issueConfirmationGrant']
+  >[2],
+  yes: StepYes,
+) => {
+  const done = await operationGateway.invoke(
+    view as OperationView,
+    {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId,
+      input,
+      idempotencyKey: yes.requestKey,
+      // The person's one yes covers what `agreed` holds; it is compared first.
+      confirmationGrant: mediation.issueConfirmationGrant(
+        view as OperationView,
+        operationId,
+        input,
+      ),
+    },
+    mediation.issueInvocation(view as OperationView, 'UI', thing.company),
+  );
+  return done.outcome === 'succeeded'
+    ? { kind: 'done' as const, says: [] }
+    : { kind: 'refused' as const, reason: 'unavailable' };
+};
+const CHANGED = {
+  kind: 'refused',
+  reason: 'changed',
+  sentence: 'What it would post changed since you read it.',
+} as const;
+const UNAVAILABLE = { kind: 'refused', reason: 'unavailable' } as const;
+
+const WORDS = {
+  receivable: {
+    onto: 'Comes onto what customers owe, against opening balances',
+    owed: 'owed by customers',
+    account: 'the receivable account',
+  },
+  payable: {
+    onto: 'Comes onto what you owe suppliers, against opening balances',
+    owed: 'owed to suppliers',
+    account: 'the payable account',
+  },
+} as const;
+const money = (amount: string) => {
+  const [whole, part = ''] = amount.split('.') as [string, string?];
+  return `${whole.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${part.padEnd(2, '0')}`;
+};
+
+interface Standing {
+  readonly start: string | null;
+  readonly day: string | null;
+  readonly open: boolean;
+  readonly bills: readonly {
+    readonly currency: string;
+    readonly amount: string;
+  }[];
+}
+
+export function carryInEngine(
+  options: Acting & {
+    readonly openAccounts: OpenAccountsGateway;
+    readonly queryGateway: SemanticQueryGateway;
+  },
+): StepEngine {
+  /** Its two dates as the record has them, through the ordinary read. */
+  const datesOf = async (
+    view: RequestRuntimeView,
+    { entityId, recordId, company }: StepThing,
+    fieldIds: readonly (string | undefined)[],
+  ) => {
+    const queryId = getOf(entityId!);
+    const scope = registeredQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    const { records } = await options.queryGateway.invoke(view as never, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company!],
+        }),
+      },
+    });
+    return fieldIds.map((id) => (id ? records[0]?.values[id] : undefined));
+  };
+  const standing = async (
+    view: RequestRuntimeView,
+    { company, entityId }: StepThing,
+  ): Promise<Standing | null> =>
+    (
+      await withRecordRead(
+        options.pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{ read: Standing | null }>(
+            'SELECT platform.opening_bills_read($1,$2,$3,$4,$5) AS read',
+            [
+              view.release.releaseId,
+              view.pointer.fence,
+              getOf(entityId!),
+              company,
+              entityId,
+            ],
+          ),
+      )
+    ).rows[0]!.read;
+  /** What came in so far, and whether the books say the same of that day. */
+  const soFar = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    now: Standing,
+  ): Promise<readonly string[]> => {
+    const binding = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )
+      .map((op) =>
+        'openItem' in op
+          ? (op.openItem as OpenItemOperationBinding | undefined)
+          : undefined,
+      )
+      .find(
+        (one) => isOpenItemCarryIn(one) && one.item.entityId === thing.entityId,
+      );
+    if (!binding || !('item' in binding) || !now.day || !now.bills.length)
+      return [];
+    const { direction } = binding.item;
+    const { owed, account } = WORDS[direction];
+    const sums = new Map<string, { cents: bigint; count: number }>();
+    for (const { currency, amount } of now.bills) {
+      const [whole, part = ''] = amount.split('.') as [string, string?];
+      const sum = sums.get(currency) ?? { cents: 0n, count: 0 };
+      sums.set(currency, {
+        cents: sum.cents + BigInt(whole + part.padEnd(4, '0')),
+        count: sum.count + 1,
+      });
+    }
+    const said = [...sums].map(([currency, { cents, count }]) => {
+      const digits = String(cents).padStart(5, '0');
+      return `Brought in so far: ${currency} ${money(`${digits.slice(0, -4)}.${digits.slice(-4).replace(/0{1,2}$/u, '')}`)} on ${String(count)} ${count === 1 ? 'document' : 'documents'}.`;
+    });
+    const asked = await options.openAccounts.read(view, {
+      direction,
+      company: thing.company!,
+      day: now.day,
+    });
+    if (asked.kind !== 'accounts' || asked.ledger?.kind !== 'compared')
+      return [
+        ...said,
+        `It was not compared with ${account}: that needs the right to read the books.`,
+      ];
+    return [
+      ...said,
+      ...asked.ledger.rows.map((row) => {
+        const listed = `On ${asked.day}, ${row.currency ?? ''} ${money(row.listed)} is ${owed} in all, `;
+        return row.difference !== null && /^-?0(?:\.0+)?$/u.test(row.difference)
+          ? `${listed}and ${account} holds the same.`
+          : `${listed}but ${account} holds ${row.ledger === null ? 'nothing it can compare' : money(row.ledger)}. Look at the open accounts of that day to see why.`;
+      }),
+    ];
+  };
+  return {
+    kind: 'carryIn',
+    may: mayDo(options),
+    async read(view, thing, answers, { filled }) {
+      const found = operationOf(view, thing, answers);
+      if (!found || !isOpenItemCarryIn(found.binding)) return UNAVAILABLE;
+      const now = await standing(view, thing);
+      if (!now) return { kind: 'refused', reason: 'notAllowed' };
+      if (!now.start)
+        return {
+          kind: 'nothing',
+          says: 'The books of this company have not started yet. Set the day they start on the company page first.',
+        };
+      if (!now.open)
+        return {
+          kind: 'nothing',
+          says: [
+            `Your books start on ${now.start}. What was open then is booked on ${now.day!}, the day before, and that day is not over yet or is closed.`,
+            ...(await soFar(view, thing, now)),
+          ].join(' '),
+        };
+      const follows = {
+        kind: 'follows' as const,
+        sentences: [
+          `Each is one entry on ${now.day!}, the day before the books start on ${now.start}. No sale, cost or tax is counted again.`,
+          'If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.',
+          'Tax inside an open one is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.',
+        ],
+      };
+      if (!filled)
+        return {
+          kind: 'ask',
+          parts: [
+            follows,
+            {
+              kind: 'facts',
+              rows: (await soFar(view, thing, now)).map((value) => ({
+                label: '',
+                value,
+              })),
+            },
+          ],
+          starts: {},
+          problem: null,
+        };
+      const { number = '', outstanding = '', currency = '' } = answers;
+      if (!/[1-9]/u.test(outstanding) || outstanding.startsWith('-'))
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence: openingBillSentence('openItemCarryIn.amountNotPositive')!,
+        };
+      const { documentDateFieldId, dueDateFieldId } = found.binding;
+      const [date, due] = await datesOf(view, thing, [
+        documentDateFieldId,
+        dueDateFieldId,
+      ]);
+      if (typeof date === 'string' && typeof due === 'string' && due < date)
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence: `It is due on ${due}, before its own date, ${date}.`,
+        };
+      const agreed = {
+        operation: found.operationId,
+        day: now.day,
+        number,
+        outstanding,
+        currency,
+      };
+      return {
+        kind: 'review',
+        parts: [
+          {
+            kind: 'totals',
+            rows: [
+              {
+                label: WORDS[found.item.direction].onto,
+                amount: outstanding,
+                currency,
+              },
+            ],
+          },
+          follows,
+        ],
+        agreed,
+        locks: null,
+        run: async (yes) =>
+          yes.stillAgreed(agreed)
+            ? press(
+                options,
+                view,
+                thing,
+                found.operationId,
+                {
+                  recordId: thing.recordId,
+                  expectedRevision: Number(answers.revision),
+                  arguments: { mode: 'create', number, outstanding },
+                },
+                yes,
+              )
+            : CHANGED,
+      };
+    },
+  };
+}
+
+export function issueEngine(options: Acting): StepEngine {
+  return {
+    kind: 'issueBill',
+    may: mayDo(options),
+    async read(view, thing, answers, { filled }) {
+      const found = operationOf(view, thing, answers);
+      if (!found) return UNAVAILABLE;
+      if (!filled || !thing.recordId)
+        return { kind: 'ask', parts: [], starts: {}, problem: null };
+      const { review } =
+        await options.operationGateway.prepareIssueConfirmation(
+          view as OperationView,
+          found.operationId,
+          thing.recordId,
+          thing.company!,
+          undefined,
+          undefined,
+          // The caller's one yes covers it: no token of its own leaves here.
+          false,
+        );
+      const agreed = {
+        operation: found.operationId,
+        columns: review.columns,
+        rows: review.rows,
+      };
+      return {
+        kind: 'review',
+        parts: [
+          {
+            kind: 'table',
+            title: review.summary,
+            columns: review.columns.map((label) => ({ label: String(label) })),
+            rows: review.rows.map((row) => row.map(String)),
+          },
+        ],
+        agreed,
+        locks: null,
+        run: async (yes) =>
+          yes.stillAgreed(agreed)
+            ? press(options, view, thing, found.operationId, review.input, yes)
+            : CHANGED,
+      };
+    },
+  };
+}
+
+/** The record's own move, where no figure stands behind it. */
+export function moveEngine(options: Acting): StepEngine {
+  const moveOf = (view: RequestRuntimeView, thing: StepThing, id?: string) =>
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) =>
+        op.operationId === id &&
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'transitionStateEffect' &&
+        op.effect.entity.targetId === thing.entityId,
+    );
+  return {
+    kind: 'move',
+    async may(view, thing, { operation }) {
+      const move = moveOf(view, thing, operation);
+      return (
+        move !== undefined &&
+        (await options.operationGateway.previewTaskEligibility(
+          view as OperationView,
+          [move.operationId],
+          thing.company,
+        )) === 'eligible'
+      );
+    },
+    read(view, thing, answers, { filled }) {
+      const move = moveOf(view, thing, answers.operation);
+      if (!move) return Promise.resolve(UNAVAILABLE);
+      const agreed = { operation: move.operationId };
+      return Promise.resolve(
+        filled
+          ? {
+              kind: 'review' as const,
+              parts: [],
+              agreed,
+              locks: null,
+              run: (yes: StepYes) =>
+                press(
+                  options,
+                  view,
+                  thing,
+                  move.operationId,
+                  {
+                    recordId: thing.recordId,
+                    expectedRevision: Number(answers.revision),
+                  },
+                  yes,
+                ),
+            }
+          : { kind: 'ask' as const, parts: [], starts: {}, problem: null },
+      );
+    },
+  };
+}

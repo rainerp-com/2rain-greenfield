@@ -408,6 +408,28 @@ live column and a column a backfill wrote stay unaccounted. A platform upgrade's
 generation is EXPIRED only once the live fence has moved past it. Nothing is
 dropped.
 
+*Amended 2026-12-22 (ROLLBACK-DRIFT-1).* "Roll back" drops nothing, so a release
+that was live and no longer is leaves storage no live design names. Its own
+recorded plan explains, for every company: a record type no live design has;
+on a live table an optional or generated column, an index that is not unique and
+a rule that admits an empty value because of such a column; extra search-key
+segments; and a live required column it made optional. It never explains a
+missing object, a required column, or any other change to a live design's own
+object; those are refused, and the company's own release is named (another
+company's never). A design that gives such a name another shape is refused.
+Nothing is converged over or dropped. Every lock inside a go-live waits five
+seconds; a busy step releases the storage lock and is tried four times.
+
+*Amended 2026-12-27 (ROLLBACK-DRIFT-2).* Such a plan also explains the check of a
+date-time field, and the choices (a lifecycle's stages among them) it added to a
+list a live design has: the shared check holds the union, exactly rendered, of
+what live and past plans name, and a widening keeps it. A choice no stored plan
+names, and a check without a live choice, stay refused. The application, not the
+check, refuses a choice the live design does not have. A step that still meets a
+busy table after four tries leaves the change approved: it is waiting, never
+counted as a failure. What a change brings back is found once, when it is
+drafted, and stored beside it as `returning`.
+
 ## Consequences
 
 - P2a proves deterministic representability and compiler rejection only; it

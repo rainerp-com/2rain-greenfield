@@ -36,12 +36,14 @@ import {
   type StepAskLines,
   type StepAskType,
   type StepButtonEntry,
+  type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type { TickedHalf } from '../../runtime/src/tick-engine.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -77,7 +79,17 @@ export interface StepRecord {
   /** Its own company, where that is another than the page's. */
   readonly company?: string;
 }
-export type StepValue = string | StepRecord;
+/** A file of a record, which the page opens. */
+export interface StepFile {
+  readonly kind: 'file';
+  readonly label: string;
+  readonly surfaceId: string;
+  readonly company: string;
+  readonly recordId: string;
+  readonly linkId: string;
+  readonly versionId: string;
+}
+export type StepValue = string | StepRecord | StepFile;
 /** The general parts everything read and everything done is told in. */
 export type StepPart =
   | {
@@ -165,6 +177,12 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** The act answers with a file, which the browser saves: a sheet, row by row.
+   * It is whole, or the act was refused. */
+  readonly file?: {
+    readonly name: string;
+    readonly rows: readonly (readonly string[])[];
+  };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
  * one transaction takes them all first, in one order: keys by their text, then
@@ -263,11 +281,26 @@ export interface StepEngine {
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */
   soFar?(carry: Readonly<Record<string, string>>): readonly string[];
+  /** TICK-ACT-1: how it is done over ticked rows that are put together, inside
+   * the one transaction of the runner (`tick-run.ts`). */
+  readonly ticked?: TickedHalf;
 }
+/** TICK-ACT-1: an engine that is only there over ticked rows. */
+export const tickedOnly = (kind: string, ticked: TickedHalf): StepEngine => ({
+  kind,
+  ticked,
+  may: () => Promise.resolve(false),
+  read: () => Promise.resolve({ kind: 'refused', reason: 'unavailable' }),
+});
 /** The engines by kind: one half for a button, the ticked rows and an import. */
 export interface StepEngines {
   readonly of: (kind: string) => StepEngine | null;
 }
+/** TICK-ACT-1: the same engines but this one, whose acts are then nowhere. */
+export const withoutEngine = (
+  { of }: StepEngines,
+  kind: StepEngineKind,
+): StepEngines => ({ of: (one) => (one === kind ? null : of(one)) });
 export function stepEngines(engines: readonly StepEngine[]): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
@@ -296,7 +329,9 @@ export interface StepButtonShown {
   readonly title: string;
   readonly yes: string;
   readonly place: string;
-  /** The source whose rows it acts on, where it stands beside rows. */
+  /** The part of the page it stands in, with the place `part`. */
+  readonly part?: string;
+  /** The source whose rows it acts on, one at a time, beside them or in a part. */
   readonly source?: string;
   readonly count?: number;
 }
@@ -433,7 +468,7 @@ const realDay = (value: string) =>
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 /** Why an answer is none of its type, in words; null where it is one. */
-function wrong(
+export function wrongAnswer(
   { type, required, maximumLength }: StepAsk,
   label: string,
   value: string,
@@ -609,6 +644,7 @@ export function createStepButtonGateway(options: {
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
     place: buttonPlace(revision),
+    ...(revision.part && { part: revision.part }),
   });
   const shown = ({ revision, entry }: Button): StepButtonShown => ({
     ...shownAs(revision),
@@ -624,7 +660,9 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    const { company } = entry.button;
+    const { company, readsOnly } = entry.button;
+    // No operation carries the right to read: its engine asks it.
+    if (readsOnly) return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
       ? [thing.company]
@@ -685,6 +723,8 @@ export function createStepButtonGateway(options: {
     entityId: string | null,
     place: string,
     press: StepPress,
+    // A button of a row acts on that row wherever it stands, in a part too.
+    onRow: boolean,
   ): StepThing | null => {
     const named = (value: string | null) => value !== null && UUID.test(value);
     const rowNamed = (value: string | null) =>
@@ -693,10 +733,10 @@ export function createStepButtonGateway(options: {
       (press.company !== null && !UUID.test(press.company)) ||
       (place === 'list'
         ? press.recordId !== null
-        : place === 'row'
+        : onRow
           ? press.recordId !== null && !named(press.recordId)
           : !named(press.recordId)) ||
-      (place === 'row' ? !rowNamed(press.rowId) : press.rowId !== null)
+      (onRow ? !rowNamed(press.rowId) : press.rowId !== null)
     )
       return null;
     return {
@@ -711,7 +751,13 @@ export function createStepButtonGateway(options: {
       ({ revision }) => revision.actionId === press.actionId,
     );
     const thing =
-      button && thingOf(button.entityId, buttonPlace(button.revision), press);
+      button &&
+      thingOf(
+        button.entityId,
+        buttonPlace(button.revision),
+        press,
+        typeof button.entry.button.on === 'object',
+      );
     return thing
       ? { button, engine: engines.of(button.entry.kind)!, thing }
       : null;
@@ -733,7 +779,12 @@ export function createStepButtonGateway(options: {
       return null;
     const { action, operationIds } = revision.target;
     const entry = buttonEntry(action);
-    const thing = thingOf(page.entityId, buttonPlace(revision), press);
+    const thing = thingOf(
+      page.entityId,
+      buttonPlace(revision),
+      press,
+      typeof entry?.button.on === 'object',
+    );
     if (!thing || entry?.button.inParts) return null;
     const engine = engines.of(action);
     let did: StepDone | null = null;
@@ -948,7 +999,7 @@ export function createStepButtonGateway(options: {
           return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
         for (const at of lines)
           for (const one of worded.of(ask)) {
-            const problem = wrong(
+            const problem = wrongAnswer(
               one.ask as StepAsk,
               `${one.label}, line ${String(at + 1)}`,
               answers[`${ask.id}.${String(at)}.${one.ask.id}`] ?? '',
@@ -956,7 +1007,7 @@ export function createStepButtonGateway(options: {
             if (problem) return problem;
           }
       } else if (open || answers[ask.id]) {
-        const problem = wrong(ask, label, answers[ask.id] ?? '');
+        const problem = wrongAnswer(ask, label, answers[ask.id] ?? '');
         if (problem) return problem;
       }
     }

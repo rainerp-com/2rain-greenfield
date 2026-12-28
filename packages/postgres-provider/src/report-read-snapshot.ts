@@ -20,13 +20,28 @@ export function withReportReadSnapshot<T>(
   context: TrustedRequestContext,
   run: (client: PoolClient, held: ReadSnapshotHandle) => Promise<T>,
 ): Promise<T> {
+  return withReportSnapshot(pool, context, (read) => read(run));
+}
+/** The same for a report of several reads: all of them, and every read made
+ * between them, see the one snapshot. */
+export function withReportSnapshot<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  work: (
+    read: <R>(
+      run: (client: PoolClient, held: ReadSnapshotHandle) => Promise<R>,
+    ) => Promise<R>,
+  ) => Promise<T>,
+): Promise<T> {
   return withReadSnapshot(
     pool,
     () =>
-      withTrustedRequestRead(pool, context, async (client, held) => {
-        if (!held) throw new Error('Report snapshot unavailable');
-        return run(client, held);
-      }),
+      work((run) =>
+        withTrustedRequestRead(pool, context, async (client, held) => {
+          if (!held) throw new Error('Report snapshot unavailable');
+          return run(client, held);
+        }),
+      ),
     { retry: false },
   );
 }

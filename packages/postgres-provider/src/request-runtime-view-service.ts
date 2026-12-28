@@ -1,6 +1,7 @@
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { formerStartsOf } from './former-starting-values.js';
+import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
   openItemCatalogMatches,
@@ -1654,7 +1655,9 @@ function definitionFromSnapshotRows(
       query.payload,
     );
   if (problem) throw malformedProjection(problem);
+  const engines = enginesInUse(declarations.definition);
   return Object.freeze({
+    ...(engines && { engines }),
     environmentId: context.environmentId,
     pointer: Object.freeze({ fence, pointerId: first.pointer_id }),
     projections: Object.freeze({

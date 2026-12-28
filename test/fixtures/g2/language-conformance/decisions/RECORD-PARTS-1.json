@@ -1,0 +1,18 @@
+{
+  "packet": "RECORD-PARTS-1",
+  "rationale": {
+    "unobserved": "The layout of a record page may hold parts that an engine fills: their entries (a source, how it is shown, columns and links with the company's own words, a heading), their title and the condition under which they show. record-parts (unit) drafts, applies, compiles, refuses and draws them on a made-up type and engine; record-parts-clicks and record-parts-made-up (PostgreSQL, browser) make them by clicking; record-parts-rows reads them. The shipped application arranges no page."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].layouts[].body.parts.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].entries[].columns[].label.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].entries[].heading.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].entries[].show",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].entries[].ways.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].entries[].ways[].label.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].label.schemaVersion",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].when.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].when.currencies.$presence",
+    "authoredLanguage:$.surfaces[].layouts[].body.parts[].when.links.$presence"
+  ]
+}

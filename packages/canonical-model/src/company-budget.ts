@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
+import type { FileImportDesign } from './file-import.js';
 import { active, rows, target } from './record-fact.js';
+import type { RowsTaken } from './rows-taken.js';
 
 /**
  * BUDGET-CHARTS-1: the owner-built record type a company calls its budget:
@@ -60,6 +62,41 @@ export interface BoundCompanyBudget extends CompanyBudget {
 export const companyBudgetOf = (def: unknown): CompanyBudget | null =>
   (def as { readonly companyBudget?: CompanyBudget } | null)?.companyBudget ??
   null;
+
+/** Rows of a budget: account, month and amount, or a column for each month. */
+export const budgetPage = (of: {
+  readonly account: string;
+  readonly month: string;
+  readonly amountField: string;
+}) =>
+  ({
+    title: 'Paste rows',
+    columns: [
+      { column: of.account },
+      { column: of.month, month: true as const },
+      { column: of.amountField },
+    ],
+    across: of.month,
+    same: { columns: [of.account, of.month], then: 'replace' as const },
+  }) satisfies FileImportDesign;
+/** What the statement says of the rows it reads, for whatever takes rows. */
+export function budgetRowsTaken(def: unknown): readonly RowsTaken[] {
+  const budget = companyBudgetOf(def);
+  return budget
+    ? [
+        {
+          entityId: budget.entityId,
+          readAsFigures: true,
+          starts: () =>
+            budgetPage({
+              account: budget.accountFieldId,
+              month: budget.monthFieldId,
+              amountField: budget.amountFieldId,
+            }),
+        },
+      ]
+    : [];
+}
 
 const kindOf = (field: Record<string, unknown>) =>
   (field.fieldType as { readonly kind?: unknown } | undefined)?.kind;

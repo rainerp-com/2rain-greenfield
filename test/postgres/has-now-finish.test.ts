@@ -73,7 +73,7 @@ test('two ends that give back one of two units each: neither sends the person to
     assert.deepEqual(holders(await w.now(TRAILER, units[kept]!)), [
       ['step', hire],
     ]);
-    assert.match(await w.page(HIRE, hire), /data-still-has>.*Loader \d+/u);
+    assert.match(await w.page(HIRE, hire), /source\.still_has">.*Loader \d+/u);
   }
 });
 
@@ -174,7 +174,7 @@ test('a forgotten clock stops nothing and is named; a fresh one stops the finish
   assert.equal(await w.state(HIRE, hire), 'closed');
   assert.match(
     await w.page(HIRE, hire),
-    /data-still-has>.*Ana Ruiz worker.* is clocked in since [\d: -]+\. The clock was left running: the hours of this entry need correcting\./u,
+    /source\.still_has">.*Ana Ruiz worker.* is clocked in since [\d: -]+\. The clock was left running: the hours of this entry need correcting\./u,
   );
   await time.settle();
 });

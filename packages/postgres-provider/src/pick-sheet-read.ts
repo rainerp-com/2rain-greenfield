@@ -149,8 +149,6 @@ export interface PickSheet {
     /** Booked units that go out from here. */
     readonly units: readonly PickRow[];
   }[];
-  /** Every place something is to be taken from, to choose one. */
-  readonly places: readonly { readonly id: string; readonly name: string }[];
   readonly records: readonly PickRecord[];
   /** Records left out because of their day that still need something. */
   readonly noDay: number;
@@ -498,7 +496,6 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         throw error;
       }
     },
-    today: madeNow,
     async sheet(
       view: RequestRuntimeView,
       company: string,
@@ -508,12 +505,14 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         readonly to: string;
         /** Also the records without a day. */
         readonly undated: boolean;
-        readonly place: string | null;
       },
     ): Promise<PickSheet | NoPickSheet> {
       const chosen = await sources(view, company);
       if (!chosen.length)
-        return { withheld: 'This list is made of nothing yet.' };
+        return {
+          withheld:
+            'Nobody has said yet which records take something from stock here. The owner does: Customize, “What is to be taken from stock”.',
+        };
       const target = await storageOf(pool, view);
       const storage = new LineStockStorage(target);
       const catalog = view.projections.operation.payload;
@@ -606,7 +605,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         }
       }
 
-      // Which of them are of these days and this place.
+      // Which of them are of these days.
       const byDay = new Map(
         chosen.map(({ entityId, dayField }) => [entityId, dayField !== null]),
       );
@@ -620,19 +619,15 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             : record.day < asked.from
               ? 'earlier'
               : 'in';
-      // What has no known place may lie in this one: it is on every list.
-      const here = (location: string | null) =>
-        asked.place === null || location === null || location === asked.place;
       const left = { noDay: new Set<string>(), earlier: new Set<string>() };
       const lines = wanted.filter(({ line }) => {
         const when = dayOf(records.get(line.hostId)!);
-        if (!here(line.location)) return false;
         if (when !== 'in') left[when].add(line.hostId);
         return when === 'in';
       });
       if (lines.length > MOST_LINES)
         return {
-          withheld: `More than ${String(MOST_LINES)} lines are to be taken, more than one page shows. Choose fewer days or one place.`,
+          withheld: `More than ${String(MOST_LINES)} lines are to be taken, more than one list holds. Choose fewer days.`,
         };
       // Whose turn it is: the line that waits longest, as holds go.
       const turn = ({ line, since }: (typeof lines)[number]) =>
@@ -905,7 +900,6 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
           unitPlaces,
         );
         for (const unit of read.rows) {
-          if (!here(unit.placeId ?? null)) continue;
           const when = dayOf(unit.record);
           if (when === 'in') units.push(unit);
           else left[when].add(unit.record.recordId);
@@ -920,7 +914,6 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       ]);
       const groups = [];
       for (const placeId of at) {
-        if (!here(placeId)) continue;
         groups.push({
           placeId,
           place: placeId === null ? null : await placeName(placeId),
@@ -942,14 +935,6 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
           Number(a.placeId === null) - Number(b.placeId === null) ||
           (a.place ?? '').localeCompare(b.place ?? ''),
       );
-      const places = [];
-      for (const id of new Set(
-        [
-          ...wanted.map(({ line }) => line.location),
-          ...units.map(({ placeId }) => placeId),
-        ].flatMap((id) => (id ? [id] : [])),
-      ))
-        places.push({ id, name: await placeName(id) });
       const shown = new Set([
         ...rows.map(({ line }) => line.hostId),
         ...units.map(({ record }) => record.recordId),
@@ -957,7 +942,6 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       return {
         made,
         groups,
-        places: places.sort((a, b) => a.name.localeCompare(b.name)),
         records: [...records.values()].filter(({ recordId }) =>
           shown.has(recordId),
         ),
@@ -978,6 +962,5 @@ const REFUSED: Readonly<Record<string, string>> = {
   'stockLot.ownerOnly': 'Only the owner can change this. Nothing was changed.',
   'stockLot.companyUnknown':
     'Choose one of your own active companies. Nothing was changed.',
-  'pickList.notAdded':
-    'This company does not have the pick list. Nothing was changed. Add it first.',
+  'pickList.notAdded': 'This is not kept here yet. Nothing was changed.',
 };

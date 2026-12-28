@@ -1,14 +1,13 @@
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { FiguresOfRecord } from './engine-figure-read.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
-import { buyingOrders } from './buying-orders.js';
-import { openingBills } from './opening-bills.js';
-import { cashFlowRead } from './cash-flow-read.js';
-import { ledgerFileRead, type LedgerFiles } from './ledger-file-read.js';
-import { paymentRun } from './payment-run.js';
+import type { LedgerFiles } from './ledger-file-read.js';
+import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
@@ -23,7 +22,6 @@ import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
-import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
@@ -196,10 +194,7 @@ import { whoHasRead } from './who-has-read.js';
 import { storageOf } from './charge-so-far.js';
 import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
-import {
-  documentEmailReader,
-  documentReminderReader,
-} from './document-email.js';
+import { documentEmailReader } from './document-email.js';
 import {
   journalReversalsRead,
   type JournalReversals,
@@ -357,7 +352,6 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
-  readonly stepLate: StepLateGateway;
   readonly heldRoles: HeldRolesGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
   readonly ownResult: OwnResultGateway;
@@ -373,6 +367,9 @@ export interface ComposedApplicationRuntime {
   readonly linkChanges: LinkChangeGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** RECORD-PARTS-1: what engines work out about one record. */
+  readonly figuresOfRecord: FiguresOfRecord;
+  readonly rowsOfRecord: SourceRowsOfRecord;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -393,8 +390,6 @@ export interface ComposedApplicationRuntime {
   readonly itemVoids: ReturnType<typeof openItemVoids>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
-  /** SEND-MAIL-1: the unpaid documents that are due for a reminder. */
-  readonly documentReminders: ReturnType<typeof documentReminderReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
@@ -407,15 +402,12 @@ export interface ComposedApplicationRuntime {
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
-  readonly buyingOrders: ReturnType<typeof buyingOrders>;
-  readonly openingBills: ReturnType<typeof openingBills>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
-  readonly paymentRun: ReturnType<typeof paymentRun>;
+  readonly tickRun: TickRunGateway;
   /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
   readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
-  readonly cashFlow: ReturnType<typeof cashFlowRead>;
   /** LEDGER-FILE-1: the ledger pages as files. Reads only. */
   readonly ledgerFiles: LedgerFiles;
   readonly whoHas: ReturnType<typeof whoHasRead>;
@@ -699,7 +691,6 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
-      stepLate,
       heldRoles,
       ownResult,
       recordChanges,
@@ -710,7 +701,10 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       ownCompanyBills,
       engines,
+      ledgerFiles,
       stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -770,7 +764,6 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
-      stepLate,
       heldRoles,
       ownResult,
       recordChanges,
@@ -782,6 +775,8 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       engines,
       stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -809,7 +804,6 @@ export async function createComposedApplicationRuntime(
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
-      documentReminders: documentReminderReader(runtimePool),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),
@@ -824,17 +818,6 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      buyingOrders: buyingOrders(
-        runtimePool,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
-      openingBills: openingBills(
-        runtimePool,
-        operationGateway,
-        operationMediation,
-      ),
       repeatingJournals: repeatingJournals(
         runtimePool,
         policy,
@@ -842,20 +825,19 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      cashFlow: cashFlowRead(runtimePool, queryGateway),
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,
         operationGateway,
         operationMediation,
       ),
-      ledgerFiles: ledgerFileRead(runtimePool, queryGateway),
-      paymentRun: paymentRun(
+      ledgerFiles,
+      // TICK-ACT-1: it finds an engine by the entry's kind, as a button does.
+      tickRun: tickRun(
         runtimePool,
-        policy,
-        queryGateway,
         operationGateway,
         operationMediation,
+        engines,
       ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),

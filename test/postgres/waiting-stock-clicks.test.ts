@@ -107,7 +107,9 @@ test(
           'the page of the arrival does not say what was held and for whom',
         );
         await tab
-          .locator('[data-arrival-given] a', { hasText: 'Job K' })
+          .locator('[data-known="northstar.supply:source.given"] a', {
+            hasText: 'Job K',
+          })
           .click();
         assert.equal(await o.heading(), 'Job K');
         assert.match(
