@@ -186,6 +186,8 @@ test(
             readonly human?: string;
             readonly channel?: string;
             readonly unread?: true;
+            /** The customer's record as the page was read, if not as it is. */
+            readonly customerAt?: number;
           }) => {
             // The person came from the page, which asked what opens for them.
             if (!input.unread)
@@ -225,7 +227,8 @@ test(
                 arguments: {
                   saidDigest: emailSaidDigest(said),
                   toFieldId: input.fieldId ?? null,
-                  customerRevision: await revisionOf(brightwater),
+                  customerRevision:
+                    input.customerAt ?? (await revisionOf(brightwater)),
                   versionId: input.paper.versionId,
                   digest: row!.digest,
                   earlier: 0,
@@ -414,6 +417,16 @@ test(
               assert.equal(
                 await atTheDatabase({ ...told, to: null, fieldId: ADDRESS }),
                 'approved',
+              );
+              assert.equal(
+                await atTheDatabase({
+                  ...told,
+                  to: null,
+                  fieldId: ADDRESS,
+                  customerAt: (await revisionOf(brightwater)) + 1,
+                }),
+                'openItem.emailCustomerChanged',
+                'an address nobody was shown had changed, and was used',
               );
               assert.equal(
                 await atTheDatabase({ ...told, to: 'elsewhere@else.example' }),

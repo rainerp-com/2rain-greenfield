@@ -97,8 +97,8 @@
       "kills": [
         {
           "file": "test/postgres/role-sends-email.test.ts",
-          "name": "the address changed while the page was open: refused, and neither is told",
-          "expected": "the changed address was used"
+          "name": "no typed address, on the page or behind it, and no statement",
+          "expected": "an address nobody was shown had changed, and was used"
         }
       ]
     },
