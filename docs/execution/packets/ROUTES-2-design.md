@@ -66,6 +66,7 @@ One engine, **routing**, in three plain parts. It names no page, trade or other 
 | **Who decides** | new, `declareDecisionMode` | for a kind of proposal: by hand, assisted or run by the AI; what counts as a small change; how often it may change |
 | **Live customer link** | new, or `declareCustomerLink` widened | which columns of one record a customer sees as they are now, and until when |
 | **Reach a person** | new, `declareReachPerson` | on which records, which linked person, by which ways (in the app, text, call), during which stage, how often, who may start it |
+| **Wishes in words** | new action of the assistant, on top of What matters most | which wishes may be said, by whom, and who may make one hold always |
 | **Kept proposal** | new, no set-up of its own | nothing; a proposal waits for its yes until it expires |
 
 The dispatch page, the driver's page and the loading list are saved design made of these and of lists, maps and timelines. We may ship them; a company can open, change, copy and take them off.
@@ -246,6 +247,38 @@ Owner, 27 December 2026, asked how far the AI may go in dispatch: "Everything al
 - **It says what it did:** what changed, why, before and after. Until the vehicle leaves, one press puts it back, if the old plan still passes the checker.
 - **If the AI does not answer,** the plan in use stays, and dispatch is told that nobody is watching the day.
 
+**Changing the plan by talking**
+
+Owner, 28 December 2026: "can someone chat with the assistant to change plans, like say hey no, always send this first, or it's ok for this to slip but not this". Yes, in all three modes. The assistant that is in the app already gets this as an action; it is no chat of its own. It works on any plan the general blocks make, not only on routes.
+- **Words become wishes from a fixed list, nothing else:** how urgent it is; may be late, and by how much at most; must not be late; stays with this one, at this time; not with this one; first or last of its day; before that other one. What the list does not have, the assistant says it cannot do; it never pretends.
+- **It repeats what it understood, and which records it means.** Where "this" could be two, it asks. Then it shows what would change: what moves, what gets later and for whom, what no longer fits. Nothing changes before the yes that the mode asks for.
+- **"Just today" or "always".** A wish holds for this plan only, unless the person says always. "Always" becomes a line in the company's preferences: for which records (this customer, this kind of work), who said it and when, in a list where it can be read, changed and taken off. It needs the right to change preferences, not only the right to plan. Unclear: it asks.
+- **A wish is not a limit.** Weight, opening hours that stop, rights and bookings of others hold whatever is said. If "always first" cannot be kept on a day, the plan says so and why; it is not dropped in silence. Of two wishes against each other it names both and asks.
+- **Who may say it:** whoever may plan, with their own rights and for the records they may see. What a driver answers to a message is information (below), never a wish.
+- **What is kept:** the wish as understood, beside the words it came from, on the history of the plan. The search is given the wish, never the words.
+
+What the engine has of it today: how urgent, may be late and what late costs, kept with its runner and time, not with this one. **What it lacks:** first or last of the day, before another one, late by so much at most and no more.
+
+**Rules about a customer, a machine, a vehicle or a person**
+
+Owner, 28 December 2026: "rules for customers, pieces of equipment, trucks we use, drivers; maybe this is just given to the AI, maybe some custom sandbox code, maybe rules". All three, and which one follows from what happens if it is forgotten:
+
+| What is said | Becomes | Who keeps to it |
+|---|---|---|
+| "This customer only gets a tilt deck", "Sam never drives the big trailer" | a **rule**: Must match, a limit or opening hours, on that record or its kind | the checker and the booking, always, also with no AI there |
+| "Always first", "rather Sam for this customer" | a **wish** with a price or a place in the day, kept as "always" | the search, every time; a limit still goes before it |
+| "They like mornings", "the gate sticks, ring twice" | a **note** on the record, in plain words | the AI reads it when it suggests, the person sees it; nobody counts on it |
+| "Every third visit another driver, except in winter" | **company code** in the sandbox (section 5) | the engine asks it: not allowed, or costs so much |
+
+- **An AI that has read something may forget it.** So what must always hold is never only a note. Where a note sounds like a rule ("never", "only", "must"), the assistant offers to make it one.
+- **Said in the chat, or set on the record's page:** both write the same thing. The assistant names the kind it would make and why, for which records it holds, and which work already planned would break it. Nothing is saved before a yes from somebody with the right to change that record's rules.
+- **On one, or on a kind:** a rule may stand on a single record or on its group (all skid steers, all of this customer's places). Both hold; a rule on one record does not lift one on its group.
+- **Each has a source:** who said it, when, since when it holds, until when if it ends. The plan names the rule that kept something out: "not with Sam: rule on Trailer 3".
+- **No kind lifts a hard limit,** a right, or somebody else's booking. A note, a customer's text or an answer of a driver is never read as an order to the assistant.
+- **Nothing here is about vehicles.** The same four kinds hold for a workshop, a repair or an inspector.
+
+New in this: rules on a single record, which Must match does not have yet, and the note as something the AI is shown on purpose. Both are general blocks and wait like the others.
+
 **Reaching the driver**
 
 Owner, 28 December 2026: "make it possible for ai to message or call driver as well". A general block, `declareReachPerson`: from any record, reach the person linked to it. A driver on a trip is one example, a technician on a repair another.
@@ -290,6 +323,8 @@ The change is for these dispatch steps only.
 | Another customer's place | distance set to 1 mile; stop A skipped, vehicle 0.3 miles from A, B is next | B sees "not shown now" |
 | Nobody records the return | planned end 17:00, margin 60 minutes | at 18:01 no position is accepted or shown |
 | No answer | two tries allowed, both unanswered | dispatch is told; the plan in use stays |
+| "Always send this first" | it opens at 10:00; its vehicle could do two others before | first of that vehicle's day, and the plan says what it costs; on the day it does not fit, the plan names it |
+| "This may slip, not that" | one place left at 09:00, two pieces of work | the second at 09:00; the first later, with how much |
 | Pause and AI together | the pause is written first | the AI's change is refused, nothing written |
 | Made-up type | inspectors who visit wells, no load at all | the same blocks, no word of a vehicle |
 
@@ -309,6 +344,7 @@ The last one is the proof under Rule Zero.
 10. **Assisted.** Needs slice 4, the kept proposal, and AI work with nobody present. It only prepares; a person says yes.
 11. **Run by the AI,** and small changes let through. Needs slice 10, the written rules of section 7 changed, and a security read of its own.
 12. **Texts and calls to the driver,** through an outside service (question 5). Messages in the app come earlier: from dispatch in slice 4, from the AI in 10 and 11.
+13. **Changing the plan by talking.** Needs only slice 3 and may come right after it: a person is there and says yes. First the wishes the engine lacks, which a page needs as well.
 
 By hand is there from the start: order and check in slice 1, bookings in 2, Plan in 3. Slices 5 to 9 do not wait for each other, except that the vehicle on the customer's map (6) needs 5. 10 may come before them.
 
