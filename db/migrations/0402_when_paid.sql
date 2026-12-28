@@ -20,9 +20,9 @@ $$;
 --    document that names the application. Money posted on that same day counts from the day written on it. It is
 --    never before the day of either paper, and an undo never before its settlement. `counts` is no where a paper
 --    was not in the books yet when it was settled: what was carried in later is only what was left of it.
-CREATE FUNCTION north_star_internal.ledger_cash_settled(company uuid, released uuid)
-RETURNS TABLE (application uuid, source_type text, source uuid, target_type text, target uuid,
-  amount numeric, counts boolean, day date, at timestamptz, undone date, undone_at timestamptz)
+CREATE TYPE north_star_internal.ledger_cash_settlement AS (application uuid, source_type text, source uuid, target_type text, target uuid,
+  amount numeric, counts boolean, day date, at timestamptz, undone date, undone_at timestamptz);
+CREATE FUNCTION north_star_internal.ledger_cash_settled(company uuid, released uuid) RETURNS SETOF north_star_internal.ledger_cash_settlement
 LANGUAGE plpgsql STABLE ROWS 100000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -111,14 +111,20 @@ LANGUAGE sql STABLE ROWS 200000 SET search_path = pg_catalog, pg_temp SET jit = 
   clearing AS MATERIALIZED (SELECT s.clearing_account AS id FROM platform.stock_accounting_companies s, scope
     WHERE (s.tenant_id, s.environment_id, s.company_id) = (scope.t, scope.e, company)),
   -- A line that waits to be spread over months counts, once it is paid, on the account its plan names: the one of the
-  -- bill line, else the one its first month went to. Without either only the kind is told: the chart of today may be
-  -- another one tomorrow, and a month that is over does not change.
+  -- bill line, else the one its first month went to, else the one its months would go to today. Where that is not one
+  -- account, only the kind is told.
   plans AS MATERIALIZED (SELECT DISTINCT ON (s.entity_id, s.record_id, s.deferred_account_id, s.line_id) s.entity_id AS type, s.record_id AS record,
       s.deferred_account_id AS waits, s.line_id, s.line_total_minor AS amount, s.marks, s.role_id AS role,
       coalesce(s.account_id, (SELECT p.revenue_account_id FROM platform.ledger_recognition_schedule z
           JOIN platform.ledger_recognition_postings p USING (tenant_id, environment_id, company_id, schedule_id)
           WHERE (z.tenant_id, z.environment_id, z.company_id, z.entity_id, z.record_id, z.line_id) = (scope.t, scope.e, company, s.entity_id, s.record_id, s.line_id)
-          ORDER BY z.period_index, p.sequence LIMIT 1)) AS account
+          ORDER BY z.period_index, p.sequence LIMIT 1),
+        -- The account its months will go to, as ledger_recognition_account (0294) finds it, which would refuse.
+        (SELECT b.account_id FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) =
+          (scope.t, scope.e, company, s.role_id) AND b.qualifier IS NULL AND coalesce(b.currency_code, s.currency_code) = s.currency_code
+          ORDER BY b.currency_code NULLS LAST LIMIT 1),
+        (SELECT min(a.account_id::text)::uuid FROM platform.ledger_accounts a
+          WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (scope.t, scope.e, company, s.role_id) AND a.active HAVING count(*) = 1)) AS account
     FROM platform.ledger_recognition_schedule s, scope WHERE (s.tenant_id, s.environment_id, s.company_id) = (scope.t, scope.e, company)
     ORDER BY 1, 2, 3, 4),
   -- Where goods count when they are sold or used, a part of a bill that went into the cost of goods is a purchase.
@@ -143,12 +149,22 @@ LANGUAGE sql STABLE ROWS 200000 SET search_path = pg_catalog, pg_temp SET jit = 
       sum(l.amount) FILTER (WHERE l.kind IN ('receivable', 'payable')) OVER one AS owed,
       bool_or(l.kind = 'inventory_asset' OR l.clears) OVER one AS on_stock,
       bool_or(NOT l.profit AND l.kind <> 'inventory_asset' AND NOT l.clears) OVER one AS others,
-      -- Costs owed, income of later months, costs paid ahead: what is owed or spread by hand.
-      bool_or(NOT l.clears AND l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense', 'other_current_asset', 'other_current_liability')) OVER one AS by_hand
-    FROM lines l WINDOW one AS (PARTITION BY l.entry_id)),
+      -- Where the lines that wait are exactly the opposite of the profit lines beside them, all of it counts later.
+      -- Where they are not, each line counts by itself, so that nothing counts never, or twice.
+      bool_or(l.waits) OVER one AND sum(l.amount) FILTER (WHERE l.profit OR l.waits) OVER one = 0 AS even,
+      bool_or(l.kind = 'opening_balance') OVER one AS before
+    -- What waits for its money: costs owed, income of later months and prepaid costs; and where goods count when they
+    -- are paid for, stock and the account goods wait on. Another debt is no such place: what is written against it
+    -- counts on the day it is written, once, and paying it is no cost.
+    FROM (SELECT l.*, CASE WHEN l.clears OR l.kind = 'inventory_asset' THEN asked = 'paid'
+        ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense') END AS waits FROM lines l) l
+    WINDOW one AS (PARTITION BY l.entry_id)),
+  -- A bill line that is spread shares its account with lines that are not: what the plans leave of it is a line too.
+  spread AS (SELECT m.type, m.record, m.waits, m.line_id, m.amount, m.marks, m.role, m.account, NULL::numeric AS besides FROM plans m
+    UNION ALL SELECT m.type, m.record, m.waits, NULL, NULL, NULL, NULL, NULL, sum(m.amount) FROM plans m GROUP BY 1, 2, 3),
   split AS (SELECT l.*, l.line_number || coalesce('/' || m.line_id, '') || coalesce('/' || c.part, '') AS part,
       m.line_id IS NOT NULL AS spread, coalesce(m.role, l.kind_role_id) AS role, CASE WHEN m.line_id IS NULL THEN l.account_id ELSE m.account END AS counts_on, m.marks,
-      coalesce(c.amount, m.amount, abs(l.amount)) * sign(l.amount) AS worth, c.moved_on, c.moved_back,
+      coalesce(c.amount, m.amount, abs(l.amount) - coalesce(m.besides, 0)) * sign(l.amount) AS worth, c.moved_on, c.moved_back,
       l.reason IN ('openItem.issue', 'openItem.carryIn', 'openItem.void', 'openItem.carryInVoid') AND l.owed IS NOT NULL AS paper,
       l.reason IN ('openItem.issue', 'openItem.carryIn') AS issues,
       -- Goods: the accounts of stock and of what it cost, whatever entry holds them; all the stock engine posts; and
@@ -156,10 +172,11 @@ LANGUAGE sql STABLE ROWS 200000 SET search_path = pg_catalog, pg_temp SET jit = 
       l.clears OR l.kind IN ('inventory_asset', 'cost_of_sales', 'purchase_price_variance', 'stock_differences') OR l.reason LIKE 'stock.%'
         OR (l.profit AND l.on_stock AND NOT l.others) AS stock
     FROM whole l
-    LEFT JOIN plans m ON (m.type, m.record, m.waits) = (l.source_type_id, l.record_id, l.account_id) AND l.reason IN ('openItem.issue', 'openItem.void')
+    LEFT JOIN spread m ON (m.type, m.record, m.waits) = (l.source_type_id, l.record_id, l.account_id) AND l.reason IN ('openItem.issue', 'openItem.void')
     LEFT JOIN LATERAL (SELECT a.addition_id::text AS part, a.amount, a.moved_on, a.moved_back FROM added a WHERE (a.entry, a.line) = (l.entry_id, l.line_number)
       UNION ALL SELECT '0', abs(l.amount) - sum(a.amount), NULL, NULL FROM added a WHERE (a.entry, a.line) = (l.entry_id, l.line_number) HAVING count(*) > 0) c ON true
-    WHERE l.kind NOT IN ('cash', 'undeposited_funds') AND NOT (l.kind IN ('receivable', 'payable') AND NOT l.money)),
+    WHERE l.kind NOT IN ('cash', 'undeposited_funds') AND NOT (l.kind IN ('receivable', 'payable') AND NOT l.money)
+      AND abs(l.amount) IS DISTINCT FROM m.besides),
   -- What a bill says a price difference cost is a cost of its own day where goods count when sold or used, as in
   -- the books; what is paid for it later is then no cost. Both stand here.
   twice AS (SELECT s.*, x.again FROM split s CROSS JOIN LATERAL (VALUES (false), (true)) x(again)
@@ -187,14 +204,17 @@ LANGUAGE sql STABLE ROWS 200000 SET search_path = pg_catalog, pg_temp SET jit = 
       WHEN n.money AND n.what = 'unmatched' THEN 'owed'
       WHEN n.money THEN CASE WHEN n.mixed THEN 'mixed' ELSE 'day' END
       WHEN n.paper THEN 'paper'
-      -- Goods that count when they are paid for: what the books say of them later is left out. When sold or used, the
-      -- part of a bill that went into them is taken off that bill's own line instead.
-      WHEN n.stock AND (asked = 'paid' OR n.reason IN ('stock.costAdded', 'stock.costUndone') AND n.kind NOT IN ('cost_of_sales', 'purchase_price_variance', 'stock_differences')) THEN 'left'
-      WHEN n.profit THEN 'books' ELSE 'left' END,
+      -- When sold or used, the part of a bill that went into goods is taken off that bill's own line instead.
+      WHEN asked = 'sold' AND n.reason IN ('stock.costAdded', 'stock.costUndone') AND n.kind NOT IN ('cost_of_sales', 'purchase_price_variance', 'stock_differences') THEN 'left'
+      -- Goods that count when they are paid for: what the books say of them later is left out.
+      WHEN n.even AND n.stock AND asked = 'paid' THEN 'left'
+      -- What was there before these books was paid before them.
+      WHEN n.profit OR (n.waits AND NOT n.even AND NOT n.before) THEN 'books' ELSE 'left' END,
     CASE WHEN n.reason LIKE 'recognition.%' OR n.paper OR (n.money AND n.reason <> 'fixedAsset.disposal') OR NOT n.profit THEN n.what
-      -- What finished goods took over from costs of the record they were made on: no profit.
+      -- What finished goods took over from costs of the record they were made on: it counted there, and counts again
+      -- with the goods when they are sold.
       WHEN asked = 'sold' AND n.reason IN ('stock.finished', 'stock.finishUndone') AND n.kind NOT IN ('cost_of_sales', 'purchase_price_variance', 'stock_differences') THEN 'moved'
-      WHEN n.stock THEN n.what WHEN n.by_hand THEN 'by_hand' ELSE 'hand' END,
+      WHEN n.stock AND (asked = 'paid' OR NOT n.even) THEN n.what WHEN n.even THEN 'by_hand' ELSE 'hand' END,
     n.profit AND NOT n.again, n.issues, n.accounting_date, n.currency_code, n.source_type_id, n.record_id, n.counts_on, n.role,
     coalesce(n.marks, d.members), CASE WHEN n.money AND n.reason = 'fixedAsset.disposal' AND n.kind = 'fixed_asset' THEN n.cash ELSE n.worth END, n.owed, n.moved_on, n.moved_back
   FROM told n CROSS JOIN scope LEFT JOIN platform.ledger_dimension_sets d ON (d.tenant_id, d.environment_id, d.company_id, d.set_id) = (scope.t, scope.e, company, n.dimension_set_id)
@@ -228,15 +248,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- No figure is told while a settlement cannot be followed: it would be a smaller one. Each paper's own "applied" is
 -- the sum of its settlements, each of them has its day, what counts of them is never more than was owed, a line that
--- is spread over months is the sum of its plan, and the design still knows every kind of paper in the books. This is
+-- is spread over months is in its entry, and the design still knows every kind of paper in the books. This is
 -- asked of what the two functions below have read already; 0, or the refusal.
 CREATE FUNCTION north_star_internal.ledger_cash_sound(company uuid, lost bigint) RETURNS numeric
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF lost > 0 OR EXISTS (SELECT FROM (SELECT s.tenant_id, s.environment_id, s.issue_entry_id, s.deferred_account_id, sum(s.line_total_minor) AS planned
-        FROM platform.ledger_recognition_schedule s WHERE (s.tenant_id, s.environment_id, s.company_id) =
-          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND s.period_index = 1 GROUP BY 1, 2, 3, 4) p
-      WHERE p.planned IS DISTINCT FROM (SELECT sum(l.amount) FROM platform.ledger_lines l
-        WHERE (l.tenant_id, l.environment_id, l.entry_id, l.account_id) = (p.tenant_id, p.environment_id, p.issue_entry_id, p.deferred_account_id))) THEN
+  IF lost > 0 OR EXISTS (SELECT FROM platform.ledger_recognition_schedule s WHERE (s.tenant_id, s.environment_id, s.company_id) =
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND s.period_index = 1
+      AND (SELECT count(*) FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.entry_id, l.account_id) =
+        (s.tenant_id, s.environment_id, s.issue_entry_id, s.deferred_account_id)) <> 1) THEN
     RAISE EXCEPTION 'ledger.settlementsUnknown'; END IF;
   RETURN 0; END $$;
 
@@ -251,8 +270,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     GROUP BY 1 HAVING count(*) = 1 AND bool_and(north_star_internal.ledger_may(company, q->>'permissionId', q->>'sourceEntityId'))) r
 $$;
 
--- 6. The rows, for the two below. It asks no gate; nobody but they may ask it.
-CREATE FUNCTION north_star_internal.ledger_cash_rows(company uuid, released uuid, goods text, since_day date, through_day date, checks boolean)
+-- 6. The rows, for the two below, over the settlements they read. It asks no gate; nobody but they may ask it.
+CREATE FUNCTION north_star_internal.ledger_cash_rows(company uuid, released uuid, goods text, since_day date, through_day date,
+  told north_star_internal.ledger_cash_settlement[], checks boolean)
 RETURNS TABLE (row_id text, entry text, day date, code text, account text, kind text, class text, currency text, amount numeric,
   what text, counts text, from_type text, from_record uuid, by_type text, by_record uuid, job_type text, job_record uuid)
 LANGUAGE plpgsql STABLE ROWS 20000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
@@ -264,7 +284,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     UNION SELECT m->>'entityId' FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
       WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company)) x(type);
   RETURN QUERY
-    WITH uses AS MATERIALIZED (SELECT * FROM north_star_internal.ledger_cash_settled(company, released)),
+    WITH uses AS MATERIALIZED (SELECT * FROM unnest(told)),
     settled AS MATERIALIZED (SELECT * FROM uses s WHERE s.counts AND s.day IS NOT NULL),
     lost AS (SELECT count(*) AS lost FROM (SELECT * FROM north_star_internal.ledger_cash_papers(company, released) WHERE checks) p
       LEFT JOIN (SELECT v.type, v.record, sum(s.amount) FILTER (WHERE s.undone_at IS NULL) AS amount, sum(s.amount) FILTER (WHERE s.undone_at IS NULL AND s.counts) AS counted,
@@ -326,7 +346,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT left(encode(sha256(convert_to(r.id || '/' || r.what || '/' || coalesce(r.account::text, r.role, ''), 'UTF8')), 'hex'), 32),
         x.entry_number::text, r.day, a.account_code, a.account_code || ' ' || a.label, split_part(r.role, ':role.', 2), k.role_class,
         r.currency, round(r.amount / 10::numeric ^ u.minor_unit, u.minor_unit), r.what,
-        CASE WHEN r.what IN ('income', 'cost', 'goods', 'hand', 'earlier', 'ahead') THEN 'yes' ELSE 'no' END,
+        CASE WHEN r.what IN ('income', 'cost', 'goods', 'hand', 'earlier', 'ahead', 'moved') THEN 'yes' ELSE 'no' END,
         CASE WHEN r.type = ANY (seen) THEN r.type WHEN r.type IS NOT NULL THEN 'hidden' END, CASE WHEN r.type = ANY (seen) THEN r.record END,
         CASE WHEN r.other_type = ANY (seen) THEN r.other_type WHEN r.other_type IS NOT NULL THEN 'hidden' END, CASE WHEN r.other_type = ANY (seen) THEN r.other END,
         CASE WHEN j.type = ANY (seen) THEN j.type WHEN j.type IS NOT NULL THEN 'hidden' END, CASE WHEN j.type = ANY (seen) THEN j.record END
@@ -357,7 +377,8 @@ DECLARE allowed boolean := EXISTS (SELECT FROM north_star_internal.ledger_source
   IF NOT allowed THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
   IF goods IS NULL OR goods NOT IN ('paid', 'sold') THEN RAISE EXCEPTION 'ledger.goodsNotSaid'; END IF;
-  RETURN QUERY SELECT * FROM north_star_internal.ledger_cash_rows(company, released, goods, since_day, through_day, true); END $$;
+  RETURN QUERY SELECT * FROM north_star_internal.ledger_cash_rows(company, released, goods, since_day, through_day,
+    ARRAY(SELECT s FROM north_star_internal.ledger_cash_settled(company, released) s), true); END $$;
 
 -- 7. From the profit in the books to the profit when paid, one row for each reason and paper. No step is worked out
 --    from the rows above: what is open of a paper is read at the start and at the end by arithmetic of its own
@@ -371,20 +392,22 @@ DECLARE allowed boolean := EXISTS (SELECT FROM north_star_internal.ledger_source
 --      goods_sold    what the stock engine and entries on the stock account cost, where goods count when paid for
 --      goods_billed  goods that are billed or bought and no cost in the books, where they count when paid for
 --      by_hand       costs and income owed or spread by hand, and what is paid for them
---      moved         costs that finished goods took over
 --      mixed         income and cost lines of money that nobody can sort
 CREATE FUNCTION north_star_internal.ledger_cash_steps(company uuid, released uuid, pinned_fence bigint, epoch text, goods text, since_day date, through_day date)
 RETURNS TABLE (row_id text, reason text, currency text, amount numeric, from_type text, from_record uuid)
 LANGUAGE plpgsql STABLE ROWS 20000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
 #variable_conflict use_column
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); seen text[]; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); seen text[];
+  told north_star_internal.ledger_cash_settlement[]; BEGIN
   IF NOT EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)) THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
   IF goods IS NULL OR goods NOT IN ('paid', 'sold') THEN RAISE EXCEPTION 'ledger.goodsNotSaid'; END IF;
   SELECT north_star_internal.ledger_cash_seen(company, released, array_agg(DISTINCT x.source_type_id)) INTO seen
     FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.source_type_id IS NOT NULL;
+  -- Once, for the steps and for the rows they end at.
+  told := ARRAY(SELECT s FROM north_star_internal.ledger_cash_settled(company, released) s);
   RETURN QUERY
-    WITH uses AS MATERIALIZED (SELECT * FROM north_star_internal.ledger_cash_settled(company, released)),
+    WITH uses AS MATERIALIZED (SELECT * FROM unnest(told)),
     settled AS MATERIALIZED (SELECT v.type, v.record, w.day, w.change, sum(w.change) OVER (PARTITION BY v.type, v.record ORDER BY w.at, s.application, w.change DESC) AS upto
       FROM uses s CROSS JOIN LATERAL (VALUES (s.source_type, s.source), (s.target_type, s.target)) v(type, record)
       CROSS JOIN LATERAL (VALUES (s.day, s.at, s.amount), (s.undone, s.undone_at, -s.amount)) w(day, at, change) WHERE s.counts AND w.day IS NOT NULL),
@@ -432,7 +455,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       -- What counts once it is paid and is no income or cost of the books on that day.
       UNION ALL SELECT CASE WHEN p.what = 'goods' THEN 'goods_billed' WHEN p.what IN ('earlier', 'ahead') THEN 'by_hand' ELSE 'spread' END,
           p.entry::text, p.currency, p.type, p.record, sum(p.amount)
-        FROM parts p WHERE p.way IN ('paper', 'day') AND NOT p.booked AND p.what IN ('income', 'cost', 'goods', 'earlier', 'ahead') AND p.day >= since_day GROUP BY 1, 2, 3, 4, 5
+        FROM parts p WHERE (p.way IN ('paper', 'day') OR (p.way = 'books' AND (goods = 'paid' OR p.what <> 'goods'))) AND NOT p.booked AND p.what IN ('income', 'cost', 'goods', 'earlier', 'ahead') AND p.day >= since_day GROUP BY 1, 2, 3, 4, 5
       UNION ALL SELECT 'spread', m.record_id || '/months', m.currency_code, m.entity_id, m.record_id,
           sum(CASE WHEN north_star_internal.ledger_recognition_is_cost(m.role_id) THEN m.amount ELSE -m.amount END)
         FROM (SELECT s.record_id, s.entity_id, s.currency_code, s.role_id, q.run_id, (q.effect * q.amount_minor)::numeric AS amount
@@ -444,11 +467,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         JOIN platform.ledger_recognition_runs n ON (n.tenant_id, n.environment_id, n.company_id, n.run_id) = (t, e, company, m.run_id)
         JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (t, e, n.entry_id)
         WHERE x.accounting_date BETWEEN since_day AND through_day GROUP BY 2, 3, 4, 5
-      UNION ALL SELECT CASE WHEN p.way = 'mixed' THEN 'mixed' WHEN p.what IN ('by_hand', 'moved') THEN p.what ELSE 'goods_sold' END, p.entry::text, p.currency, p.type, p.record, -sum(p.amount)
-        FROM parts p WHERE p.booked AND p.day >= since_day AND (p.way = 'mixed' OR p.what IN ('by_hand', 'moved') OR (p.way = 'left' AND p.what = 'goods' AND goods = 'paid'))
+      UNION ALL SELECT CASE WHEN p.way = 'mixed' THEN 'mixed' WHEN p.what = 'by_hand' THEN p.what ELSE 'goods_sold' END, p.entry::text, p.currency, p.type, p.record, -sum(p.amount)
+        FROM parts p WHERE p.booked AND p.day >= since_day AND (p.way = 'mixed' OR p.what = 'by_hand' OR (p.way = 'left' AND p.what = 'goods' AND goods = 'paid'))
         GROUP BY 1, 2, 3, 4, 5),
     rows AS MATERIALIZED (SELECT r.currency, r.what, r.counts, r.amount * 10::numeric ^ u.minor_unit AS amount
-      FROM north_star_internal.ledger_cash_rows(company, released, goods, since_day, through_day, false) r JOIN platform.ledger_currencies u ON u.currency_code = r.currency),
+      FROM north_star_internal.ledger_cash_rows(company, released, goods, since_day, through_day, told, false) r JOIN platform.ledger_currencies u ON u.currency_code = r.currency),
     accounts AS (SELECT d.at, split_part(a.kind_role_id, ':role.', 2) AS kind, l.currency_code AS currency, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::numeric AS amount
       FROM platform.ledger_accounts a JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, account_id)
       JOIN platform.ledger_entries x USING (tenant_id, environment_id, company_id, entry_id, currency_code)
@@ -474,7 +497,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 REVOKE ALL ON FUNCTION north_star_internal.ledger_cash_share(numeric, numeric, numeric), north_star_internal.ledger_cash_settled(uuid, uuid),
   north_star_internal.ledger_cash_parts(uuid, uuid, text, uuid[], date, date),
   north_star_internal.ledger_cash_papers(uuid, uuid), north_star_internal.ledger_cash_sound(uuid, bigint),
-  north_star_internal.ledger_cash_seen(uuid, uuid, text[]), north_star_internal.ledger_cash_rows(uuid, uuid, text, date, date, boolean),
+  north_star_internal.ledger_cash_seen(uuid, uuid, text[]), north_star_internal.ledger_cash_rows(uuid, uuid, text, date, date, north_star_internal.ledger_cash_settlement[], boolean),
   north_star_internal.ledger_cash_lines(uuid, uuid, bigint, text, text, date, date),
   north_star_internal.ledger_cash_steps(uuid, uuid, bigint, text, text, date, date) FROM PUBLIC;
 -- The role a page's rows are read as groups them, as for ledger_source_lines; the others are asked by these two alone.

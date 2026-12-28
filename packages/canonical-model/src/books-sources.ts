@@ -105,7 +105,7 @@ export const BOOKS_COLUMNS = {
   paidBy: `${NS}settled_with`,
   reason: `${NS}reason`,
 } as const;
-/** CASH-BASIS-1: what a part of money, or of a settlement, is. The first six
+/** CASH-BASIS-1: what a part of money, or of a settlement, is. The first seven
  * are the profit when paid; no other one is income or cost. */
 export const WHEN_PAID = {
   income: 'Income',
@@ -114,6 +114,7 @@ export const WHEN_PAID = {
   earlier: 'Costs booked earlier, paid now',
   ahead: 'Paid now for other months',
   hand: 'Written without money',
+  moved: 'Costs moved into stock',
   unmatched: 'Not matched to a paper yet',
   held: 'Deposits of customers and money paid ahead',
   tax: 'Sales tax',
@@ -122,7 +123,6 @@ export const WHEN_PAID = {
   before: 'Papers from before these books',
   mixed: 'Not sorted',
   by_hand: 'Owed or spread by hand, no money',
-  moved: 'Costs moved into stock',
   not_explained: 'Not explained',
 } as const;
 /** Why the profit when paid differs from the profit in the books. The first is
@@ -135,7 +135,6 @@ export const WHY_PAID = {
   goods_sold: 'Cost of goods in the books, counted when paid for',
   goods_billed: 'Goods billed or bought, no cost in the books yet',
   by_hand: 'Owed or spread by hand, counted when paid',
-  moved: 'Costs moved into stock',
   mixed: 'Money that is not sorted',
   not_explained: 'Not explained',
   tie_money: 'Does not agree with the money accounts',

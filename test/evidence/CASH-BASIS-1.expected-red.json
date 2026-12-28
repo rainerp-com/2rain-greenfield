@@ -45,8 +45,8 @@
       "name": "cb1-goods-twice",
       "claim": "Goods that count when they are paid for do not count again when they are sold. The mutant lets the cost of what was sold stand beside the bill.",
       "file": "db/migrations/0402_when_paid.sql",
-      "original": "WHEN n.stock AND (asked = 'paid' OR n.reason",
-      "replacement": "WHEN n.stock AND (n.reason",
+      "original": "WHEN n.even AND n.stock AND asked = 'paid' THEN 'left'",
+      "replacement": "WHEN n.even AND n.stock AND n.reason = 'none' THEN 'left'",
       "test": {
         "files": ["test/postgres/when-paid-cases.test.ts"]
       },
@@ -59,11 +59,6 @@
         {
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "sold or used: what a bill itself says goods cost is in the profit of its own day",
-          "expected": "the cost in the books stands beside the bill"
-        },
-        {
-          "file": "test/postgres/when-paid-cases.test.ts",
-          "name": "sold or used: costs that finished goods took over stand under their own name",
           "expected": "the cost in the books stands beside the bill"
         },
         {
@@ -114,6 +109,65 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "what nobody can explain stands there with its amount",
           "expected": "what is left is not said"
+        }
+      ]
+    },
+    {
+      "name": "cb1-other-debt-never",
+      "claim": "A cost written against another debt, such as wages to pay, counts once, on the day it is written. The mutant lets it wait for a payment that is no cost, so it never counts.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense') END AS waits",
+      "replacement": "ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense', 'other_current_asset', 'other_current_liability') END AS waits",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "a cost written against another debt counts once, on its own day",
+          "expected": "a cost against another debt is told as owed"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent",
+          "expected": "something never counts, or twice"
+        }
+      ]
+    },
+    {
+      "name": "cb1-finished-goods-twice",
+      "claim": "What finished goods took over from a bill is taken off the profit, because it counts again when the goods are sold. The mutant leaves it outside the profit.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "'hand', 'earlier', 'ahead', 'moved') THEN 'yes'",
+      "replacement": "'hand', 'earlier', 'ahead') THEN 'yes'",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent",
+          "expected": "something never counts, or twice"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: costs that finished goods took over count once, the bill paid before",
+          "expected": "the proof ends elsewhere"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: costs that finished goods took over count once, the bill paid after",
+          "expected": "the proof ends elsewhere"
         }
       ]
     }

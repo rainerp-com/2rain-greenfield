@@ -1044,12 +1044,15 @@ export async function drawn(
           ({ reason }) => reason,
         );
         // Nothing is left between the two but the money that is not sorted.
-        assert.deepEqual(
-          Object.keys(why).filter((one) => !['books', 'mixed'].includes(one)),
-          goods === 'sold' ? [] : ['goods_billed', 'goods_sold'],
+        for (const left of ['not_yet', 'earlier', 'spread', 'not_explained'])
+          assert.equal(why[left], undefined, JSON.stringify(why));
+        const { books, mixed = 0, ...others } = why;
+        assert.equal(
+          Object.values(others).reduce((sum, one) => sum + one, 0),
+          0,
           JSON.stringify(why),
         );
-        assert.equal((why.goods_billed ?? 0) + (why.goods_sold ?? 0), 0);
+        assert.equal(books! + mixed, profit);
       }
     },
   );
