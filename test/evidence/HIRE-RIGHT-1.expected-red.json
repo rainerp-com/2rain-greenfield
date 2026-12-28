@@ -138,8 +138,8 @@
       "name": "hire-right-who-had-it",
       "claim": "A late hand-over that meets another booking names who had the unit. Without the read it only says that somebody did.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "because: because === 'not free then' ? null : because,",
-      "replacement": "because: null,",
+      "original": "                    : because === 'not free then'\n                      ? null\n                      : because,",
+      "replacement": "                    : null,",
       "test": {
         "files": ["test/postgres/hire-right.test.ts"]
       },

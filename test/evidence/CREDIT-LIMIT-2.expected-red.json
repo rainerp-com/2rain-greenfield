@@ -214,7 +214,7 @@
       "name": "credit-limit-through-unseen",
       "claim": "A press that never showed the figures lets nothing through.",
       "file": "packages/postgres-provider/src/credit-limit-fact.ts",
-      "original": "  if (typeof seen !== 'string') return SAYS.unreviewed(subject);",
+      "original": "  if (typeof seen !== 'string') return says.unreviewed(subject);",
       "replacement": "  if (typeof seen !== 'string') return null;",
       "test": {
         "files": [

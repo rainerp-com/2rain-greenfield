@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "GOING-OUT-1",
+  "entries": [
+    {
+      "name": "going-out-asked-at-the-hand-over",
+      "claim": "What a record books goes out only when its bills are paid, asked again in the transaction of the hand-over. Without it a payment taken back between the page and the yes lets the thing go unpaid.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "      if (!why) return;\n      try {\n        refused('booking.notPaid'",
+      "replacement": "      if (why) return;\n      try {\n        refused('booking.notPaid'",
+      "test": {
+        "files": ["test/postgres/going-out-paid.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "going-out-credit-is-no-payment",
+      "claim": "What a credit took off a bill is not owed and was not paid: it lowers what has to be paid. Counted as a payment too, a share would be reached with money nobody sent.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "    const paid = billed - sum((one) => one.owes);",
+      "replacement": "    const paid = sum((one) => one.total - one.owes);",
+      "test": {
+        "files": ["test/postgres/going-out-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/going-out-stock.test.ts",
+          "name": "a credit of 100.00 leaves 500.00 to pay",
+          "expected": "CAD 0"
+        }
+      ]
+    },
+    {
+      "name": "going-out-own-company-bills",
+      "claim": "Only the bills of the record’s own company count.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "AND legal_entity_id = $1 AND archived_at",
+      "replacement": "AND $1::uuid IS NOT NULL AND archived_at",
+      "test": {
+        "files": ["test/postgres/going-out-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/going-out-stock.test.ts",
+          "name": "the bill of another company pays nothing here",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "going-out-figures-only-to-readers",
+      "claim": "Who may not read the bills is told no figure of them.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    names.mayRead,\n  );",
+      "replacement": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    () => true,\n  );",
+      "test": {
+        "files": ["test/postgres/going-out-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "who may not read the bills is told no figure",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "going-out-late-takes-its-new-days",
+      "claim": "A thing that goes out with a new end is taken for the new days too. Written only on the agreed dates, two people have it on the same day.",
+      "file": "db/migrations/0393_going_out.sql",
+      "original": "UPDATE platform.booking_commitments SET agreed_interval=term.agreed,occupied_interval=term.occupied,entered_interval=input->'interval'\n            WHERE",
+      "replacement": "UPDATE platform.booking_commitments SET agreed_interval=term.agreed,entered_interval=input->'interval'\n            WHERE",
+      "test": {
+        "files": ["test/postgres/going-out-late.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/going-out-late.test.ts",
+          "name": "promised to somebody else: neither happens",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "going-out-rule-closed-in-sign-in",
+      "claim": "A rule about money, and a hand-over that moves a booked end, wait for their own review in the real sign-in; the database says so too.",
+      "file": "db/migrations/0393_going_out.sql",
+      "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": []
+    }
+  ]
+}

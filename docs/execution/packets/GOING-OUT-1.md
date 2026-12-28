@@ -1,8 +1,53 @@
-# GOING-OUT-1 — What a company may ask before something goes out, and going out late
+# GOING-OUT-1 — Paid before it goes, out after its booked end, a date far away, a part that comes back for money
 
-Status: BUILDING (nothing built yet)
+Status: BUILDING
 CI tier: pull request
-Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock and bookings.
+Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0393, operation readers 277, 278 and 279, shards 900 to 903.
 
 ## Where this stands
-Reading the existing blocks: conditions of an action (`move-condition.ts`, `record-fact.ts`), money held, the hand-over.
+Parts 1, 2 and 3 are built and tested; part 4 is a page of design. Running now: the last gates and the controls.
+
+## Which blocks make this, and can a company build the same thing without us?
+Yes, all of it in Customize, on any record type it makes. (1) the rule of an action ("before this action", `guardMove`) has one more kind; (2) the booking role ("Add to a booking") has one more choice; (3) one more setting of forms, for a record type. No page was made and no engine knows a page. The tests use made-up types (jobs with tents, hires with pumps, permits, visits); no shipped code names them.
+
+## What a company gets
+1. **Paid before it goes.** An action asks that the bills made from the record are paid, whole or a share the company names, and, where chosen, asks again when what the record books is handed over or its stock is taken.
+   - Counted: every live bill of the record's own company made from it or its lines, in its own currency. Money held for the record counts while its payment stands; where the company marked one kind of held money as a part of the price, only that kind. A credit used on a bill lowers what has to be paid; it is no payment. A draft bill, or none, is not enough.
+   - The page says "Porch is not paid yet: CAD 180.00 is missing", with paid, held and open bills, and links to the bill to issue or to pay. Who may not read the bills reads no figure.
+   - Asked in the transaction of the hand-over, of the slip and of a step of another button, with the bills and the held money locked: a payment taken back between the page and the yes stops it.
+   - **Who may let one go:** the pattern of the credit limit fits. A second action with its own right, into a stage of its own, with a reason; the yes is to the figures that were read. No right is new.
+2. **Out after its booked end.** Where chosen ("goes out after its booked end", on a role whose dates can be changed), the hand-over asks "Until when it is out now". The review names the old and new dates, who is in the way, what follows, and the price. One yes: end, hand-over, stock and the dates of the record, or nothing. It takes BOTH rights that exist, to hand over and to change the dates; at most 31 days late.
+3. **A date far away.** Record forms, document editors, action pages and booking pages (hold, change dates, hand over, planned stop, until when) say "is 2036-12-25, 3650 days from today. That is further away than a year. Check that it is the date you mean." and go on after the yes. A company names another distance for a record type. An edit says nothing of a date that stood there.
+4. **A part that comes back for money:** `docs/design-notes/EXCHANGE-PART-MONEY.md`. Nothing built. Five questions for an accountant.
+
+## Decisions, one line each
+- A company that chose nothing keeps every refusal; part 3 alone reaches it, as a warning after a year, as the brief rules.
+- Extras with bills of their own do not count for the job above them; a bill that covers several records counts whole for each.
+- A record form that saves at once shows the sentence first and saves with the same button; a form with a review says it there.
+- The late price counts from the hand-over: 90.00 for each day that has begun until the new end, as an end moved by hand is billed.
+- The rule about money and the late hand-over stay closed in the real sign-in until their own review, like the credit limit (0393 restates `staff_member_closed_part`).
+- Found and repaired: the price of planned dates was refused once the agreed start had passed with nothing handed over; the look at who is in the way failed beyond 400 days and stopped the page.
+
+## Test it yourself
+1. Customize, Jobs, "Before an action": choose "Make ready", "Its bills are paid", tick "ask again when it goes out", and name "Let go unpaid" with the text "Why unpaid". Approve.
+2. Bill a job at 180.00 and issue it. Press "Make ready": it says CAD 180.00 is missing and links to the bill. Pay 100.00: 80.00 is missing. Pay the rest: it goes.
+3. Book a tent for it, open "Hand over" and stop at the review. In another window take the payment back. Confirm: nothing was handed over, and it says why.
+4. Customize, the booking of a hire: "goes out after its booked end". Open a hire whose end was yesterday, press "Hand over": it asks until when. Enter a day somebody else has it: it names them. Enter a free day: read the price, confirm; the hire, the booking and the stock have moved.
+5. Create any record with a date ten years ahead: it says so, and saves after the second press. In Customize, "Dates far away", set 90 days for that type and try 120.
+
+## Controls (`test/evidence/GOING-OUT-1.expected-red.json`)
+CONTROLS
+
+## Gates
+GATES
+
+## Not verified
+- Not asked: an exchange of what is out, a file of bookings that is imported, and a hand-over that a step of ANOTHER record's button does past the booked end (stays refused, as before).
+- An action with a hand-over among its steps says "not paid" when it is confirmed, not yet in its review. No test presses that path with an unpaid bill.
+- A booking made before the choice of part 2 keeps the days its role had.
+- Records that follow the dates (RECORD-FOLLOWS) beside a late hand-over that moves stock. A unit that is one of a kit or a set cannot go out late.
+- Part 3 is not said of days asked on the confirmation page itself (expiry of lots that come in) nor on the ready-made pages of the books. The document editor has no test of its own for it.
+- No real browser was opened; the pages were read and posted over HTTP or through their renderer. No CI has run.
+
+## Filed
+- A company cannot switch the year off; 36,500 days does it.

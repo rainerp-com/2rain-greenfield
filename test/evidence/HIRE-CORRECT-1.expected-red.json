@@ -114,8 +114,8 @@
       "name": "hc1-dates-price-of-old-dates",
       "claim": "The price before the yes is the price of the new dates.",
       "file": "apps/web/src/booking-dates-review.ts",
-      "original": "          { record: written, booked: isoPeriod(next) },",
-      "replacement": "          { record: {}, booked: isoPeriod(now) },",
+      "original": "            record: written,\n            booked: isoPeriod(next),",
+      "replacement": "            record: {},\n            booked: isoPeriod(now),",
       "test": {
         "files": ["test/postgres/hire-dates.test.ts"],
         "namePattern": "^(?:longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together)$"
