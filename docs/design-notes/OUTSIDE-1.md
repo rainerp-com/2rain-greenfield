@@ -93,7 +93,8 @@ does this come to" are about nothing that is saved, and none of the four catalog
 Wired straight from a page to booking they would be a private wire. One of the four is widened by a question
 with declared inputs, answer and rights, and staff pages use the same entry.
 
-*Found while building slice 3, to be judged by the design read of slice 4:* such a question may need no new
+**Answered in `OUTSIDE-1-PRICE.md`** (design, not built; its first piece waits for batch 283): `engine-sources`
+is widened by a source that is given something. *Found while building slice 3, to be judged by the design read of slice 4:* such a question may need no new
 kind of entry. "Is it free" is already a query of the release on any type that can be booked, with declared
 inputs, answer and right (`booking.availability`, `booking-availability.ts`), and staff pages ask it. Its
 answer says how much is left; outside only yes or no may leave. "What does this come to" can be a second
