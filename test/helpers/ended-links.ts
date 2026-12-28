@@ -181,7 +181,7 @@ export const bothWays = (
            CROSS JOIN LATERAL (SELECT jsonb_populate_record(g,jsonb_build_object('release_id',p.release_id)) AS now,
              jsonb_populate_record(g,jsonb_build_object('release_id',p.release_id,'grant_id',NULL)) AS one) again
            CROSS JOIN LATERAL (SELECT platform.contact_version_stands(again.now) AS said) stands
-           JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(g.tenant_id,g.environment_id,g.company_id,g.account_id)
+           LEFT JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(g.tenant_id,g.environment_id,g.company_id,g.account_id)
         WHERE (SELECT can_issue FROM platform.contact_command_authority($1,$2,g.record_id))
         ORDER BY g.issued_at DESC,g.grant_id DESC`,
       [company, entity],
