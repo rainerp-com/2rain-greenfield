@@ -72,13 +72,10 @@ test('a merge names the credit its customer is still owed', async () => {
           line.includes('came back'),
         );
       };
-      /** The page is read, `meanwhile` happens, then Merge is pressed. */
-      const confirmed = async (meanwhile?: () => Promise<unknown>) => {
+      /** The page is read, then Merge is pressed. */
+      const confirmed = async () => {
         sticky = true;
         const { html } = await look();
-        sticky = false;
-        await meanwhile?.();
-        sticky = true;
         const answer = await session.visit(
           page,
           new URLSearchParams(engineForm(html, 'review')),
@@ -123,11 +120,30 @@ test('a merge names the credit its customer is still owed', async () => {
         'a customer who is owed a credit is merged away without a word',
       );
       // Goods that come back between the page and the yes are read first.
-      const late = await confirmed(() => kept.put('1'));
-      assert.ok(
-        late.html.includes('data-step-refused="changed"'),
-        `a credit that came up meanwhile was not shown: ${String(late.status)}`,
-      );
+      sticky = true;
+      const read = engineForm((await look()).html, 'review');
+      sticky = false;
+      await kept.put('1');
+      sticky = true;
+      // The form as it was read; and one that says it was read again, with the
+      // confirmation of the first look: the merge compares that one itself.
+      for (const form of [
+        () => read,
+        async () => ({
+          ...engineForm((await look()).html, 'review'),
+          stepProof: read.stepProof!,
+        }),
+      ]) {
+        const late = await session.visit(
+          page,
+          new URLSearchParams(await form()),
+        );
+        assert.ok(
+          late.html.includes('data-step-refused="changed"'),
+          `a credit that came up meanwhile was not shown: ${String(late.status)}`,
+        );
+      }
+      sticky = false;
       assert.match(
         (await said())[0]!,
         /on Order [KM] \(CAD (?:5|10)\.00\), Order [KM] \(CAD (?:5|10)\.00\)\./u,
