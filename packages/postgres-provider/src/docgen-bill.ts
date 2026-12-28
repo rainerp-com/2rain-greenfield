@@ -53,6 +53,7 @@ import {
   chargedOn,
   differenceOf,
   type BoughtRule,
+  type ChargedOn,
 } from './bought-cost-read.js';
 import {
   BILL_RULE_WORDS,
@@ -1923,20 +1924,23 @@ export async function executeBill(
           ? await withModuleRuntimeRole(client, () =>
               chargedOn(
                 ruleScope,
-                lineEntity.entityId,
                 differences.filter((row) => row.issued),
               ),
             )
-          : new Map<string, bigint>();
+          : new Map<string, ChargedOn>();
+        // What was credited of it to the customer was not charged.
+        for (const [id, { counts }] of charged) done.set(id, counts);
         for (const line of read.lines) {
           const row = draftedNow.get(line.record_id);
           const expected = cents(line.cells.expected ?? null);
+          const isAgreed =
+            marksNow?.lines.get(line.record_id)?.mark === 'agreed';
           const came = differenceOf(difference, {
             price: cents(line.cells.amount ?? null),
             expected,
             typed: cents(line.cells.actual ?? null),
             bought: costs?.get(line.record_id),
-            agreed: marksNow?.lines.get(line.record_id)?.mark === 'agreed',
+            agreed: isAgreed,
             currency,
           });
           const { actual, priced } = came;
@@ -2026,23 +2030,45 @@ export async function executeBill(
               company: now.company,
             });
           if (row && !stands) withdraw.push(row.line_id);
-          const back = charged.get(line.record_id) ?? 0n;
+          const before = charged.get(line.record_id);
+          const amountOf = (value: bigint) =>
+            `${currency ?? ''} ${centsText(value)}`.trim();
+          // Charged on, and by now nothing says that it did cost more.
           if (
-            boughtRule &&
+            before &&
+            before.stands > 0n &&
             held &&
             priced &&
             actual === null &&
             !came.why &&
-            back > 0n &&
             !leftOut.has(line.record_id)
           )
             notes.push(
+              isAgreed
+                ? ofLine(
+                    BILL_RULE_WORDS.agreedSince(
+                      nameOf(line),
+                      amountOf(before.stands),
+                    ),
+                    'A line of this record is agreed as one total since more was billed for it.',
+                  )
+                : ofTaken(
+                    BILL_RULE_WORDS.billTakenBack(
+                      nameOf(line),
+                      amountOf(before.stands),
+                    ),
+                    BILL_RULE_WORDS.billTakenBackPlain,
+                    toldBought,
+                  ),
+            );
+          if (before && before.credited > 0n && open > 0n)
+            notes.push(
               ofTaken(
-                BILL_RULE_WORDS.billTakenBack(
+                BILL_RULE_WORDS.billedAgain(
                   nameOf(line),
-                  `${currency ?? ''} ${centsText(back)}`.trim(),
+                  amountOf(before.credited),
                 ),
-                BILL_RULE_WORDS.billTakenBackPlain,
+                'What was billed more for a line of this record was credited since, and is billed again.',
                 toldBought,
               ),
             );

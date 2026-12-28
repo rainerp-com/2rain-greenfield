@@ -12,6 +12,7 @@ import {
   BILL,
   CHARGE,
   ERRAND,
+  GIVEN,
   NOTE,
   REQUEST,
   TRIP,
@@ -214,6 +215,28 @@ export async function expeditions(w: RepairWorld) {
         ),
       );
   };
+  /** So much of the client's billed difference is credited, and issued. */
+  const give = async (amount: string) => {
+    for (const { recordId } of await w.all(BILL)) {
+      if (known.has(recordId)) continue;
+      for (const line of await w.linesOf(`${BILL}_lines`, recordId)) {
+        if (!/difference/u.test(JSON.stringify(line.values))) continue;
+        const id = await w.create(
+          GIVEN,
+          { name: 'Credit', currency: 'CAD', document_date: today },
+          { customer: client, invoice: recordId },
+        );
+        await w.create(
+          `${GIVEN}_lines`,
+          { line_number: '1', item: 'Ropes', amount },
+          { parent: id, invoice_line: line.recordId },
+        );
+        await w.post(`${GIVEN}_action_issue`, id);
+        return;
+      }
+    }
+    throw new Error('no difference was billed');
+  };
   const fresh = async () => {
     for (const { recordId } of await w.all(BILL)) known.add(recordId);
   };
@@ -270,6 +293,7 @@ export async function expeditions(w: RepairWorld) {
     drafts,
     issue,
     toIssue,
+    give,
     fresh,
     ready,
     readyRow,

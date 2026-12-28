@@ -6,8 +6,10 @@
  */
 import assert from 'node:assert/strict';
 
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftLineBilling,
+  draftSettlement,
   lineBillingKey,
   lineBillingTargets,
 } from '../../packages/customization/src/index.js';
@@ -30,6 +32,7 @@ export const WISH = `${REQUEST}_lines`;
 export const NOTE = 'custom_outfitter_notes';
 export const BACK = 'custom_outfitter_credits';
 export const BILL = 'custom_client_bills';
+export const GIVEN = 'custom_client_credits';
 export const CHARGE = 'Charge errands';
 export const FIXED = `${N}option.${ERRAND}_sort_fixed_sum`;
 const named = { label: 'Name', type: 'text', required: true };
@@ -229,6 +232,19 @@ export const BY_WISH = `${WISH}_for_the_errand`;
 export const tripSteps = (by?: string): readonly Step[] => [
   ...TRIP_BEFORE,
   rulesOf(CHARGE, tripRules(by)),
+  {
+    name: 'What a client gets back, line by line',
+    draft: (authored) => {
+      const made = draftSettlement(authored, 'Client credits', {
+        target: entity(BILL),
+        applicationLabel: 'Client credit uses',
+        prefix: 'CC',
+        creditRole: CREDIT_INVOICE_LINES,
+      });
+      assert.ok(made, 'the form refused these choices');
+      return made;
+    },
+  },
   {
     name: 'A trip that is home is ready to bill',
     draft: (authored) => {

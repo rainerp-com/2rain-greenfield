@@ -38,6 +38,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { inBatches } from './line-stock-position-read.js';
 import { cell, getOf, listOf, money } from './record-invoiced-read.js';
+import { unitCode } from './unit-factors-read.js';
 
 type Queries = Pick<
   SemanticQueryGateway,
@@ -220,8 +221,9 @@ export function recordOrderedRead(queries: Queries) {
     unit: string | null,
   ): bigint | null => {
     const value = counted && cell(row, counted.fieldId);
-    const own = counted && cell(row, counted.unitFieldId)?.trim();
-    return value && own && own === unit ? decimalUnits(value) : null;
+    const own = counted && unitCode(cell(row, counted.unitFieldId));
+    // LAST-RULES-1: “Pcs” and “pcs” are one unit, as in every unit block.
+    return value && own && own === unitCode(unit) ? decimalUnits(value) : null;
   };
 
   /** One line of a paper with the paper; null: that is not issued, or void. */

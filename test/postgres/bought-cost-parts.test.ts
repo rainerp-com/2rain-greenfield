@@ -12,6 +12,7 @@ import { expeditions } from '../helpers/bought-cost-days.js';
 import {
   BY_ERRAND,
   ERRAND,
+  FIXED,
   NOTE,
   TRIP,
   tripSteps,
@@ -213,6 +214,55 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
     });
 
     await t.test(
+      'what the client was credited counts as not billed',
+      async () => {
+        const { trip, wish } = await started('Credited');
+        const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
+        await x.home(trip);
+        await x.issue();
+        assert.equal(await x.voided(NOTE, note.id), 'done');
+        // 5.00 of the 18.00 is given back: 13.00 is still charged for nothing.
+        await x.give('5');
+        assert.match(await x.charge(trip), /which makes CAD 13\.00 less/u);
+        await x.give('13');
+        assert.doesNotMatch(await x.charge(trip), /less/u);
+        assert.equal(await x.readyRow(trip), null);
+        // Billed by the supplier once more: the client owes the 18.00 again.
+        await x.note([{ trip, wish, amount: '135', count: '10' }]);
+        assert.equal(await x.ready(trip), 'CAD 18.00');
+        const words = await x.charge(trip);
+        assert.match(words, /CAD 18\.00 more is billed/u);
+        assert.match(words, /CAD 18\.00 of what was billed more .* credited/u);
+        assert.deepEqual(await x.issue(), ['18.00']);
+        assert.match(await x.charge(trip), /Nothing new to bill/u);
+        assert.equal(await x.ready(trip), null);
+      },
+    );
+
+    await t.test('agreed as one total since: the true reason', async () => {
+      const PLAIN = FIXED.replace('fixed_sum', 'plain');
+      const { trip, wish, errand } = await started('Agreed since');
+      await w.edit(ERRAND, errand, { sort: PLAIN });
+      await x.home(trip);
+      await x.issue();
+      await x.note([{ trip, wish, amount: '135', count: '10' }]);
+      await x.charge(trip);
+      await x.issue();
+      await w.move(TRIP, trip, 'go_again');
+      // Nobody makes it a total while a bill of it stands ...
+      assert.match(
+        await said(w.edit(ERRAND, errand, { sort: FIXED })),
+        /cannot change: it is on issued client bills/u,
+      );
+      // ... but its owner can give the choice another meaning in Customize,
+      // which leaves a line as this puts it.
+      await relabel(w.pool, errand, PLAIN, FIXED);
+      const words = await x.home(trip);
+      assert.match(words, /agreed as one total now.* makes CAD 18\.00 less/u);
+      assert.doesNotMatch(words, /no supplier’s bill any more/u);
+    });
+
+    await t.test(
       'a void beside an Issue: one of two true answers',
       async (r) => {
         const won = { issue: 0, void: 0 };
@@ -249,3 +299,39 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
     );
   }),
 );
+
+/** One stored choice of a record, put as another; no page can do this. */
+async function relabel(
+  pool: {
+    query: (
+      sql: string,
+      values?: unknown[],
+    ) => Promise<{
+      rows: { at: string; name: string }[];
+      rowCount: number | null;
+    }>;
+  },
+  recordId: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const { rows: tables } = await pool.query(
+    `SELECT table_name AS name, '' AS at FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND column_name = 'archived_at'`,
+  );
+  for (const { name } of tables) {
+    const { rows } = await pool.query(
+      `SELECT e.key AS at, '' AS name FROM north_star_module."${name}" r, jsonb_each_text(to_jsonb(r)) e
+        WHERE r.record_id = $1 AND e.value = $2`,
+      [recordId, from],
+    );
+    if (!rows[0]) continue;
+    const { rowCount } = await pool.query(
+      `UPDATE north_star_module."${name}" SET "${rows[0].at}" = $1 WHERE record_id = $2`,
+      [to, recordId],
+    );
+    assert.equal(rowCount, 1);
+    return;
+  }
+  throw new Error('no such record');
+}

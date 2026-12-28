@@ -5,6 +5,7 @@ import {
   boughtReads,
   boughtUnread,
   chargedOn,
+  type ChargedOn,
   differenceOf,
   worthALook,
 } from './bought-cost-read.js';
@@ -1178,9 +1179,21 @@ export function unbilledLinesRead(
                 ] as const,
             )
           : [undefined, undefined];
+        // What was credited of it to the customer was not charged.
+        const charged = costs
+          ? await reading(view, (client, storage) =>
+              withModuleRuntimeRole(client, () =>
+                chargedOn(
+                  { client, storage, view, company },
+                  standingRows.filter((row) => row.issued) as never,
+                ),
+              ),
+            )
+          : new Map<string, ChargedOn>();
         let byBill = false;
         const says: string[] = [];
-        const goneFor: { recordId: string; name: string }[] = [];
+        const goneFor: { recordId: string; name: string; agreed: boolean }[] =
+          [];
         const more = lines.reduce((sum, line) => {
           const { difference } = rules ?? {};
           if (
@@ -1195,12 +1208,13 @@ export function unbilledLinesRead(
           };
           const typed = of(difference.actualFieldId);
           const cost = costs?.get(line.recordId);
+          const agreed = standing?.lines.get(line.recordId)?.mark === 'agreed';
           const came = differenceOf(difference, {
             price: of(amountFieldId),
             expected: of(difference.expectedFieldId),
             typed,
             bought: cost,
-            agreed: standing?.lines.get(line.recordId)?.mark === 'agreed',
+            agreed,
             currency,
           });
           const { owed } = came;
@@ -1218,35 +1232,32 @@ export function unbilledLinesRead(
             if (cost.passedOver) says.push(BILL_RULE_WORDS.passedOver(name));
           }
           if (costs && came.priced && came.actual === null && !came.why)
-            goneFor.push({ recordId: line.recordId, name });
+            goneFor.push({ recordId: line.recordId, name, agreed });
+          const before = charged.get(line.recordId);
           const done = standingRows.reduce(
             (cents, row) =>
-              row.sources[0]!.recordId === line.recordId
+              row.sources[0]!.recordId === line.recordId &&
+              !(before && row.issued)
                 ? cents + BigInt(differenceOn(row)?.cents ?? '0')
                 : cents,
-            0n,
+            before?.counts ?? 0n,
           );
           if (owed === null || owed <= done) return sum;
           byBill ||= typed === null;
+          if (before?.credited)
+            says.push(
+              BILL_RULE_WORDS.billedAgain(
+                name,
+                `${currency ?? ''} ${centsText(before.credited)}`.trim(),
+              ),
+            );
           return sum + owed - done;
         }, 0n);
-        // Charged on for a supplier's bill that is there no more.
-        const charged = goneFor.length
-          ? await reading(view, (client, storage) =>
-              withModuleRuntimeRole(client, () =>
-                chargedOn(
-                  { client, storage, view, company },
-                  lineEntityId,
-                  standingRows.filter((row) => row.issued) as never,
-                ),
-              ),
-            )
-          : new Map<string, bigint>();
-        const back = goneFor.flatMap(({ recordId: id, name }) => {
-          const cents = charged.get(id);
+        const back = goneFor.flatMap(({ recordId: id, name, agreed }) => {
+          const cents = charged.get(id)?.stands;
           return cents
             ? [
-                BILL_RULE_WORDS.billTakenBack(
+                BILL_RULE_WORDS[agreed ? 'agreedSince' : 'billTakenBack'](
                   name,
                   `${currency ?? ''} ${centsText(cents)}`.trim(),
                 ),

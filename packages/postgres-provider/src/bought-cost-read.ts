@@ -25,16 +25,17 @@ import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
-  billedLines,
   columnOf,
   entityOf,
   HERE,
   type StandsScope,
+  whatStandsOf,
 } from './billed-stands.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { letGoLines } from './let-go.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { asRuntime } from './record-facts.js';
 import { unitCode } from './unit-factors-read.js';
@@ -564,10 +565,13 @@ async function billsFromBefore(
     }
     return [moved, when] as const;
   });
+  const history = new Map<string, (typeof moves)[number][]>();
+  for (const move of moves)
+    history.set(move.line, [...(history.get(move.line) ?? []), move]);
   for (const { line: id, bill } of asked) {
     const then = written.get(bill.id);
-    const own = moves.filter((one) => one.line === id);
-    if (then === undefined || !own.length) continue;
+    const own = history.get(id);
+    if (then === undefined || !own) continue;
     const last = own.filter((one) => BigInt(one.at) < then).at(-1);
     if ((last ? last.to : own[0]!.from) === bill.record)
       found.add(`${id} ${bill.id}`);
@@ -611,11 +615,19 @@ export async function worthALook(
   return [...gone, ...rows.map(({ id }) => id)];
 }
 
-/** What issued bills that still stand charged on for each of these lines. One
- * that was credited in full, or is void, is owed back no more. */
+/** What a customer was charged on for a line, over its issued bills. */
+export interface ChargedOn {
+  /** Less what was credited for it: the rest of what it owes comes on top. A
+   * line that is never to be billed again counts whole. */
+  readonly counts: bigint;
+  /** Of it, what the customer still pays. */
+  readonly stands: bigint;
+  /** What was credited, and may so be billed again. */
+  readonly credited: bigint;
+}
+/** By line, from the issued bill lines that charge a difference. */
 export async function chargedOn(
   scope: StandsScope,
-  lineEntityId: string,
   issued: readonly {
     readonly line_id: string;
     readonly sources: readonly {
@@ -623,26 +635,31 @@ export async function chargedOn(
       readonly difference?: { readonly cents: string } | undefined;
     }[];
   }[],
-): Promise<ReadonlyMap<string, bigint>> {
-  const charged = new Map<string, bigint>();
-  if (!issued.length) return charged;
-  const standing = new Set(
-    (
-      await billedLines(scope, [
-        {
-          entityId: lineEntityId,
-          ids: [...new Set(issued.map((row) => row.sources[0]!.recordId))],
-        },
-      ])
-    ).flatMap((one) => (one.stands ? [one.lineId] : [])),
-  );
-  for (const { line_id, sources } of issued) {
+): Promise<ReadonlyMap<string, ChargedOn>> {
+  const charged = new Map<string, ChargedOn>();
+  const rows = issued.flatMap(({ line_id, sources }) => {
     const { recordId, difference } = sources[0]!;
-    if (difference && standing.has(line_id))
-      charged.set(
-        recordId,
-        (charged.get(recordId) ?? 0n) + BigInt(difference.cents),
-      );
+    return difference
+      ? [{ id: line_id, of: recordId, cents: BigInt(difference.cents) }]
+      : [];
+  });
+  if (!rows.length) return charged;
+  const ids = rows.map(({ id }) => id);
+  const { left } = await whatStandsOf(scope, ids);
+  const letGo = await asRuntime(scope.client, () =>
+    letGoLines(scope.client, ids),
+  );
+  for (const { id, of, cents } of rows) {
+    const rest = left(id);
+    const now = rest === undefined ? cents : rest / CENT;
+    const stands = now < 0n ? 0n : now > cents ? cents : now;
+    const counts = letGo.has(id) ? cents : stands;
+    const before = charged.get(of);
+    charged.set(of, {
+      counts: (before?.counts ?? 0n) + counts,
+      stands: (before?.stands ?? 0n) + stands,
+      credited: (before?.credited ?? 0n) + cents - counts,
+    });
   }
   return charged;
 }

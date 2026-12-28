@@ -295,6 +295,12 @@ export const BILL_RULE_WORDS = Object.freeze({
     `${line} has no supplier’s bill any more, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   passedOver: (line: string): string =>
     `A supplier’s bill for what ${line} is linked to is a cost of another record, so it is not counted here.`,
+  /** The line is agreed as one total since. */
+  agreedSince: (line: string, amount: string): string =>
+    `${line} is agreed as one total now, and that does not grow, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
+  /** A credit of the customer's opened it again. */
+  billedAgain: (line: string, amount: string): string =>
+    `${line}: ${amount} of what was billed more for it was credited to the customer since, so it counts as not billed.`,
   billTakenBackPlain:
     'A supplier’s bill was taken back after a difference was charged on because of it.',
   depositLeft: (record: string, amount: string): string =>
