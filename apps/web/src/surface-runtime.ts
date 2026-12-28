@@ -10173,7 +10173,7 @@ async function submitSurfaceRuntimeIntentInContext(
           html: plainRefusalPage(
             `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
             meanwhileWords(since, await movedNames(since)),
-            editedHere(requestUrl, intent, submission),
+            backFromEdit(requestUrl, intent, submission, selection.surfaces),
             reference,
           ),
         }
@@ -11603,6 +11603,7 @@ async function submitSurfaceRuntimeIntentInContext(
       intent,
       submission,
       blankRequired,
+      selection,
     );
   }
   // LINK-START-1: a link that is only suggested is shown before it is saved.
@@ -11626,6 +11627,7 @@ async function submitSurfaceRuntimeIntentInContext(
       intent,
       submission,
       suggested,
+      selection,
     );
   }
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
@@ -11908,7 +11910,7 @@ async function submitSurfaceRuntimeIntentInContext(
           `${operation.label}: not done`,
           stopped,
           intent === 'update'
-            ? editedHere(requestUrl, intent, submission)
+            ? backFromEdit(requestUrl, intent, submission, selection.surfaces)
             : undefined,
         ),
       };
@@ -12005,7 +12007,15 @@ async function submitSurfaceRuntimeIntentInContext(
     }
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
-      return refusedForm(view, requestUrl, gateways, intent, submission, entry);
+      return refusedForm(
+        view,
+        requestUrl,
+        gateways,
+        intent,
+        submission,
+        entry,
+        selection,
+      );
     }
     const rule = validationRefusalForOperation(
       view,
@@ -12019,21 +12029,29 @@ async function submitSurfaceRuntimeIntentInContext(
         typeof proposedValues === 'object' &&
         !Array.isArray(proposedValues)
       ) {
-        return refusedForm(view, requestUrl, gateways, intent, submission, {
-          fieldIds: rule.fieldAnchors,
-          message: rule.message,
-          proposedValues: proposedValues as Readonly<Record<string, unknown>>,
-          ...(input.relations &&
-          typeof input.relations === 'object' &&
-          !Array.isArray(input.relations)
-            ? {
-                proposedRelations: input.relations as Readonly<
-                  Record<string, unknown>
-                >,
-              }
-            : {}),
-          ...leftEmptyShown(input),
-        });
+        return refusedForm(
+          view,
+          requestUrl,
+          gateways,
+          intent,
+          submission,
+          {
+            fieldIds: rule.fieldAnchors,
+            message: rule.message,
+            proposedValues: proposedValues as Readonly<Record<string, unknown>>,
+            ...(input.relations &&
+            typeof input.relations === 'object' &&
+            !Array.isArray(input.relations)
+              ? {
+                  proposedRelations: input.relations as Readonly<
+                    Record<string, unknown>
+                  >,
+                }
+              : {}),
+            ...leftEmptyShown(input),
+          },
+          selection,
+        );
       }
     }
     // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
@@ -12046,10 +12064,18 @@ async function submitSurfaceRuntimeIntentInContext(
       selection.selected.surfaceRole === 'form' &&
       intent === 'update'
     )
-      return refusedForm(view, requestUrl, gateways, intent, submission, {
-        ...formFieldRefusal([], input),
-        message: moveRefusal.message,
-      });
+      return refusedForm(
+        view,
+        requestUrl,
+        gateways,
+        intent,
+        submission,
+        {
+          ...formFieldRefusal([], input),
+          message: moveRefusal.message,
+        },
+        selection,
+      );
     if (moveRefusal) {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
       if (boardOperation) url.searchParams.delete('cards');
@@ -12123,7 +12149,7 @@ async function submitSurfaceRuntimeIntentInContext(
         html: plainRefusalPage(
           title,
           plainSentence,
-          editedHere(requestUrl, intent, submission),
+          backFromEdit(requestUrl, intent, submission, selection.surfaces),
         ),
       };
     }
@@ -14076,16 +14102,24 @@ function listReturn(
   posted: string | undefined,
   recordId: string,
 ): string | null {
+  const parameters = postedList(surfaces, posted);
+  if (!parameters) return null;
+  parameters.delete('cell');
+  parameters.set('typing', 'on');
+  parameters.set('saved', recordId);
+  return `/?${parameters.toString()}#row-${encodeURIComponent(recordId)}`;
+}
+
+function postedList(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  posted: string | undefined,
+): URLSearchParams | null {
   if (!posted || posted.length > 4000) return null;
   const parameters = new URLSearchParams(posted);
   const list = surfaces.find(
     (s) => s.surfaceId === parameters.get('surface') && s.list,
   );
-  if (!list || list.lifecycle !== 'active') return null;
-  parameters.delete('cell');
-  parameters.set('typing', 'on');
-  parameters.set('saved', recordId);
-  return `/?${parameters.toString()}#row-${encodeURIComponent(recordId)}`;
+  return list?.lifecycle === 'active' ? parameters : null;
 }
 
 function fieldInput(
@@ -14456,6 +14490,58 @@ function editedHere(
   if (intent === 'update' && recordId) url.searchParams.set('record', recordId);
   return `${url.pathname}${url.search}`;
 }
+/** The same where the request is not read yet: an edit posts its values with
+ * the revision they were typed on. */
+export const sentFrom = (
+  requestUrl: string,
+  submission: SurfaceRuntimeSubmission | null,
+): string =>
+  editedHere(
+    requestUrl,
+    submission?.expectedRevision &&
+      Object.keys(submission).some((name) => name.startsWith('value:'))
+      ? 'update'
+      : 'command',
+    submission ?? {},
+  );
+/** Where "Back" leads after a refused edit: the list a row was typed in, else
+ * the edit form of the record. */
+function backFromEdit(
+  requestUrl: string,
+  intent: SurfaceOperationIntent,
+  submission: SurfaceRuntimeSubmission,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): string {
+  const list = postedList(surfaces, submission[ROW_LIST]);
+  return intent === 'update' && list
+    ? `/?${list.toString()}#row-${encodeURIComponent(submission.recordId ?? '')}`
+    : editedHere(requestUrl, intent, submission);
+}
+
+/** What was typed, by the names of its fields, for a page that cannot show it
+ * in its form. */
+function typedWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+  submission: SurfaceRuntimeSubmission,
+): readonly (readonly [string, string])[] {
+  const label = formFieldLabels(view, selected, surfaces, 'edit');
+  const fields = submission[ROW_FIELDS]?.split(' ') ?? formFieldIds(selected);
+  return fields.flatMap((fieldId) => {
+    const typed = submission[`value:${fieldId}`]?.trim();
+    if (!typed) return [];
+    const field = selected.fields?.find((one) => one.fieldId === fieldId);
+    const said =
+      field?.kind === 'enumFieldType'
+        ? field.options.find((one) => one.optionId === typed)?.label
+        : field?.kind === 'booleanFieldType'
+          ? typed === 'true'
+            ? 'Yes'
+            : 'No'
+          : undefined;
+    return [[label(fieldId), said ?? typed] as const];
+  });
+}
 
 /**
  * SCREENS-JOIN-1: the one way a refused form is drawn again. A refused edit
@@ -14471,9 +14557,38 @@ async function refusedForm(
   intent: SurfaceOperationIntent,
   submission: SurfaceRuntimeSubmission,
   validation: FormFieldRefusal,
+  selection: SelectedSurface,
 ): Promise<SurfaceRuntimeResponse> {
   const { recordId, expectedRevision } = submission;
   const edited = intent === 'update' && recordId && expectedRevision;
+  // A form with lines is the line editor, which keeps a draft of its own and
+  // cannot show a row that was typed in a list: the page says it instead.
+  if (edited && selection.selected.documentEditor) {
+    const label = formFieldLabels(
+      view,
+      selection.selected,
+      selection.surfaces,
+      'edit',
+    );
+    const blank = validation.fieldIds.filter((fieldId) => {
+      const value = validation.proposedValues[fieldId];
+      return typeof value === 'string' && value.trim() === '';
+    });
+    return {
+      statusCode: 422,
+      html: plainRefusalPage(
+        'Not saved',
+        blank.length
+          ? blank
+              .map((fieldId) => `Enter a value for ${label(fieldId)}.`)
+              .join(' ')
+          : validation.message,
+        backFromEdit(requestUrl, intent, submission, selection.surfaces),
+        undefined,
+        typedWords(view, selection, submission),
+      ),
+    };
+  }
   const page = await renderSurfaceRuntimeWithData(
     view,
     editedHere(requestUrl, intent, submission),
@@ -17954,7 +18069,7 @@ function renderFollowsQuestion(
     : '<p>It changes no other record now.</p>';
   return {
     statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${escapeHtml(sentFrom(requestUrl, submission))}">Cancel</a></form></main></body></html>`,
   };
 }
 
@@ -18205,8 +18320,10 @@ function plainRefusalPage(
   back?: string,
   /** LOST-UNIT-2: the refusal's own code, for whoever looks into it. */
   reference?: string,
+  /** What a person typed, by its fields' names, so that nothing is lost. */
+  typed: readonly (readonly [string, string])[] = [],
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${reference ? `<p class="reference">Reference: <code>${escapeHtml(reference)}</code></p>` : ''}${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${typed.length ? `<h2>What you typed</h2><dl class="record-fields" data-typed>${typed.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : ''}${reference ? `<p class="reference">Reference: <code>${escapeHtml(reference)}</code></p>` : ''}${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(

@@ -1,3 +1,4 @@
+import { RecordFollowsReview } from '../../packages/runtime/src/record-follows.js';
 import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import {
   APPLY,
@@ -1256,6 +1257,38 @@ for (const [name, details, drawnAgain] of [
       assert.equal(again.rowList, posted.rowList);
     }
   });
+
+test('SCREENS-JOIN-1: Cancel on what an edit also changes leads to the edit of its record', async () => {
+  const executor = new InMemoryGenericExecutor(
+    new RecordFollowsReview(
+      [{ text: 'Two other records follow.' }] as never,
+      false,
+    ),
+  );
+  const { gateways, url, view } = await everyKindForm(executor);
+  const recordId = executor.seedValues(tenantA, {
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+  });
+  const page = await renderSurfaceRuntimeWithData(
+    view,
+    url(recordId),
+    gateways,
+  );
+  const asked = await submitSurfaceRuntimeIntent(
+    view,
+    url(),
+    submissionOf(page.html),
+    gateways,
+  );
+  assert.match(asked.html, /Two other records follow/u);
+  const cancel = /href="([^"]*)">Cancel</u.exec(asked.html)![1]!;
+  const back = await renderSurfaceRuntimeWithData(
+    view,
+    cancel.replaceAll('&amp;', '&'),
+    gateways,
+  );
+  assert.equal(submissionOf(back.html).recordId, recordId);
+});
 
 test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves', async () => {
   const f = await orderEntryWitness(false, (source) => {

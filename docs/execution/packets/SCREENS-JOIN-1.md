@@ -7,7 +7,7 @@ Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packe
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Merged, both reads answered, types and lint green; wide unit, compiler, integration and architecture runs done once (see Gates). Next: the browser and database runs, the wide run once more on the last code, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
+Merged, all three reads answered, types green; wide unit, compiler, integration and architecture runs done once (see Gates). Next: the browser and database runs, the wide run once more on the last code, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -33,6 +33,11 @@ Merged, both reads answered, types and lint green; wide unit, compiler, integrat
 - What an update gets at every way out: a blank required field, an unread address, date and time, a company's rule, `moveRefusalOf`: the same form again. A frozen value, a posting rule and every other worded refusal, a rule the press itself broke, a change made meanwhile: a page with the sentence and "Back" to the record's form. No right, or a code without words: the general page, with no form and no link. Approval, linked steps, issue, review and board are ways of an action, never of an update.
 - An address of spaces is refused at its field, with what was typed. A Gantt whose last row was archived starts again. Without the "waits for" link the bars stand and say no more: it is asked by itself.
 
+## The third read (REVISE at 8abec6a52), answered
+- **A4.** The form of a type with lines is the line editor, which cannot show a row typed in a list. A refused edit of such a type gets a plain page: the sentence, naming the field where there is one, what was typed, and "Back" to the posted list, or to the record's edit form where there was none (`refused-edit-agreed`: agreed work, a blank name, a stale revision; amounts and number of records unchanged).
+- **A5.** "Cancel" on the page of what an edit also changes, and "Try again" when the app went live meanwhile, lead to the edit of that record (`surface-data-binding`, `app-being-updated`).
+- **A6.** Three controls of `UI-CUSTOM-1-s1.expected-red.json` went, for the code they broke is gone: `presentation-edit-in-place`, `presentation-diff-condition`, `presentation-redraft-after-remove`. `bs1-lock-page-only` of BOOKED-STAGES-1 was given the new wording of the line it breaks. New: `sj1-waits-for-asked-by-itself`, `sj1-withheld-is-not-empty`.
+
 ## Small faults
 Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; a list without one: by name. A field kept back from a person gives no order.
 
@@ -45,6 +50,7 @@ Reports name the company, not its code. Figures of charts and report tables have
 ## Filed (one line each)
 - Review 5, 6, 7, 8, 10, 11, 12: as the review words them. Of 11, the Gantt's row order adds one window over the type of the rows.
 - A list grouped by a name that was later kept back from the person is refused until the grouping is taken off; the browser may remember it.
+- Third read 3, older: the line editor says agreed work in general words. 4, older: a Gantt bar of a type with lines opens the editor without the dates it was moved to. 6: "This is no address yet" could name its field.
 - The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
 - The general blocks' list (`general-blocks.baseline.json`) gained ten addresses of the list, timeline and look blocks and the kind `declareCompanyLook`, under `general`.
 - `new-document-names` compares with `origin/main`: it is clean against d11d42a25 and names batch 283's own words until 283 is on main.

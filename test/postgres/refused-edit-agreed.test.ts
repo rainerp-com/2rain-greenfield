@@ -154,6 +154,67 @@ test(
         assert.equal(Number(values[field(`${EXTRAS}_amount`)]), 10000);
       });
 
+      // The form of a type with lines is the line editor, which cannot show a
+      // row typed in a list: the page says it, with what was typed.
+      await t.test('a typed row of a type with lines', async () => {
+        const job = await w.create(JOBS, { name: 'Fence' });
+        const [agreed, free] = [
+          await w.create(SECTIONS, { name: 'East', amount: '10000' }, { job }),
+          await w.create(SECTIONS, { name: 'West', amount: '70' }),
+        ];
+        await w.move(SECTIONS, agreed, 'include');
+        await w.move(JOBS, job, 'agree');
+        const before = await count(SECTIONS);
+        const [name, amount] = ['name', 'amount'].map(
+          (one) => `value:${field(`${SECTIONS}_${one}`)}`,
+        ) as [string, string];
+        const row = async (id: string) =>
+          formOf(
+            await open(
+              `/?surface=${N}surface.${SECTIONS}_list&typing=${id}&${scope(SECTIONS, 'list')}`,
+            ),
+            `type-${id}`,
+          );
+        const told = (
+          refused: Awaited<ReturnType<typeof send>>,
+          id: string,
+          status: number,
+          ...words: readonly RegExp[]
+        ) => {
+          assert.equal(refused.status, status, refused.html.slice(0, 500));
+          for (const one of words) assert.match(refused.html, one);
+          const back = /href="([^"]*)">Back</u.exec(refused.html)![1]!;
+          assert.ok(back.includes(`_list`), back);
+          assert.ok(back.endsWith(`#row-${id}`), back);
+        };
+        told(
+          await send(await row(agreed), { [amount]: '12000' }),
+          agreed,
+          422,
+          /stays as it was agreed/u,
+          /<dt>Amount<\/dt><dd>12000<\/dd>/u,
+        );
+        told(
+          await send(await row(free), { [name]: '  ', [amount]: '71' }),
+          free,
+          422,
+          /Enter a value for Name\./u,
+          /<dd>71<\/dd>/u,
+        );
+        const late = await row(free);
+        await w.edit(SECTIONS, free, { amount: '80' });
+        told(await send(late, { [amount]: '72' }), free, 409);
+        const held = async (id: string) =>
+          Number(
+            (await w.world.read(SECTIONS, id)).values[
+              field(`${SECTIONS}_amount`)
+            ],
+          );
+        assert.equal(await held(agreed), 10000);
+        assert.equal(await held(free), 80);
+        assert.equal(await count(SECTIONS), before);
+      });
+
       await t.test('a rule of a linked record', async () => {
         const section = await w.create(SECTIONS, {
           name: 'South',
