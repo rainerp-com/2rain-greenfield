@@ -2070,6 +2070,7 @@ const cases = {
       entity: id('entity.custom_repair_order'),
       audience: 'everyone',
       fields: [id('field.custom_repair_order_name')],
+      lines: [id('field.custom_repair_order_lines_qty')],
       stages: [id('state.custom_repair_order_done')],
     },
     code: 'RETIRED_TARGET',
@@ -2873,6 +2874,35 @@ test('upgrade replay of a line fill identifies a destination that retired its so
     ),
     JSON.stringify(conflict),
   );
+});
+
+// OUTSIDE-1: the lines a view shows are carried, and a field of them that the
+// destination took away is named, though the record type itself is there.
+test('upgrade replay of a view shown outside carries its lines and finds a line field that went', () => {
+  const QTY = id('field.custom_repair_order_lines_qty');
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(patch(change));
+  const gone = structuredClone(repairOrders);
+  declaration(gone, 'fields', 'fieldId', QTY).lifecycle = 'retired';
+  const conflict = inspectReplay(gone, [recorded], repairOrders);
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareOutsideView' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === QTY,
+    ),
+    JSON.stringify(conflict),
+  );
+  const [view] = (applied(repairOrders, [recorded]) as Base).outsideViews as {
+    parts: unknown[];
+  }[];
+  assert.deepEqual(view!.parts.at(-1), {
+    kind: 'lines',
+    relationId: id('relation.custom_repair_order_lines_parent'),
+    fieldIds: [QTY],
+  });
 });
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession
