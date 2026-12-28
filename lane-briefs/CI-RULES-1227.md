@@ -3,3 +3,13 @@
 2. A pull request that is not finished is a DRAFT: it starts no full run. It is made ready when the work is final and the quick checks are green.
 3. After a red full run: let it finish, cure EVERY red, push ONCE, without merging main in between. If only tests, helpers, controls or records changed, only what they can touch runs again. A new base means a full run.
 4. The merge queue runs everything, as before. Lanes still open no pull request themselves unless their brief says so.
+
+5. After a red full run: put cures on the head as ordinary commits. A merge commit in between (also of a lane branch) ends the narrow rerun and everything runs again (27 December, PR 384).
+
+## Since 28 December 2026 (owner's words: "if we dont expect to benefit from a procedure then we dont do it")
+CI-ONCE-1, in packet/BATCH-283 from 309b48101:
+- The merge queue no longer repeats what passed on the same files and the same main. Its gate then says yes in minutes.
+- A red run in the merge queue counts as a full run: cure its reds in tests and push once, that gets a small run.
+- Documents (Markdown) after a full run get the quick jobs only.
+- Before an OPTIONAL run, read or round, name what it could still catch. Nothing to name: leave it out. Do not run again what passed on the same files. A small fix: its own tests, and a few important ones where it matters.
+- Not loosened: one full run and one read for money, stock, permissions, company separation and migrations. A required check is never skipped or bypassed; one that asks for more than it finds is REPORTED to the orchestrator, who has it changed.
