@@ -36,6 +36,16 @@
         },
         {
           "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "refused in words, and nothing is booked",
+          "expected": "5 !== 3"
+        },
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "the month closes between the review and the yes",
+          "expected": "5 !== 3"
+        },
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
           "name": "its journal is turned back like any other",
           "expected": "deep-equal"
         }
@@ -123,6 +133,11 @@
           "file": "test/postgres/books-gaps-month.test.ts",
           "name": "it goes once it is cured",
           "expected": "a matched line still waits"
+        },
+        {
+          "file": "test/postgres/books-gaps-month.test.ts",
+          "name": "the same source is an ordinary list of its own",
+          "expected": "7.50 CAD"
         }
       ]
     },
@@ -140,6 +155,11 @@
           "file": "test/postgres/books-gaps-month.test.ts",
           "name": "each with its difference, each leading to where it is cured",
           "expected": "CAD 175.00"
+        },
+        {
+          "file": "test/postgres/books-gaps-month.test.ts",
+          "name": "another company, and who holds a part of the rights",
+          "expected": "CAD -175.00"
         }
       ]
     }
