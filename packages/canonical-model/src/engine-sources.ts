@@ -714,9 +714,9 @@ export function sourcesByRecordType({
 export const readsWhole = (source: EngineSourceDeclaration): boolean =>
   source.speaksOf === 'now' &&
   source.rows !== 'mine' &&
+  !source.answersText &&
   !source.judged &&
   !source.ofOneRecord &&
-  !source.answersText &&
   !source.ownStep;
 /** The same of a figure: worked out for every record, not for one page. */
 export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
