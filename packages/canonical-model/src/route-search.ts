@@ -28,9 +28,14 @@ import {
 
 export const ROUTE_SEARCH_RUNNERS = 20;
 export const ROUTE_SEARCH_STOPS = 100;
-/** One step is one stop or load looked at in one check: some 3 to 4 s of work.
+/** One step is one stop or load looked at in one check, or one order thought
+ * of: some 3 to 4 s of work.
  * A caller that can wait may give more, and gets a better plan for it. */
 export const ROUTE_SEARCH_STEPS = 1_500_000;
+/** The most orders thought of, and the most checked, for one piece of work with
+ * one runner. The simplest and shortest come first. */
+const ORDERS = 4_000;
+const CHECKS = 400;
 export class RouteSearchTooLarge extends Error {
   constructor() {
     super('This plan has more to try than one plan may.');
@@ -84,7 +89,8 @@ export interface RoutePrices {
   readonly wait: number;
   readonly aside: number;
   readonly late: number;
-  /** For each second the longest day is longer than the shortest. */
+  /** For each second the longest day is longer than the shortest. Who could go
+   * out and does not has a day of nothing. */
   readonly uneven: number;
   /** For each runner that goes out. */
   readonly runner: number;
@@ -118,7 +124,10 @@ export interface PlannedRoute extends RouteOrder {
 export type RouteNotPlaced =
   /** Nobody may do it. */
   | { readonly kind: 'suitsNobody' }
-  /** Not even with nothing else to do; why, for each who may. */
+  /** Who may do it has no base for what it brings or takes back. */
+  | { readonly kind: 'noBase' }
+  /** Not even with nothing else to do; why, for each who may. Said only where
+   * every way was tried. */
   | {
       readonly kind: 'notEvenAlone';
       readonly because: readonly {
@@ -126,7 +135,7 @@ export type RouteNotPlaced =
         readonly problems: readonly RouteProblem[];
       }[];
     }
-  /** Its own time or runner no longer works. */
+  /** It no longer works at its time with this runner. */
   | { readonly kind: 'keptButFails'; readonly runnerId: string }
   | { readonly kind: 'noRoomFound' };
 
@@ -136,7 +145,7 @@ export interface RoutePlan {
     readonly workId: string;
     readonly reason: RouteNotPlaced;
   }[];
-  /** Runners left out: what they have to keep does not work. */
+  /** They get nothing new: something they have to keep does not work. */
   readonly leftAlone: readonly string[];
   readonly cost: number;
   /** False: it stopped because its steps were used up. */
@@ -164,7 +173,7 @@ interface Day {
 interface Plan {
   readonly days: readonly Day[];
   readonly open: readonly number[];
-  /** How much work of each priority is placed, the highest first. */
+  /** How much is placed: what is kept, then by priority, the highest first. */
   readonly placed: readonly number[];
   readonly cost: number;
   readonly used: number;
@@ -210,13 +219,21 @@ class Search {
   readonly stopsOf: readonly (readonly number[])[];
   readonly goodsOf: readonly (readonly number[])[];
   readonly suits: readonly (readonly (number | null)[])[];
-  readonly priorities: readonly number[];
+  /** Work that somebody may do who has no base for it. */
+  readonly noBase = new Set<number>();
+  /** Runners who may do any of the work. */
+  private readonly able: readonly boolean[];
+  /** 0: kept; then by priority. */
+  readonly rank: readonly number[];
+  private readonly ranks: number;
+  readonly budget: number;
   readonly travel: RouteInput['travel'];
   readonly blocked = new Set<number>();
   steps = 0;
   private readonly best = new Map<string, readonly Day[]>();
 
   constructor(readonly input: RouteSearchInput) {
+    this.budget = input.steps ?? ROUTE_SEARCH_STEPS;
     this.runners = [...input.runners].sort(byNameThenId);
     const room = (work: RouteWork) =>
       Math.min(
@@ -248,7 +265,9 @@ class Search {
       })),
     );
     this.goods = this.work.flatMap((one, work) =>
-      one.goods.map((goods) => ({ work, goods })),
+      [...one.goods]
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .map((goods) => ({ work, goods })),
     );
     const of = (list: readonly { readonly work: number }[]) =>
       this.work.map((_, work) =>
@@ -282,9 +301,15 @@ class Search {
         ...this.runners.flatMap(({ onBoard }) => onBoard),
       ].map((load) => [load.id, load.aside ?? 0]),
     );
-    this.priorities = [...new Set(this.work.map((one) => one.priority))];
-    this.suits = this.work.map((work) =>
+    const priorities = [...new Set(this.work.map((one) => one.priority))];
+    this.rank = this.work.map((one) =>
+      one.keep ? 0 : 1 + priorities.indexOf(one.priority),
+    );
+    this.ranks = priorities.length + 1;
+    this.suits = this.work.map((work, n) =>
       this.runners.map((runner) => {
+        const costs = input.suits(work.id, runner.id);
+        if (costs === null) return null;
         if (work.keep && work.keep.runnerId !== runner.id) return null;
         const aboard = work.goods.filter((one) => one.from === 'aboard');
         if (
@@ -294,11 +319,15 @@ class Search {
         if (
           !runner.base &&
           work.goods.some((one) => one.from === 'base' || one.to === 'base')
-        )
+        ) {
+          this.noBase.add(n);
           return null;
-        const costs = input.suits(work.id, runner.id);
-        return costs === null ? null : routeWhole(costs, 'a price');
+        }
+        return routeWhole(costs, 'a price');
       }),
+    );
+    this.able = this.runners.map((_, at) =>
+      this.suits.some((row) => row[at] !== null),
     );
     const known = new Map<string, Map<string, RouteTravel | null>>();
     this.travel = (from, to) => {
@@ -354,13 +383,37 @@ class Search {
         if (n < 0) throw new RouteInputError('goods name a stop of other work');
         return n;
       };
-      for (const { from, to } of one.goods) {
+      for (const { id, from, to } of one.goods) {
         const comes = typeof from === 'object' ? at(from.stopId) : -1;
         const goes = to === 'base' ? one.stops.length : at(to.stopId);
         if (comes >= goes || (from === 'base' && to === 'base'))
           throw new RouteInputError('goods come off before they go on');
+        if (
+          from === 'aboard' &&
+          !runners.some((runner) => runner.onBoard.some((on) => on.id === id))
+        )
+          throw new RouteInputError('goods are on board of nobody');
       }
     }
+    // Every number once, here: from now on nothing is read again.
+    const once = (route: Omit<RouteInput, 'travel'>) =>
+      checkRoute({ ...route, travel: () => null });
+    const bare = { after: [], on: [], off: [] };
+    for (const { base, ...runner } of runners)
+      once({
+        ...runner,
+        stops: base ? [{ ...base, ...bare, id: 'base 1' }] : [],
+      });
+    once({
+      from: 0,
+      until: 0,
+      startPlaceId: null,
+      end: 'atLastStop',
+      carriers: [{ id: 'any', reach: 'anywhere' }],
+      limits: [],
+      onBoard: goods.map((one) => ({ ...one.goods, carrierId: 'any' })),
+      stops: stops.map(({ stop }) => ({ ...stop, ...bare })),
+    });
   }
 
   /** By number: the stop as it is checked, and where the goods go on and off. */
@@ -521,104 +574,315 @@ class Search {
     };
   }
 
-  /** Every way to put this work into that order. */
-  *ways(at: number, day: Tried, work: number): Generator<Tried> {
+  /** Orders with this work in it, the simplest first, and whether that is all
+   * there are. `wide`: with a trip to the base anywhere, not only beside it. */
+  private orders(
+    day: Tried,
+    work: number,
+    wide: boolean,
+  ): { list: number[][]; all: boolean } {
     const parts = this.stopsOf[work]!;
-    const goods = this.goodsOf[work]!;
-    const runner = this.runners[at]!;
+    const loads = parts.some((n) => this.fromBase.has(n) || this.toBase.has(n));
+    // Once its steps are used up it only finishes what it has to.
+    const most = this.steps < this.budget ? ORDERS : ORDERS / 10;
+    const list: number[][] = [];
     const seen = new Set<string>();
-    const loads = goods.some((n) => {
-      const { from, to } = this.goods[n]!.goods;
-      return from === 'base' || to === 'base';
-    });
-    const orders: number[][] = [];
-    const put = (order: readonly number[], n: number, from: number) => {
-      if (n === parts.length) {
-        const clean = tidy(order);
-        const key = clean.join();
-        if (!seen.has(key)) orders.push(clean);
-        seen.add(key);
-        return;
-      }
-      // From the end, so that of two that cost the same the later is behind.
-      for (let p = order.length; p >= from; p -= 1) {
-        const [head, tail] = [order.slice(0, p), order.slice(p)];
-        const one = parts[n]!;
-        put([...head, one, ...tail], n + 1, p + 1);
-        if (loads) {
-          put([...head, BASE, one, ...tail], n + 1, p + 2);
-          put([...head, one, BASE, ...tail], n + 1, p + 1);
-          put([...head, BASE, one, BASE, ...tail], n + 1, p + 2);
-        }
-      }
+    let all = true;
+    const add = (order: readonly number[]) => {
+      if (list.length >= most) return void (all = false);
+      const clean = tidy(order);
+      const key = clean.join();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(clean);
+      this.steps += 1;
     };
-    put(day.order, 0, 0);
-    const stands = this.standings(runner, goods);
-    for (const order of orders)
-      for (const on of stands) yield { order, on: new Map([...day.on, ...on]) };
+    // From the end, so that of two that cost the same the later is behind.
+    const end = day.order.length;
+    const bare: number[][] = [];
+    const one = (order: number[]) => {
+      if (bare.length < most) bare.push(order);
+      else all = false;
+    };
+    if (parts.length < 3)
+      for (let q = end; q >= 0; q -= 1)
+        for (let p = parts.length === 1 ? 0 : q; p >= 0; p -= 1)
+          one(
+            parts.length === 1
+              ? day.order.toSpliced(q, 0, ...parts)
+              : day.order.toSpliced(q, 0, parts[1]!).toSpliced(p, 0, parts[0]!),
+          );
+    else {
+      // Many stops: together, or in two groups.
+      if (end > 0 || loads) all = false;
+      for (let q = end; q >= 0; q -= 1)
+        one(day.order.toSpliced(q, 0, ...parts));
+      for (let q = end; q >= 0; q -= 1)
+        for (let p = q - 1; p >= 0; p -= 1)
+          for (let n = 1; n < parts.length; n += 1)
+            one(
+              day.order
+                .toSpliced(q, 0, ...parts.slice(n))
+                .toSpliced(p, 0, ...parts.slice(0, n)),
+            );
+    }
+    bare.forEach(add);
+    if (!loads) return { list, all };
+    // Back to the base right beside its stops: before and after each of two in
+    // every way there is; of more, between all of them.
+    for (const order of bare) {
+      const beside = (choice: number) =>
+        add(
+          order.flatMap((n) => {
+            const at = parts.indexOf(n);
+            if (at < 0) return [n];
+            const bits = parts.length < 3 ? choice >> (2 * at) : 1;
+            return [
+              ...(bits & 1 ? [BASE] : []),
+              n,
+              ...(bits & 2 ? [BASE] : []),
+            ];
+          }),
+        );
+      const choices = parts.length < 3 ? 4 ** parts.length : 2;
+      for (let choice = 1; choice < choices; choice += 1) beside(choice);
+    }
+    // Then once anywhere else.
+    if (!wide) return { list, all: all && !day.order.length };
+    for (const order of bare)
+      for (let q = order.length - 1; q > 0; q -= 1)
+        add(order.toSpliced(q, 0, BASE));
+    return { list, all };
   }
 
-  /** On which carriers the goods may stand: each by itself while that is few,
-   * else all of them on one. */
+  /** Every way it tries to add this work to that day. */
+  ways(
+    at: number,
+    day: Tried,
+    work: number,
+    wide = true,
+  ): { readonly list: readonly Tried[]; readonly all: boolean } {
+    const orders = this.orders(day, work, wide);
+    const stands = this.standings(this.runners[at]!, this.goodsOf[work]!);
+    return {
+      list: orders.list.flatMap((order) =>
+        stands.list.map((on) => ({ order, on: new Map([...day.on, ...on]) })),
+      ),
+      all: orders.all && stands.all,
+    };
+  }
+
+  /** On which carriers the goods may stand. In every way while those are few;
+   * else all on one, or each on the first where there is still room. */
   private standings(
     runner: RouteRunner,
     goods: readonly number[],
-  ): (readonly (readonly [number, number])[])[] {
+  ): {
+    readonly list: readonly (readonly (readonly [number, number])[])[];
+    readonly all: boolean;
+  } {
+    const carriers = runner.carriers
+      .map(({ id }, c) => ({ id, c }))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map(({ c }) => c);
     const each = goods.map((n) => {
       const { id, from } = this.goods[n]!.goods;
-      if (from !== 'aboard') return runner.carriers.map((_, c) => c);
+      if (from !== 'aboard') return carriers;
       const { carrierId } = runner.onBoard.find((one) => one.id === id)!;
       return [runner.carriers.findIndex((one) => one.id === carrierId)];
     });
-    if (each.reduce((sum, list) => sum * list.length, 1) <= 16)
-      return each.reduce<(readonly (readonly [number, number])[])[]>(
-        (all, list, n) =>
-          all.flatMap((head) =>
-            list.map((c) => [...head, [goods[n]!, c] as const]),
-          ),
-        [[]],
-      );
-    return runner.carriers.map((_, c) =>
-      goods.map(
-        (n, i) => [n, each[i]!.includes(c) ? c : each[i]![0]!] as const,
-      ),
+    if (each.reduce((product, list) => product * list.length, 1) <= 16)
+      return {
+        list: each.reduce<(readonly (readonly [number, number])[])[]>(
+          (all, list, n) =>
+            all.flatMap((head) =>
+              list.map((c) => [...head, [goods[n]!, c] as const]),
+            ),
+          [[]],
+        ),
+        all: true,
+      };
+    const amount = (n: number, measureId: string) =>
+      this.goods[n]!.goods.amounts.get(measureId) ?? 0;
+    const own = runner.limits.filter(
+      (limit) => limit.kind === 'sum' && limit.carrierIds.length === 1,
     );
+    const measure = own[0]?.measureId ?? '';
+    const heavy = [...goods.keys()].sort(
+      (a, b) =>
+        amount(goods[b]!, measure) - amount(goods[a]!, measure) || a - b,
+    );
+    const found = new Map<string, readonly (readonly [number, number])[]>();
+    const keep = (chosen: readonly number[]) =>
+      found.set(
+        chosen.join(),
+        chosen.map((c, i) => [goods[i]!, c] as const),
+      );
+    for (const c of carriers)
+      keep(each.map((list) => (list.includes(c) ? c : list[0]!)));
+    for (const [turn] of carriers.entries())
+      for (const list of [[...goods.keys()], heavy]) {
+        const room = own.map(
+          (limit) => (limit.most ?? 0) - (limit.counts ?? 0),
+        );
+        const chosen: number[] = [];
+        for (const i of list) {
+          const from = each[i]!;
+          const turned = [...from.slice(turn), ...from.slice(0, turn)];
+          const fits = turned.find((c) =>
+            own.every(
+              (limit, l) =>
+                limit.carrierIds[0] !== runner.carriers[c]!.id ||
+                amount(goods[i]!, limit.measureId) <= room[l]!,
+            ),
+          );
+          const c = fits ?? turned[0]!;
+          chosen[i] = c;
+          own.forEach((limit, l) => {
+            if (limit.carrierIds[0] === runner.carriers[c]!.id)
+              room[l]! -= amount(goods[i]!, limit.measureId);
+          });
+        }
+        keep(chosen);
+      }
+    return { list: [...found.values()], all: false };
   }
 
-  /** The cheapest ways to add this work to that day, at most three. */
-  added(at: number, day: Day, work: number): readonly Day[] {
+  /** The days with this work added, the shortest way first. */
+  private *tried(
+    at: number,
+    day: Day,
+    work: number,
+    enough: (least: number) => boolean,
+    most: number,
+    wide: boolean,
+  ): Generator<Day> {
+    const ways = this.ways(at, day, work, wide).list.map((way) => ({
+      way,
+      least: this.least(at, way.order),
+    }));
+    ways.sort((a, b) => a.least - b.least);
+    for (const { way, least } of ways.slice(0, most)) {
+      // No later one can cost less than its way alone.
+      if (enough(least)) return;
+      const got = this.day(at, way);
+      if (got) yield got;
+    }
+  }
+
+  /** The cheapest ways to add this work to that day; where it matters how even
+   * the days are, the shortest day as well. */
+  added(
+    at: number,
+    day: Day,
+    work: number,
+    wide = false,
+    most = 3,
+  ): readonly Day[] {
     if (this.suits[work]![at] === null || this.blocked.has(at)) return [];
-    const key = `${at}|${work}|${day.order.join()}|${[...day.on]
+    const key = `${at}|${work}|${wide}|${most}|${day.order.join()}|${[...day.on]
       .sort((a, b) => a[0] - b[0])
       .join(';')}`;
     const known = this.best.get(key);
     if (known) return known;
     let best: Day[] = [];
-    // The shortest way first: once three are cheaper than the way alone of the
-    // next, no later one can be among them.
-    const ways = [...this.ways(at, day, work)].map((way) => ({
-      way,
-      least: this.least(at, way.order),
-    }));
-    ways.sort((a, b) => a.least - b.least);
-    for (const { way, least } of ways) {
-      if (best[2] && least >= best[2].cost) break;
-      const got = this.day(at, way);
-      if (got)
-        best = [...best, got].sort((a, b) => a.cost - b.cost).slice(0, 3);
+    let short: Day | null = null;
+    const checks = this.steps < this.budget ? CHECKS : CHECKS / 10;
+    for (const got of this.tried(
+      at,
+      day,
+      work,
+      (least) => best.length >= most && least >= best[most - 1]!.cost,
+      checks,
+      wide,
+    )) {
+      best = [...best, got].sort((a, b) => a.cost - b.cost).slice(0, most);
+      if (!short || got.length! < short.length!) short = got;
     }
+    if (this.input.prices.uneven && short && !best.includes(short))
+      best.push(short);
     // Enough for one plan; a day asked for again is worked out again.
     if (this.best.size > 200_000) this.best.clear();
     this.best.set(key, best);
     return best;
   }
 
+  /** The one way with which the whole plan costs least. */
+  place(days: readonly Day[], at: number, work: number): Day | null {
+    if (this.suits[work]![at] === null || this.blocked.has(at)) return null;
+    const others = days.reduce(
+      (sum, one, n) => sum + (n === at ? 0 : one.cost),
+      0,
+    );
+    let best: { day: Day; cost: number } | null = null;
+    for (const day of this.tried(
+      at,
+      days[at]!,
+      work,
+      (least) => best !== null && others + least >= best.cost,
+      ORDERS,
+      true,
+    )) {
+      const { cost } = this.total(days.with(at, day));
+      if (!best || cost < best.cost) best = { day, cost };
+    }
+    return best?.day ?? null;
+  }
+
+  /** The day of what this runner has to keep. Many ways are held open, as the
+   * cheapest for one may stand in the way of the next. What fails is named. */
+  kept(at: number, works: readonly number[]): { day: Day; fails: number[] } {
+    const fails: number[] = [];
+    let list = [...works];
+    const first = new Set<number>();
+    for (;;) {
+      let days: readonly Day[] = [this.nothing];
+      const stuck = list.find((work) => {
+        const next = days
+          .flatMap((day) => this.added(at, day, work, true, 24))
+          .sort((a, b) => a.cost - b.cost)
+          .slice(0, 24);
+        if (next.length) days = next;
+        return !next.length;
+      });
+      if (stuck === undefined) return { day: days[0]!, fails };
+      // Once more with that one first; then without it.
+      list = list.filter((work) => work !== stuck);
+      if (first.has(stuck)) fails.push(stuck);
+      else list.unshift(stuck);
+      first.add(stuck);
+    }
+  }
+
+  /** The day without this work, and without trips to the base that it does
+   * not need any more; null: the rest does not work alone. */
+  without(at: number, day: Tried, out: ReadonlySet<number>): Day | null {
+    const on = new Map(
+      [...day.on].filter(([n]) => !out.has(this.goods[n]!.work)),
+    );
+    const order = tidy(
+      day.order.filter((n) => n === BASE || !out.has(this.stops[n]!.work)),
+    );
+    let less = this.day(at, { order, on });
+    for (let n = order.length - 1; n > 0; n -= 1) {
+      if (order[n] !== BASE) continue;
+      const fewer = this.day(at, { order: order.toSpliced(n, 1), on });
+      if (!fewer || (less && fewer.cost > less.cost)) continue;
+      less = fewer;
+      order.splice(n, 1);
+    }
+    return less;
+  }
+
   /** All days together, and how many runners go out. */
   total(days: readonly Day[]): Pick<Plan, 'cost' | 'used'> {
     let [sum, used, longest, shortest] = [0, 0, 0, Infinity];
-    for (const { cost, length } of days) {
+    for (const [at, { cost, length }] of days.entries()) {
       sum += cost;
-      if (length === null) continue;
+      if (length === null) {
+        if (this.able[at] && !this.blocked.has(at)) shortest = 0;
+        continue;
+      }
       used += 1;
       longest = Math.max(longest, length);
       shortest = Math.min(shortest, length);
@@ -630,18 +894,10 @@ class Search {
     };
   }
   plan(days: readonly Day[], open: readonly number[]): Plan {
-    const left = new Set(open);
-    return {
-      days,
-      open,
-      placed: this.priorities.map(
-        (priority) =>
-          this.work.filter(
-            (one, n) => one.priority === priority && !left.has(n),
-          ).length,
-      ),
-      ...this.total(days),
-    };
+    const placed = Array.from({ length: this.ranks }, () => 0);
+    for (const rank of this.rank) placed[rank]! += 1;
+    for (const one of open) placed[this.rank[one]!]! -= 1;
+    return { days, open, placed, ...this.total(days) };
   }
 
   /** Puts these in, one by one, each where the whole plan costs least; or,
@@ -655,15 +911,24 @@ class Search {
     const now = [...days];
     const open: number[] = [];
     for (const one of work) {
-      const places = now
-        .flatMap((_, at) =>
-          this.added(at, now[at]!, one).map((day) => ({
-            at,
-            day,
-            ...this.total(now.with(at, day)),
-          })),
-        )
-        .sort((a, b) => a.cost - b.cost || a.used - b.used);
+      // The wide look is dear: only where nothing simple works with anybody.
+      let places: {
+        readonly at: number;
+        readonly day: Day;
+        readonly cost: number;
+        readonly used: number;
+      }[] = [];
+      for (const wide of [false, true])
+        if (!places.length)
+          places = now
+            .flatMap((_, at) =>
+              this.added(at, now[at]!, one, wide).map((day) => ({
+                at,
+                day,
+                ...this.total(now.with(at, day)),
+              })),
+            )
+            .sort((a, b) => a.cost - b.cost || a.used - b.used);
       const place = places[Math.min(other(), places.length - 1)];
       if (place) now[place.at] = place.day;
       else open.push(one);
@@ -711,44 +976,125 @@ const sized = (input: RouteSearchInput) => {
     throw new RouteSearchTooLarge();
 };
 
-export function planRoutes(input: RouteSearchInput): RoutePlan {
+/** A plan that stands, read against the input: each piece of work whole and
+ * once, and what is on board where it is. Whether it works is not asked. */
+function standingDays(
+  search: Search,
+  standing: readonly RouteOrder[],
+): { readonly tried: readonly Tried[]; readonly taken: ReadonlySet<number> } {
+  const { runners } = search;
+  if (standing.some((one) => !runners.some(({ id }) => id === one.runnerId)))
+    throw new RouteInputError('the plan names a runner that is not there');
+  routeDistinct(
+    standing.map(({ runnerId }) => runnerId),
+    'a runner',
+  );
+  const stops = new Map(search.stops.map(({ stop }, n) => [stop.id, n]));
+  const goods = new Map(search.goods.map((one, n) => [one.goods.id, n]));
+  const read = (n: number | undefined) => {
+    if (n === undefined || n < 0)
+      throw new RouteInputError('the plan names something that is not there');
+    return n;
+  };
+  const taken = new Set<number>();
+  const all = runners.map((runner): Tried => {
+    const one = standing.find(({ runnerId }) => runnerId === runner.id);
+    if (!one) return search.nothing;
+    if (!runner.base && one.stops.includes(null))
+      throw new RouteInputError('the plan goes to a base that is not there');
+    const tried: Tried = {
+      order: tidy(
+        one.stops.map((id) => (id === null ? BASE : read(stops.get(id)))),
+      ),
+      on: new Map(
+        [...one.carriers].map(([id, carrier]) => [
+          read(goods.get(id)),
+          read(runner.carriers.findIndex((other) => other.id === carrier)),
+        ]),
+      ),
+    };
+    // Work stands there whole, once, or the plan was not read right.
+    const made = tried.order.filter((n) => n !== BASE);
+    const works = new Set(made.map((n) => search.stops[n]!.work));
+    const parts = [...works].flatMap((n) => search.stopsOf[n]!);
+    const goodsOn = [...works].flatMap((n) => search.goodsOf[n]!);
+    if (
+      [...works].some((n) => taken.has(n)) ||
+      parts.length !== made.length ||
+      new Set(made).size !== made.length ||
+      goodsOn.length !== tried.on.size ||
+      goodsOn.some((n) => !tried.on.has(n))
+    )
+      throw new RouteInputError('work stands in the plan in part or twice');
+    for (const n of works) taken.add(n);
+    for (const [n, c] of tried.on) {
+      const { id, from } = search.goods[n]!.goods;
+      const aboard = runner.onBoard.find((load) => load.id === id);
+      if (from === 'aboard' && aboard?.carrierId !== runner.carriers[c]!.id)
+        throw new RouteInputError('goods on board stand somewhere else');
+    }
+    return tried;
+  });
+  return { tried: all, taken };
+}
+
+/** A whole day. `standing`: the plan it had, where there was one; what is kept
+ * then begins from what worked, its carriers and trips to the base with it. */
+export function planRoutes(
+  input: RouteSearchInput,
+  standing: readonly RouteOrder[] = [],
+): RoutePlan {
   sized(input);
   const search = new Search(input);
   const { work, runners } = search;
   const all = work.map((_, n) => n);
 
-  // What is kept comes first. One that finds no place is tried again before
-  // the others: they may only have stood where it has to.
-  let base: Day[] = runners.map(() => search.nothing);
+  // What is kept comes first.
   const failed: number[] = [];
-  for (const [at, runner] of runners.entries()) {
-    let kept = all.filter((n) => work[n]!.keep?.runnerId === runner.id);
-    const first = new Set<number>();
-    for (;;) {
-      let day = search.nothing;
-      const stuck = kept.find((one) => {
-        const [next] = search.added(at, day, one);
-        day = next ?? day;
-        return !next;
-      });
-      if (stuck === undefined) {
-        base = base.with(at, day);
-        break;
-      }
-      if (first.has(stuck)) {
-        search.blocked.add(at);
-        failed.push(...kept);
-        break;
-      }
-      first.add(stuck);
-      kept = [stuck, ...kept.filter((one) => one !== stuck)];
+  const before = standingDays(search, standing).tried;
+  const base = runners.map((runner, at) => {
+    const works = all
+      .filter((n) => work[n]!.keep?.runnerId === runner.id)
+      .sort((a, b) => work[a]!.keep!.begins[0]! - work[b]!.keep!.begins[0]!);
+    const had = before[at]!;
+    const stood = new Set(
+      had.order.flatMap((n) => (n === BASE ? [] : [search.stops[n]!.work])),
+    );
+    const day =
+      works.length &&
+      works.every((n) => stood.has(n) && search.suits[n]![at] !== null)
+        ? search.without(
+            at,
+            had,
+            new Set([...stood].filter((n) => !works.includes(n))),
+          )
+        : null;
+    const kept = day ? { day, fails: [] } : search.kept(at, works);
+    if (kept.fails.length) {
+      search.blocked.add(at);
+      failed.push(...kept.fails);
     }
-  }
-  const free = all.filter((n) => !work[n]!.keep);
+    return kept.day;
+  });
+  // Kept work may change its order and carrier like any other, if only it
+  // stays: that counts before everything else.
+  const stands = new Set(
+    base.flatMap((day) =>
+      day.order.flatMap((n) => (n === BASE ? [] : [search.stops[n]!.work])),
+    ),
+  );
+  const blocked = (n: number) =>
+    [...search.blocked].some(
+      (at) => runners[at]!.id === work[n]!.keep?.runnerId,
+    );
+  const free = all.filter((n) => !blocked(n));
 
-  let now = search.fill(base, free);
+  let now = search.fill(
+    base,
+    free.filter((n) => !stands.has(n)),
+  );
   let best = now;
-  const budget = input.steps ?? ROUTE_SEARCH_STEPS;
+  const { budget } = search;
   // The same numbers on every run.
   let state = 20_261_228;
   const roll = (below: number) => {
@@ -779,9 +1125,7 @@ export function planRoutes(input: RouteSearchInput): RoutePlan {
       const day = now.days.find((one) =>
         one.order.some((n) => n !== BASE && search.stops[n]!.work === first),
       )!;
-      for (const n of day.order)
-        if (n !== BASE && !work[search.stops[n]!.work]!.keep)
-          out.add(search.stops[n]!.work);
+      for (const n of day.order) if (n !== BASE) out.add(search.stops[n]!.work);
     } else if (way === 1)
       // What lies near one another.
       for (const n of [...placed]
@@ -798,16 +1142,7 @@ export function planRoutes(input: RouteSearchInput): RoutePlan {
         days.push(day);
         continue;
       }
-      const less = search.day(at, {
-        order: tidy(
-          day.order.filter(
-            (n) => n === BASE || !out.has(search.stops[n]!.work),
-          ),
-        ),
-        on: new Map(
-          [...day.on].filter(([n]) => !out.has(search.goods[n]!.work)),
-        ),
-      });
+      const less = search.without(at, day, out);
       if (!less) break;
       days.push(less);
     }
@@ -819,7 +1154,7 @@ export function planRoutes(input: RouteSearchInput): RoutePlan {
     const urgent = roll(4) > 0;
     back.sort(
       (a, b) =>
-        (urgent ? work[b[0]]!.priority - work[a[0]]!.priority : 0) ||
+        (urgent ? search.rank[a[0]]! - search.rank[b[0]]! : 0) ||
         a[1] - b[1] ||
         a[0] - b[0],
     );
@@ -843,22 +1178,30 @@ export function planRoutes(input: RouteSearchInput): RoutePlan {
     const may = runners.flatMap((_, at) =>
       search.suits[one]![at] === null ? [] : [at],
     );
-    if (!may.length) return { kind: 'suitsNobody' };
+    if (!may.length)
+      return { kind: search.noBase.has(one) ? 'noBase' : 'suitsNobody' };
     const because = [];
+    let sure = true;
     for (const at of may) {
-      const tries = [...search.ways(at, search.nothing, one)].map((way) =>
-        search.check(search.route(at, way)),
-      );
+      const ways = search.ways(at, search.nothing, one);
+      const tries = ways.list
+        .slice(0, CHECKS)
+        .map((way) => search.check(search.route(at, way)));
       if (tries.some(({ times }) => times)) return { kind: 'noRoomFound' };
-      const least = tries.reduce((a, b) =>
+      const { problems } = tries.reduce((a, b) =>
         b.problems.length < a.problems.length ? b : a,
       );
-      because.push({
-        runnerId: runners[at]!.id,
-        problems: least.problems,
-      });
+      // What is not known stops it in any case. Else it is sure only where all
+      // was tried, and nothing on board or in the way had a part in it.
+      sure &&=
+        problems.some(({ kind }) => kind.endsWith('NotKnown')) ||
+        (ways.all &&
+          tries.length === ways.list.length &&
+          !runners[at]!.onBoard.length &&
+          !problems.some(({ kind }) => kind === 'inTheWay'));
+      because.push({ runnerId: runners[at]!.id, problems });
     }
-    return { kind: 'notEvenAlone', because };
+    return sure ? { kind: 'notEvenAlone', because } : { kind: 'noRoomFound' };
   };
   return {
     routes: best.days.flatMap((day, at) =>
@@ -900,56 +1243,28 @@ export function fitInRoutes(
   const { runners } = search;
   const work = search.work.findIndex(({ id }) => id === workId);
   if (work < 0) throw new RouteInputError('the new work is not there');
-  if (standing.some((one) => !runners.some(({ id }) => id === one.runnerId)))
-    throw new RouteInputError('the plan names a runner that is not there');
-  routeDistinct(
-    standing.map(({ runnerId }) => runnerId),
-    'a runner',
-  );
-  const stops = new Map(search.stops.map(({ stop }, n) => [stop.id, n]));
-  const goods = new Map(search.goods.map((one, n) => [one.goods.id, n]));
-  const read = (n: number | undefined) => {
-    if (n === undefined || n < 0)
-      throw new RouteInputError('the plan names something that is not there');
-    return n;
-  };
-  const taken = new Set<number>([work]);
-  const days = runners.map((runner, at): Day => {
-    const one = standing.find(({ runnerId }) => runnerId === runner.id);
-    if (!one) return search.nothing;
-    const tried: Tried = {
-      order: tidy(
-        one.stops.map((id) => (id === null ? BASE : read(stops.get(id)))),
-      ),
-      on: new Map(
-        [...one.carriers].map(([id, carrier]) => [
-          read(goods.get(id)),
-          read(runner.carriers.findIndex((other) => other.id === carrier)),
-        ]),
-      ),
-    };
-    // Work stands there whole, once, or the plan was not read right.
-    const made = tried.order.filter((n) => n !== BASE);
-    const works = new Set(made.map((n) => search.stops[n]!.work));
-    const parts = [...works].flatMap((n) => search.stopsOf[n]!);
-    const goodsOn = [...works].flatMap((n) => search.goodsOf[n]!);
-    if (
-      [...works].some((n) => taken.has(n)) ||
-      parts.length !== made.length ||
-      new Set(made).size !== made.length ||
-      goodsOn.length !== tried.on.size ||
-      goodsOn.some((n) => !tried.on.has(n))
-    )
-      throw new RouteInputError('work stands in the plan in part or twice');
-    for (const n of works) taken.add(n);
-    const day = search.day(at, tried);
+  const { tried, taken } = standingDays(search, standing);
+  if (taken.has(work))
+    throw new RouteInputError('the new work stands in the plan already');
+  const days = runners.map((_, at): Day => {
+    const one = tried[at]!;
+    if (!one.order.length) return search.nothing;
+    // Nor does it stand where somebody has work that is not for them.
+    const works = one.order.flatMap((n) =>
+      n === BASE ? [] : [search.stops[n]!.work],
+    );
+    const day = works.some((n) => search.suits[n]![at] === null)
+      ? null
+      : search.day(at, one);
     if (!day) search.blocked.add(at);
     return day ?? search.nothing;
   });
+  if (search.work.some((one, n) => one.keep && n !== work && !taken.has(n)))
+    throw new RouteInputError('kept work is not in the plan');
   const before = search.total(days).cost;
   const places = runners
     .flatMap((_, at) => {
-      const [day] = search.added(at, days[at]!, work);
+      const day = search.place(days, at, work);
       return day
         ? [
             {

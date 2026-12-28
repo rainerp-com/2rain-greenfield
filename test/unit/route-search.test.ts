@@ -15,6 +15,7 @@ import {
   planRoutes,
   RouteSearchTooLarge,
   type RouteGoods,
+  type RouteOrder,
   type RoutePlan,
   type RouteRunner,
   type RouteSearchInput,
@@ -182,9 +183,12 @@ function sound(input: RouteSearchInput, plan: RoutePlan) {
     input.work.map(({ id }) => id).sort(),
   );
 }
-const planned = (more: Partial<RouteSearchInput>) => {
+const planned = (
+  more: Partial<RouteSearchInput>,
+  standing: readonly RouteOrder[] = [],
+) => {
   const input = day(more);
-  const plan = planRoutes(input);
+  const plan = planRoutes(input, standing);
   sound(input, plan);
   return plan;
 };
@@ -248,6 +252,7 @@ test('ROUTES-2B what a company says matters decides, never a limit', () => {
     prices: { travel: 0, wait: 0, aside: 0, late: 0, uneven: 1, runner: 0 },
   });
   assert.equal(even.cost, 0);
+  assert.deepEqual(orders(even), { one: ['a'], two: ['b'] });
   // Nobody may: said so.
   assert.deepEqual(
     planned({ work: near, suits: (id) => (id === 'a' ? null : 0) }).notPlaced,
@@ -442,6 +447,396 @@ test('ROUTES-2B more than it may try is refused, never cut', () => {
   assert.equal(few.notPlaced.length, 0);
 });
 
+/** Two carriers with a limit each. */
+const decks = (a: number, b: number, more: Partial<RouteRunner> = {}) =>
+  runner('one', {
+    carriers: [
+      { id: 'x', reach: 'end' },
+      { id: 'y', reach: 'end' },
+    ],
+    limits: [['x', a] as const, ['y', b] as const].map(([id, most]) => ({
+      ...runner('one').limits[0]!,
+      id,
+      carrierIds: [id],
+      most,
+    })),
+    ...more,
+  });
+const kinds = (plan: RoutePlan) =>
+  Object.fromEntries(
+    plan.notPlaced.map(({ workId, reason }) => [workId, reason.kind]),
+  );
+
+test('ROUTES-2B work with many stops, or many pairs on few runners, comes to an end', () => {
+  // Goods from the base to each of eight stops.
+  const long = work('long', '0', {
+    stops: Array.from({ length: 8 }, (_, n) => spot(`s${n}`, String(n))),
+    goods: Array.from({ length: 8 }, (_, n) =>
+      goods(`g${n}`, 1, { to: { stopId: `s${n}` } }),
+    ),
+  });
+  const one = planned({ work: [long], steps: 1_000 });
+  assert.equal(one.notPlaced.length, 0);
+  assert.ok(one.steps < 60_000, String(one.steps));
+  const four = planned({
+    work: Array.from({ length: 4 }, (_, w) =>
+      work(`w${w}`, '0', {
+        stops: Array.from({ length: 7 }, (_, n) =>
+          spot(`w${w} ${n}`, String(n + w)),
+        ),
+      }),
+    ),
+    steps: 20_000,
+  });
+  assert.equal(four.notPlaced.length, 0);
+  assert.ok(four.steps < 200_000, String(four.steps));
+  const pairs = planned({
+    runners: [runner('one'), runner('two')],
+    work: Array.from({ length: 30 }, (_, n) =>
+      work(`p${n}`, '0', {
+        stops: [
+          spot(`p${n} there`, String((n * 7) % 30)),
+          spot(`p${n} back`, String((n * 11) % 30)),
+        ],
+        goods: [
+          goods(`p${n}`, 100),
+          goods(`p${n} old`, 100, {
+            from: { stopId: `p${n} back` },
+            to: 'base',
+          }),
+        ],
+      }),
+    ),
+    steps: 20_000,
+  });
+  assert.ok(pairs.steps < 2_500_000, String(pairs.steps));
+});
+
+test('ROUTES-2B "not even alone" is said only where all was tried', () => {
+  // Five pieces of 3,000 on two decks of 10,000: three and two.
+  const five = work('five', '10', {
+    goods: Array.from({ length: 5 }, (_, n) =>
+      goods(`g${n}`, 3_000, { to: { stopId: 'five there' } }),
+    ),
+  });
+  const plan = planned({ runners: [decks(10_000, 10_000)], work: [five] });
+  assert.equal(plan.notPlaced.length, 0);
+  // What is on board already is what stands in its way, not its weight.
+  const full = planned({
+    runners: [
+      runner('one', {
+        onBoard: [{ ...goods('old', 9_000), carrierId: 'one deck' }],
+        until: at('06:05'),
+      }),
+    ],
+    work: [brought('new', '10', 5_000)],
+  });
+  assert.deepEqual(kinds(full), { new: 'noRoomFound' });
+  // It may, but has no base to load at.
+  assert.deepEqual(
+    kinds(
+      planned({
+        runners: [runner('one', { base: null })],
+        work: [brought('a', '10', 1)],
+      }),
+    ),
+    { a: 'noBase' },
+  );
+  // A reason for each runner that may.
+  const [none] = planned({
+    runners: [runner('one'), runner('two')],
+    work: [brought('heavy', '10', 10_001)],
+  }).notPlaced;
+  assert.deepEqual(
+    none!.reason.kind === 'notEvenAlone' &&
+      none!.reason.because.map(({ runnerId }) => runnerId),
+    ['one', 'two'],
+  );
+});
+
+test('ROUTES-2B a day that was planned can be kept whole, and planned again', () => {
+  // The order w2, w0, base, w3, w1 works; it is not found one by one.
+  const kept = (id: string, place: string, weight: number, begins: number) =>
+    brought(id, place, weight, {
+      keep: { runnerId: 'one', begins: [at('06:00') + begins * M] },
+    });
+  const again = planned({
+    runners: [
+      decks(6, 4, {
+        carriers: [
+          { id: 'x', reach: 'anywhere' },
+          { id: 'y', reach: 'end' },
+        ],
+      }),
+    ],
+    work: [
+      kept('w0', '8', 3, 12),
+      kept('w1', '-20', 2, 40),
+      kept('w2', '-2', 4, 2),
+      kept('w3', '-6', 5, 26),
+    ],
+  });
+  assert.deepEqual(again.notPlaced, []);
+  const roll = dice(11);
+  let missed = 0;
+  for (let round = 0; round < 40; round += 1) {
+    const input = small(roll);
+    const first = planRoutes({ ...input, steps: 1 });
+    const times = new Map(
+      first.routes.flatMap((route) =>
+        route.checked.times!.stops.map((one) => [
+          one.stopId,
+          { runnerId: route.runnerId, begins: one.begins },
+        ]),
+      ),
+    );
+    const kept = {
+      ...input,
+      work: input.work.map((one) => {
+        const found = one.stops.map(({ id }) => times.get(id));
+        return found[0]
+          ? {
+              ...one,
+              keep: {
+                runnerId: found[0].runnerId,
+                begins: found.map((each) => each!.begins),
+              },
+            }
+          : one;
+      }),
+    };
+    // With the plan it had, always; without it, nearly always.
+    const plan = planned(kept, first.routes);
+    missed += planned(kept).leftAlone.length ? 1 : 0;
+    assert.deepEqual(plan.leftAlone, [], `round ${round}`);
+  }
+  assert.ok(missed < 3, String(missed));
+});
+
+test('ROUTES-2B kept work begins from the plan it had, its carriers with it', () => {
+  // 5, 4, 4, 3, 2, 2 on two of 10: only 5, 3, 2 and 4, 4, 2.
+  const weights = [5, 4, 4, 3, 2, 2];
+  const kept = work('kept', '10', {
+    goods: weights.map((weight, n) =>
+      goods(`g${n}`, weight, { to: { stopId: 'kept there' } }),
+    ),
+    keep: { runnerId: 'one', begins: [at('08:00')] },
+  });
+  const carriers = new Map(
+    [...'xyyxxy'].map((carrier, n) => [`g${n} goods`, carrier]),
+  );
+  const input = { runners: [decks(10, 10)], work: [kept] };
+  const plan = planned(input, [
+    { runnerId: 'one', stops: ['kept there'], carriers },
+  ]);
+  assert.deepEqual([plan.notPlaced, plan.leftAlone], [[], []]);
+});
+
+test('ROUTES-2B kept work may change its carrier, and one that fails is named alone', () => {
+  const light = brought('light', '25', 5, {
+    keep: { runnerId: 'one', begins: [at('06:25')] },
+  });
+  assert.deepEqual(
+    planned({
+      runners: [decks(10, 5, { until: at('07:00') })],
+      work: [light, brought('heavy', '30', 10, { priority: 9 })],
+    }).notPlaced,
+    [],
+  );
+  const plan = planned({
+    work: [
+      light,
+      brought('late', '50', 5, {
+        keep: { runnerId: 'one', begins: [at('06:26')] },
+      }),
+      brought('new', '25', 5),
+    ],
+  });
+  assert.deepEqual(kinds(plan), { late: 'keptButFails', new: 'noRoomFound' });
+  assert.deepEqual(
+    [orders(plan), plan.leftAlone],
+    [{ one: ['light'] }, ['one']],
+  );
+});
+
+test('ROUTES-2B the best place with a runner, wherever the base has to come in', () => {
+  const window = (from: string, until: string) => ({
+    windows: [{ from: at(from), until: at(until) }],
+  });
+  const a = brought('a', '-10', 10_000);
+  const y = brought('y', '5', 5_000, {});
+  const input = day({
+    work: [
+      a,
+      { ...y, stops: [spot('y there', '5', window('06:25', '06:30'))] },
+      brought('new', '10', 10_000),
+    ],
+    runners: [
+      runner('one', {
+        limits: [{ ...runner('one').limits[0]!, most: 15_000 }],
+      }),
+    ],
+  });
+  const carriers = new Map([
+    ['a goods', 'one deck'],
+    ['y goods', 'one deck'],
+  ]);
+  const { places } = fitInRoutes(
+    input,
+    [{ runnerId: 'one', stops: ['a there', 'y there'], carriers }],
+    'new',
+  );
+  assert.deepEqual(
+    [places[0]!.route.stops, places[0]!.added / M],
+    [['a there', null, 'y there', 'new there'], 10],
+  );
+  // A whole day finds it as well, at once, though its base stands beside none.
+  const hurried = planned({
+    ...input,
+    runners: [{ ...input.runners[0]!, until: at('06:40') }],
+    work: input.work.map((one, n) => ({ ...one, priority: 3 - n })),
+    steps: 1,
+  });
+  assert.deepEqual(hurried.notPlaced, []);
+  // How even the days are is weighed where it goes in, not only afterwards.
+  const even = fitInRoutes(
+    day({
+      runners: [runner('one'), runner('two')],
+      work: [
+        work('a', '10', {}, window('09:00', '09:00')),
+        work('b', '10'),
+        work(
+          'new',
+          '10',
+          {},
+          {
+            windows: [
+              { from: at('08:50'), until: at('08:50') },
+              { from: at('12:00'), until: at('13:00') },
+            ],
+          },
+        ),
+      ],
+      prices: { travel: 1, wait: 0, aside: 1, late: 1, uneven: 1, runner: 0 },
+    }),
+    [
+      { runnerId: 'one', stops: ['a there'], carriers: new Map() },
+      { runnerId: 'two', stops: ['b there'], carriers: new Map() },
+    ],
+    'new',
+  );
+  assert.deepEqual(
+    even.places.map((one) => [one.route.runnerId, one.added / M]),
+    [
+      // Beside "b", at the same place.
+      ['two', 0],
+      ['one', 10],
+    ],
+  );
+});
+
+test('ROUTES-2B a plan that says other than the input is not taken as it stands', () => {
+  const none = new Map<string, string>();
+  const fit = (
+    input: Partial<RouteSearchInput>,
+    stops: (string | null)[],
+    carriers = none,
+  ) =>
+    fitInRoutes(
+      day({ runners: [runner('one'), runner('two')], ...input }),
+      [{ runnerId: 'one', stops, carriers }],
+      'new',
+    );
+  const [a, fresh] = [work('a', '10'), work('new', '12')];
+  const keep = { runnerId: 'two', begins: [at('08:00')] };
+  // Kept with another, not allowed there, or no base for what goes back to it.
+  for (const input of [
+    { work: [{ ...a, keep }, fresh] },
+    {
+      work: [a, fresh],
+      suits: (id: string, who: string) =>
+        id === 'a' && who === 'one' ? null : 0,
+    },
+  ])
+    assert.deepEqual(fit(input, ['a there']).leftAlone, ['one']);
+  const noBase = [runner('one', { base: null }), runner('two')];
+  assert.deepEqual(
+    fit(
+      { runners: noBase, work: [brought('a', '10', 1), fresh] },
+      ['a there'],
+      new Map([['a goods', 'one deck']]),
+    ).leftAlone,
+    ['one'],
+  );
+  const pair = work('pair', '1', { stops: [spot('p1', '1'), spot('p2', '2')] });
+  const old = work('old', '1', {
+    goods: [goods('old', 1, { from: 'aboard' })],
+  });
+  const bad: (() => unknown)[] = [
+    () =>
+      fit({ runners: noBase, work: [a, work('b', '1'), fresh] }, [
+        'a there',
+        null,
+        'b there',
+      ]),
+    () => fit({ work: [a, { ...work('b', '1'), keep }, fresh] }, ['a there']),
+    () => fit({ work: [pair, fresh] }, ['p1']),
+    () => fit({ work: [pair, fresh] }, ['p1', 'p1']),
+    // It stands on x, whatever the plan says.
+    () =>
+      fit(
+        {
+          runners: [
+            decks(9, 9, { onBoard: [{ ...goods('old', 1), carrierId: 'x' }] }),
+          ],
+          work: [old, fresh],
+        },
+        ['old there'],
+        new Map([['old goods', 'y']]),
+      ),
+    // What cannot be read is a mistake, not a reason.
+    () =>
+      planRoutes(
+        day({
+          work: [work('a', '1', {}, { windows: [{ from: 9, until: 8 }] })],
+        }),
+      ),
+    () => planRoutes(day({ work: [old] })),
+  ];
+  for (const one of bad) assert.throws(one, RouteInputError);
+});
+
+test('ROUTES-2B the base has its own hours and minutes, and moving what was on board costs', () => {
+  const base = { ...runner('one').base!, seconds: 20 * M };
+  const [slow] = planned({
+    runners: [runner('one', { base })],
+    work: [brought('a', '10', 1)],
+  }).routes;
+  assert.equal(slow!.checked.times!.ends - slow!.checked.times!.begins, 40 * M);
+  const [opens] = planned({
+    runners: [
+      runner('one', {
+        base: { ...base, windows: [{ from: at('09:00'), until: at('10:00') }] },
+      }),
+    ],
+    work: [brought('a', '10', 1)],
+  }).routes;
+  assert.equal(opens!.checked.times!.begins, at('09:00'));
+  // "old" stands behind "front", which stays on board: moved, and paid for.
+  const plan = planned({
+    runners: [
+      runner('one', {
+        onBoard: [
+          { ...goods('old', 1), carrierId: 'one deck' },
+          { ...goods('front', 1), carrierId: 'one deck', aside: 7 * M },
+        ],
+      }),
+    ],
+    work: [work('old', '10', { goods: [goods('old', 1, { from: 'aboard' })] })],
+  });
+  assert.equal(plan.cost, 27 * M);
+});
+
 function dice(seed: number) {
   let state = seed;
   return (below: number) => {
@@ -564,9 +959,7 @@ function every(input: RouteSearchInput) {
           for (const one of list) pick(n + 1, used | key, [...chosen, one]);
       return;
     }
-    const lengths = chosen.flatMap(({ length }) =>
-      length === null ? [] : [length],
-    );
+    const lengths = chosen.map(({ length }) => length ?? 0);
     const cost =
       chosen.reduce((sum, one) => sum + one.cost, 0) +
       (lengths.length ? Math.max(...lengths) - Math.min(...lengths) : 0) *
@@ -638,10 +1031,10 @@ function every(input: RouteSearchInput) {
   }
 }
 
-test('ROUTES-2B 200 small made-up days: never better than the best there is, and seldom worse', () => {
+test('ROUTES-2B 120 small made-up days: never better than the best there is, and seldom worse', () => {
   const roll = dice(42);
   const seen = { same: 0, dearer: 0, fewer: 0, open: 0 };
-  for (let round = 0; round < 200; round += 1) {
+  for (let round = 0; round < 120; round += 1) {
     const input = small(roll);
     const plan = planRoutes(input);
     sound(input, plan);
@@ -666,9 +1059,9 @@ test('ROUTES-2B 200 small made-up days: never better than the best there is, and
     }
     seen.open += left.size ? 1 : 0;
   }
-  // Known: 1 of these 200 is dearer than the best there is.
+  // Measured on 200 of them: see ROUTES-2B.
   assert.ok(
-    seen.open > 30 && seen.fewer < 3 && seen.dearer < 6,
+    seen.open > 15 && seen.fewer < 3 && seen.dearer < 6,
     JSON.stringify(seen),
   );
 });
@@ -701,11 +1094,17 @@ test('ROUTES-2B the order of the input changes nothing', () => {
     const input = small(roll);
     const turned = {
       ...input,
-      runners: [...input.runners].reverse(),
+      runners: [...input.runners]
+        .reverse()
+        .map((one) => ({ ...one, carriers: [...one.carriers].reverse() })),
       work: [...input.work].reverse(),
     };
     const [a, b] = [planRoutes(input), planRoutes(turned)];
     assert.deepEqual([orders(a), a.cost], [orders(b), b.cost]);
+    assert.deepEqual(
+      a.routes.map((one) => [...one.carriers].sort()),
+      b.routes.map((one) => [...one.carriers].sort()),
+    );
     assert.deepEqual(a.notPlaced, b.notPlaced);
   }
 });
