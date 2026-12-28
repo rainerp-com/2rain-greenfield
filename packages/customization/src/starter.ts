@@ -1,3 +1,4 @@
+import { comparisonKey } from '../../canonical-model/src/receipt-comparison.js';
 /**
  * STARTER-INSTALL-1: a starter is data, an ordered list of the choices a
  * person makes on the Builder's own forms. This module turns one step into
@@ -356,10 +357,8 @@ export function savedStarterStep(
     return link(entity, charge.account) &&
       link(line, charge.target) &&
       link(line, charge.product!) &&
-      compared?.orderAccountRelationId ===
-        charge.comparison!.orderAccountRelationId &&
-      compared.orderUnitPriceFieldId ===
-        charge.comparison!.orderUnitPriceFieldId
+      compared !== undefined &&
+      comparisonKey(compared) === comparisonKey(charge.comparison!)
       ? names
       : null;
   }

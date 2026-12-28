@@ -3,6 +3,7 @@ import {
   PAID_AHEAD_ROLES,
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
+  loneDeliveryPath,
   postedDeliveryPath,
 } from '@north-star/canonical-model';
 import { catalogDefinition } from '../document-generation-draft.js';
@@ -61,7 +62,9 @@ function stockLineMatches(
   const receipt = link(stock.receiptLink);
   const item = link(stock.itemFieldId);
   if (!receipt || !item || receipt === item) return false;
-  const path = postedDeliveryPath(model, receipt.targetEntity.targetId);
+  const path =
+    postedDeliveryPath(model, receipt.targetEntity.targetId) ??
+    loneDeliveryPath(model, receipt.targetEntity.targetId);
   if (!path) return false;
   const product = model.relations.find(
     (r) => r.relationId === path.deliveryItemRelationId,

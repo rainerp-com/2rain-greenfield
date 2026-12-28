@@ -18,6 +18,40 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "bill-first-supplier-of-the-arrival",
+      "claim": "A bill that is compared with its arrival alone is never booked for another supplier than the one who brought the goods.",
+      "file": "db/migrations/0402_bill_first.sql",
+      "original": "supplier IS NULL OR hit->>'arrivalSupplier' IS DISTINCT FROM supplier",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/bill-first-arrival-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-arrival-alone.test.ts",
+          "name": "another supplier, none, or another unit",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-first-order-not-hidden",
+      "claim": "An arrival that an order counts is never billed as if there were no order, so its price of the order is always asked.",
+      "file": "db/migrations/0402_bill_first.sql",
+      "original": "(hit->>'origins')::int<>0",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/bill-first-arrival-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-arrival-alone.test.ts",
+          "name": "an arrival that an order counts is not alone",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

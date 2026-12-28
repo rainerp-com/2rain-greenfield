@@ -368,6 +368,7 @@ export * from './ordered-cost.js';
 export * from './cost-plan.js';
 export * from './made-plan.js';
 export * from './posted-delivery.js';
+export * from './receipt-comparison.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';

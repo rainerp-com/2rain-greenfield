@@ -1,3 +1,4 @@
+import { comparisonKey } from '../../canonical-model/src/receipt-comparison.js';
 import {
   openHousekeeping,
   waitingReversals,
@@ -1062,7 +1063,12 @@ export function staffFieldPreview(
         !originReadable
       )
         return { status: 'invalid' as const, entityLabel, ...choices };
-      if (target.document?.stock === 'receive' && !locationReadable)
+      if (
+        ['receive', 'receiveWithCost'].includes(
+          String(target.document?.stock),
+        ) &&
+        !locationReadable
+      )
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
         !isStaffLineValueType(fieldType) ||
@@ -1092,10 +1098,8 @@ export function staffFieldPreview(
                     c.comparisons?.some(
                       (o) =>
                         o.account === target.charge?.account &&
-                        o.target ===
-                          target.charge.comparison?.orderAccountRelationId +
-                            '|' +
-                            target.charge.comparison?.orderUnitPriceFieldId,
+                        !!target.charge.comparison &&
+                        o.target === comparisonKey(target.charge.comparison),
                     ))) &&
                 (target.charge.prefix === undefined ||
                   (!!target.charge.product &&
@@ -1275,6 +1279,8 @@ export function staffFieldPreview(
         stockAvailable && target.document
           ? STAFF_STOCK_PLANS.filter((plan) => {
               if (plan === 'receive' && !locationReadable) return false;
+              if (plan === 'receiveWithCost' && !(locationReadable && canValue))
+                return false;
               if (plan === 'receiveAgainstLines' && !originReadable)
                 return false;
               if (plan === 'receiveAgainstSupply' && !originReadable)

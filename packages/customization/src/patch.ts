@@ -1,3 +1,4 @@
+import { receiptComparisonSchema } from '../../canonical-model/src/receipt-comparison.js';
 import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
 import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
@@ -1111,12 +1112,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
         receiptLink: canonicalId,
       })
       .optional(),
-    receiptComparison: z
-      .strictObject({
-        orderAccountRelationId: canonicalId,
-        orderUnitPriceFieldId: canonicalId,
-      })
-      .optional(),
+    receiptComparison: receiptComparisonSchema(canonicalId).optional(),
     shape: postingShape
       .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
       .optional(),

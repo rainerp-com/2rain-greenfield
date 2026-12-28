@@ -431,6 +431,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
+ * and BILL-FIRST-1, money (migration 0402):
+ *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -454,6 +456,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'lotExpiry',
   'pickList',
   'directDelivery',
+  'billArrivalAlone',
   'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
@@ -522,6 +525,9 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
       ? ['approvalLines' as const]
       : []),
     ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
+    ...(carries(change, 'arrivalAccountRelationId')
+      ? ['billArrivalAlone' as const]
+      : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),

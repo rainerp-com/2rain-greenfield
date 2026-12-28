@@ -795,6 +795,11 @@ const NEW_RECORD_STOCK: Readonly<Record<StaffStockPlan, Status>> = {
     supplied,
     [ITEM, PURCHASE],
   ),
+  receiveWithCost: newRecord(
+    { ...receiving, stock: 'receiveWithCost' },
+    supplied,
+    [ITEM, PURCHASE],
+  ),
 };
 const BILLED = {
   label: 'Customer bill',

@@ -1,3 +1,4 @@
+import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import {
   limitWords,
   lineLimitOffers,
@@ -411,9 +412,7 @@ export interface DiffDefinition extends LayoutDefinition {
     | readonly {
         id: string;
         openItemEntityId: string;
-        receiptComparison?:
-          | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
-          | undefined;
+        receiptComparison?: ReceiptComparison | undefined;
         counterRole: {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
@@ -1364,11 +1363,13 @@ export function renderReleaseDiff(input: {
       if (rule.receiptComparison) {
         const comparison = rule.receiptComparison;
         lines.push(
-          'Compare the original request using supplier link "' +
-            label(comparison.orderAccountRelationId) +
-            '" and unit price "' +
-            fieldLabel(to, comparison.orderUnitPriceFieldId) +
-            '". This comparison does not approve a match.',
+          'arrivalAccountRelationId' in comparison
+            ? `${entityLabel(to, rule.openItemEntityId)} is compared with its arrival alone, by the arrival's supplier link "${label(comparison.arrivalAccountRelationId)}": supplier, product, unit and currency have to be the arrival's, and the price the goods came in at stands in for an ordered one. There is no order to compare with.`
+            : 'Compare the original request using supplier link "' +
+                label(comparison.orderAccountRelationId) +
+                '" and unit price "' +
+                fieldLabel(to, comparison.orderUnitPriceFieldId) +
+                '". This comparison does not approve a match.',
         );
       }
       lines.push(

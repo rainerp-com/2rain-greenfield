@@ -11,6 +11,8 @@ import {
   customPermissionBindings,
   draftLinkedDocument,
   draftReceiptPayable,
+  draftRecordAdditions,
+  draftSettlement,
 } from '../../packages/customization/src/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -305,70 +307,73 @@ export const application = (authored: Json) => ({
   ),
 });
 
-/** Goods taken in at a price without any order: the arrival names the paper. */
-export const D = { arrival: 'custom_loose_arrivals' } as const;
+/**
+ * Goods taken in at a price without any order: the arrival names the paper. Its
+ * supplier's link is added afterwards, as a company adds it.
+ */
+export const D = {
+  arrival: 'custom_loose_arrivals',
+  bill: 'custom_loose_bills',
+  sent: 'custom_loose_returns',
+  again: 'custom_loose_again',
+  credit: 'custom_loose_credits',
+} as const;
 export function looseArrivals(authored: Json): Json {
-  const own = D.arrival;
-  return changed(authored, {
-    kind: 'changeSet',
-    patches: [
+  const made = drafted(
+    authored,
+    draftLinkedDocument(
+      authored,
+      entity('location'),
+      'Loose arrivals',
+      'exactDecimal',
       {
-        kind: 'addRecordType',
-        label: 'Loose arrivals',
-        companyOwnership: 'entityOwned',
-        companyAccessIndex: COMPANY_ACCESS_INDEX,
-        fields: [
-          required('Name', { type: 'text' }),
-          required('Currency', { type: 'currency' }),
-        ],
+        linesLabel: 'Lines',
+        valueLabel: 'Received',
+        columns: [{ label: 'Amount', format: 'money' }],
+        headerReference: { target: entity(R.paper), label: 'Paper' },
+        reference: { target: entity('item'), label: 'Product' },
+        stock: 'receiveWithCost',
       },
-      link(own, 'Paper', R.paper),
-      link(own, 'Supplier', 'party'),
-      {
-        kind: 'addLineTable',
-        entity: entity(own),
-        label: 'Lines',
-        fields: [
-          required('Description', { type: 'text' }),
-          required('Received', COUNT),
-          required('Unit', { type: 'text' }),
-          required('Unit cost', PRICE),
-          required('Amount', MONEY),
-        ],
+    ),
+    'loose arrivals',
+  );
+  return changed(made, link(D.arrival, 'Supplier', 'party', false));
+}
+
+/** The supplier's bill compared with such an arrival alone. */
+export const looseBills = (authored: Json, more = {}): Json =>
+  drafted(
+    authored,
+    draftReceiptPayable(authored, 'Loose bills', {
+      target: entity(`${D.arrival}_lines`),
+      account: entity('party'),
+      product: entity('item'),
+      prefix: 'LB',
+      comparison: {
+        arrivalAccountRelationId: relation(`${D.arrival}_supplier`),
       },
-      link(`${own}_lines`, 'Product', 'item'),
-      link(`${own}_lines`, 'Stock location', 'location'),
-      {
-        kind: 'addDateTimeField',
-        schemaVersion: 'northstar.date-time-field/v1',
-        target: { kind: 'tenantRecordType', recordTypeId: entity(own) },
-        fieldId: field(`${own}_received_at`),
-        label: 'Received at',
-        required: true,
-        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
-      },
-      {
-        kind: 'declareLifecycle',
-        entity: entity(own),
-        initial: 'Draft',
-        states: [
-          { label: 'Draft' },
-          { label: 'Ready', role: 'attention' },
-          { label: 'Received', role: 'success' },
-        ],
-        transitions: [{ label: 'Mark ready', from: 'Draft', to: 'Ready' }],
-        receiveStock: {
-          lines: relation(`${own}_lines_parent`),
-          effectiveAt: field(`${own}_received_at`),
-          quantity: field(`${own}_lines_received`),
-          unit: field(`${own}_lines_unit`),
-          item: relation(`${own}_lines_product`),
-          location: relation(`${own}_lines_stock_location`),
-          costObject: relation(`${own}_paper`),
-          unitCost: field(`${own}_lines_unit_cost`),
-          currency: field(`${own}_currency`),
-        },
-      },
-    ],
-  });
+      ...more,
+    }),
+    'loose bills',
+  );
+
+/** Goods of such an arrival go back, come again, and are credited. */
+export function looseReturns(authored: Json): Json {
+  const back = drafted(
+    authored,
+    draftRecordAdditions(authored, entity(D.arrival), {
+      goodsBack: { label: 'Loose returns', againLabel: 'Loose again' },
+    }),
+    'loose returns',
+  );
+  return drafted(
+    back,
+    draftSettlement(back, 'Loose credits', {
+      target: entity(D.bill),
+      applicationLabel: 'Loose credit uses',
+      prefix: 'LC',
+      creditRole: 'northstar.ledger:role.purchase_price_variance',
+    }),
+    'loose credits',
+  );
 }

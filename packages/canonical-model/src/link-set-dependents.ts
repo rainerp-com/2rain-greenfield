@@ -154,6 +154,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the original order supplier identifies the counterparty for a receipt payable (posted-charge.ts)',
   },
+  'openItemPostings[].receiptComparison.arrivalAccountRelationId': {
+    class: 'never',
+    reason:
+      'the supplier of an arrival without an order is whom its bill is owed to (BILL-FIRST-1, 0402 bill_issue_exact_review)',
+  },
   'openItems[].returned.returnRelationId': {
     class: 'never',
     reason:

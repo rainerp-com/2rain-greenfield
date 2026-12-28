@@ -239,6 +239,7 @@ import {
   type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { comparisonKey } from '../../../packages/canonical-model/src/receipt-comparison.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import type { TimeClockPageGateway } from './time-clock.js';
@@ -4032,10 +4033,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.charge?.account !== charge?.account ||
               result.charge?.product !== charge?.product ||
               result.charge?.prefix !== charge?.prefix ||
-              result.charge?.comparison?.orderAccountRelationId !==
-                charge?.comparison?.orderAccountRelationId ||
-              result.charge?.comparison?.orderUnitPriceFieldId !==
-                charge?.comparison?.orderUnitPriceFieldId ||
+              !isDeepStrictEqual(
+                result.charge?.comparison,
+                charge?.comparison,
+              ) ||
               (charge?.comparison !== undefined &&
                 (!charge.prefix ||
                   !options?.deliveries.some(
@@ -4044,10 +4045,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                       d.comparisons?.some(
                         (o) =>
                           o.account === charge.account &&
-                          o.target ===
-                            charge.comparison?.orderAccountRelationId +
-                              '|' +
-                              charge.comparison?.orderUnitPriceFieldId,
+                          !!charge.comparison &&
+                          o.target === comparisonKey(charge.comparison),
                       ),
                   ))) ||
               (charge?.prefix !== undefined &&
@@ -4228,7 +4227,8 @@ async function renderSurfaceRuntimeWithDataInContext(
               (stock && result.stockAvailable !== true) ||
               ((stock === 'withCost' ||
                 stock === 'demandAndTakeWithCost' ||
-                stock === 'receiveAgainstSupplyWithCost') &&
+                stock === 'receiveAgainstSupplyWithCost' ||
+                stock === 'receiveWithCost') &&
                 result.stockCostAvailable !== true) ||
               (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
