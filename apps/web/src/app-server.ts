@@ -75,7 +75,7 @@ import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
-import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
+import { SURFACE_CLIENT_CSP_HASH, withPageScript } from './surface-client.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
@@ -1499,6 +1499,7 @@ async function handleRequest(
   const fragmentRequest = request.headers[FRAGMENT_REQUEST_HEADER];
   const taskFragment = fragmentRequest === 'task';
   const mapRequest = fragmentRequest === 'map';
+  if (gateways) livePages.add(response);
   const fragment =
     request.method === 'POST' &&
     gateways !== undefined &&
@@ -3104,6 +3105,8 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** SCAN-1: the pages a signed-in person works on; the others run no script. */
+const livePages = new WeakSet<ServerResponse>();
 
 async function acceptsImportMultipart(
   request: IncomingMessage,
@@ -3325,6 +3328,8 @@ function writeHtml(
 ): void {
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
+  if (livePages.has(response))
+    result = { ...result, html: withPageScript(result.html) };
   response.statusCode = result.statusCode;
   const secure =
     (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===

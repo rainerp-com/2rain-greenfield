@@ -806,6 +806,8 @@ async function countEligible(
 
 /** A record that a scanned text names, with the way to its page. */
 export interface ScanChoice {
+  readonly entityId: string;
+  readonly recordId: string;
   readonly href: string;
   readonly label: string;
 }
@@ -836,12 +838,22 @@ export function scanChoices(
     if (parameter && company) parameters.set(parameter, company);
     return [
       {
+        entityId: record.entityId,
+        recordId: record.recordId,
         href: `/?${parameters.toString()}`,
-        label: `${page.label}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
+        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
       },
     ];
   });
 }
+
+/** What the page's own script reads of a scan: the records it names, each with
+ * its type and its page; an empty list where it names none. */
+export const renderScanAnswer = (
+  choices: readonly ScanChoice[],
+  nameOnly: boolean,
+): string =>
+  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}">${h(one.label)}</a></li>`).join('')}</ul>`;
 
 /** The one scan form on a launcher page; the primary action submits it. */
 export function launcherScanFormId(surface: CompiledSurfaceDefinition): string {

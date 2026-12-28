@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 
+import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
+
 /**
  * ADR-0036: presentation only. Native dialog owns focus containment; forms remain
  * SSR. The draft-editor block answers reference fields in place with
  * server-rendered fragments (behaviour 7); every request it sends is that
  * field's own server-rendered action, and every answer is server HTML.
  */
-export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+export const SURFACE_CLIENT_SCRIPT =
+  String.raw`(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
   // start closed, except the group holding the current page and the first
   // (top work) group, and remember in this browser, per person, what was
@@ -777,6 +780,46 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     } else if (event.key === 'Tab') {
       setOpen(field, false);
     }
+  });
+  // SCAN-1: a scan named the record this box takes (scan-client.ts). It is
+  // chosen as an option is, by the box's own answer.
+  document.addEventListener('northstar-scan-take', (event) => {
+    const field = fieldOf(event.target);
+    const { recordId, done } = event.detail;
+    const search = field?.querySelector('[data-reference-submit]');
+    if (!field || !search || native) return done();
+    const id = field.id;
+    const known = state(field);
+    const mine = ++known.seq;
+    known.controller?.abort();
+    clearTimeout(known.timer);
+    known.timer = 0;
+    known.pending = false;
+    known.mutating = true;
+    const allowed = allowedFor(field);
+    const value = search.value.replace(/^search:/, 'take:') + ':' + recordId;
+    setOpen(field, false);
+    field.setAttribute('aria-busy', 'true');
+    inflight++;
+    post({ ...lineSources(), draftSession: valueOf('draftSession'), draftVersion: valueOf('draftVersion'), draftAction: value, draftFieldGeneration: field.getAttribute('data-reference-generation') || '' })
+      .then(({ html }) => {
+        if (mine !== known.seq) return;
+        apply(html, allowed);
+        known.term = null;
+        refocus(id);
+      })
+      .catch((error) => {
+        if (!error.fallback || mine !== known.seq || leaving) return;
+        // The page answers: the same act as an ordinary submit.
+        search.value = value;
+        fallback(search);
+      })
+      .finally(() => {
+        known.mutating = false;
+        field.removeAttribute('aria-busy');
+        inflight--;
+        done();
+      });
   });
   document.addEventListener('mousedown', (event) => {
     // Keep focus in the box while an option is pressed.
@@ -2058,6 +2101,14 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // itself, until none is left, a fault stops it or the person leaves.
   const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
-})();`;
+})();` + SCAN_CLIENT_SCRIPT;
 
+/** SCAN-1: a whole page that has no script yet has the one script, so that a
+ * scanner sends no form and presses no yes on it either. */
+export const withPageScript = (html: string): string => {
+  const end = html.lastIndexOf('</body>');
+  return end < 0 || html.includes(SCAN_CLIENT_SCRIPT)
+    ? html
+    : `${html.slice(0, end)}<script>${SURFACE_CLIENT_SCRIPT}</script>${html.slice(end)}`;
+};
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

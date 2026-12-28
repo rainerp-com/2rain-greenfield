@@ -511,6 +511,8 @@ export interface SurfaceRelationPicker {
   readonly options: readonly SurfaceRelationPickerOption[];
   readonly relationId: string;
   readonly required: boolean;
+  /** SCAN-1: the record type it takes. */
+  readonly takes?: string;
   /** READ-SCOPE-1: chosen when the form opens; the person may change it. */
   readonly startsAs?: string;
 }
@@ -531,6 +533,8 @@ export type SurfaceRelationPickerState =
 export type SurfaceFormReferenceChoices =
   | {
       readonly options: readonly SurfaceRelationPickerOption[];
+      /** SCAN-1: the record type it takes. */
+      readonly takes?: string;
       readonly status: 'ready';
     }
   | { readonly status: 'unavailable' };
@@ -7344,6 +7348,12 @@ function renderRelationContent(
   };
 }
 
+/** SCAN-1: what a scan can fill, and what that box is called. */
+const takesMark = (takes: string | undefined, label: string) =>
+  takes
+    ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
+    : '';
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -7397,7 +7407,7 @@ function renderRelationPicker(
         { checked: wasLeftEmpty(context, picker.relationId) },
       )}${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -8364,6 +8374,7 @@ function renderFormFields(
               value,
               describedBy,
               refused,
+              takesMark(choices.takes, label),
             )
           : renderFormControl(field, inputField, fieldId, index, shown, {
               // Required means not blank on create (UX-FORM-QUIET); an
@@ -8479,6 +8490,7 @@ function renderFormReferenceControl(
   value: unknown,
   describedBy = '',
   refused = false,
+  mark = '',
 ): RenderedFormControl {
   const current = typeof value === 'string' ? value : '';
   const offered =
@@ -8492,7 +8504,7 @@ function renderFormReferenceControl(
         ]
       : options;
   return {
-    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
+    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${mark}${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
       .map(
         (option) =>
           `<option value="${escapeHtml(option.recordId)}"${option.recordId === current ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,

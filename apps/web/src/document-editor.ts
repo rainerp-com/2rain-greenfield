@@ -13,6 +13,10 @@ import {
 } from './starting-value-words.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { ruleNotes } from './rule-notes.js';
+import {
+  lineCountField,
+  oneMore,
+} from '../../../packages/canonical-model/src/line-count.js';
 import { lineItemSetters } from '../../../packages/canonical-model/src/line-stock.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
@@ -225,6 +229,8 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** SCAN-1: what the last scan did to one line, until something else happens. */
+  scanned?: { rowId: string; added: boolean; before: Values; after: Values };
   /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
@@ -233,6 +239,10 @@ const buffers = new Map<string, Buffer>();
 const MAXIMUM_NUMBERED_LINES = 200;
 const LIST_NUMBERS = 'numbers:';
 const TAKE_NUMBERS_OFF = 'numbersOff:';
+/** SCAN-1: a scanned record goes in the lines: `scan:<box>:<record>`. */
+const SCANNED = 'scan:';
+const UNDO_SCAN = 'undoScan';
+const MOST_LINES = 40;
 const numbersName = (line: { readonly id: string }) => `numbers:${line.id}`;
 /** Where a line keeps the number, the quantity and the item of goods that come
  * in: as the document's own action reads them, or as a stock count does. */
@@ -2306,7 +2316,7 @@ async function editorResponse(
   };
   const parseReferenceAction = (value: string | undefined) => {
     const match =
-      /^(search|more|select|clear|create):([0-9a-f-]{36}):(.+)$/u.exec(
+      /^(search|more|select|take|clear|create):([0-9a-f-]{36}):(.+)$/u.exec(
         value ?? '',
       );
     if (!match) return null;
@@ -2319,7 +2329,10 @@ async function editorResponse(
     for (const field of referenceFields) {
       if (rest === field.fieldId)
         return { verb, rowId, field, recordId: null as string | null };
-      if (verb === 'select' && rest.startsWith(`${field.fieldId}:`))
+      if (
+        (verb === 'select' || verb === 'take') &&
+        rest.startsWith(`${field.fieldId}:`)
+      )
         return {
           verb,
           rowId,
@@ -2502,6 +2515,165 @@ async function editorResponse(
     buffer.notice = warning({ code: 'OPERATION_INPUT_INVALID' });
     statusCode = 422;
   };
+  const same = (left: Values, right: Values) =>
+    [...new Set([...Object.keys(left), ...Object.keys(right)])].every(
+      (id) => String(left[id] ?? '') === String(right[id] ?? ''),
+    );
+  /** SCAN-1: says what a scan did, with the way back. */
+  const scanNote = (words: string, undo?: string) =>
+    `<div role="status" class="draft-note" data-scan-did><p>${h(words)}</p>${undo ? `<button form="draft-editor-form" class="link-action" name="draftAction" value="${h(undo)}" formnovalidate>Undo</button>` : ''}</div>`;
+  const takenNote = async (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['headerFields'][number],
+    record: SemanticRecordDto,
+    previous: ImmutableJsonValue,
+  ) => {
+    const back = typeof previous === 'string' && previous ? previous : null;
+    if (back === record.recordId)
+      return scanNote(
+        `${field.label} is ${referenceText(field, record).label} already.`,
+      );
+    const was =
+      back && (await readSelectable(field, back, draft).catch(() => null));
+    return scanNote(
+      `${field.label}: ${referenceText(field, record).label}, by a scan.${was ? ` It was ${referenceText(field, was).label}.` : ''}`,
+      back
+        ? `take:${draft.id}:${field.fieldId}:${back}`
+        : `clear:${draft.id}:${field.fieldId}`,
+    );
+  };
+  /** The box of a line that says how many, where the design leaves no doubt. */
+  const countedBox = () => {
+    const { inputs, compiled } = shape(definition.lineFormSurfaceId);
+    return lineCountField(
+      (view.projections.operation.payload as { operations?: unknown })
+        .operations,
+      definition.lineFields
+        .filter(({ presentation }) => presentation?.kind !== 'derived')
+        .map(({ fieldId }) => ({
+          fieldId,
+          number:
+            ['exactDecimalFieldType', 'integerFieldType'].includes(
+              inputs.get(fieldId)?.kind ?? '',
+            ) &&
+            [undefined, 'decimal', 'quantity'].includes(
+              compiled.get(fieldId)?.logical?.logicalType as undefined,
+            ),
+          priced: definition.lineFields.some(
+            (one) => tiersOf(one)?.rows.quantityFieldId === fieldId,
+          ),
+        })),
+    );
+  };
+  /**
+   * SCAN-1: one more of a record on the open line that has it, else a new line
+   * with 1. A line that stands for one unit by its number is never counted to
+   * 2. Nothing is saved: it is the draft, as if the person had typed it.
+   */
+  const countScanned = async (asked: string) => {
+    const [, fieldId, recordId] = /^(.+):([0-9a-f-]{36})$/u.exec(asked) ?? [];
+    const field = lineInputFields.find(
+      (one) => one.fieldId === fieldId && one.reference?.getQueryId,
+    );
+    if (!field || !recordId) return invalidTarget();
+    const box = countedBox();
+    const label = (id: string) =>
+      definition.lineFields.find((one) => one.fieldId === id)?.label ?? '';
+    const has = buffer.lines.findLast(
+      (line) => !line.removed && linkedTo(line, field.fieldId) === recordId,
+    );
+    const fresh = has ? null : await newRow(definition.lineFields);
+    // An empty line that waits for its first choice is used before a new one.
+    const waiting =
+      fresh &&
+      buffer.lines.find(
+        (line) =>
+          !line.removed &&
+          !line.record &&
+          line.numbers === undefined &&
+          !line.enteredValues?.size &&
+          same(line.values, fresh.values),
+      );
+    const line = has ?? waiting ?? fresh!;
+    const record = await readSelectable(field, recordId, line).catch(
+      () => null,
+    );
+    if (!record) {
+      buffer.notice = scanNote(
+        `What was scanned cannot be chosen as “${field.label}” here. No line was changed.`,
+      );
+      statusCode = 422;
+      return;
+    }
+    const name = referenceText(field, record).label;
+    const before = { ...line.values };
+    const number = () => String(buffer.lines.indexOf(line) + 1);
+    if (has) {
+      const unit =
+        numbered &&
+        (line.numbers !== undefined || line.values[numbered.number]);
+      const more = box && !unit ? oneMore(line.values[box]) : null;
+      if (!box || more === null) {
+        buffer.notice = scanNote(
+          unit
+            ? `${name} is on line ${number()} already, by its own number. It was not counted again.`
+            : `${name} is on line ${number()} already. ${box ? `“${label(box)}” is no number that can be counted on` : 'This page does not know which box says how many'}: change the line by hand.`,
+        );
+        return;
+      }
+      line.values[box] = more;
+      await followQuantities(new Map([[line.id, before]]));
+    } else {
+      if (!waiting && buffer.lines.length >= MOST_LINES) {
+        buffer.notice = scanNote(
+          `This document has ${String(MOST_LINES)} lines, and takes no more. ${name} was not added.`,
+        );
+        statusCode = 422;
+        return;
+      }
+      line.values[field.fieldId] = record.recordId;
+      const key = referenceKey(line.id, field.fieldId);
+      buffer.lookups.delete(key);
+      nextGeneration(key);
+      if (!waiting) buffer.lines.push(line);
+      await applyDerived(line, field.fieldId, record);
+      if (box && String(line.values[box] ?? '') === '') {
+        const priced = { ...line.values };
+        line.values[box] = '1';
+        await followQuantities(new Map([[line.id, priced]]));
+      }
+    }
+    buffer.scanned = {
+      rowId: line.id,
+      added: !has && !waiting,
+      before,
+      after: { ...line.values },
+    };
+    buffer.notice = scanNote(
+      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.`,
+      UNDO_SCAN,
+    );
+  };
+  /** Takes back what the last scan did, unless the line was changed since. */
+  const undoScan = () => {
+    const did = buffer.scanned;
+    delete buffer.scanned;
+    const line = did && findRow(did.rowId);
+    if (!did || !line || !same(line.values, did.after)) {
+      buffer.notice = scanNote(
+        'That line was changed after the scan, so it was left as it is. Change it by hand.',
+      );
+      return;
+    }
+    if (did.added) buffer.lines = buffer.lines.filter((one) => one !== line);
+    else {
+      line.values = { ...did.before };
+      for (const { fieldId } of lineInputFields)
+        if (did.before[fieldId] !== did.after[fieldId])
+          nextGeneration(referenceKey(line.id, fieldId));
+    }
+    buffer.notice = scanNote('The last scan was taken back.');
+  };
   /** Search, page, select, clear or open create for one row's reference field. */
   const referenceAction = async (value: string | undefined) => {
     const parsed = parseReferenceAction(value);
@@ -2544,10 +2716,14 @@ async function editorResponse(
           : `${controlId(rowId, field.fieldId)}-results`;
       return true;
     }
-    if (verb === 'select') {
-      // Only a record this field's own search offered, re-read through the exact
-      // get so the selection is one the principal can currently read.
-      if (!recordId || !buffer.lookups.get(key)?.offered.has(recordId)) {
+    if (verb === 'select' || verb === 'take') {
+      // Only a record this field's own search offered, or that a scan named
+      // (`take`), re-read through the exact get so the selection is one the
+      // principal can currently read and this field may hold.
+      if (
+        !recordId ||
+        (verb === 'select' && !buffer.lookups.get(key)?.offered.has(recordId))
+      ) {
         invalidTarget();
         return true;
       }
@@ -3050,6 +3226,14 @@ async function editorResponse(
       ? id + '-value'
       : id;
   };
+  /** SCAN-1: the record type a box takes, for a scan. */
+  const takesOf = ({
+    reference,
+  }: SurfaceDocumentEditor['headerFields'][number]) =>
+    reference?.getQueryId
+      ? registeredSemanticQueryFromPinnedView(view, reference.getQueryId)
+          ?.sourceEntityId
+      : undefined;
   const referenceContext = async (
     base: ReturnType<typeof valueContext>,
     draft: DraftRow,
@@ -3065,6 +3249,7 @@ async function editorResponse(
         !!field.reference!.create &&
         (await createOffered(field.reference!.create)),
       noun: field.label,
+      takes: takesOf(field),
       generation: buffer.generations.get(key) ?? 0,
       seq: buffer.seqs.get(key) ?? 0,
       // A follower that is itself a picker is replaced whole, like its field.
@@ -3356,7 +3541,7 @@ async function editorResponse(
         failure ? 422 : 200,
       );
     }
-    if (verb === 'select' || verb === 'clear') {
+    if (verb === 'select' || verb === 'take' || verb === 'clear') {
       if (lineSourceMoved(submission))
         return { html: '', statusCode: 409, fallback: true };
       const generation = buffer.generations.get(key) ?? 0;
@@ -3368,14 +3553,17 @@ async function editorResponse(
           note('This field changed meanwhile. It shows its current value.'),
         );
       let record: SemanticRecordDto | null = null;
-      if (verb === 'select') {
+      if (verb !== 'clear') {
+        // SCAN-1: a scan names its record itself; no search offered it.
+        const scanned = verb === 'take';
         const state = buffer.lookups.get(key);
         // Only a record this field's newest search offered.
         if (
           !recordId ||
-          !state ||
-          String(state.seq) !== submission.draftLookupSeq ||
-          !state.offered.has(recordId)
+          (!scanned &&
+            (!state ||
+              String(state.seq) !== submission.draftLookupSeq ||
+              !state.offered.has(recordId)))
         )
           return resync(409, note('Those results changed. Search again.'));
         const version = buffer.version;
@@ -3407,9 +3595,11 @@ async function editorResponse(
           buffer.create ||
           findRow(rowId) !== draft ||
           (buffer.generations.get(key) ?? 0) !== generation ||
-          newest !== state ||
-          buffer.seqs.get(key) !== state.seq ||
-          !newest.offered.has(recordId)
+          (!scanned &&
+            (!newest ||
+              newest !== state ||
+              buffer.seqs.get(key) !== newest.seq ||
+              !newest.offered.has(recordId)))
         )
           return resync(
             409,
@@ -3430,6 +3620,11 @@ async function editorResponse(
       buffer.lookups.delete(key);
       nextGeneration(key);
       await applyDerived(draft, declared.fieldId, record, new Set(), previous);
+      if (verb === 'take')
+        return answer(
+          await fieldParts(draft, declared.fieldId),
+          await takenNote(draft, declared, record!, previous),
+        );
       return answer(await fieldParts(draft, declared.fieldId));
     }
     // verb === 'create'
@@ -3767,12 +3962,19 @@ async function editorResponse(
               // changed only its own field.
             } else if (
               submission.draftAction === 'add' &&
-              buffer.lines.length < 40
+              buffer.lines.length < MOST_LINES
             ) {
               const added = await newRow(definition.lineFields);
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
+            } else if (submission.draftAction?.startsWith(SCANNED)) {
+              if (!refused)
+                await countScanned(
+                  submission.draftAction.slice(SCANNED.length),
+                );
+            } else if (submission.draftAction === UNDO_SCAN) {
+              undoScan();
             } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
               const line = findRow(
                 submission.draftAction.slice(LIST_NUMBERS.length),
@@ -4455,6 +4657,24 @@ async function editorResponse(
       : more
         ? `${first}<details class="draft-more form-field--wide"${more.includes('aria-invalid="true"') ? ' open' : ''}><summary>More details <span class="draft-more__names">${h(moreFields.map((field) => field.label).join(', '))}</span></summary><div class="form-fields draft-header">${more}</div></details>`
         : first;
+    /** SCAN-1: which boxes of a line a scan can fill, by what they take. */
+    const scanLines = () => {
+      const boxes = lineInputFields.flatMap((field) => {
+        const takes = takesOf(field);
+        return takes
+          ? [
+              {
+                field: field.fieldId,
+                takes,
+                label: `${definition.linesLabel ?? 'Lines'}: ${field.label}`,
+              },
+            ]
+          : [];
+      });
+      return boxes.length
+        ? ` data-scan-lines="${h(JSON.stringify(boxes))}"`
+        : '';
+    };
     // One aligned row per line under shared column headings. Each control keeps
     // an accessible name of its own ("Line 2 quantity"), so the headings are a
     // visual aid, never the only label.
@@ -4657,7 +4877,7 @@ async function editorResponse(
         view,
         headerFields.map((field) => field.fieldId),
       )}</form></section>`,
-        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}${ruleNotes(
+        sections: `<section class="panel draft-lines-panel"${frozen ? '' : scanLines()} aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}${ruleNotes(
           view,
           definition.lineFields.map((field) => field.fieldId),
         )}</section>`,

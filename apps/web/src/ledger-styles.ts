@@ -614,6 +614,9 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .launcher-scan__field input{min-height:44px;padding:0 12px;font-family:var(--f-mono);font-size:14px}
 .launcher-scan__message{margin-top:10px}
 .launcher-scan__choices{margin:10px 0 0;padding-left:18px;display:grid;gap:8px}
+.scan-said{position:fixed;z-index:30;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:min(640px,calc(100vw - 32px));padding:10px 14px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
+.scan-said[hidden]{display:none}
+.scan-said p{margin:0}
 .launcher-action button{min-height:44px}
 .launcher-empty{grid-column:1/-1;margin:24px 0 0;color:var(--muted);font-size:13px;text-align:center}
 /* The find box's button sits beside it, at the input's line (LOOK-1 round 2). */

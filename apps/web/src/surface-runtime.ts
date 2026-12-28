@@ -521,6 +521,7 @@ import {
   firstListRecord,
   launcherTiles,
   loadDeclaredListCounts,
+  renderScanAnswer,
   scanChoices,
   type LauncherRenderData,
 } from './surface-launcher.js';
@@ -2117,6 +2118,39 @@ export async function renderSurfaceRuntimeWithData(
     ),
   );
 }
+/**
+ * SCAN-1: the page's own script asks what a scanned code names here, in the
+ * company its page works in. It is read as the person who asks, and only told:
+ * nothing is changed by it, and it is no page of its own.
+ */
+async function answerScan(
+  view: RuntimeViewContract.RequestRuntimeView,
+  asked: URLSearchParams,
+  gateways: SurfaceRuntimeGateways,
+): Promise<SurfaceRuntimeResponse | null> {
+  const code = asked.get('scanned');
+  if (code === null) return null;
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const wanted = asked.get('scannedFor');
+  const company = wanted && UUID_PATTERN.test(wanted) ? wanted : null;
+  const { records, nameOnly } = await recordsNamed(
+    {
+      view,
+      company,
+      queries: gateways.queryGateway,
+      codes: gateways.recordCodes,
+    },
+    code,
+  );
+  return {
+    html: renderScanAnswer(
+      scanChoices(view, selection.surfaces, company, records),
+      nameOnly,
+    ),
+    statusCode: 200,
+  };
+}
 async function renderSurfaceRuntimeWithDataInContext(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
@@ -2139,6 +2173,12 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
+  const scanned = await answerScan(
+    view,
+    new URL(requestUrl, 'http://surface.local').searchParams,
+    gateways,
+  );
+  if (scanned) return scanned;
   const first = await renderFirstPage(
     view,
     new URL(requestUrl, 'http://surface.local'),
@@ -5077,6 +5117,7 @@ async function loadFormReferences(
           reference.field,
           Object.freeze({
             options: Object.freeze(options),
+            takes: query.sourceEntityId,
             status: 'ready' as const,
           }),
         ] as const;
@@ -13633,6 +13674,7 @@ async function loadRelationPickers(
         options: enumeration.options,
         relationId: relation.relationId,
         required: relation.required,
+        takes: relation.targetEntityId,
         ...(selection.selected.ownStart?.recordId &&
           selection.selected.ownStart.relationIds.includes(
             relation.relationId,
@@ -19878,6 +19920,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
+    <meta name="scan-company" content="${escapeHtml(workspaceContext?.selectedRecordId ?? '')}">
     <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
   </head>
   <body>
