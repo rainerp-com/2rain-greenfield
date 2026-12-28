@@ -45,7 +45,7 @@
     },
     {
       "name": "bc-yes-for-these-lines",
-      "claim": "A yes is for these lines at these figures (a line added after it is issued on it).",
+      "claim": "A yes is for these lines at these figures (the agreed price goes down after it and the bill is issued on it).",
       "file": "packages/postgres-provider/src/move-approval.ts",
       "original": "        ...(now.over?.length ? { over: now.over } : {}),",
       "replacement": "",
@@ -62,7 +62,7 @@
         {
           "file": "test/postgres/bill-control.test.ts",
           "name": "a yes is for these lines at these figures: a changed line or a changed agreement asks again",
-          "expected": "BILL-CONTROL-1 changed: a line added after the yes was issued on it"
+          "expected": "BILL-CONTROL-1 agreed: a yes at 10.00 let a line through at 9.00"
         }
       ]
     },
