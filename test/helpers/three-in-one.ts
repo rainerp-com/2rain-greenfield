@@ -26,7 +26,7 @@ import {
   linkStaffRecord,
 } from './owner-clicks-repair.js';
 import { ownList } from './owner-clicks-starter.js';
-import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
+import { lineOf, ownerClicks, type OwnerClicks } from './owner-clicks.js';
 import {
   withStaffBrowser,
   type BrowserStaffFixture,
@@ -853,7 +853,7 @@ export async function buyTogether(
     await o.fill(`${line.at} unit`, 'EA');
     await o.choose(`${line.at} product`, line.search, line.item);
     await o.choose(`${line.at} stock location`, 'North', 'North depot');
-    await o.choose(`${line.at} origin`, 'Goods', line.description);
+    await o.choose(`${line.at} origin`, 'Goods', lineOf(line.description));
   }
   await o.press('Save draft');
   const receipt = o.record();

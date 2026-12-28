@@ -14,7 +14,7 @@ import {
   companyToday,
   STARTER_CHART,
 } from './owner-clicks-journey.js';
-import { lineCalled, type OwnerClicks } from './owner-clicks.js';
+import { lineOf, type OwnerClicks } from './owner-clicks.js';
 import {
   operatorDesignatesCostOfSales,
   operatorDesignatesStockAccounts,
@@ -248,11 +248,7 @@ export async function receive(
   await o.fill('Line 1 unit', 'EA');
   await o.choose('Line 1 product', 'Seal', 'Seal kit');
   await o.choose('Line 1 stock location', 'North', 'North depot');
-  await o.choose(
-    'Line 1 origin',
-    word(purchase),
-    lineCalled(1, 'Seal kit', purchase + ' kits'),
-  );
+  await o.choose('Line 1 origin', word(purchase), lineOf(purchase + ' kits'));
   await o.press('Save draft');
   await o.press('Mark ready');
   await o.press('Confirm Mark ready');
@@ -287,8 +283,12 @@ export async function billAndPay(
     await o.fill(at + 'unit', 'EA');
     await o.fill(at + 'price', '2.5');
     await o.fill(at + 'amount', line.amount);
-    await o.choose(at + 'request', word(purchase), purchase + ' kits');
-    await o.choose(at + 'delivery', word(line.receipt), line.receipt + ' kits');
+    await o.choose(at + 'request', word(purchase), lineOf(purchase + ' kits'));
+    await o.choose(
+      at + 'delivery',
+      word(line.receipt),
+      lineOf(line.receipt + ' kits'),
+    );
     await o.choose(at + 'product', 'Seal', 'Seal kit');
   }
   await o.press('Save draft');
@@ -513,7 +513,11 @@ export async function sendBackForCredit(
   await o.fill('Line 1 item', 'Goods back');
   await o.fill('Line 1 quantity', quantity);
   await o.fill('Line 1 amount', amount);
-  await o.choose('Line 1 line sent back', word(receipt), receipt + ' kits');
+  await o.choose(
+    'Line 1 line sent back',
+    word(receipt),
+    lineOf(receipt + ' kits'),
+  );
   await o.press('Save draft');
   assert.match(await act(o, 'Issue'), /Number SC-000001/u);
 }

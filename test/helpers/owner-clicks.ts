@@ -52,17 +52,15 @@ export interface ShownPreview {
   readonly rows: readonly (readonly string[])[];
 }
 
-/** SMALL-CURES-1: what a choice calls a line: its number, its item, and its own
- * words where they say more. */
-export const lineCalled = (number: number, item: string, words = item) =>
-  [
-    `Line ${String(number)}`,
-    item,
-    ...(item.endsWith(words) ? [] : [words]),
-  ].join(' · ');
-
 const escaped = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/**
+ * SMALL-CURES-1: a line as a choice calls it: its number, its item, its own
+ * words, and where two read alike the record it belongs to. A person knows it
+ * by its words; exactly one line that is offered has them.
+ */
+export const lineOf = (words: string) =>
+  new RegExp('^Line \\d+ · (?:.* · )?' + escaped(words) + '(?: · .*)?$', 'u');
 /** LINE-HOST-1: "Open line" alone in its cell. */
 const ONLY_WAY_IN = 'a.line-open:only-child';
 const exactly = (value: string) =>
@@ -303,7 +301,7 @@ export function ownerClicks(
    * and the page is settled, twice in a row with no page load or script
    * request started between.
    */
-  const keepChosen = async (label: string, option: string) => {
+  const keepChosen = async (label: string, option: string | RegExp) => {
     const chosen = main.getByRole('combobox', { name: label, exact: true });
     // A choice that moves priced lines is answered by the whole page
     // instead (the script repeats it as the ordinary submit). The box
@@ -324,7 +322,10 @@ export function ownerClicks(
         }))
         .catch(() => undefined);
       const landed =
-        box?.value === option &&
+        box !== undefined &&
+        (typeof option === 'string'
+          ? box.value === option
+          : option.test(box.value)) &&
         !box.busy &&
         loads >= pending() &&
         inflight.size === 0;
@@ -951,14 +952,19 @@ export function ownerClicks(
     async choose(
       label: string,
       search: string,
-      option: string,
+      /** Its name, or `lineOf` its words. */
+      option: string | RegExp,
       /** What the list offers when it adds a detail to the name (a code). */
-      shownAs: string = option,
+      shownAs: string | RegExp = option,
     ) {
-      note('choose ' + label + ': ' + option);
+      note('choose ' + label + ': ' + String(option));
       // The box shows the typed words until a choice is applied, so the
       // chosen name below can only be read once the choice has landed.
-      assert.notEqual(search, option, 'search with fewer words than ' + option);
+      assert.notEqual(
+        search,
+        option,
+        'search with fewer words than ' + String(option),
+      );
       await settled();
       const box = await one(
         main.getByRole('combobox', { name: label, exact: true }),
@@ -1008,7 +1014,7 @@ export function ownerClicks(
       const offered = page.getByRole('option', { name: shownAs, exact: true });
       await offered.waitFor({ state: 'visible', timeout: 10_000 });
       // The editor's script records the choice in place (no page load).
-      await (await one(offered, 'offered ' + option)).click();
+      await (await one(offered, 'offered ' + String(option))).click();
       await keepChosen(label, option);
       await settled();
     },
@@ -1023,9 +1029,13 @@ export function ownerClicks(
      * search dropped because a newer one replaced it is allowed in this step
      * only (`aborted`).
      */
-    async chooseFast(label: string, search: string, option: string) {
-      note('choose fast ' + label + ': ' + option);
-      assert.notEqual(search, option, 'search with fewer words than ' + option);
+    async chooseFast(label: string, search: string, option: string | RegExp) {
+      note('choose fast ' + label + ': ' + String(option));
+      assert.notEqual(
+        search,
+        option,
+        'search with fewer words than ' + String(option),
+      );
       await settled();
       const box = await one(
         main.getByRole('combobox', { name: label, exact: true }),
@@ -1037,6 +1047,7 @@ export function ownerClicks(
         await box.fill(search);
         const offered = page.getByRole('option', { name: option, exact: true });
         await offered.first().waitFor({ state: 'visible', timeout: 10_000 });
+        if (typeof option !== 'string') await one(offered, 'offered line');
         await offered.first().click();
         await keepChosen(label, option);
         await settled();

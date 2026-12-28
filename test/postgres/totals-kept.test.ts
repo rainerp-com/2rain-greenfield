@@ -15,7 +15,7 @@ import test from 'node:test';
 import { capabilityInserts } from '../../packages/canonical-model/src/capability-inserts.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
-  lineCalled,
+  lineOf,
   ownerClicks,
   type OwnerClicks,
 } from '../helpers/owner-clicks.js';
@@ -258,7 +258,7 @@ test(
           await who.chooseFast(
             'Line 1 origin',
             'Goods',
-            lineCalled(1, 'Compact loader', 'Goods of Lot 1'),
+            lineOf('Goods of Lot 1'),
           );
         };
         await ownList(o, 'Purchase orders');

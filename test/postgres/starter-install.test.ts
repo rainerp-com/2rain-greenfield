@@ -16,7 +16,7 @@ import {
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
 import {
-  lineCalled,
+  lineOf,
   ownerClicks,
   type OwnerClicks,
 } from '../helpers/owner-clicks.js';
@@ -191,11 +191,7 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.fill('Line 1 unit', 'EA');
         await o.choose('Line 1 product', 'Seal', 'Seal kit');
         await o.choose('Line 1 stock location', 'North', 'North depot');
-        await o.choose(
-          'Line 1 origin',
-          'Ten',
-          lineCalled(1, 'Seal kit', 'Ten kits'),
-        );
+        await o.choose('Line 1 origin', 'Ten', lineOf('Ten kits'));
         await o.press('Save draft');
         const receipt = o.record();
         await o.press('Mark ready');
@@ -217,8 +213,8 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.fill('Line 1 unit', 'EA');
         await o.fill('Line 1 price', '2.5');
         await o.fill('Line 1 amount', '25');
-        await o.choose('Line 1 request', 'Ten', 'Ten kits');
-        await o.choose('Line 1 delivery', 'Ten', 'Ten kits');
+        await o.choose('Line 1 request', 'Ten', lineOf('Ten kits'));
+        await o.choose('Line 1 delivery', 'Ten', lineOf('Ten kits'));
         await o.choose('Line 1 product', 'Seal', 'Seal kit');
         await o.press('Save draft');
         const bill = o.record();

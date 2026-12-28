@@ -4,6 +4,7 @@
  * shipment that was invoiced and paid comes back whole, at the cost it left
  * at, and its money goes back. The owner presses every step.
  */
+import { lineOf } from '../helpers/owner-clicks.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -97,7 +98,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
     await o.choose('Invoice', 'whole', 'Order 1, whole');
     await o.fill('Line 1 item', ITEM);
     await o.fill('Line 1 amount', '35');
-    await o.choose('Line 1 invoice line', 'Kits', 'Kits of Order 1');
+    await o.choose('Line 1 invoice line', 'Kits', lineOf('Kits of Order 1'));
     await o.press('Save draft');
     const credit = o.record();
     assert.deepEqual(

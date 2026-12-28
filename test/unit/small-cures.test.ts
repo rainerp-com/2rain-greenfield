@@ -145,7 +145,10 @@ test('a list whose figures are not all theirs is not offered', async () => {
     dataSourceQueryId: 'made.up:query.kettle_stock',
     list: { columns: [], views: [], figures: { sums: [] } },
   } as unknown as Parameters<typeof mayOpenList>[2];
-  const plain = { ...page, list: { columns: [], views: [] } } as typeof page;
+  const plain = {
+    ...page,
+    list: { columns: [], views: [] },
+  } as unknown as typeof page;
   const asked: (string | null)[] = [];
   const gateway = (list: boolean, figures: boolean) =>
     ({
