@@ -70,6 +70,16 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "one entry with costs owed and something else is sorted line by line",
           "expected": "a line of an entry counts never, or twice"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: costs that finished goods took over count once, the bill paid before",
+          "expected": "the cost in the books stands beside the bill"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: costs that finished goods took over count once, the bill paid after",
+          "expected": "the cost in the books stands beside the bill"
         }
       ]
     },

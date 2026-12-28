@@ -849,9 +849,11 @@ export async function figures(
           'what goods took over counts twice',
         );
         // When paid for: the outside work alone, and parts by their bill.
-        assert.deepEqual(await b.paid('2027-01-01', '2027-03-31'), {
-          'cost 6000': -50,
-        });
+        assert.deepEqual(
+          await b.paid('2027-01-01', '2027-03-31'),
+          { 'cost 6000': -50 },
+          'the cost in the books stands beside the bill',
+        );
       },
     );
 
