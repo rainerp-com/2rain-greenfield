@@ -86,7 +86,7 @@ test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
       assert.equal(await x.voided(NOTE, again.id), 'done');
       assert.match(
         await x.charge(trip),
-        /no supplier’s bill any more, and CAD 18\.00 was charged on/u,
+        /no supplier’s bill any more, which makes CAD 18\.00 less/u,
       );
       assert.deepEqual((await x.bills()).map(({ amounts }) => amounts).sort(), [
         ['144.00'],

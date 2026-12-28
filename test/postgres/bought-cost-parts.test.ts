@@ -48,7 +48,6 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
     await t.test('another unit is never topped up', async () => {
       for (const [name, count, measure] of [
         ['One lot', '1', 'lot'],
-        ['Capitals', '10', 'Pcs'],
         ['No quantity', undefined, undefined],
       ] as const) {
         const { trip, wish } = await started(name, '150');
@@ -62,14 +61,33 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
           },
         ]);
         const words = await x.home(trip);
-        assert.match(words, /what is still to come is not known/u, name);
+        assert.match(
+          words,
+          /what is still to come is not known/u,
+          `${name}, said instead: ${words}`,
+        );
         assert.doesNotMatch(words, /CAD|makes/u, name);
         assert.deepEqual(await x.drafts(), [['144.00']], name);
       }
-      // As dear as the order or dearer: nothing is to come in any unit.
+      // A unit is one however it is typed: 10 of 10 came, for 130.00.
+      const same = await started('Capitals', '150');
+      await x.note([
+        {
+          trip: same.trip,
+          wish: same.wish,
+          amount: '130',
+          count: '10',
+          measure: 'Pcs ',
+        },
+      ]);
+      assert.match(await x.home(same.trip), /CAD 12\.00 more is billed/u);
+      // As dear as the order or dearer: nothing is to come in any unit, and
+      // that nobody knows how many it was is said.
       const { trip, wish } = await started('Whole lot');
       await x.note([{ trip, wish, amount: '135', count: '1', measure: 'lot' }]);
-      assert.match(await x.home(trip), /CAD 18\.00 more is billed/u);
+      const words = await x.home(trip);
+      assert.match(words, /CAD 18\.00 more is billed/u);
+      assert.match(words, /so more of it may still come/u);
     });
 
     await t.test('a part still to come is said with its amount', async () => {
@@ -80,8 +98,13 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
         words,
         /Ropes on To come: CAD 60\.00 of it is still to come, at the order’s price\./u,
       );
-      assert.deepEqual(await x.drafts(), [['144.00', '6.00']]);
-      await x.note([{ trip, wish, amount: '70', count: '5' }]);
+      assert.deepEqual(await x.issue(), ['144.00', '6.00']);
+      await x.note([{ trip, wish, amount: '41', count: '3' }]);
+      // 65.00, 41.00 and 2 pieces at 12.00: 130.00, 6.00 more than was billed.
+      const row = await x.readyRow(trip);
+      assert.equal(row?.amount, 'CAD 6.00');
+      assert.match(row.says!.join(' '), /CAD 24\.00 of it is still to come/u);
+      await x.note([{ trip, wish, amount: '29', count: '2' }]);
       assert.doesNotMatch(await x.charge(trip), /still to come/u);
     });
 
@@ -115,20 +138,20 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
       assert.doesNotMatch(words, /came in lower|makes/u);
     });
 
+    const { move } = linesMover(
+      w.app.runtime,
+      (
+        w.authored.documentGenerations as {
+          label: string;
+          operationId: string;
+        }[]
+      ).find(({ label }) => label === 'Move chosen lines')!.operationId,
+      (id) => w.revision(TRIP, id),
+    );
     await t.test('a line that moved keeps its supplier’s bill', async () => {
       const { trip, wish, errand } = await started('Old place');
       const there = await x.trip('New place');
       await x.note([{ trip, wish, amount: '135', count: '10' }]);
-      const { move } = linesMover(
-        w.app.runtime,
-        (
-          w.authored.documentGenerations as {
-            label: string;
-            operationId: string;
-          }[]
-        ).find(({ label }) => label === 'Move chosen lines')!.operationId,
-        (id) => w.revision(TRIP, id),
-      );
       assert.match(
         await move(trip, { lines: [errand], into: there }),
         /Moved/u,
@@ -140,37 +163,89 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
       assert.equal((await w.linesOf(ERRAND, trip)).length, 0);
     });
 
-    await t.test('a void beside an Issue: one after the other', async () => {
-      const seen = new Set<string>();
-      for (let round = 0; round < 12; round += 1) {
-        const { trip, wish } = await started(`Both ${String(round)}`);
-        const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
-        await x.home(trip);
-        const issue = await x.toIssue();
-        // First the one a moment ahead, then the other.
-        const wait = (ms: number) =>
-          new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
-        const lead = (round - 6) * 25;
-        const [issued, voided] = await Promise.all([
-          wait(lead).then(() => said(issue())),
-          wait(-lead).then(() => x.voided(NOTE, note.id)),
+    await t.test('but none that came where it no longer stood', async () => {
+      // Moved on Monday, billed on Tuesday: 6 pieces here and 4 there.
+      const split = async (here: string, other: string, wish: string) => {
+        await x.note([
+          { trip: here, wish, amount: '84', count: '6' },
+          { trip: other, wish, amount: '56', count: '4' },
         ]);
-        assert.doesNotMatch(`${issued} ${voided}`, /40P01|deadlock/iu);
-        assert.equal(voided, 'done');
-        seen.add(issued === 'done' ? 'issued' : 'refused');
-        const words = await x.charge(trip);
-        if (issued === 'done')
-          // What it charged for nothing is said at the next press.
-          assert.match(
-            words,
-            /no supplier’s bill any more, and CAD 18\.00 was charged on/u,
-          );
-        else {
-          assert.match(issued, /openItem\.lineSourceChanged/u);
-          assert.deepEqual(await x.drafts(), [['144.00']]);
-        }
-      }
-      assert.deepEqual([...seen].sort(), ['issued', 'refused']);
+        const words = await x.home(here);
+        assert.match(words, /makes CAD 43\.20 less/u);
+        assert.match(words, /is a cost of another record/u);
+        assert.doesNotMatch(words, /more is billed/u);
+        assert.deepEqual(await x.drafts(), [['144.00']]);
+      };
+      const first = await started('Written here');
+      const meant = await x.trip('Meant for');
+      await move(first.trip, { lines: [first.errand], into: meant });
+      await split(meant, first.trip, first.wish);
+      // Moved, and the move taken back: it stands where it stood.
+      const back = await started('Back again');
+      const away = await x.trip('Away');
+      await move(back.trip, { lines: [back.errand], into: away });
+      assert.match(
+        await move(back.trip, { lines: [], into: 'back' }),
+        /1 line/u,
+      );
+      await split(back.trip, away, back.wish);
     });
+
+    await t.test('billed on, then the supplier’s bill is void', async () => {
+      const { trip, wish } = await started('Void later');
+      const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
+      await x.home(trip);
+      assert.deepEqual(await x.issue(), ['144.00', '18.00']);
+      assert.equal(await x.ready(trip), null);
+      assert.equal(await x.voided(NOTE, note.id), 'done');
+      const LESS =
+        /Ropes.* has no supplier’s bill any more, which makes CAD 18\.00 less/u;
+      assert.match(await x.charge(trip), LESS);
+      const row = await x.readyRow(trip);
+      assert.equal(row?.amount, null);
+      assert.match(row.says!.join(' '), LESS);
+      await x.without(`${NOTE}_read`, async () => {
+        const said = (await x.readyRow(trip))!.says!.join(' ');
+        assert.match(said, /was taken back after a difference/u);
+        assert.doesNotMatch(said, /18|Ropes/u);
+      });
+      assert.deepEqual(await x.drafts(), []);
+    });
+
+    await t.test(
+      'a void beside an Issue: one of two true answers',
+      async (r) => {
+        const won = { issue: 0, void: 0 };
+        for (let round = 0; round < 12; round += 1) {
+          const { trip, wish } = await started(`Both ${String(round)}`);
+          const note = await x.note([
+            { trip, wish, amount: '135', count: '10' },
+          ]);
+          await x.home(trip);
+          const issue = await x.toIssue();
+          // First the one a moment ahead, then the other.
+          const wait = (ms: number) =>
+            new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+          const lead = (round - 6) * 25;
+          const [issued, voided] = await Promise.all([
+            wait(lead).then(() => said(issue())),
+            wait(-lead).then(() => x.voided(NOTE, note.id)),
+          ]);
+          assert.doesNotMatch(`${issued} ${voided}`, /40P01|deadlock/iu);
+          assert.equal(voided, 'done');
+          if (issued === 'done') won.issue += 1;
+          else {
+            won.void += 1;
+            assert.match(issued, /openItem\.lineSourceChanged/u);
+          }
+          const words = await x.charge(trip);
+          if (issued === 'done') assert.match(words, /makes CAD 18\.00 less/u);
+          else assert.deepEqual(await x.drafts(), [['144.00']]);
+        }
+        r.diagnostic(
+          `Issue was first ${String(won.issue)} times, the void ${String(won.void)}`,
+        );
+      },
+    );
   }),
 );

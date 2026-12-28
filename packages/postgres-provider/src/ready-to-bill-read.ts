@@ -33,7 +33,7 @@ const sumsOf = (amount: string | null) =>
     }),
   );
 
-const noteOf = ({ record, untold, open, unchosen, waits }: ReadyLine) =>
+const noteOf = ({ record, untold, open, unchosen, waits, says }: ReadyLine) =>
   [
     ...(record === null ? ['It could not be read now.'] : []),
     ...(record && untold
@@ -45,6 +45,7 @@ const noteOf = ({ record, untold, open, unchosen, waits }: ReadyLine) =>
       : []),
     ...(unchosen?.length ? [chooseItems(unchosen)] : []),
     ...(waits ?? []),
+    ...(says ?? []),
   ].join(' ') || null;
 
 registerEngineSourceReader({

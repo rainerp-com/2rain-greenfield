@@ -160,10 +160,12 @@ export type UnbilledLines =
       readonly unchosen?: readonly string[];
       /** STAGE-BILLS-1: what of that amount waits, and for what, line by line. */
       readonly waits?: readonly string[];
+      /** LAST-RULES-1: how much it is is not this person's to read. */
+      readonly kept?: true;
+      /** What there is to say of what suppliers billed for it. */
+      readonly says?: readonly string[];
     }
-  /** `open`: there is something to bill, and how much is not this person's to
-   * read (LAST-RULES-1). */
-  | { readonly status: 'withheld'; readonly open?: true };
+  | { readonly status: 'withheld' };
 
 /**
  * A live draft that holds lines of one record under a limit of its own: the

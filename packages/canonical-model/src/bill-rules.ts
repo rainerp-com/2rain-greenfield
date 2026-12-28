@@ -276,7 +276,7 @@ export const BILL_RULE_WORDS = Object.freeze({
     `${line} came in lower than expected, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   byHand: (line: string): string =>
     `${line} came in at another cost, but its amount is not the price of the cost that was expected. Look at it by hand: nothing more is billed for it.`,
-  /** LAST-RULES-1: the next four tell no figure. */
+  /** LAST-RULES-1: the next five tell no figure. */
   typedWins: (line: string): string =>
     `${line}: what a person typed as its cost counts here, not what the supplier billed. Empty that field to go by the supplier’s bill.`,
   shared: (line: string): string =>
@@ -284,15 +284,19 @@ export const BILL_RULE_WORDS = Object.freeze({
   otherCurrency: (line: string): string =>
     `${line} was billed by its supplier in another currency. Type what it did cost: nothing more is billed for it until then.`,
   otherUnit: (line: string): string =>
-    `${line} was ordered by quantity, and a supplier’s bill for it says no quantity in the unit of the order, so what is still to come is not known. Type what it did cost: nothing more is billed for it until then.`,
+    `${line} was ordered by quantity, and the order and a supplier’s bill for it do not both say one in the same unit, so what is still to come is not known. Type what it did cost: nothing more is billed for it until then.`,
+  mayCome: (line: string): string =>
+    `${line}: a supplier’s bill for it says no quantity in the unit of the order, so more of it may still come.`,
   /** Told only to who may read suppliers' papers: this one is a cost. */
   toCome: (line: string, amount: string): string =>
     `${line}: ${amount} of it is still to come, at the order’s price.`,
   /** Charged on by a supplier's bill that was taken back since. */
   billTakenBack: (line: string, amount: string): string =>
-    `${line} has no supplier’s bill any more, and ${amount} was charged on because of one. No bill is changed by it: credit it by hand if the customer is to have it back.`,
+    `${line} has no supplier’s bill any more, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   passedOver: (line: string): string =>
     `A supplier’s bill for what ${line} is linked to is a cost of another record, so it is not counted here.`,
+  billTakenBackPlain:
+    'A supplier’s bill was taken back after a difference was charged on because of it.',
   depositLeft: (record: string, amount: string): string =>
     `${amount} of the deposit of ${record} belongs to no bill: every part of the work is billed. Give it back, or use it on another bill.`,
   depositCurrency: (record: string, currency: string): string =>

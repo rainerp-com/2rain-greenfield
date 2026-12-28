@@ -24,13 +24,20 @@ import { billButtonsOf } from '../../runtime/src/bill-stages.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import { columnOf, entityOf, HERE, type StandsScope } from './billed-stands.js';
+import {
+  billedLines,
+  columnOf,
+  entityOf,
+  HERE,
+  type StandsScope,
+} from './billed-stands.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { asRuntime } from './record-facts.js';
+import { unitCode } from './unit-factors-read.js';
 
 /** Exact decimals are integers of nine places; a cent is seven of them. */
 const CENT = 10_000_000n;
@@ -48,6 +55,9 @@ export type BoughtCost = { readonly passedOver: boolean } & (
       readonly currency: string;
       /** Of it, what is not billed yet, at the order's price. */
       readonly toCome: bigint;
+      /** It goes by quantity and a bill says none in the order's unit: nothing
+       * is counted as still to come, and more may be. */
+      readonly mayCome: boolean;
     }
   | { readonly byHand: ByHand }
   /** Nothing of it is billed for this record. */
@@ -75,6 +85,7 @@ function cameInAt(
   readonly actual: bigint | null | undefined;
   readonly why?: 'typed' | ByHand;
   readonly toCome?: bigint;
+  readonly mayCome?: boolean;
 } {
   if (typed !== null)
     return bought && 'cents' in bought && typed !== bought.cents
@@ -83,7 +94,11 @@ function cameInAt(
   if (!bought || 'nothing' in bought) return { actual: null };
   if ('byHand' in bought) return { actual: null, why: bought.byHand };
   return bought.currency === currency
-    ? { actual: bought.cents, toCome: bought.toCome }
+    ? {
+        actual: bought.cents,
+        toCome: bought.toCome,
+        mayCome: bought.mayCome,
+      }
     : { actual: null, why: 'currency' };
 }
 
@@ -176,13 +191,18 @@ export async function boughtUnread(
   const unread: string[] = [];
   for (const entityId of entityIds) {
     const queryId = pinnedRecordReadQuery(view, entityId)?.queryId;
-    if (
-      !queryId ||
-      (await queries.previewEligibility(view, queryId, company)) !==
-        'eligible' ||
-      (await queries.previewOwnRecordsOnly(view, queryId, [company]))
-    )
-      unread.push(entityId);
+    // An answer that cannot be had is a no, as `readableRecordTypes` has it.
+    const whole =
+      queryId !== undefined &&
+      (await queries
+        .previewEligibility(view, queryId, company)
+        .then(
+          async (answer) =>
+            answer === 'eligible' &&
+            !(await queries.previewOwnRecordsOnly(view, queryId, [company])),
+        )
+        .catch(() => false));
+    if (!whole) unread.push(entityId);
   }
   return unread;
 }
@@ -197,6 +217,9 @@ interface PaperLine {
   readonly amount: string;
   readonly quantity: string | null;
   readonly unit: string | null;
+  /** Its type, and the link by which it names that record. */
+  readonly lineEntityId: string;
+  readonly costRelationId: string;
 }
 
 /** The lines of standing papers of one type that name one of these lines. */
@@ -214,7 +237,9 @@ async function paperLines(
   const first = `coalesce(${relationIds.map(of).join(', ')})`;
   const counted = (field: keyof CountedIn) =>
     paper.quantity ? `${of(paper.quantity[field])}::text` : 'NULL::text';
-  const { rows } = await client.query<PaperLine>(
+  const { rows } = await client.query<
+    Omit<PaperLine, 'lineEntityId' | 'costRelationId'>
+  >(
     `SELECT l.record_id::text AS id, ${first}::text AS of,
             ${of(paper.costRelationId)}::text AS record,
             h.${columnOf(storage, head, paper.currencyFieldId)}::text AS currency,
@@ -232,15 +257,17 @@ async function paperLines(
       ORDER BY l.record_id`,
     [company, [...paper.notStanding], [...named]],
   );
-  return rows;
+  const { lineEntityId, costRelationId } = paper;
+  return rows.map((row) => ({ ...row, lineEntityId, costRelationId }));
 }
 type Credit = NonNullable<BoundOrderedCost['credits']>[number];
 
 const quantityIn = (
   row: { readonly quantity: string | null; readonly unit: string | null },
-  unit: string | null,
+  /** As `unitCode` writes it: “Pcs” and “pcs” are one unit. */
+  unit: string,
 ): bigint | null =>
-  row.quantity !== null && unit !== null && row.unit?.trim() === unit
+  row.quantity !== null && unit !== '' && unitCode(row.unit) === unit
     ? decimalUnits(row.quantity)
     : null;
 
@@ -358,18 +385,19 @@ export async function boughtCosts(
         billed.map(({ id }) => id),
       )),
     );
-  const formerly = await formerRecords(
+  const [byBought, byBill] = [byNamed(billed), byNamed(credited)];
+  const elsewhere = pairs.flatMap((pair) =>
+    (byBought.get(pair.bought) ?? []).flatMap((bill) =>
+      bill.record !== null && bill.record !== pair.record
+        ? [{ line: pair.line, bill }]
+        : [],
+    ),
+  );
+  const stoodThere = await billsFromBefore(
     scope,
     { lineEntityId: line.entityId, relationId: parent.relationId },
-    pairs
-      .filter((pair) =>
-        (byNamed(billed).get(pair.bought) ?? []).some(
-          ({ record }) => record !== null && record !== pair.record,
-        ),
-      )
-      .map((pair) => pair.line),
+    elsewhere,
   );
-  const [byBought, byBill] = [byNamed(billed), byNamed(credited)];
   const byLine = new Map<string, (typeof pairs)[number][]>();
   for (const pair of pairs)
     byLine.set(pair.line, [...(byLine.get(pair.line) ?? []), pair]);
@@ -379,18 +407,20 @@ export async function boughtCosts(
     let any = false;
     let shared = false;
     let unknown = false;
+    let mayCome = false;
     let passedOver = false;
     const currencies = new Set<string>();
     for (const pair of own) {
-      // A line that was moved keeps the bills that came where it stood.
-      const ours = (record: string | null) =>
-        record === null ||
-        record === pair.record ||
-        !!formerly.get(lineId)?.has(record);
       // Whoever it was billed for, a piece that is billed does not come again;
       // only what is a cost of this record is added up.
       const every = byBought.get(pair.bought) ?? [];
-      const bills = every.filter(({ record }) => ours(record));
+      const bills = every.filter(
+        ({ id, record }) =>
+          record === null ||
+          record === pair.record ||
+          // A line that was moved keeps the bills written while it stood there.
+          stoodThere.has(`${lineId} ${id}`),
+      );
       passedOver ||= bills.length < every.length;
       if (bills.length) {
         any = true;
@@ -400,13 +430,13 @@ export async function boughtCosts(
         currencies.add(bill.currency);
         units += decimalUnits(bill.amount);
         for (const credit of byBill.get(bill.id) ?? [])
-          if (ours(credit.record)) {
+          if ([null, pair.record, bill.record].includes(credit.record)) {
             currencies.add(credit.currency);
             units -= decimalUnits(credit.amount);
           }
       }
       if (!pair.counts || pair.amount === null) continue;
-      const unit = pair.unit?.trim() || null;
+      const unit = unitCode(pair.unit);
       const { rest, counted } = stillOrdered(
         decimalUnits(pair.amount),
         quantityIn(pair, unit),
@@ -415,7 +445,11 @@ export async function boughtCosts(
           quantity: quantityIn(bill, unit),
         })),
       );
-      if (rest === 0n) continue;
+      if (rest === 0n) {
+        // Nothing says how many pieces it was: more of them may still come.
+        mayCome ||= !!bound.quantity && every.length > 0 && !counted;
+        continue;
+      }
       currencies.add(pair.currency);
       if (every.length && !counted) {
         // The owner chose to go by quantity: amounts never stand in for it.
@@ -446,6 +480,7 @@ export async function boughtCosts(
             cents: units / CENT,
             currency: currency!,
             toCome: toCome / CENT,
+            mayCome,
           },
     );
   }
@@ -462,48 +497,92 @@ function byNamed(
   return found;
 }
 
-/** The records these lines stood on before somebody moved them: their history
- * says it, and a bill that came there names that record for good. */
-async function formerRecords(
+/**
+ * Of bills that name another record than the one a line stands on, those that
+ * were written while the line stood there, as `line bill`: from its arrival on
+ * that record to its leaving, as its history says; moved away, back and away
+ * again included. Any other bill of that record is for somebody else.
+ */
+async function billsFromBefore(
   { client }: StandsScope,
   line: { readonly lineEntityId: string; readonly relationId: string },
-  lineIds: readonly string[],
-): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
-  const found = new Map<string, Set<string>>();
-  if (!lineIds.length) return found;
+  asked: readonly { readonly line: string; readonly bill: PaperLine }[],
+): Promise<ReadonlySet<string>> {
+  const found = new Set<string>();
+  if (!asked.length) return found;
   // The history is read by the login itself, which is told whose it is.
   const { rows: at } = await client.query<{ tenant: string; env: string }>(
     `SELECT north_star_internal.trusted_tenant_id()::text AS tenant,
             north_star_internal.trusted_environment_id()::text AS env`,
   );
-  const { rows } = await asRuntime(client, () =>
-    client.query<{ line: string; record: string }>(
-      `SELECT d.record_id AS line, c #>> '{oldState,value}' AS record
+  const mine = [at[0]!.tenant, at[0]!.env];
+  const [moves, written] = await asRuntime(client, async () => {
+    const { rows: moved } = await client.query<{
+      line: string;
+      from: string | null;
+      to: string | null;
+      at: string;
+    }>(
+      `SELECT d.record_id AS line, d.stored_order::text AS at,
+              c #>> '{oldState,value}' AS from, c #>> '{newState,value}' AS to
          FROM platform.trust_business_change_documents d
         CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
-        WHERE d.tenant_id = $4::uuid AND d.environment_id = $5::uuid
-          AND d.record_type = $1 AND d.record_id = ANY($2::text[])
-          AND d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $3
-          AND c #>> '{oldState,value}' IS NOT NULL`,
+        WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
+          AND d.record_type = $3 AND d.record_id = ANY($4::text[])
+          AND d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $5
+        ORDER BY d.stored_order`,
       [
+        ...mine,
         line.lineEntityId,
-        [...lineIds],
+        [...new Set(asked.map((one) => one.line))],
         auditFieldId(line.relationId),
-        at[0]!.tenant,
-        at[0]!.env,
       ],
-    ),
-  );
-  for (const row of rows)
-    found.set(row.line, (found.get(row.line) ?? new Set()).add(row.record));
+    );
+    // A bill line is written when it comes to name its record.
+    const when = new Map<string, bigint>();
+    const papers = new Map(
+      asked.map(({ bill }) => [bill.costRelationId, bill.lineEntityId]),
+    );
+    for (const [costRelationId, entityId] of papers) {
+      const { rows } = await client.query<{ id: string; at: string }>(
+        `SELECT d.record_id AS id, coalesce(max(d.stored_order) FILTER (WHERE EXISTS (
+                  SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId' = $5)),
+                min(d.stored_order))::text AS at
+           FROM platform.trust_business_change_documents d
+          WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
+            AND d.record_type = $3 AND d.record_id = ANY($4::text[])
+            AND d.invocation_outcome = 'SUCCEEDED'
+          GROUP BY d.record_id`,
+        [
+          ...mine,
+          entityId,
+          asked.map(({ bill }) => bill.id),
+          auditFieldId(costRelationId),
+        ],
+      );
+      for (const row of rows) when.set(row.id, BigInt(row.at));
+    }
+    return [moved, when] as const;
+  });
+  for (const { line: id, bill } of asked) {
+    const then = written.get(bill.id);
+    const own = moves.filter((one) => one.line === id);
+    if (then === undefined || !own.length) continue;
+    const last = own.filter((one) => BigInt(one.at) < then).at(-1);
+    if ((last ? last.to : own[0]!.from) === bill.record)
+      found.add(`${id} ${bill.id}`);
+  }
   return found;
 }
 
-/** Of these lines, those that came in dearer than they were expected to. */
-export async function dearerThanExpected(
+/** Of these lines, those with something to say: they came in dearer than they
+ * were expected to, or a difference was charged on (`charged`) for a supplier's
+ * bill that is there no more. */
+export async function worthALook(
   scope: StandsScope,
   rule: BoughtRule,
   lineIds: readonly string[],
+  charged: ReadonlySet<string>,
 ): Promise<readonly string[]> {
   const costs = await boughtCosts(scope, rule, lineIds);
   const { storage } = scope;
@@ -515,7 +594,11 @@ export async function dearerThanExpected(
   const known = [...costs].flatMap(([id, cost]) =>
     'cents' in cost ? [{ id, cents: String(cost.cents) }] : [],
   );
-  if (!known.length) return [];
+  const gone = lineIds.filter((id) => {
+    const cost = costs.get(id);
+    return charged.has(id) && (!cost || 'nothing' in cost);
+  });
+  if (!known.length) return gone;
   const { rows } = await scope.client.query<{ id: string }>(
     `SELECT l.record_id::text AS id
        FROM jsonb_to_recordset($1::jsonb) AS c(id uuid, cents numeric)
@@ -525,7 +608,43 @@ export async function dearerThanExpected(
         AND c.cents > 100 * l.${columnOf(storage, line, rule.rules!.difference!.expectedFieldId)}`,
     [JSON.stringify(known)],
   );
-  return rows.map(({ id }) => id);
+  return [...gone, ...rows.map(({ id }) => id)];
+}
+
+/** What issued bills that still stand charged on for each of these lines. One
+ * that was credited in full, or is void, is owed back no more. */
+export async function chargedOn(
+  scope: StandsScope,
+  lineEntityId: string,
+  issued: readonly {
+    readonly line_id: string;
+    readonly sources: readonly {
+      readonly recordId: string;
+      readonly difference?: { readonly cents: string } | undefined;
+    }[];
+  }[],
+): Promise<ReadonlyMap<string, bigint>> {
+  const charged = new Map<string, bigint>();
+  if (!issued.length) return charged;
+  const standing = new Set(
+    (
+      await billedLines(scope, [
+        {
+          entityId: lineEntityId,
+          ids: [...new Set(issued.map((row) => row.sources[0]!.recordId))],
+        },
+      ])
+    ).flatMap((one) => (one.stands ? [one.lineId] : [])),
+  );
+  for (const { line_id, sources } of issued) {
+    const { recordId, difference } = sources[0]!;
+    if (difference && standing.has(line_id))
+      charged.set(
+        recordId,
+        (charged.get(recordId) ?? 0n) + BigInt(difference.cents),
+      );
+  }
+  return charged;
 }
 
 /**

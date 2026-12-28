@@ -328,6 +328,7 @@ test('LAST-RULES-1: whose figure counts, and what is owed by it', () => {
       cents: 13_500n,
       currency: 'CAD',
       toCome: 0n,
+      mayCome: false,
       passedOver: false,
     },
     agreed: false,

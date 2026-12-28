@@ -6,8 +6,8 @@
       "name": "lr-billed-counts-by-itself",
       "claim": "What the supplier billed is what a line did cost where nobody typed it; the mutant bills no difference.",
       "file": "packages/postgres-provider/src/bought-cost-read.ts",
-      "original": "    ? { actual: bought.cents, toCome: bought.toCome }\n",
-      "replacement": "    ? { actual: null }\n",
+      "original": "        actual: bought.cents,\n",
+      "replacement": "        actual: null,\n",
       "test": {
         "files": ["test/postgres/bought-cost-bill.test.ts"]
       },
@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/bought-cost-parts.test.ts",
           "name": "another unit is never topped up",
-          "expected": "One lot"
+          "expected": "One lot, said instead: [\\s\\S]*CAD 36\\.00 more is billed"
         }
       ]
     },
@@ -250,6 +250,23 @@
           "file": "test/postgres/bought-cost-parts.test.ts",
           "name": "“Ready to bill” keeps back what the press does",
           "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lr-moved-line-not-for-others",
+      "claim": "A bill of a record the line stood on once counts for the line only if it was written while the line stood there; the mutant charges 24.00 for another record’s pieces.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "    if ((last ? last.to : own[0]!.from) === bill.record)\n",
+      "replacement": "    if (own.some((one) => one.from === bill.record || last))\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "but none that came where it no longer stood",
+          "expected": "makes CAD 43"
         }
       ]
     }

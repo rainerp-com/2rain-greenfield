@@ -50,6 +50,7 @@ import {
   boughtCosts,
   boughtReads,
   boughtUnread,
+  chargedOn,
   differenceOf,
   type BoughtRule,
 } from './bought-cost-read.js';
@@ -1918,6 +1919,15 @@ export async function executeBill(
               ),
             )
           : undefined;
+        const charged = boughtRule
+          ? await withModuleRuntimeRole(client, () =>
+              chargedOn(
+                ruleScope,
+                lineEntity.entityId,
+                differences.filter((row) => row.issued),
+              ),
+            )
+          : new Map<string, bigint>();
         for (const line of read.lines) {
           const row = draftedNow.get(line.record_id);
           const expected = cents(line.cells.expected ?? null);
@@ -1958,6 +1968,14 @@ export async function executeBill(
                     `${currency ?? ''} ${centsText(came.toCome)}`.trim(),
                   ),
                   'A part of what a line of this record costs is still to come.',
+                  toldBought,
+                ),
+              );
+            if (priced && came.mayCome)
+              notes.push(
+                ofTaken(
+                  BILL_RULE_WORDS.mayCome(nameOf(line)),
+                  'More of what a line of this record costs may still come.',
                   toldBought,
                 ),
               );
@@ -2008,28 +2026,27 @@ export async function executeBill(
               company: now.company,
             });
           if (row && !stands) withdraw.push(row.line_id);
-          const charged = done.get(line.record_id) ?? 0n;
+          const back = charged.get(line.record_id) ?? 0n;
           if (
             boughtRule &&
             held &&
             priced &&
             actual === null &&
             !came.why &&
-            charged > 0n &&
+            back > 0n &&
             !leftOut.has(line.record_id)
           )
             notes.push(
               ofTaken(
                 BILL_RULE_WORDS.billTakenBack(
                   nameOf(line),
-                  `${currency ?? ''} ${centsText(charged)}`.trim(),
+                  `${currency ?? ''} ${centsText(back)}`.trim(),
                 ),
-                'A supplier’s bill was taken back after a difference was charged on because of it.',
+                BILL_RULE_WORDS.billTakenBackPlain,
                 toldBought,
               ),
             );
-          // Where only a person can say what it did cost, it is not lower.
-          if (open < 0n && (!came.why || came.why === 'typed')) {
+          if (open < 0n) {
             const why = ofTaken(
               BILL_RULE_WORDS.less(
                 nameOf(line),
