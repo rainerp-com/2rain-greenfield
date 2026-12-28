@@ -257,9 +257,17 @@ test(
               await did.filter({ hasText: 'Kettle: Red kettle' }).waitFor();
               assert.equal(await third.inputValue(), 'Red kettle');
               assert.equal(sent.join('\n'), '');
-              // A name typed very fast is no code: the box searches as ever.
+              // A name typed very fast is no code: the box shows what is like
+              // it, and a person takes one.
               await third.selectText();
               await scan('Blue ket');
+              await told.filter({ hasText: '“Blue ket” is' }).waitFor();
+              await page
+                .getByRole('option', { name: /Blue kettle/u })
+                .waitFor();
+              assert.equal(await third.inputValue(), 'Blue ket');
+              await page.waitForTimeout(200);
+              await page.keyboard.press('Enter');
               await page.waitForFunction(
                 () =>
                   [

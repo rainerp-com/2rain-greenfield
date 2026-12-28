@@ -17,6 +17,7 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import { chromium, type Locator, type Page } from '@playwright/test';
+import { escapeIdentifier } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
@@ -464,6 +465,79 @@ test(
               );
               await open(GUESTS, guest);
               await scan('KT-800');
+              assert.equal(await heading(), 'Blue kettle');
+            },
+          );
+
+          await t.test(
+            'a removed kettle of the other company is told to nobody here',
+            async () => {
+              const gone = await made(KETTLES, 'Their old kettle', second);
+              await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) =>
+                  app.runtime.recordCodes.add(
+                    view,
+                    second,
+                    { entityId: `${N}entity.${KETTLES}`, recordId: gone },
+                    'KT-850',
+                  ),
+              );
+              const done = await world.invoke(`${KETTLES}_archive`, {
+                recordId: gone,
+                expectedRevision: 1,
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              await open(GUESTS, guest);
+              await scan('KT-850');
+              assert.match(await said(), /Nothing matches that code/u);
+              assert.doesNotMatch(await said(), /Their old/u);
+              // Here it is free, and nothing says that it stands anywhere.
+              await open(KETTLES, blue);
+              await press(/^Add a code$/u);
+              await typed(page.getByLabel(/^Code/u), 'KT-850');
+              assert.doesNotMatch(await said(), /Their old|another record/u);
+              await press(/^Add a code$/u);
+              assert.match(await said(), /KT-850 is on Blue kettle now\./u);
+            },
+          );
+
+          await t.test(
+            'where the kettles cannot be read just now, a scan says so and opens nothing',
+            async () => {
+              const { rows } = await pool.query<{ name: string }>(
+                `SELECT DISTINCT e->>'physicalTableName' AS name
+                   FROM platform.release_artifact_blobs blob
+                  CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e
+                  WHERE blob.artifact_kind = 'projectionChunk' AND e->>'entityId' = $1 AND e ? 'physicalTableName'`,
+                [`${N}entity.${KETTLES}`],
+              );
+              const table = `north_star_module.${escapeIdentifier(rows[0]!.name)}`;
+              await open(GUESTS, guest);
+              await pool.query(`ALTER TABLE ${table} RENAME TO kettles_away`);
+              try {
+                await page.locator('h1').first().click();
+                await page.keyboard.type('KT-850');
+                await page.keyboard.press('Enter');
+                await page
+                  .locator('[data-scan-said]', {
+                    hasText: 'could not be looked up',
+                  })
+                  .waitFor();
+                assert.equal(await heading(), 'Guest of the day');
+                await scan('KT-850');
+                assert.match(
+                  await said(),
+                  /That code could not be looked up.*Nothing was opened/u,
+                );
+                assert.doesNotMatch(await said(), /Nothing matches that code/u);
+              } finally {
+                await pool.query(
+                  `ALTER TABLE north_star_module.kettles_away RENAME TO ${escapeIdentifier(rows[0]!.name)}`,
+                );
+              }
+              await open(GUESTS, guest);
+              await scan('KT-850');
               assert.equal(await heading(), 'Blue kettle');
             },
           );
