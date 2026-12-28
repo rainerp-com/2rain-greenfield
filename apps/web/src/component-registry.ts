@@ -11984,7 +11984,7 @@ export function reportRecordsHtml(
     .map((c, i) =>
       shown.includes(i)
         ? ''
-        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(groupedAmount(c.value ?? 'No value'))}</p>`,
     )
     .join('');
   const next = offset + answer.records.length;
