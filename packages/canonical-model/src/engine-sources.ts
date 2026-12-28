@@ -90,6 +90,9 @@ export type EngineValue =
 export interface EngineOption {
   readonly optionId: string;
   readonly label: string;
+  /** It is said of the person looking alone ("Waits for you"): a view that asks
+   * for it says whom it is about, as a link that names them does. */
+  readonly ofViewer?: true;
 }
 /** Another column of the same row. For a figure, its companion value. */
 export interface EngineColumnRef {

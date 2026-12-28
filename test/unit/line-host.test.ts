@@ -492,8 +492,6 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,
-    // SOURCES-MORE-1, in the family of pages.
-    OWN_RIGHT_ACTION_SURFACE_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
     // LAST-RULES-1, in the family of pages.

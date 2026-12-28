@@ -28,9 +28,9 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
-/** BUTTON-ACTS-2, SOURCES-MORE-1: one whose engine asks the whole right itself or
- * that rests on no operation, or more buttons in one place than three; a lower
- * runtime refuses the release. */
+/** BUTTON-ACTS-2, SOURCES-MORE-1: one whose engine asks the whole right itself,
+ * so it may rest on no operation, or more buttons in one place than three; a
+ * lower runtime refuses the release. */
 export const OWN_RIGHT_ACTION_SURFACE_READER = 282;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
@@ -91,8 +91,7 @@ export const EngineActionTarget = z.strictObject({
   schemaVersion: version,
   kind: z.literal('engineAction'),
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-  /** The operations it rests on; their rights are asked at every press. None:
-   * its engine alone says who may. */
+  /** The operations it rests on; their rights are asked at every press. */
   operationIds: z.array(id).max(64),
   /** Absent, all of them. `any`: the engine asks the exact right of what was
    * answered, and there may be no operation at all. */
@@ -942,9 +941,7 @@ export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
     if (one.status === 'active' && one.target.kind !== 'tickedRows')
       places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
   return acts.some(
-    ({ target }) =>
-      target.kind === 'engineAction' &&
-      (target.needs !== undefined || target.operationIds.length === 0),
+    ({ target }) => target.kind === 'engineAction' && target.needs,
   ) || [...places.values()].some((count) => count > 3)
     ? OWN_RIGHT_ACTION_SURFACE_READER
     : ENGINE_ACTION_SURFACE_READER;

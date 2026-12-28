@@ -13,6 +13,8 @@ import {
   RequestWorkMeter,
   runWithRequestWorkMeter,
 } from '../../packages/postgres-provider/src/request-work-meter.js';
+import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
+import { readyList } from '../helpers/source-lists.js';
 import { formWith, wholeFormWith } from '../helpers/page-form.js';
 import {
   HELD_BACK,
@@ -689,7 +691,63 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
           );
         },
       );
+
+      // FIND-AND-NOTICE-1 and SMALL-CURES-1, met in batch 286.
+      await t.test(
+        'the box of every page finds what a tick opens, and its page keeps Edit',
+        async () => {
+          await w.giveRole(north, RIGHTS, TICKS);
+          const start = await w.page(PRIYA, at('party_list'));
+          const box = /<form class="shell-search"[\s\S]*?<\/form>/u.exec(
+            start.html,
+          )?.[0];
+          assert.ok(box, 'her page has no box');
+          const hidden = Object.fromEntries(
+            [
+              ...box.matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)"/gu,
+              ),
+            ].map(([, name, one]) => [name!, one!]),
+          );
+          const find = async (q: string) => {
+            const parameters = { ...hidden, q };
+            const { html, location } = (await w.page(PRIYA, {
+              ...Object.fromEntries(
+                Object.entries(parameters).map(([name, one]) => [
+                  name,
+                  name.includes(':parameter.') ? north : one,
+                ]),
+              ),
+            })) as { html: string; location?: string };
+            return location ?? pageText(html);
+          };
+          // The one record that is exactly what she typed opens at once.
+          assert.match(await find('C-504'), /surface=.*party_detail.*record=/u);
+          assert.match(
+            await find('Mailed Contact'),
+            /Mailed Contact Two|party_/u,
+          );
+          // What a tick does not show is not found by it either.
+          await w.ok('party_update', {
+            recordId: ruben,
+            expectedRevision: (await stored('party', ruben)).revision,
+            patch: { [field('custom_party_region')]: 'Quillfeather' },
+          });
+          assert.match(await find('Quillfeather'), /Nothing found/u);
+          const page = await w.page(PRIYA, at('party_detail', ruben));
+          assert.match(page.html, /<a [^>]*>Edit<\/a>/u);
+          // Without the tick to change them there is none.
+          await w.giveRole(north, RIGHTS, ['customers']);
+          const only = await w.page(PRIYA, at('party_detail', ruben));
+          assert.equal(only.statusCode, 200);
+          assert.doesNotMatch(only.html, /<a [^>]*>Edit<\/a>/u);
+        },
+      );
     },
-    { design: sharedDesign, list: sharedDesignList },
+    {
+      design: sharedDesign,
+      then: (authored) => [readyList(FIND_SOURCE)(authored as never)],
+      list: sharedDesignList,
+    },
   );
 });

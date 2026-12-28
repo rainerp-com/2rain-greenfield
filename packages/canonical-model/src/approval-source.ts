@@ -356,7 +356,11 @@ registerEngineSourceProvider({
       value: {
         kind: 'choice' as const,
         options: [
-          { optionId: WAITS_FOR.me, label: 'Waits for you' },
+          {
+            optionId: WAITS_FOR.me,
+            label: 'Waits for you',
+            ofViewer: true as const,
+          },
           { optionId: WAITS_FOR.others, label: 'Waits for somebody else' },
         ],
       },

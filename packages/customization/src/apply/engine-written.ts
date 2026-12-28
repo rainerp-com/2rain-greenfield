@@ -31,6 +31,10 @@ import type {
   EngineWritten,
   SingleCustomizationPatch,
 } from '../patch.js';
+import {
+  engineKeepsToPerson,
+  WHOM_IT_TELLS,
+} from '../../../canonical-model/src/notice-source.js';
 import { ADDS, arrangeLayout, saysWhichCompany } from './list-view.js';
 import {
   type Json,
@@ -214,6 +218,13 @@ function settledView(
       : invalid(
           'Nothing gives the rows of this list any more. Take the list off.',
         );
+  // FIND-AND-NOTICE-1: whom a view tells, where no link names them.
+  if (
+    patch.tells !== undefined &&
+    !patch.filters.some((filter) => 'viewer' in filter) &&
+    !engineKeepsToPerson(patch.conditions, catalogue.figures)
+  )
+    return invalid(WHOM_IT_TELLS);
   const settled: EngineWritten = {};
   if (
     patch.days !== undefined &&

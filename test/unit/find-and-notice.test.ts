@@ -20,10 +20,13 @@ import {
   FIND_SOURCE,
   typesToFind,
 } from '../../packages/canonical-model/src/find-source.js';
+import type { Condition } from '../../packages/canonical-model/src/condition.js';
 import {
+  engineKeepsToPerson,
   NOTICE_SOURCE,
   NOTICE_SURFACE_READER,
   surfacesTell,
+  tellsProblem,
 } from '../../packages/canonical-model/src/notice-source.js';
 import {
   applyCustomizationPatches,
@@ -165,6 +168,66 @@ test('nobody is told by a view that names nobody', () => {
       'invalid',
       tells,
     );
+});
+
+test('what an engine says of the person looking names whom it tells, and nothing else an engine says does', () => {
+  const figures = new Map([
+    [
+      'made.up:figure.waits',
+      {
+        value: {
+          kind: 'choice' as const,
+          options: [
+            { optionId: 'made.up:waits.me', label: 'For you', ofViewer: true },
+            { optionId: 'made.up:waits.others', label: 'For others' },
+          ],
+        },
+      },
+    ],
+  ] as const);
+  const asks = (answer: string, operator = 'equal') =>
+    ({
+      kind: 'comparison',
+      schemaVersion: 'v6',
+      operator,
+      left: {
+        kind: 'engine',
+        schemaVersion: 'v6',
+        valueId: 'made.up:figure.waits',
+      },
+      right: {
+        kind: 'literal',
+        schemaVersion: 'v6',
+        scalar: { kind: 'text', value: answer },
+      },
+    }) as Condition;
+  const both = (kind: 'all' | 'any') =>
+    ({
+      kind,
+      schemaVersion: 'v6',
+      terms: [asks('made.up:waits.others'), asks('made.up:waits.me')],
+    }) as Condition;
+  const says = (condition: Condition | undefined) =>
+    engineKeepsToPerson(condition, figures);
+  assert.ok(says(asks('made.up:waits.me')));
+  assert.ok(says(both('all')));
+  assert.ok(!says(both('any')), 'one of two keeps it to nobody');
+  assert.ok(!says(asks('made.up:waits.others')));
+  assert.ok(!says(asks('made.up:waits.me', 'notEqual')));
+  assert.ok(!says(undefined));
+  // A stored view was judged when it was drafted; one without any is refused.
+  const view = (where?: Condition) =>
+    tellsProblem(
+      {
+        tells: 'Look at it.',
+        filters: [],
+        layout: {} as never,
+        ...(where && { conditions: { where } as never }),
+      },
+      false,
+    );
+  assert.equal(view(asks('made.up:waits.me')), null);
+  assert.match(String(view()), /Say whom it tells/u);
 });
 
 test('what a view goes by is a right of its notice', () => {

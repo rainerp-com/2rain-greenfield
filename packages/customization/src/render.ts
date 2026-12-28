@@ -5,6 +5,7 @@ import {
   type LineLimit,
 } from '../../canonical-model/src/approval-lines.js';
 import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
+import { keepsToPerson } from '../../canonical-model/src/notice-source.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
 import {
@@ -6565,7 +6566,7 @@ function savedViewLines(
     );
   if (view.tells)
     lines.push(
-      `  It tells the person that link names: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
+      `  It tells the person ${keepsToPerson(view as never) ? 'that link names' : 'it is about'}: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
     );
   // BILL-CONTROL-1: a view that is a file for another program.
   if (view.file)

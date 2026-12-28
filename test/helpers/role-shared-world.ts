@@ -92,6 +92,8 @@ async function open(
     migrationsDirectory,
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
+    // A list over an engine asks the plan of the storage, as a served app has it.
+    documents: {},
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
   });

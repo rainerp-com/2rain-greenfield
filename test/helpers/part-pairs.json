@@ -565,7 +565,8 @@
     ["time.job","calc.totalTime","stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","step.clock"],
     ["books.bill","booking.tracked","price.booked","stage.plain","stock.lines","raise.billTaken","rule.billsPaid","booking.stock","view.rows","view.charge","step.handOver","step.return"],
     ["booking.tracked","view.rows","stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","price.booked"],
-    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","raise.once","step.follows","step.makes"]
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","raise.once","step.follows","step.makes"],
+    ["time.job","time.day","time.asks","booking.tracked","booking.dates","booking.late","form.farDates"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1781,7 +1782,8 @@
     ["view.charge","rule.billsPaid"],
     ["stock.cost","rule.billsPaid"],
     ["stage.locked","rule.billsPaid"],
-    ["booking.set","rule.billsPaid"]
+    ["booking.set","rule.billsPaid"],
+    ["time.asks","rule.billsPaid"]
   ],
   "differs": [
     ["stage.plain","record.field"],

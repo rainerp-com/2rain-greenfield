@@ -2644,6 +2644,7 @@ function engine(
 const answers = (sourceId: string): StepOffer => ({
   sourceId,
   operationIds: [],
+  needs: 'any',
 });
 
 /** An act that makes drafts out of several ticked rows. */
