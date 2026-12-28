@@ -100,8 +100,8 @@ import {
 import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
-import { outsidePageSchemas } from './outside-page.js';
-import { outsideViewSchemas } from './outside-view.js';
+import { outsidePageSchemas } from './outside-page-schema.js';
+import { outsideViewSchemas } from './outside-view-schema.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';

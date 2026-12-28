@@ -56,3 +56,18 @@ export function relationLinkLabel(
   words = words.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/**
+ * One place by its links and its field: what a form, the drafter and the list
+ * of parts left out call it. No ID holds the sign between them.
+ */
+export const placeToken = ({
+  via,
+  fieldId,
+}: {
+  readonly fieldId: string;
+  readonly via?:
+    | readonly { readonly relationId: string; readonly queryId?: string }[]
+    | undefined;
+}): string =>
+  [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');
