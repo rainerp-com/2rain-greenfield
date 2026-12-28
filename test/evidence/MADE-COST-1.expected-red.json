@@ -14,6 +14,11 @@
       "kills": [
         {
           "file": "test/postgres/rate-asks.test.ts",
+          "name": "firing 2 hours at 40.00 and glazing 1 hour at 25.00 are 105.00, whoever does it; no rate is said, never zero",
+          "expected": "a person’s own rate took the place of the rate of the work"
+        },
+        {
+          "file": "test/postgres/rate-asks.test.ts",
           "name": "the rate that names most of the hour wins, then the one that names the person",
           "expected": "the rate that names most of the hour does not count"
         }

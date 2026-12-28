@@ -36,6 +36,7 @@ import {
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
+import { GatheredCostBinding } from './gathered-cost.js';
 import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
 import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
@@ -3616,6 +3617,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   workLog: WorkLogOperationBinding.optional(),
   // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
   stockCost: StockCostBinding.optional(),
+  // MADE-COST-1: what a record cost goes to its waiting account, or back.
+  gatheredCost: GatheredCostBinding.optional(),
   // GREEN-TAG-1: the record this confirmed step also opens.
   opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
@@ -3639,6 +3642,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   workLog: WorkLogOperationBinding.optional(),
   // FREIGHT-COST-1: add a bill's cost to stock, or undo it.
   stockCost: StockCostBinding.optional(),
+  // MADE-COST-1: what a record cost goes to its waiting account, or back.
+  gatheredCost: GatheredCostBinding.optional(),
   // GREEN-TAG-1: the record this confirmed step also opens.
   opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),

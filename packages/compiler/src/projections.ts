@@ -2227,6 +2227,10 @@ function operationCatalogPayload(
         ...('stockCost' in operation && operation.stockCost
           ? { stockCost: operation.stockCost }
           : {}),
+        // MADE-COST-1: the cost of what a record type makes.
+        ...('gatheredCost' in operation && operation.gatheredCost
+          ? { gatheredCost: operation.gatheredCost }
+          : {}),
         // GREEN-TAG-1: the record this confirmed step also opens.
         ...('opens' in operation && operation.opens
           ? { opens: operation.opens }
@@ -2329,6 +2333,8 @@ function operationCatalogPayload(
                     'workLog' in operation ||
                     // FREIGHT-COST-1: both acts take text arguments.
                     'stockCost' in operation ||
+                    // MADE-COST-1: both acts take text arguments.
+                    'gatheredCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===

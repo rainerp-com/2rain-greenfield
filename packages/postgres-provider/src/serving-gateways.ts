@@ -140,6 +140,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
+import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -1198,6 +1199,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,

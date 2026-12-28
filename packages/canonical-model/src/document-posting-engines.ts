@@ -238,6 +238,10 @@ import {
 } from './clock-starts.js';
 import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
 import { hasRateAsks, RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import {
+  GATHERED_COST_OPERATION_READER,
+  hasGatheredCost,
+} from './gathered-cost.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
   BILL_PRICE_OPERATION_READER,
@@ -602,6 +606,8 @@ export function postingOperationReaderFloors(
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
+  // MADE-COST-1: an older runtime would leave hours out of a finish in silence.
+  if (hasGatheredCost(revision)) declared.push(GATHERED_COST_OPERATION_READER);
   if (hasBillPrice(revision)) declared.push(BILL_PRICE_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(design)) declared.push(LINKED_STEP_OPERATION_READER);

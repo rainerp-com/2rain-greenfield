@@ -39,6 +39,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
+import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
 
 /**
@@ -93,7 +94,10 @@ export type StepEngineKind =
   | 'ledgerFile'
   | 'turnBack'
   | 'moveMoney'
-  | 'writeOff';
+  | 'writeOff'
+  | 'chooseCosts'
+  | 'costsWait'
+  | 'costsBack';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -884,6 +888,39 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       lifecycle !== 'retired' &&
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
+
+/** MADE-COST-1: where a type's cost is gathered, by the operation of its act. */
+const gatheredCost =
+  (act: GatheredCostAct) =>
+  (index: DesignIndex): readonly StepOffer[] =>
+    index.bound('gatheredCost').flatMap(({ operationId, gatheredCost }) => {
+      const binding = gatheredCost as Row;
+      return binding.act === act
+        ? [
+            {
+              entityId: String(binding.entityId),
+              operationIds: [String(operationId)],
+            },
+          ]
+        : [];
+    });
+const COST_DAY: StepAsk = {
+  id: 'day',
+  label: 'Up to and on which day',
+  type: 'day',
+  required: true,
+  starts: 'now',
+};
+const COST_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You need the rights to put into stock what this makes, and to add costs to stock. Nothing was posted.',
+  refused: 'The books refused it. Nothing was posted.',
+  notNow: 'This cannot be booked as it stands. Nothing was posted.',
+  nothing: 'There is nothing to book here now.',
+  changed:
+    'The cost of this record changed since you looked. Look again, then confirm. Nothing was posted.',
+} as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
@@ -2618,6 +2655,150 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // MADE-COST-1: what goes into the cost of what a record makes, company by
+  // company and from a day on. Nothing that is booked changes.
+  chooseCosts: engine('chooseCosts', ['record', 'value'], {
+    notAStep: 'a person names every account',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'How cost is gathered',
+      does: 'It says for the company of this record which costs go into what this kind of record makes, from a day on: the account each one leaves, how much an hour or how many percent, and the account it waits on meanwhile. Entries before that day are not touched.',
+      asks: [
+        {
+          id: 'from',
+          label: 'From which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'lines',
+          label: 'What goes into the cost',
+          type: 'lines',
+          most: 9,
+          asks: [
+            {
+              id: 'line',
+              label: 'Cost',
+              type: 'choice',
+              required: true,
+              starts: 'now',
+            },
+            {
+              id: 'account',
+              label: 'It leaves this account (none for parts and bills)',
+              type: 'choice',
+              required: false,
+              starts: 'now',
+            },
+            {
+              id: 'value',
+              label: 'How much an hour, or how many percent',
+              type: 'amount',
+              required: false,
+              starts: 'now',
+            },
+            {
+              id: 'currency',
+              label: 'Currency of an amount',
+              type: 'text',
+              required: false,
+              starts: 'now',
+              maximumLength: 3,
+            },
+            {
+              id: 'waits',
+              label: 'While it is being made it waits on (empty: it does not)',
+              type: 'choice',
+              required: false,
+              starts: 'now',
+            },
+          ],
+        },
+      ],
+      offered: { byDesign: gatheredCost('choose') },
+      reads: [
+        'what this company chose before, and from which day',
+        'its cost accounts and its other current assets',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to set up the stock accounts of this company. Nothing was changed.',
+        refused: 'The books refused it. Nothing was changed.',
+        line: 'Name each cost once, with its account.',
+        value: 'This is no amount or percentage.',
+        day: 'Name a later day.',
+      },
+      again:
+        'The same choice from the same day is written again and says the same.',
+      undo: 'Choose again, from the same day or a later one.',
+      compared: {
+        before:
+          'The version of the record is compared, and each account is checked again as it is written.',
+      },
+      keys: 'form',
+    },
+  }),
+  costsWait: {
+    ...engine('costsWait', ['record', 'figures'], {
+      notAStep: 'a person reads the amount and names the day',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Put the cost so far on its account',
+        does: 'It posts what this record cost up to a day on the account where its cost waits while it is being made, so an unfinished one is an asset and no cost of the month. What was corrected since goes back the same way.',
+        asks: [COST_DAY],
+        offered: { byDesign: gatheredCost('wait') },
+        reads: [
+          'the parts, bills, hours and other costs of the record up to that day',
+          'what waits already and what finished goods took',
+        ],
+        refusals: COST_REFUSALS,
+        again: 'A second press finds nothing new and posts nothing.',
+        undo: { entry: 'costsBack' },
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'posts',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'For each ticked record what it cost up to that day goes to its waiting account, one journal entry each. A record with nothing new is left as it is.',
+    },
+  },
+  costsBack: {
+    ...engine('costsBack', ['record', 'figures'], {
+      notAStep: 'a person reads the amount and names the day',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Take waiting cost back',
+        does: 'It posts what waits of this record back to the accounts it came from, all of it or an amount. What finished goods took stays in them.',
+        asks: [
+          COST_DAY,
+          {
+            id: 'much',
+            label: 'How much (empty: all that waits)',
+            type: 'amount',
+            required: false,
+            starts: 'empty',
+          },
+        ],
+        offered: { byDesign: gatheredCost('wait') },
+        reads: ['what waits of the record now, and where it came from'],
+        refusals: COST_REFUSALS,
+        again: 'A second press finds nothing left to take back.',
+        undo: { entry: 'costsWait' },
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'posts',
+  },
 };
 
 function engine(

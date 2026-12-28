@@ -134,7 +134,11 @@ test('firing 2 hours at 40.00 and glazing 1 hour at 25.00 are 105.00, whoever do
   assert.deepEqual(await labour(w, one), [['105.00'], 0]);
   // A person's own rate counts only where no rate of the work fits.
   await rate(w, one, '60', {}, { person: w.ana.worker });
-  assert.deepEqual(await labour(w, one), [['105.00'], 0]);
+  assert.deepEqual(
+    await labour(w, one),
+    [['105.00'], 0],
+    'a person’s own rate took the place of the rate of the work',
+  );
 });
 
 test('the rate that names most of the hour wins, then the one that names the person', async () => {

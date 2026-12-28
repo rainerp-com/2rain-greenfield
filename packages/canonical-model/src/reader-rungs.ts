@@ -160,6 +160,7 @@ import {
 } from './clock-stages.js';
 import { CLOCK_ASKS_OPERATION_READER } from './clock-asks.js';
 import { RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import { GATHERED_COST_OPERATION_READER } from './gathered-cost.js';
 import { CLOCK_START_OPERATION_READER } from './clock-starts.js';
 import { COMPANY_RULE_OPERATION_READER } from './company-rule.js';
 import {
@@ -798,6 +799,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   CLOCK_STAGE_OPERATION_READER,
   LABOUR_RATE_OPERATION_READER,
   RATE_ASKS_OPERATION_READER,
+  GATHERED_COST_OPERATION_READER,
   WORK_LOG_OPERATION_READER,
   TRANSITION_GUARD_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
