@@ -22,6 +22,7 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
     runtime.entry,
     // As the real sign-in until a test says otherwise: no list can be made.
     Object.defineProperty({ ...runtime }, 'listsAreMade', {
+      enumerable: true,
       get: () => listsAreMade,
     }) as never,
     undefined,
