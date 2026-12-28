@@ -197,45 +197,6 @@ export function documentEmailReader(
   };
 }
 
-/** An unpaid document that is due for a reminder; its ID and days only. */
-export interface DueReminder {
-  readonly recordId: string;
-  /** Which of the chosen days it is for, and how late it is now. */
-  readonly days: number;
-  readonly late: number;
-}
-export type DocumentReminderReader = (
-  view: RequestRuntimeView,
-  email: Pick<DocumentEmailBinding, 'operationId'>,
-  company: string,
-  most: number,
-) => Promise<readonly DueReminder[]>;
-
-/** The caller reads each document under the viewer's own rights. */
-export function documentReminderReader(pool: Pool): DocumentReminderReader {
-  return (view, email, company, most) =>
-    withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) => {
-        const { rows } = await client.query<{
-          record_id: string;
-          days: number;
-          late: number;
-        }>('SELECT * FROM platform.document_email_reminders($1,$2,$3)', [
-          email.operationId,
-          company,
-          most,
-        ]);
-        return rows.map(({ record_id, days, late }) => ({
-          recordId: record_id,
-          days,
-          late,
-        }));
-      },
-    );
-}
-
 type Next =
   | {
       readonly messageId: string;

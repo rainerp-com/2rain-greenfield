@@ -30,6 +30,7 @@ import {
 import {
   applyOne,
   customPermissionBindings,
+  settleApplied,
   type AppliedCustomization,
 } from './apply.js';
 import {
@@ -362,6 +363,15 @@ function applyRefusal(
       target,
     ) as unknown as LayoutDefinition;
     const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+    // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+    // refused is only one that has no list to stand under.
+    if (patch.target.kind === 'tickedRows')
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.surface,
+        expected: patch.surface,
+        observed: outcome.message,
+      };
     const option =
       surface && boundPopupOption(popupOptions(model, surface), patch);
     if (
@@ -1002,6 +1012,8 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
+      // Made as recorded, or passed over where that is no longer possible
+      // (`madeAsRecorded`): here it only never is a conflict.
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
@@ -1030,6 +1042,7 @@ export function replayCustomizationPatches(
         });
         return report;
       }
+      if (original) settleApplied(original);
       const created =
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
@@ -1130,7 +1143,9 @@ export function replayCustomizationPatches(
             });
         }
         for (const id of created) {
+          // One taken off later is passed over where its place is taken.
           if (
+            !retiredBooking &&
             target.has(id) &&
             !(
               patch.kind === 'addRecordType' &&
@@ -1195,6 +1210,7 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            settleApplied(trial);
             if (
               original &&
               patch.kind === 'addRecordType' &&

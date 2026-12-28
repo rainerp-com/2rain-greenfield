@@ -505,7 +505,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
             /You may not do this in this company/u,
           );
           const shown = await f.app.runtime.entry.run(BUYER, (view) =>
-            dailyStock.page(view, f.scope, { days: 30, itemId: null }),
+            dailyStock.page(view, f.scope, { itemId: null }),
           );
           assert.ok(shown !== 'withheld', 'this person sees movements');
           assert.equal(shown.mayDate, false);

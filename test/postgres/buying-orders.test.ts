@@ -1,15 +1,20 @@
 // postgres-suite: postgres-565 (estimate 241 s)
 /**
- * BUY-FROM-LIST-1 on PostgreSQL, through the pages: from the list of what must
- * be bought a person ticks rows, reads one draft order for each supplier,
- * changes what they like and confirms. The figures are worked out by hand:
+ * BUY-FROM-LIST-1 on PostgreSQL, through the pages: from the ready list "What to
+ * order" and its button over the ticked rows (TICK-ACT-1) a person says how many
+ * and from whom, reads one draft order for each supplier and confirms. The figures are worked out by hand:
  * to order = minimum (or level) - (usable + on order - promised) - on drafts.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { BUYING, EXPECTED, EXPECTED_FIELD } from '../helpers/buying-orders.js';
-import { buyingPages, stageColumn } from '../helpers/buying-orders-pages.js';
+import {
+  withBuyingList,
+  buyingPages,
+  stageColumn,
+  type Page,
+} from '../helpers/buying-orders-pages.js';
 import {
   changed,
   companyDay,
@@ -31,12 +36,12 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const base = changed(withoutOrderingFor(), EXPECTED_FIELD);
+    const buying = { ...BUYING, expected: EXPECTED };
     await withEphemeralPostgres(
       'buying-orders',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          base,
-          { ...BUYING, expected: EXPECTED },
+          ...withBuyingList(base, buying),
           'buying-orders',
           connection,
           pool,
@@ -75,14 +80,24 @@ test(
           );
           const without = await p.open();
           assert.equal(without.status, 200, without.text.slice(-800));
-          assert.deepEqual(p.row(without, 'FILTER'), {
-            Item: 'FILTER · Sample FILTER',
-            'Will be there': '3 EA (3 usable, 0 on order, 0 promised)',
-            Minimum: '10',
-            'Up to': '—',
-            'On drafts already': 'None',
-            'To order': '7 EA',
-          });
+          const figures = (page: Page, sku: string) => {
+            const row = p.row(page, sku);
+            return [
+              'To order',
+              'Will be there',
+              'Usable',
+              'On order',
+              'Promised',
+              'Minimum',
+              'Up to',
+              'On drafts already',
+              'Supplier',
+            ].map((label) => row[label]);
+          };
+          assert.deepEqual(figures(without, 'FILTER'), [
+            ...['7 EA', '3 EA', '3 EA', '0 EA', '0 EA', '10 EA'],
+            ...['—', '—', 'Supplier A'],
+          ]);
           // Four more on order, at 2.50: only three are missing.
           await w.order('Order 2', [
             { item: filter, quantity: '4', rate: '2.5' },
@@ -90,62 +105,59 @@ test(
           // Five are promised to a job, and nothing of it is here.
           await w.job('Job 1', [[bolt, '5']]);
           const page = await p.open();
-          assert.equal(
-            p.row(page, 'FILTER')['Will be there'],
-            '7 EA (3 usable, 4 on order, 0 promised)',
-          );
-          assert.equal(p.row(page, 'FILTER')['To order'], '3 EA');
-          assert.deepEqual(p.row(page, 'BOLT'), {
-            Item: 'BOLT · Sample BOLT',
-            'Will be there': '-5 EA (0 usable, 0 on order, 5 promised)',
-            Minimum: '—',
-            'Up to': '—',
-            'On drafts already': 'None',
-            'To order': '5 EA',
-          });
+          assert.deepEqual(figures(page, 'FILTER').slice(0, 5), [
+            ...['3 EA', '7 EA', '3 EA', '4 EA', '0 EA'],
+          ]);
+          assert.deepEqual(figures(page, 'BOLT'), [
+            ...['5 EA', '-5 EA', '0 EA', '0 EA', '5 EA', '—'],
+            ...['—', '—', 'Supplier B'],
+          ]);
           assert.equal(p.row(page, 'SEAL')['To order'], '20 EA');
           assert.doesNotMatch(page.text, /PLENTY/u);
+          const ticked = [filter, bolt, seal];
+          const asked = await p.ask(page, ticked);
+          assert.equal(asked.status, 200, asked.text.slice(-800));
           // The last supplier, the preferred one, and none.
-          assert.equal(page.fields[`from_${filter}`], w.supplier);
-          assert.equal(page.fields[`from_${bolt}`], other);
-          assert.equal(page.fields[`from_${seal}`], '');
+          assert.equal(asked.fields[`supplier_${filter}`], w.supplier);
+          assert.equal(asked.fields[`supplier_${bolt}`], other);
+          assert.equal(asked.fields[`supplier_${seal}`], '');
 
           await t.test('a tick and a supplier are asked for', async () => {
-            const none = await p.review(page, {});
+            const none = await p.ask(page, []);
             assert.equal(none.status, 422);
-            assert.match(none.text, /Tick what to order first/u);
-            const nobody = await p.review(page, { [seal]: null });
-            assert.match(nobody.text, /Choose a supplier for Sample SEAL/u);
-            // What was ticked stays ticked.
-            assert.equal(nobody.fields[`pick_${seal}`], 'yes');
+            assert.match(none.text, /Tick the rows first/u);
+            const nobody = await p.read(await p.ask(page, [seal]));
+            assert.equal(nobody.status, 422);
+            assert.match(nobody.text, /Sample SEAL: choose a supplier/u);
+            // What was ticked stays ticked, and is asked again.
+            assert.equal(nobody.fields[`quantity_${seal}`], '20');
           });
 
-          const review = await p.review(page, {
-            [filter]: null,
-            [bolt]: null,
-            [seal]: w.supplier,
-          });
-          assert.equal(review.status, 200, review.text.slice(-800));
-          assert.equal(review.fields[`line_${filter}_quantity`], '3');
-          assert.equal(review.fields[`line_${filter}_price`], '2.5');
+          assert.equal(asked.fields[`quantity_${filter}`], '3');
+          assert.equal(asked.fields[`price_${filter}`], '2.5');
           assert.match(
-            review.text,
-            /Last CAD 2\.50 on \d{4}-\d\d-\d\d, Order 2 7\.50/u,
+            asked.text,
+            /Last CAD 2\.50 on \d{4}-\d\d-\d\d, Order 2/u,
           );
-          assert.equal(review.fields[`line_${bolt}_price`], '');
-          assert.match(review.text, /No price from this supplier yet/u);
-          assert.equal(review.fields[`order_${w.supplier}_currency`], 'CAD');
-          assert.equal(review.fields[`order_${w.supplier}_place`], w.main);
-          // Seven days for the bolts; of the others no lead time is known.
-          assert.equal(review.fields[`order_${other}_expected`], companyDay(7));
-          assert.equal(review.fields[`order_${w.supplier}_expected`], '');
+          assert.equal(asked.fields[`price_${bolt}`], '');
+          assert.match(asked.text, /No price from this supplier yet/u);
+          assert.equal(asked.fields[`currency_${filter}`], 'CAD');
+          // There is a place of the last order and none of the others.
+          assert.equal(asked.fields.place, '');
 
           const before = await p.count();
-          const refused = await p.confirm(review);
+          const refused = await p.read(asked, {
+            [`supplier_${seal}`]: w.supplier,
+          });
           assert.equal(refused.status, 422);
+          assert.match(refused.text, /Sample BOLT: type its currency/u);
+          const priceless = await p.read(asked, {
+            [`supplier_${seal}`]: w.supplier,
+            [`currency_${bolt}`]: 'CAD',
+          });
           assert.match(
-            refused.text,
-            /Supplier B: type its currency.*Supplier B: choose where it is to be delivered.*Supplier B: type the price of one Sample BOLT/u,
+            priceless.text,
+            /Sample BOLT: type the price of one\. No price from this supplier yet/u,
           );
           assert.equal(
             await p.count(),
@@ -154,24 +166,42 @@ test(
           );
 
           const typed = {
-            [`order_${other}_currency`]: 'CAD',
-            [`order_${other}_place`]: w.main,
-            [`line_${bolt}_price`]: '0.335',
-            [`line_${seal}_price`]: '1',
+            [`supplier_${seal}`]: w.supplier,
+            [`currency_${bolt}`]: 'CAD',
+            [`price_${bolt}`]: '0.335',
+            [`price_${seal}`]: '1',
             // The person orders fewer than the level asks for.
-            [`line_${seal}_quantity`]: '12',
+            [`quantity_${seal}`]: '12',
           };
-          const again = await p.confirm(review, typed, undefined, 'again');
-          assert.match(again.text, /Total before tax: CAD 19\.50/u);
-          assert.match(again.text, /Total before tax: CAD 1\.68/u);
+          const nowhere = await p.read(asked, typed);
+          assert.match(
+            nowhere.text,
+            /Supplier B: choose where it is to be delivered/u,
+          );
+          const review = await p.read(asked, { ...typed, place: w.main });
+          assert.equal(review.status, 200, review.text.slice(-1200));
+          // 7.50 and 12.00 for one supplier; 5 at 0.335 are 1.675, half to even.
+          assert.match(review.text, /3 rows, CAD 21\.18/u);
+          assert.match(review.text, /Supplier A: CAD 19\.50/u);
+          assert.match(review.text, /Supplier B: CAD 1\.68/u);
+          // Seven days for the bolts; of the others no lead time is known.
+          assert.match(
+            review.text,
+            new RegExp(
+              `Supplier B ${companyDay()}”, to [^.]*, expected on ${companyDay(7)}\\.`,
+              'u',
+            ),
+          );
+          assert.doesNotMatch(
+            review.text,
+            new RegExp(`Supplier A ${companyDay()}”[^.]*expected on`, 'u'),
+          );
+          assert.match(review.text, /They stay drafts: nothing is sent/u);
           assert.equal(await p.count(), before, 'only looking made something');
 
-          const made = await p.confirm(review, typed);
+          const made = await p.confirm(review);
           assert.equal(made.status, 200, made.text.slice(-1200));
-          assert.match(
-            made.text,
-            /Drafts made.*for Supplier A: 2 lines.*for Supplier B: 1 line.*Nothing was sent/u,
-          );
+          assert.match(made.text, /Done: 3 rows, CAD 21\.18/u);
           const name = (supplier: string) => `${supplier} ${companyDay()}`;
           assert.deepEqual((await p.stored(filter)).at(-1), {
             name: name('Supplier A'),
@@ -205,12 +235,14 @@ test(
           await t.test(
             'the same form sent again answers the same',
             async () => {
-              const same = await p.confirm(review, typed);
+              const same = await p.confirm(review);
               assert.equal(same.status, 200, same.text.slice(-800));
               assert.match(
                 same.text,
-                /Made before.*Nothing new was made now.*Supplier A \d{4}-\d\d-\d\d.*Supplier B/u,
+                /Done before.*it was done then\. Nothing was done again\./u,
               );
+              for (const supplier of ['Supplier A', 'Supplier B'])
+                assert.ok(same.text.includes(name(supplier)), same.text);
               assert.equal(
                 await p.count(),
                 after,
@@ -221,52 +253,49 @@ test(
 
           await t.test('what a draft has is not offered again', async () => {
             const now = await p.open();
-            assert.deepEqual(p.row(now, 'FILTER'), {
-              Item: 'FILTER · Sample FILTER',
-              'Will be there': '7 EA (3 usable, 4 on order, 0 promised)',
-              Minimum: '10',
-              'Up to': '—',
-              'On drafts already': `3 EA on ${name('Supplier A')}`,
-            });
-            assert.equal(now.fields[`from_${filter}`], undefined);
+            assert.deepEqual(figures(now, 'FILTER').slice(0, 8), [
+              ...['0 EA', '7 EA', '3 EA', '4 EA', '0 EA', '10 EA', '—'],
+              `3 EA on ${name('Supplier A')}`,
+            ]);
+            assert.equal(p.box(now, filter), false);
             // Twelve of twenty stand on the draft.
             assert.equal(p.row(now, 'SEAL')['To order'], '8 EA');
-            const stale = await p.confirm(
-              await p.review(page, { [seal]: w.supplier }),
-            );
-            assert.equal(stale.status, 422, 'no price was typed');
+            const stale = await p.read(await p.ask(page, [seal]));
+            assert.equal(stale.status, 422, 'no supplier was chosen');
           });
 
           await t.test(
             'a page read before somebody else ordered makes nothing',
             async () => {
-              const old = { ...review.fields, buyKey: crypto.randomUUID() };
-              const late = await p.confirm({ ...review, fields: old }, typed);
+              const old = {
+                ...review,
+                sent: { ...review.sent, tickKey: randomUUID() },
+              };
+              const late = await p.confirm(old);
               assert.equal(late.status, 422);
               assert.match(
                 late.text,
-                /Something changed while you read\. Nothing was made/u,
-              );
-              assert.match(
-                late.text,
-                /Sample FILTER: 7 will be there now, and 3 stands on Supplier A \d{4}-\d\d-\d\d\. Nothing more has to be ordered, so its quantity is 0 now\./u,
+                /Sample FILTER ?: it changed, was done or was taken off/u,
               );
               assert.equal(
                 await p.count(),
                 after,
                 'the same need was ordered twice',
               );
-              // A hasty second Confirm finds the new figures in the boxes.
-              assert.equal(late.fields[`line_${filter}_quantity`], '0');
-              assert.equal(late.fields[`line_${seal}_quantity`], '8');
-              // Nor does working the amounts out hide that something changed.
-              const looked = await p.confirm(
-                { ...review, fields: old },
-                typed,
-                undefined,
-                'again',
+              // Without the bought item no currency is known, so it is asked;
+              // a page that is asked again drops what is not missing any more.
+              assert.match(late.text, /Sample SEAL: type its currency/u);
+              assert.equal(late.fields[`quantity_${filter}`], undefined);
+              // The person asked for twelve, and is told that eight are missing.
+              const again = await p.read(late, {
+                [`currency_${seal}`]: 'CAD',
+              });
+              assert.match(again.text, /1 row, CAD 12\.00/u);
+              assert.match(
+                again.text,
+                /Sample SEAL: 8 EA has to be ordered now/u,
               );
-              assert.match(looked.text, /Something changed while you read/u);
+              assert.equal(await p.count(), after);
             },
           );
 
@@ -279,17 +308,16 @@ test(
               );
               await w.move(ORDER, rows[0]!.id, 'open');
               const now = await p.open();
-              assert.deepEqual(
-                p.row(now, 'FILTER')['Will be there'],
-                '10 EA (3 usable, 7 on order, 0 promised)',
-              );
-              assert.equal(p.row(now, 'FILTER')['On drafts already'], 'None');
-              assert.equal(p.row(now, 'FILTER')['To order'], undefined);
+              assert.deepEqual(figures(now, 'FILTER').slice(0, 8), [
+                ...['0 EA', '10 EA', '3 EA', '7 EA', '0 EA', '10 EA'],
+                ...['—', '—'],
+              ]);
+              assert.equal(p.box(now, filter), false);
               // Twelve of twenty are coming: above its minimum of four, so the
               // tick of a page read before is not taken over.
-              const gone = await p.review(page, { [seal]: w.supplier });
+              const gone = await p.ask(page, [seal]);
               assert.equal(gone.status, 422);
-              assert.match(gone.text, /need not be ordered any more/u);
+              assert.match(gone.text, /Nothing more has to be ordered/u);
             },
           );
 
@@ -364,13 +392,17 @@ test(
               const here = await p.open();
               const row = p.row(here, 'BELT');
               assert.equal(
-                `${row['On drafts already']}, ${row['To order']}`,
-                'None, 2 EA',
+                `${row['On drafts already']!}, ${row['To order']!}`,
+                '—, 2 EA',
                 'another company’s draft covers this one’s need',
               );
-              const asked = await p.review(here, { [belt]: w.supplier });
-              assert.equal(asked.fields[`line_${belt}_price`], '');
-              assert.doesNotMatch(asked.text, /99|elsewhere/u);
+              const own = await p.read(await p.ask(here, [belt]), {
+                [`supplier_${belt}`]: w.supplier,
+                [`currency_${belt}`]: 'CAD',
+                place: w.main,
+              });
+              assert.match(own.text, /Sample BELT: type the price of one/u);
+              assert.doesNotMatch(own.text, /99|elsewhere/u);
             },
           );
         } finally {

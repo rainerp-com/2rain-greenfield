@@ -341,6 +341,27 @@ export function labelKeyProblem(
     : `the key is the label's own identity with a number from 2 to ${LABEL_KEY_MAXIMUM_SUFFIX}, such as ${base}2`;
 }
 
+/**
+ * ROLLBACK-DRIFT-2: the identity of a line table that is not `<type>_lines`.
+ * The first lines of a record type have that identity whatever their name; when
+ * other lines had it before, the authoring path stores the lines' own name here
+ * (or that name with a number). Without a key a change means what it meant.
+ */
+export const lineTableKey = z
+  .string()
+  .max(44)
+  .regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u)
+  .optional()
+  .describe(
+    "Leave out. Set only to keep an identity the authoring check chose: the label's own identity, or that with a numbered suffix, such as labour or labour_2.",
+  );
+export function lineTableKeyProblem(
+  tableLabel: string,
+  key: string | undefined,
+): string | null {
+  return key === slug(tableLabel) ? null : labelKeyProblem(tableLabel, key);
+}
+
 export const addRecordType = z
   .strictObject({
     kind: z.literal('addRecordType'),

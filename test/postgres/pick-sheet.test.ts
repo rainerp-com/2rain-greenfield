@@ -23,7 +23,9 @@ import {
   managerIsOwner,
   openDailyStock,
   pickListUrl,
+  PICKS,
   sheetRows,
+  toTakeUrl,
 } from '../helpers/daily-stock-world.js';
 import {
   ent,
@@ -56,8 +58,8 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
     'pick-sheet',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'pick-sheet', {
-        before: [lotButtons()],
         lineStock: false,
+        before: [PICKS, lotButtons()],
       });
       /** The server's own login, for the reads asked beside the pages. */
       const runtimePool = new pg.Pool({
@@ -292,29 +294,17 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
           },
         );
         await t.test(
-          'nobody but the owner chooses, and only once the list is added',
+          'nobody but the owner chooses; nobody else opens the page',
           async () => {
             const open = await choosePicks(base, ent('repair_order'), STAGES);
             assert.equal(open.status, 403, 'not the owner yet');
+            assert.match(
+              words((await page(day)).html),
+              /Nobody has said yet which records take something from stock/u,
+            );
             const owner = await managerIsOwner(w, pool, scope);
             await switchStockTracking(pool, scope, owner, COMPANY);
-            assert.equal(
-              (await choosePicks(base, ent('repair_order'), STAGES)).status,
-              403,
-              'the list is not added',
-            );
-            assert.equal(
-              (
-                await fetch(pickListUrl(base), {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: { ...MANAGER.headers, origin: base },
-                  body: new URLSearchParams({ act: 'on' }),
-                })
-              ).status,
-              303,
-            );
-            const { html } = await page({ choose: '1' });
+            const html = await (await fetch(toTakeUrl(base), MANAGER)).text();
             const form = html
               .split('data-pick-source="')
               .find((part) => part.startsWith(ent('repair_order')))!;
@@ -336,7 +326,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         await t.test(
           'Monday, North: 7 needed, 5 there, 2 short: 101 takes 4, the younger 1 of 3',
           async () => {
-            const { html, status } = await page({ ...day, place: north });
+            const { html, status } = await page({ ...day, place: 'North' });
             assert.equal(status, 200);
             assert.deepEqual(sheetRows(html), [
               [
@@ -353,14 +343,18 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                 `7 ${EA}`,
                 '5',
                 '2',
-                'Order 101 takes 4; Order 100b takes 1 of 3',
+                'Order 100b takes 1 of 3; Order 101 takes 4',
               ],
             ]);
             assert.match(words(html), /Made \d{4}-\d\d-\d\d \d\d:\d\d/u);
+            const main = html.slice(html.indexOf('<main'));
+            assert.doesNotMatch(words(main), /103|CAD|USD|cost/iu);
+            // Order 104 lies in South: a choice there is, and no row.
             assert.doesNotMatch(
-              words(html.slice(html.indexOf('<main'))),
-              /103|104|CAD|USD|cost/iu,
+              words(main.split('data-source-report>')[1]!),
+              /104|South/u,
             );
+            assert.match(words(main), /Only what was chosen is listed/u);
           },
         );
         await t.test('all places: South stands apart', async () => {
@@ -386,9 +380,16 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                 )
               ).rows[0]!.n;
             const before = await written();
-            const { html } = await page({ ...day, print: '1' });
-            assert.match(html, /class="standalone print-page"/u);
-            assert.doesNotMatch(html.slice(html.indexOf('<main')), /<form/u);
+            const { html } = await page(day);
+            // The part to print holds the figures and no form.
+            assert.match(
+              html,
+              /<div class="packing-document" data-source-report>/u,
+            );
+            assert.doesNotMatch(
+              html.split('data-source-report>')[1]!.split('</div>')[0]!,
+              /<form/u,
+            );
             assert.equal(sheetRows(html).length, 3);
             assert.equal(await written(), before);
           },
@@ -406,7 +407,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             const [slip] = await w.slips(first.recordId);
             // Prepared and not confirmed: it lies on the shelf and is picked.
             assert.equal(
-              sheetRows((await page({ ...day, place: north })).html)[1]![2],
+              sheetRows((await page({ ...day, place: 'North' })).html)[1]![2],
               `7 ${EA}`,
             );
             succeeded((await w.post(await w.review(slip!.id))) as never);
@@ -416,14 +417,14 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             ]);
             // Not chosen: kits are on no list.
             assert.deepEqual(
-              sheetRows((await page({ ...day, place: north })).html)[1],
+              sheetRows((await page({ ...day, place: 'North' })).html)[1],
               [
                 'North',
                 'FILTER (FILTER)',
                 `4 ${EA}`,
                 '2',
                 '2',
-                'Order 101 takes 1; Order 100b takes 1 of 3',
+                'Order 100b takes 1 of 3; Order 101 takes 1',
               ],
             );
             assert.equal(
@@ -431,7 +432,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               303,
             );
             assert.deepEqual(
-              sheetRows((await page({ ...day, place: north })).html).map(
+              sheetRows((await page({ ...day, place: 'North' })).html).map(
                 (row) => row.slice(1),
               ),
               [
@@ -440,21 +441,21 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                   `6 ${EA}`,
                   '10',
                   '0',
-                  'Order 101 takes 2; Kit 7 takes 4 (Take is not offered in its stage)',
+                  'Kit 7 takes 4 (Take is not offered in its stage); Order 101 takes 2',
                 ],
                 [
                   'FILTER (FILTER)',
                   `6 ${EA}`,
                   '2',
                   '4',
-                  'Order 101 takes 1; Order 100b takes 1 of 3; Kit 7 takes 0 of 2 (Take is not offered in its stage)',
+                  'Kit 7 takes 0 of 2 (Take is not offered in its stage); Order 100b takes 1 of 3; Order 101 takes 1',
                 ],
               ],
             );
             // A stage that was not chosen is not on it.
             await move('kit_build', 'parts_used', kits.recordId);
             assert.equal(
-              sheetRows((await page({ ...day, place: north })).html)[0]![5],
+              sheetRows((await page({ ...day, place: 'North' })).html)[0]![5],
               'Order 101 takes 2',
             );
           },
@@ -466,7 +467,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             const bulb = await goods('BULB', '3');
             await make('repair_order', 'Order 105', TUESDAY, [[bulb, '1']]);
             await make('repair_order', 'Order 106', null, [[bulb, '1']]);
-            const at = { from: TUESDAY, to: '2027-05-05', place: north };
+            const at = { from: TUESDAY, to: '2027-05-05', place: 'North' };
             const { html } = await page(at);
             assert.deepEqual(
               sheetRows(html).map((row) => row.slice(1)),
@@ -481,7 +482,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               ],
             );
             assert.match(words(html), /1 record has no day/u);
-            assert.match(words(html), /2 records have an earlier day/u);
+            assert.match(words(html), /3 records have an earlier day/u);
             assert.deepEqual(
               sheetRows((await page({ ...at, undated: '1' })).html).map(
                 (row) => row[5],
@@ -518,7 +519,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               'Order 109 needs 2',
             ];
             assert.deepEqual(
-              sheetRows((await page({ ...asked, place: north })).html),
+              sheetRows((await page({ ...asked, place: 'North' })).html),
               [
                 [
                   'North',
@@ -526,14 +527,13 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                   `7 ${EA}`,
                   '5',
                   '2',
-                  'Order 107 takes 2 of 4; Kit 8 takes 3',
+                  'Kit 8 takes 3; Order 107 takes 2 of 4',
                 ],
                 lost,
               ],
             );
-            const { html } = await page({ ...asked, place: south });
+            const { html } = await page({ ...asked, place: 'South' });
             assert.deepEqual(sheetRows(html), [lost]);
-            assert.match(words(html), /No place known/u);
           },
         );
         await t.test(
@@ -699,7 +699,6 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                   from: MONDAY,
                   to: MONDAY,
                   undated: false,
-                  place: null,
                 });
               });
             assert.ok('groups' in (await as({})));
@@ -795,17 +794,6 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               await session.query('RESET session_replication_role');
               session.release();
             }
-            assert.equal(
-              (
-                await fetch(pickListUrl(base, { company: beside }), {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: { ...MANAGER.headers, origin: base },
-                  body: new URLSearchParams({ act: 'on' }),
-                })
-              ).status,
-              303,
-            );
             const sources = (company: string, actor = 'manager') =>
               w.app.runtime.entry.run(
                 { headers: { cookie: `northstar-demo-actor=${actor}` } },
@@ -859,13 +847,16 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(await sources(COMPANY, 'buyer'), []);
           },
         );
-        await t.test('taken off again, the page is as before', async () => {
+        await t.test('taken off again: nobody has said', async () => {
           for (const type of ['repair_order', 'kit_build'])
             assert.equal(
               (await choosePicks(base, ent(type), null)).status,
               303,
             );
-          assert.match((await page()).html, /data-pick-day/u);
+          assert.match(
+            words((await page()).html),
+            /Nobody has said yet which records take something from stock/u,
+          );
         });
       } finally {
         await runtimePool.end();

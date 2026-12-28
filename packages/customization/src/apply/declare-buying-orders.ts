@@ -288,7 +288,7 @@ export function buyingOrdersSentences(from: Row, to: Row): string[] {
     rows(to, 'fields').find((f) => f.fieldId === id)?.label;
   const label = labelOf(to);
   return [
-    `The Buying worklist gets “Order from this list”: a person ticks items, reads one draft “${label}” for each supplier, changes what they like and confirms. All of them are made or none. They stay drafts: nothing is sent, received or posted.`,
+    `Customize then offers the list “What to order” with the button “Order”, under “New list: What must be ordered”: a person ticks items, says how many and from whom, reads one draft “${label}” for each supplier and confirms. All of them are made or none. They stay drafts: nothing is sent, received or posted.`,
     `It offers what brings an item up to its level, or to its minimum without one, or covers open orders; what is on order and what stands on drafts of “${label}” counts already.`,
     `“${relationLabels(to)(after.supplier)}” is the item’s preferred supplier or the last one.${
       after.price

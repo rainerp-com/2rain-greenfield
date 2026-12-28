@@ -26,6 +26,11 @@ import {
   isRaisedFrom,
   raisedFromEntity,
 } from '../../canonical-model/src/report-papers.js';
+import {
+  engineSourceIndex,
+  type EngineSourceIndex,
+} from '../../canonical-model/src/engine-sources.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -154,19 +159,45 @@ function lowerLinks(
   });
 }
 
+const scopeOf = (def: V6NormalizedApplicationPackage, queryId: string) => {
+  const q = def.queries.find((candidate) => candidate.queryId === queryId);
+  return q && 'legalEntityScope' in q && q.legalEntityScope
+    ? { legalEntityScope: q.legalEntityScope }
+    : {};
+};
+
 function lowerOne(
   def: V6NormalizedApplicationPackage,
   storage: StorageTargetPayloadV1,
   surface: { surfaceId: string; label: string },
   revision: ReportRevision,
+  sources: EngineSourceIndex,
   kind?: 'measure',
 ): RegisteredReport {
   const { body } = revision;
-  const problem = reportBindingProblem(def, body);
+  const problem = reportBindingProblem(def, body, sources);
   if (problem) throw new Error('REPORT_BINDING_UNAVAILABLE: ' + problem);
   const entity = storage.entities.find(
     (e) => e.entityId === body.source.entityId,
   );
+  // BOOKS-REPORT-1: the engine reads its own rows, so no index is asked for,
+  // and a list of shared records that is asked for one company can stand beside.
+  if (body.version === SOURCE_REPORT_VERSION) {
+    if (!entity)
+      throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
+    return {
+      queryId: reportQueryId(revision.reportId),
+      tier: 'q1' as const,
+      profile: GROUPED_AGGREGATE_PROFILE,
+      resultContract: GROUPED_RESULT_VERSION,
+      surfaceId: surface.surfaceId,
+      label: surface.label,
+      revision,
+      ...scopeOf(def, body.source.queryId),
+      columns: [],
+      accessPath: { table: entity.physicalTableName, index: '', keys: [] },
+    } satisfies RegisteredReport;
+  }
   if (
     !entity ||
     !!entity.legalEntity !== (body.source.scope === 'company') ||
@@ -239,12 +270,6 @@ function lowerOne(
     date &&
     columns.find((c) => c.fieldId === date.fieldId && !('via' in c && c.via));
   const query = def.queries.find((q) => q.queryId === body.source.queryId)!;
-  const scopeOf = (queryId: string) => {
-    const q = def.queries.find((candidate) => candidate.queryId === queryId);
-    return q && 'legalEntityScope' in q && q.legalEntityScope
-      ? { legalEntityScope: q.legalEntityScope }
-      : {};
-  };
   const measures = (offer: ReportOfferV2): EffectiveReportMeasure[] =>
     body.measures.map((m) => {
       if (m.kind === 'inline')
@@ -281,7 +306,7 @@ function lowerOne(
     columns,
     accessPath: accessPath(entity, body.source.scope, dateColumn?.columnName),
     ...(offerV2 && {
-      links: links.map((l) => ({ ...l, ...scopeOf(l.queryId) })),
+      links: links.map((l) => ({ ...l, ...scopeOf(def, l.queryId) })),
       measures: measures(offerV2),
     }),
     ...(papers && {
@@ -299,9 +324,11 @@ export function lowerDeclaredReports(
   def: V6NormalizedApplicationPackage,
   storage: StorageTargetPayloadV1,
 ): RegisteredReport[] {
+  // The engines walk the design once for all its reports.
+  const sources = engineSourceIndex(def);
   return def.surfaces.flatMap((s) => {
     if (s.lifecycle !== 'active') return [];
-    if (s.report) return [lowerOne(def, storage, s, s.report)];
+    if (s.report) return [lowerOne(def, storage, s, s.report, sources)];
     if (!('measure' in s) || !s.measure) return [];
     // A named measure registers its own total: the trial runs on authorized
     // data through the same bounded reader and confers nothing on reports.
@@ -320,6 +347,7 @@ export function lowerDeclaredReports(
           contractDigest: m.contractDigest,
           body: m.body,
         },
+        sources,
         'measure',
       ),
     ];

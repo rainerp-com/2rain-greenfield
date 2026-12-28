@@ -1,7 +1,7 @@
 /**
  * LOT-EXPIRY-1, without a database: rows pasted from a spreadsheet, the days
  * typed beside arriving lots, what a part of an item is worth, and the page
- * that says it.
+ * with the company's choice.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +15,7 @@ import {
   renderArrivingLots,
   renderDailyStockPage,
 } from '../../apps/web/src/surface-composition.js';
-import { lotValue } from '../../packages/postgres-provider/src/lot-expiry-screens.js';
+import { lotValue } from '../../packages/postgres-provider/src/item-worth.js';
 
 const problem = (text: string) => {
   const read = readLotDays(text);
@@ -100,22 +100,8 @@ test('LOT-EXPIRY-1 value: all of an item is its value to the cent, a part is its
     assert.equal(lotValue(found, quantity), null, quantity);
 });
 
-test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
-  const lot = (place: string, value?: string | null) => ({
-    itemId: 'i1',
-    item: 'Oil',
-    lot: `L-${place}`,
-    place,
-    quantity: '2',
-    expires: '2027-01-31',
-    expired: false,
-    ...(value !== undefined && { value }),
-  });
-  const page = (
-    lots: ReturnType<typeof lot>[],
-    owner = false,
-    more: { valueUnread?: true } = {},
-  ) =>
+test('LOT-EXPIRY-1 page: the choice of the owner; which lots end soon is a report', () => {
+  const page = (owner: boolean, mayDate = false) =>
     renderDailyStockPage({
       kind: 'expiry',
       title: 'Expiry dates of lots',
@@ -126,29 +112,11 @@ test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
       owner,
       problem: null,
       pasted: '',
-      read: {
-        today: '2027-01-01',
-        mayDate: false,
-        rule: { refuse: true, days: 45 },
-        days: 45,
-        undated: 1,
-        ...more,
-        lots,
-        item: null,
-      },
+      read: { mayDate, rule: { refuse: true }, lots: [], item: null },
     });
-  const seen = page([lot('Yard', 'CAD 6.50'), lot('Shop', null)], true);
-  assert.ok(seen.indexOf('<h2>Shop</h2>') < seen.indexOf('<h2>Yard</h2>'));
-  assert.match(seen, /CAD 6\.50/u);
-  assert.match(seen, /Not known/u);
-  assert.match(seen, /1 lot on hand of these items has no day/u);
-  assert.match(seen, /value="refuse" checked/u);
-  const without = page([lot('Yard')]);
-  assert.doesNotMatch(without, /Value at average cost|Not known/u);
-  assert.doesNotMatch(without, /could not be worked out/u);
-  assert.match(
-    page([lot('Yard')], false, { valueUnread: true }),
-    /What these lots are worth could not be worked out just now/u,
-  );
-  assert.doesNotMatch(without, /data-lot-rule|data-lot-days-file/u);
+  assert.match(page(true), /value="refuse" checked/u);
+  assert.match(page(true), /a report: Customize, Reports, “Lots that run out/u);
+  assert.doesNotMatch(page(true), /soonDays|name="days"/u);
+  assert.doesNotMatch(page(false), /data-lot-rule|data-lot-days-file/u);
+  assert.match(page(false, true), /data-lot-days-file/u);
 });

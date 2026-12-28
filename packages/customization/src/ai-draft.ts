@@ -56,7 +56,7 @@ import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
-import { draftReport } from './report-revision.js';
+import { draftReport, draftSourceReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
   draftDocumentTemplateRetirement,
@@ -140,7 +140,7 @@ import {
   mapPlacementMember,
   uploadCategoryMember,
 } from './field-member-draft.js';
-import { layoutCommand } from './layout-revision.js';
+import { knownPartLines, layoutCommand } from './layout-revision.js';
 import { draftMapRevision } from './map-revision.js';
 import {
   AddDateTimeFieldSchema,
@@ -149,6 +149,7 @@ import {
 } from './patch.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
+import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
@@ -245,6 +246,10 @@ const WORKFLOW_ID_PATTERN = String(
     }
   ).properties.workflowId.pattern,
 );
+
+/** A list that is there; a source is one only once a change makes it. */
+const isMade = (list: CustomizationTargets['lists'][number]) =>
+  !list.ofSource?.isNew;
 
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
@@ -817,7 +822,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // SMALL-GAPS-275: the stages in which a record is ready to bill.
     ...(targets.readyButtons?.length
       ? [
-          'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
+          'Live billing buttons whose records can stand on the list “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes them off it):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -1192,6 +1197,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           })),
       }),
     ),
+    ...sourceReportLines(targets.sourceReports),
     ...(targets.presentation?.length
       ? [
           'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
@@ -1252,6 +1258,48 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ),
         ]
       : []),
+    ...(targets.tickedButtons?.length
+      ? [
+          'Lists whose ticked rows can have a button (option, page, actions with what each always asks, fields a person may type, numbers to add up, buttons there now):',
+          ...targets.tickedButtons.map((o) =>
+            JSON.stringify({
+              option: tickedOptionId(o),
+              page: o.page,
+              actions: o.type.entries.map((e) => ({
+                action: e.operationId,
+                label: e.name,
+                together: e.ticked.together,
+                ...(e.mustAsk.length ? { mustAsk: e.mustAsk } : {}),
+                ...(e.ownAsks?.length
+                  ? {
+                      mayAsk: e.ownAsks.map(({ fieldId, label }) => ({
+                        id: fieldId,
+                        label,
+                      })),
+                    }
+                  : {}),
+              })),
+              ...(o.type.entries.some((e) => e.mayAsk)
+                ? {
+                    fields: o.type.fields.map((f) => ({
+                      id: f.fieldId,
+                      label: f.label,
+                    })),
+                  }
+                : {}),
+              numbers: o.type.figures.map((f) => ({
+                id: f.fieldId,
+                label: f.label,
+              })),
+              buttons: o.existing.map(({ revision }) => ({
+                label: revision.label.text,
+                actionId: revision.actionId,
+                predecessor: revision.revisionId,
+              })),
+            }),
+          ),
+        ]
+      : []),
     'Map collections (list surface, collection, direct Address fields, route-order fields, group fields, day fields, saved views):',
     ...(targets.maps ?? []).map((t) =>
       JSON.stringify({
@@ -1307,7 +1355,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ' ' +
         t.body.mode +
         ' ' +
-        t.body.sections
+        (t.closed ? '(only parts and their place) ' : '') +
+        (t.closed ? [] : t.body.sections)
           .map(
             (s) =>
               s.id +
@@ -1318,23 +1367,39 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(knownPartLines(t))
           .join('; '),
     ),
     'Lists you can arrange:',
-    ...targets.lists.map(
-      (list) =>
-        `- ${list.surfaceId} — ${list.label}: ${list.columns
-          .map(
-            (column) =>
-              `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
-          )
-          .join(', ')}`,
-    ),
+    ...targets.lists
+      .filter(isMade)
+      .map(
+        (list) =>
+          `- ${list.surfaceId} — ${list.label}: ${list.columns
+            .map(
+              (column) =>
+                `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
+            )
+            .join(', ')}`,
+      ),
     'Saved view targets:',
     ...targets.lists.flatMap((list) =>
       list.savedView
         ? [
-            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}`).join(', ')}`,
+            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}${column.extra ? ' (a figure, not shown yet)' : ''}`).join(', ')}`,
+            ...(list.ofSource
+              ? [
+                  `  ${list.ofSource.isNew ? 'A source, not a list yet' : 'Rows an engine gives'}: ${list.ofSource.row}`,
+                ]
+              : []),
+            ...(list.savedView.columns.some(({ adds }) => adds)
+              ? [
+                  `  Can be added up: ${list.savedView.columns.flatMap(({ adds, columnId }) => (adds ? [columnId] : [])).join(', ')}`,
+                ]
+              : []),
+            ...(list.views ?? []).map(
+              (view) => `  Has the view ${view.viewId} "${view.label}"`,
+            ),
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
@@ -1350,9 +1415,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (choice) =>
                 `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
-            ...(list.savedView.chargeSoFar
-              ? ['  Charge so far: available']
-              : []),
+            ...(list.savedView.compared ?? []).map(
+              ({ operand, label, kind, currency, options }) =>
+                `  Condition value ${JSON.stringify(operand)} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''})${options ? `: ${options.map((option) => `${option.optionId} "${option.label}"`).join(', ')}` : ''}`,
+            ),
           ]
         : [],
     ),
@@ -2028,22 +2094,69 @@ const recordKinds = new Set<DrafterKindName>([
   'addAddressField',
 ]);
 
+/** BOOKS-REPORT-1: what a report over the rows of an engine, or of a list, can
+ * be made of: the same sources and columns as on the form. */
+function sourceReportLines(
+  reports: CustomizationTargets['sourceReports'],
+): readonly string[] {
+  if (!reports?.hosts.length) return [];
+  return [
+    'sourceReports.hosts (a list the report stands beside, and its reports):',
+    ...reports.hosts.map(({ source, label, reports: beside }) =>
+      JSON.stringify({
+        listSurfaceId: source.listSurfaceId,
+        label,
+        existing: beside
+          .filter((r) => r.lifecycle === 'active')
+          .map((r) => ({
+            id: r.revision.reportId,
+            label: r.label,
+            sourceId:
+              'engine' in r.revision.body
+                ? r.revision.body.engine.sourceId
+                : undefined,
+          })),
+      }),
+    ),
+    'sourceReports.sources (what one row is; movements have a period, the others a day or now; each column with its kind; + means it can be added up):',
+    ...reports.sources.names.flatMap(({ sourceId }) => {
+      const source = reports.sources.of(sourceId);
+      if (!source) return [];
+      return [
+        `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
+          .map(
+            ({ columnId, label, value, adds }) =>
+              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+                value.kind === 'choice'
+                  ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
+                  : ''
+              }`,
+          )
+          .join(', ')}`,
+      ];
+    }),
+  ];
+}
+
 function draftContext(
   targets: CustomizationTargets,
   kinds: readonly DrafterKindName[],
 ): CustomizationTargets {
   if (!kinds.every((kind) => recordKinds.has(kind))) {
     const selected = new Set(kinds);
+    const { sourceReports, ...rest } = targets;
     return {
-      ...targets,
+      ...rest,
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
         : { reports: [] }),
+      ...(sourceReports &&
+        selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
-        : targets.lists.map(({ surfaceId, label, columns }) => ({
+        : targets.lists.filter(isMade).map(({ surfaceId, label, columns }) => ({
             surfaceId,
             label,
             columns,
@@ -2679,6 +2792,24 @@ function convertMember(
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
+      const overEngines = local().sourceReports;
+      const chosen = overEngines?.hosts.find(
+        (host) =>
+          host.source.listSurfaceId === report.listSurfaceId &&
+          (report.engine !== undefined ||
+            host.reports.some((r) => r.revision.reportId === report.reportId)),
+      );
+      if (overEngines && chosen)
+        return [
+          draftSourceReport(
+            overEngines,
+            report.listSurfaceId,
+            report.label,
+            report.engine,
+            report.reportId,
+            report.status,
+          ),
+        ];
       const target = local().reports?.find(
         (candidate) => candidate.source.listSurfaceId === report.listSurfaceId,
       );
@@ -2714,7 +2845,13 @@ function convertMember(
     case 'addPresentationRevision':
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
-      return [popupCommand(base.popupActions ?? [], req.button)];
+      return [
+        popupCommand(
+          base.popupActions ?? [],
+          req.button,
+          base.tickedButtons ?? [],
+        ),
+      ];
     case 'addLinkedStep':
       return [
         (input as { opens?: unknown }).opens !== undefined
@@ -2898,6 +3035,7 @@ function mapMember(
   const layouts = (targets.layouts ?? []).filter(
     (t) =>
       t.body.mode === 'detail' &&
+      !t.closed &&
       (req.surface === undefined || t.body.surfaceId === req.surface),
   );
   const layout =

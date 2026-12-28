@@ -27,8 +27,17 @@ import {
 } from './document-send.js';
 import { HELD_MONEY_ROLE } from './held-money-role.js';
 import { changeableLinks } from './link-set.js';
+import { EMAIL_ADDRESS_MAXIMUM } from './document-email.js';
+import {
+  EMAIL_SUBJECT_MAXIMUM,
+  EMAIL_WORDS_MAXIMUM,
+} from './document-email-schema.js';
 import type { LinkedStepRefusal } from './linked-step.js';
+import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
+import { preparedPresses } from './rate-plans-of.js';
+import { needTypes } from './buying-needs-types.js';
+import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -37,7 +46,15 @@ import { stockDocumentOf } from './stock-document.js';
  */
 export type StepFamily = 'booking' | 'move' | 'action';
 export type StepKind =
-  'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
+  | 'handOver'
+  | 'return'
+  | 'move'
+  | StepRowKind
+  | StepActionKind
+  | StepEngineKind;
+/** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
+ * because a person says something of each record first (a number, an amount). */
+export type StepRowKind = 'carryIn';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -56,7 +73,13 @@ export type StepEngineKind =
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
-  | 'nameOwnCompany';
+  | 'nameOwnCompany'
+  | 'prepareDue'
+  | 'sendReminder'
+  | 'orderItems'
+  | 'draftNeeds'
+  | 'settle'
+  | 'ledgerFile';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -74,6 +97,28 @@ export type StepActionKind =
   | StepPostingKind;
 /** STEPS-2: the entries that post, each on what an earlier step made. */
 export type StepPostingKind = 'takeStock' | 'issueBill';
+
+/** TICK-ACT-1: whether ticked rows are all done or none, or each by itself. */
+export type TickTogether = 'all' | 'each';
+/** TICK-ACT-1: an entry that can be done on ticked rows of a list. */
+export interface TickedRows {
+  /** Each row by itself, or one result for each value of a link and currency. */
+  readonly by: 'row' | 'link';
+  /** What the books allow; the owner of the design chooses among these. */
+  readonly together: readonly TickTogether[];
+  /** At most this many rows at a time, where one of them takes long. */
+  readonly most?: number;
+  /** What an act that puts rows together asks, each with what a row starts with;
+   * an act behind a button asks what its button asks. */
+  readonly asks?: readonly StepAsk[];
+  /** Where such an act is there, for one that no operation of its own tells. */
+  readonly offered?: (def: unknown) => readonly StepOffer[];
+  /** What a person picks it by, where no button of its own names it. */
+  readonly label?: string;
+  /** What it really does, whatever words a company gives its button: read by who
+   * approves the button and by who presses it. */
+  readonly says: string;
+}
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
@@ -122,11 +167,19 @@ export interface StepCatalogEntry {
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /**
+   * IMPORT-BOOKS-1: it may run on a record that was just made from a row (of a
+   * file, of the clipboard), in the transaction that makes it, after a person
+   * read every row and said yes to all of them.
+   */
+  readonly onRow?: StepRow;
+  /**
    * COMPANY-RULES-1: a company rule may propose it. The closed list is this
    * mark, in platform code only; an entry that posts, or an operation that needs
    * an approval, never has it.
    */
   readonly proposable?: true;
+  /** TICK-ACT-1: absent, no list offers it on ticked rows. */
+  readonly ticked?: TickedRows;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
   readonly mayPass?: readonly LinkedStepRefusal[];
   readonly refusals: readonly LinkedStepRefusal[];
@@ -166,6 +219,14 @@ export const stepEffects = ({
       ...also,
     ]),
   ].map((one) => EFFECTS[one]);
+
+/** What a row brings for it. Which operation of a record type it is, and what
+ * undoes it there, the engine says in `row-step.ts`. */
+export interface StepRow {
+  readonly label: string;
+  /** What a person says of each record; a column of the list for each. */
+  readonly asks: readonly StepAsk[];
+}
 
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
@@ -214,7 +275,8 @@ export interface StepAskLines {
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,
- * whoever put the button there. */
+ * whoever put the button there. An act that only reads names the query whose
+ * right it takes, and its engine asks that right itself (`readsOnly`). */
 export type StepOffer = {
   readonly operationIds: readonly string[];
   /**
@@ -297,6 +359,9 @@ export interface StepButton {
   /** It can stand on the page of any record type. A company puts it where it
    * wants it; no page is short of it, so Customize does not propose it. */
   readonly anywhere?: true;
+  /** It writes nothing: it rests on a query, whose right its engine asks at the
+   * offer, at the review and at the yes. */
+  readonly readsOnly?: true;
 }
 
 const CHANGED = [
@@ -331,6 +396,51 @@ const REASON: StepAsk = {
   starts: 'empty',
   maximumLength: 200,
 };
+const ORDER_SUPPLIER: StepAsk = {
+  id: 'supplier',
+  label: 'Supplier',
+  type: 'choice',
+  required: false,
+  starts: 'now',
+};
+const ORDER_QUANTITY: StepAsk = {
+  id: 'quantity',
+  label: 'Quantity',
+  type: 'quantity',
+  required: true,
+  starts: 'now',
+};
+const ORDER_ASKS: readonly StepAsk[] = [
+  {
+    id: 'price',
+    label: 'Price of one',
+    type: 'amount',
+    required: false,
+    starts: 'now',
+  },
+  {
+    id: 'currency',
+    label: 'Currency',
+    type: 'text',
+    required: false,
+    starts: 'now',
+    maximumLength: 3,
+  },
+  {
+    id: 'place',
+    label: 'Deliver to',
+    type: 'choice',
+    required: false,
+    starts: 'now',
+  },
+  {
+    id: 'expected',
+    label: 'Expected on (empty: by the lead time of the items)',
+    type: 'day',
+    required: false,
+    starts: 'empty',
+  },
+];
 /** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
 export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
 
@@ -585,6 +695,9 @@ const mergesRecords = ({
     },
   );
 };
+/** One sentence for a missing right, another company and no such company. */
+const NO_LEDGER_HERE =
+  'You cannot take this ledger along. You need the right to the reports of the books in that company. No file was made.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -630,7 +743,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     does: 'move',
     already: 'alreadyMoved',
     undone: 'notMoved',
+    onRow: { label: 'Move it', asks: [] },
     proposable: true,
+    ticked: {
+      by: 'row',
+      together: ['all', 'each'],
+      says: 'Each ticked row takes this step, as by the button on its own page.',
+    },
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
       ...CHANGED,
@@ -646,6 +765,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('setField', ['record', 'value']),
     takesRevision: true,
     first: true,
+    ticked: {
+      by: 'row',
+      together: ['all', 'each'],
+      says: 'It writes what you type into each ticked row.',
+    },
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),
@@ -701,10 +825,112 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Its button: Confirm on the slip.
   takeStock: { ...posting('takeStock'), also: ['movesStock'] },
   // Its button: Issue on the invoice, with its own separate right.
-  issueBill: posting('issueBill'),
+  issueBill: {
+    ...posting('issueBill'),
+    onRow: { label: 'Issue it', asks: [] },
+    // Each is an entry in the books of its own, with a number of its own.
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      says: 'Each row is issued into the books and gets its number. Nothing is sent.',
+    },
+  },
+  // Its button is a page of rows: a document that was open when the books
+  // start comes in with its old number and what is left of it.
+  carryIn: {
+    ...posting('carryIn'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person says the number and the amount left of each record',
+    button:
+      'A person says the number and the amount left of each: it comes with a row of a list.',
+    onRow: {
+      label: 'Bring in as open when the books start',
+      asks: [
+        {
+          id: 'number',
+          label: 'Number',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+        {
+          id: 'outstanding',
+          label: 'Amount left',
+          type: 'amount',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+    },
+  },
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
   clockOut: action('clockOut', ['record', 'person', 'hours']),
+  // TICK-ACT-1. Of ticked rows only: one document for each party and currency,
+  // issued and used on the ticked ones.
+  settle: {
+    kind: 'settle',
+    family: 'engine',
+    on: 'own',
+    shows: ['record', 'figures'],
+    right: 'operationInRecordCompany',
+    does: 'engine',
+    posts: true,
+    onlyByYes: 'pays',
+    notAStep: 'it pays: a person reads which ones, and says yes to the sums',
+    button:
+      'It puts several records together: put it over the ticked rows of a list.',
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      says: 'One document for each party and currency is made, issued into the books and used on the ticked rows. No money is moved at a bank, and nothing is sent.',
+    },
+    refusals: [...CHANGED, 'rule'],
+  },
+  // TICK-ACT-1: BUY-FROM-LIST-1 and MADE-PLAN-1 over ticked items.
+  orderItems: drafting(
+    'orderItems',
+    'Order the ticked items',
+    [ORDER_SUPPLIER, ORDER_QUANTITY, ...ORDER_ASKS],
+    'One draft order is made for each supplier and currency, with a line for each item. They stay drafts: nothing is sent, received or posted.',
+    (def) => {
+      const types = needTypes(def);
+      return types
+        ? [{ entityId: types.itemEntityId, operationIds: types.orderCreates }]
+        : [];
+    },
+  ),
+  draftNeeds: drafting(
+    'draftNeeds',
+    'Draft what the ticked items need: to make, and to buy',
+    [
+      ORDER_QUANTITY,
+      ORDER_SUPPLIER,
+      ...ORDER_ASKS,
+      {
+        id: 'madeAt',
+        label: 'Make at',
+        type: 'choice',
+        required: false,
+        starts: 'now',
+      },
+    ],
+    'A draft is made for each item that is made here, with its parts, and one draft order for each supplier and currency for what is bought. They stay drafts: nothing is started, sent, received or posted.',
+    (def) => {
+      const types = needTypes(def);
+      return types?.plan
+        ? [
+            {
+              entityId: types.itemEntityId,
+              operationIds: [...types.workCreates, ...types.orderCreates],
+            },
+          ]
+        : [];
+    },
+  ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
     button: {
@@ -1503,6 +1729,210 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // TICK-ACT-1: a reminder of an unpaid document, as SEND-MAIL-1 sends one.
+  sendReminder: {
+    ...engine('sendReminder', ['record', 'value'], {
+      notAStep: 'a person reads each email before it goes',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Send a reminder',
+        does: 'It sends the customer a reminder by email, with the PDF of the document, on one of the days your company chose. The person reads the address, the words and the PDF first.',
+        asks: [
+          {
+            id: 'address',
+            label: 'Email address',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_ADDRESS_MAXIMUM,
+          },
+          {
+            id: 'subject',
+            label: 'Subject',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_SUBJECT_MAXIMUM,
+          },
+          {
+            id: 'words',
+            label: 'Words',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_WORDS_MAXIMUM,
+          },
+        ],
+        offered: {
+          // A design that sends no email is not walked for it.
+          byDesign: ({ part }) =>
+            part('documentEmails').length
+              ? reminderTypes(
+                  Object.fromEntries(
+                    REMINDER_PARTS.map((key) => [key, part(key)]),
+                  ),
+                ).map(({ entityId, operationId, email }) => ({
+                  entityId,
+                  // Its own, and the Issue whose right it is.
+                  operationIds: [operationId, email.operationId],
+                }))
+              : [],
+        },
+        reads: [
+          'the document, what is still to pay and when it was due',
+          'its customer and the customer’s address',
+          'the emails it had before',
+          'its PDF, made when the email is read',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          unavailable: 'Reminders of this document are not sent from here.',
+          notAllowed: 'Only somebody who may issue this document can send it.',
+          changed:
+            'This document, its customer or its emails changed since you looked. Nothing was sent. Read it again.',
+          notDue:
+            'No reminder of this document is due. It is paid, a reminder for this day went already, or its day has not come.',
+        },
+        again:
+          'One document gets one reminder for each of the chosen days. The same form twice sends one.',
+        undo: 'An email that went cannot be taken back.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'sends',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
+    },
+  },
+  // LEDGER-FILE-1: an act that answers with a file.
+  ledgerFile: engine('ledgerFile', ['figures'], {
+    notAStep: 'its answer is a file, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Whole ledger as a file',
+      does: 'It makes one file of all accounts of a company between two days: what each stood at, every line and where it ended. Nothing in the books changes.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'through',
+          label: 'Through',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      readsOnly: true,
+      offered: {
+        byDesign: ({ part }) => {
+          const books = part('queries').find(
+            ({ lifecycle, readModel }) =>
+              lifecycle !== 'retired' &&
+              (readModel as Row | undefined)?.binding ===
+                JOURNAL_INQUIRY_BINDING &&
+              'trialBalance' in
+                (((readModel as Row).resultFields as Row | undefined) ?? {}),
+          );
+          return books
+            ? part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [String(books.queryId)],
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: ['which company and days it is, and how many lines there are'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_LEDGER_HERE,
+        notFound: NO_LEDGER_HERE,
+        changed:
+          'The days of the books changed since you read this. Read it again. No file was made.',
+        days: 'Choose a first day that is not after the last day, both in one financial year.',
+        tooMany: 'This period has more lines than one file holds.',
+        busy: 'Another ledger file is being made just now. Try again in a minute.',
+        slow: 'The file took too long to make. Choose a shorter period, or try again later.',
+        failed:
+          'The file could not be made just now. Try again; if it keeps happening, ask for help.',
+      },
+      again: 'A second press reads the books again and makes a new file.',
+      undo: 'There is nothing to undo.',
+      compared: {
+        before:
+          'The company and the days are compared. The lines are those of the moment of the press, and the file says how many they are and when they were read.',
+      },
+      keys: 'form',
+    },
+  }),
+  // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
+  prepareDue: engine('prepareDue', ['record', 'draft'], {
+    notAStep: 'it goes over all records something is due on, a part at a time',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Prepare what is due',
+      does: 'It makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) => {
+          const design = Object.fromEntries(
+            ['billingPlans', 'relations', 'queries'].map((key) => [
+              key,
+              part(key),
+            ]),
+          );
+          const presses = preparedPresses(design);
+          return [...Map.groupBy(presses, (one) => one.documentEntityId)].map(
+            ([entityId, own]) => ({
+              entityId,
+              operationIds: own.map((one) => one.generateOperationId),
+            }),
+          );
+        },
+      },
+      reads: ['of which records it looks for something that is due'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'No invoices of this kind are prepared here.',
+        notAllowed:
+          'You may not generate these charges, so you cannot prepare them. Ask somebody who may.',
+        changed:
+          'Something changed since you looked, so nothing more was prepared. Press again if you want it.',
+      },
+      again:
+        'What is drafted or invoiced already is not drafted again: each record looks at its own charges under its lock.',
+      undo: 'A draft that is not wanted is removed as any other draft.',
+      compared: {
+        before:
+          'The release and the button are compared. What is due is worked out for each record when its turn comes.',
+      },
+      inParts: true,
+      keys: 'derived',
+    },
+  }),
 };
 
 function engine(
@@ -1525,8 +1955,31 @@ function engine(
   };
 }
 
+/** An act that makes drafts out of several ticked rows. */
+function drafting(
+  kind: StepEngineKind,
+  label: string,
+  asks: readonly StepAsk[],
+  says: string,
+  offered: NonNullable<TickedRows['offered']>,
+): StepCatalogEntry {
+  return {
+    kind,
+    family: 'engine',
+    on: 'own',
+    shows: ['record', 'draft', 'figures'],
+    right: 'operationInRecordCompany',
+    does: 'engine',
+    notAStep: 'a person reads the drafts of several items together',
+    button:
+      'It puts several records together: put it over the ticked rows of a list.',
+    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    refusals: CHANGED,
+  };
+}
+
 function action(
-  kind: StepActionKind,
+  kind: StepActionKind | StepRowKind,
   shows: StepCatalogEntry['shows'],
 ): StepCatalogEntry {
   return {
@@ -1541,7 +1994,7 @@ function action(
   };
 }
 
-function posting(kind: StepPostingKind): StepCatalogEntry {
+function posting(kind: StepPostingKind | StepRowKind): StepCatalogEntry {
   return {
     ...action(kind, ['record', 'figures']),
     on: 'madeByStep',

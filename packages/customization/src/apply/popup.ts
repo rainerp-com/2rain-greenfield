@@ -60,10 +60,16 @@ export function addPopupActionRevision(
     }) !== canonicalize(revision)
   )
     return fail('Retire the current version of the button.');
-  // A changed button of an engine's act keeps its place in the design. The
-  // buttons of Tasks went to the end when changed, and stored designs hold that.
+  // TICK-ACT-1: whether its action can be done there is asked when it is saved
+  // (`newTickedButtonProblem`), never here: a recorded change always applies
+  // again, and a button whose action went is idle.
+  // A changed button of an engine's act or over ticked rows keeps its place in
+  // the design. The buttons of Tasks went to the end when changed, and stored
+  // designs hold that.
   surface.popupActions =
-    prior && revision.target.kind === 'engineAction'
+    prior &&
+    (revision.target.kind === 'engineAction' ||
+      revision.target.kind === 'tickedRows')
       ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
       : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {
@@ -99,7 +105,12 @@ export function engineButtonProblem(
     return 'What this button does is not there for this page, or changed since. Open the button and choose again.';
   try {
     checkEngineButton(options, revision);
-    return null;
+    // A part that was taken off since leaves its button idle, as a removed
+    // entry does.
+    return revision.part === undefined ||
+      option.parts?.some(({ id }) => id === revision.part)
+      ? null
+      : 'The part this button stands in is not on the page, or does not show what the button acts on. Choose another place.';
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }

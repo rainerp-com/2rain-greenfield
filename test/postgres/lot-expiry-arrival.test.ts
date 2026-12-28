@@ -3,7 +3,7 @@
  * LOT-EXPIRY-1 on PostgreSQL, through the application's own pages: the day a
  * lot is good to is asked where a person confirms that it comes in, a company
  * may refuse an expired lot, a wrong day is corrected with a reason, and the
- * list says what runs out soon, by place, with what it is worth.
+ * ready-made report says what runs out soon, where, with what it is worth.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -14,9 +14,15 @@ import {
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { installableRelease } from '../helpers/combined-business.js';
-import { lotPress, placeLotButtons } from '../helpers/lot-press.js';
+import { lotButtons, lotPress } from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import {
+  lotsReport,
+  reportRows,
+  servedWith,
+  sourceReportUrl,
+  STOCK_LIST,
+} from '../helpers/source-report-designs.js';
 import {
   OTHER_PLACE,
   trackedStockWorld,
@@ -25,6 +31,7 @@ import {
 
 const ns = 'northstar.app';
 const MANAGER = 'northstar-demo-actor=manager';
+const LOTS = lotsReport();
 
 test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
   await withOrderEntryFixture(
@@ -258,55 +265,46 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         },
       );
 
+      /** The report "Lots that run out soon", as this person reads it. */
+      const list = async (
+        asked: Record<string, string> = {},
+        headers: Record<string, string> = { cookie: MANAGER },
+      ) => {
+        const response = await fetch(
+          sourceReportUrl(f.app.baseUrl, LOTS, STOCK_LIST, f.scope, asked),
+          { headers },
+        );
+        const html = await response.text();
+        assert.equal(response.status, 200, words(html).slice(0, 600));
+        return {
+          said: words(html),
+          rows: reportRows(html).filter((row) => row[3]),
+        };
+      };
       await t.test(
-        'the list: by place, within the days the company set, and what it is worth',
+        'the list: which place, within the days asked, and what it is worth',
         async () => {
-          const rows = async (more?: Record<string, string>) =>
-            (await open(more))
-              .split('data-lots-expiring="')
-              .slice(1)
-              .flatMap((section) =>
-                [...section.matchAll(/<tr data-lot[^]*?<\/tr>/gu)].map(
-                  ([row]) => [
-                    section.slice(0, section.indexOf('"')),
-                    ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)].map(
-                      ([, cell]) => words(cell!),
-                    ),
-                  ],
-                ),
-              );
-          const [first, second] = await rows();
-          assert.equal((await rows()).length, 2);
-          const both = [first!, second!].toSorted((a, b) =>
+          const { rows, said } = await list();
+          assert.equal(rows.length, 2);
+          const [sealed, found] = rows.toSorted((a, b) =>
             a[3]! < b[3]! ? -1 : 1,
-          );
-          assert.notEqual(both[0]![0], both[1]![0], 'two places');
+          ) as [string[], string[]];
+          assert.notEqual(sealed[4], found[4], 'two places');
           // 10 at 3.25; the resin was found and nobody said what it cost.
-          assert.deepEqual(both[0]!.slice(1, 2).concat(both[0]!.slice(3)), [
-            soon,
-            'L-17',
-            '10',
-            'CAD 32.50',
-          ]);
-          assert.deepEqual(both[1]!.slice(3), ['R-1', '6', 'Not known']);
-          assert.match(words(await open()), /3 lots on hand of these items/u);
-          // The company looks further ahead; one look may still ask otherwise.
-          for (const [days, said] of [
-            ['0', /from 1 to 3650/u],
-            ['soon', /from 1 to 3650/u],
-          ] as const)
-            assert.match(
-              (await press({ act: 'rule', expired: 'ask', soonDays: days }))
-                .said,
-              said,
-            );
-          await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
-          assert.deepEqual((await rows()).map((row) => row[3]).toSorted(), [
-            'L-17',
-            'L-19',
-            'R-1',
-          ]);
-          assert.deepEqual(await rows({ days: '19' }), []);
+          assert.deepEqual(
+            [sealed[0], sealed[3], ...sealed.slice(5)],
+            [soon, 'L-17', '10 EA', '32.50 CAD'],
+          );
+          assert.deepEqual(
+            [found[3], ...found.slice(5)],
+            ['R-1', '6 EA', 'Not known'],
+          );
+          assert.match(said, /3 lots that are there have no last day/u);
+          // One look may ask further ahead than the company wrote down.
+          const within = async (days: string) =>
+            (await list({ days })).rows.map((row) => row[3]).toSorted();
+          assert.deepEqual(await within('90'), ['L-17', 'L-19', 'R-1']);
+          assert.deepEqual(await within('19'), []);
         },
       );
 
@@ -314,17 +312,9 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         'goods found without a cost beside goods bought: no lot of the item is given a value',
         async () => {
           const values = async () =>
-            f.app.runtime.entry.run({ headers: { cookie: MANAGER } }, (view) =>
-              f.app.runtime.dailyStock
-                .page(view, f.scope, { days: null, itemId: null })
-                .then((page) =>
-                  page === 'withheld'
-                    ? []
-                    : page.lots
-                        .filter((one) => one.itemId === resin)
-                        .map((one) => [one.lot, one.quantity, one.value]),
-                ),
-            );
+            (await list()).rows
+              .filter((row) => row[3]!.startsWith('R-'))
+              .map((row) => [row[3], ...row.slice(5)]);
           // 6 were found and nobody said what they cost; now 10 come at 3.25.
           const run = await receive(resin, '10', 'R-2');
           const [[, input]] = asks(run.review).asked as [
@@ -332,8 +322,8 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           ];
           await run.confirm({ [input]: soon });
           assert.deepEqual((await values()).toSorted(), [
-            ['R-1', '6', null],
-            ['R-2', '10', null],
+            ['R-1', '6 EA', 'Not known'],
+            ['R-2', '10 EA', 'Not known'],
           ]);
         },
       );
@@ -356,16 +346,10 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             [scope.tenantId, scope.environmentId, role, 'store-keeper'],
           );
           const see = async () =>
-            f.app.runtime.entry.run(BUYER, (view) =>
-              f.app.runtime.dailyStock.page(view, f.scope, {
-                days: null,
-                itemId: null,
-              }),
-            );
+            (await list({}, { cookie: 'northstar-demo-actor=buyer' })).rows;
           const before = await see();
-          assert.ok(before !== 'withheld');
           assert.ok(
-            before.lots.some(({ value }) => value === 'CAD 32.50'),
+            before.some((row) => row[6] === '32.50 CAD'),
             'the buyer sees costs',
           );
           await f.pool.query(
@@ -389,14 +373,18 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             [scope.tenantId, scope.environmentId, buyer, role],
           );
           const after = await see();
-          assert.ok(after !== 'withheld');
-          assert.equal(after.lots.length, before.lots.length);
-          assert.ok(after.lots.every((lot) => !('value' in lot)));
+          assert.deepEqual(
+            after.map((row) => row.slice(0, 6)),
+            before.map((row) => row.slice(0, 6)),
+          );
+          assert.deepEqual(
+            [...new Set(after.map((row) => row[6]))],
+            ['Not shown to you'],
+          );
           assert.match(
             (await f.app.runtime.entry.run(BUYER, (view) =>
               f.app.runtime.dailyStock.setRule(view, f.scope, {
                 refuse: true,
-                days: 5,
               }),
             )) ?? 'changed',
             /Only the owner can change this/u,
@@ -491,7 +479,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         'a company that refuses an expired lot: no yes opens it, none given before either',
         async () => {
           assert.equal((await yes()).given, true);
-          await pressed({ act: 'rule', expired: 'refuse', soonDays: '90' });
+          await pressed({ act: 'rule', expired: 'refuse' });
           const run = await ship({ 'L-17': '2' });
           assert.match(
             words(await run.confirm()),
@@ -507,7 +495,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           await (await ship({ 'L-19': '1' })).confirm();
           assert.equal((await w.stock(sealant))['L-19'], '3');
           // Asked again instead: the yes from before counts.
-          await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
+          await pressed({ act: 'rule', expired: 'ask' });
           await (await ship({ 'L-17': '2' })).confirm();
           assert.equal((await w.stock(sealant))['L-17'], '8');
         },
@@ -578,7 +566,6 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
                 typed: [{ itemId: sealant, lot: 'L-17' }],
               }),
               await dailyStock.page(view, other.recordId, {
-                days: null,
                 itemId: sealant,
               }),
               await dailyStock.setDates(view, other.recordId, [
@@ -588,15 +575,15 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           );
           assert.deepEqual(arriving, []);
           assert.ok(typeof page === 'object' && page && 'rule' in page);
-          assert.deepEqual(page.rule, { refuse: false, days: 30 });
+          assert.deepEqual(page.rule, { refuse: false });
           assert.deepEqual([page.item!.on, page.item!.dates], [false, []]);
           assert.match(String(refusal), /have no expiry date in this company/u);
         },
       );
     },
-    undefined,
-    undefined,
-    undefined,
-    installableRelease([], placeLotButtons),
+    'demo',
+    0,
+    0,
+    servedWith(LOTS, lotButtons()),
   );
 });

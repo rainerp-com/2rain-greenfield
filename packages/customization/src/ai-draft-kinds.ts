@@ -1,3 +1,4 @@
+import { RecordPartEntrySchema } from '../../canonical-model/src/record-parts.js';
 import { CalculationDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { StockLeaves } from '../../canonical-model/src/move-condition.js';
 import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
@@ -18,7 +19,10 @@ import {
   CREDIT_INVOICE_LINES,
   STAFF_CREDIT_ROLES,
 } from '../../canonical-model/src/record-members.js';
-import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
+import {
+  ConditionPredicateSchema,
+  ConditionSchema,
+} from '../../canonical-model/src/schemas.js';
 import {
   STAFF_LINE_FORMATS,
   STAFF_LINE_VALUE_TYPES,
@@ -229,10 +233,20 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'down',
         'hideFill',
         'showFill',
+        'addPart',
+        'changePart',
+        'removePart',
       ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
+      part: z
+        .strictObject({
+          label: name.optional(),
+          entries: z.array(RecordPartEntrySchema).min(1).max(24).optional(),
+          when: ConditionSchema.nullable().optional(),
+        })
+        .optional(),
     }),
   }),
   addAddressField: z.strictObject({
@@ -514,7 +528,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). To go by days, numbers, amounts, choices or what is filled in, set conditions: one node, as the conditionOnRecord trigger line states them, over the operands listed as Condition value under that list (copy the operand as listed; it goes on the left), and with one operand more on the right: { kind: "today", schemaVersion: "v6", of: "day" | "week" | "month", add } is the first day of that day, week or month of the company, moved by add of them. "Late" is all of: due lessThan today add 0, and what is left greaterThan the literal decimal 0 with its currency. "More than 30 days ago" is lessThan today add -30. "This month" is greaterThanOrEqual month add 0 and lessThan month add 1. Empty is not of required. An amount is compared with a literal in its own listed currency. "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. A column listed as a figure is worked out by an engine: name it in columns like any other, sort by it when it says sortable. To show what each row has been charged so far, name the figure Charge so far; when it is not listed, say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters. A list of its own, whose rows an engine works out ("a list of what is late"): give the ID of the source as surface, listLabel for its name, filters [], and this view as its first; a further view of it is one more saveListView whose surface is its page. listLabel on such a list renames it. To change a saved view give view, the ID of the view as listed, and say everything it should have; to take it off give view and off: true with its label and columns. totals: column IDs listed as Can be added up, shown under the rows.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -567,12 +581,12 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, or line when the one group is a calendar dimension; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. An invoice drafted by billing is grouped by the record it came from through its offered “Raised from” link; to group by a link of that record, give both IDs in via. Money of papers leaves void ones out; set voidPapers to counted only when the owner asks to count them. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, or line when the one group is a calendar dimension; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. An invoice drafted by billing is grouped by the record it came from through its offered “Raised from” link; to group by a link of that record, give both IDs in via. Money of papers leaves void ones out; set voidPapers to counted only when the owner asks to count them. A report on the books or on stock reads a listed source of an engine (sourceReports.sources): give listSurfaceId of one of sourceReports.hosts, the list it stands beside, and engine instead of choices, with its sourceId and column IDs. keep says which rows count: where is a condition as in a saved view, over { kind: "engine", schemaVersion: "v6", valueId: a listed column ID } (a choice by its option ID; one of several is any of equal); rows either lists columns (by) or sorts into named lines (lines) by conditions, first line that fits first, with rest naming what fits none; a sum line adds other lines. Set against to true to sort a movement by the other lines of its entry, such as money by what it was for. balance shows a start and an end; compare sets another period beside it. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
     guidance:
-      'A reusable named measure on a listed report source, such as "Invoiced rent": one operator over an offered field, optionally with filters. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
+      'A named measure on a listed report source, such as "Invoiced rent": one operator over an offered field, optionally with filters. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
   },
   addPresentationRevision: {
     input: PresentationDraftSchema,
@@ -585,7 +599,7 @@ export const DRAFTER_KINDS = {
       button: PopupCommandSchema,
     }),
     guidance:
-      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task. An option with "act" is an action of an engine; the line of that act says once what it does and what it asks: keep all its inputs, in the order the person wants them asked; an input may carry label, the company\'s own words for it; title and yes word its page and its yes; a constant for a choice, a record or a company is what it is called, and asked lets the person still change it. Such a button gives nobody a right.',
+      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task. An option with "act" is an action of an engine; the line of that act says once what it does and what it asks: keep all its inputs, in the order the person wants them asked; an input may carry label, the company\'s own words for it; title and yes word its page and its yes; a constant for a choice, a record or a company is what it is called, and asked lets the person still change it. Such a button gives nobody a right. A listed list takes a button over its ticked rows: one action on several rows with one yes. Give option, label, inputs [] and ticked: action is one of its listed actions; together all does every row or none, together each does each row by itself and names a refused one; askOnce lists fields typed once for all rows, askInRow fields typed in each row; addUp is a listed number that the page adds up. To change or retire a button there, repeat its actionId and predecessor.',
   },
   // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
   ...drafterKindEntries(
@@ -600,7 +614,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
+      'Arrange a listed page or form: a section, a field, or a part that shows what the system knows of a record (costs, time, what is due, linked records). By listed IDs: create a section (label), rename a member, move a field to a destination section, or move a member up or down. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. On a detail layout a part shows what the system knows of the record: addPart with part, changePart and removePart with member. A part has a label (its title), entries (each a listed source ID, show as sentence, table or figures, and columns by listed column IDs in the order they are read, each with a label only when the person wants another word) and when, only if the person says when it shows: one condition node, as the conditionOnRecord trigger line states them, over the values listed for that layout as {kind: "field", fieldId, select: "value"} (null shows it always). An entry is a listed engine source, page:facts (fields of the record), page:figures, or the lines or linked records listed as page:lines/... and page:linked/.... ways, only when the person speaks of the links under an entry, lists the listed ways to keep in their order, each with a label only for another word; an empty list takes them all off. changePart says all entries again, in full. rename, up and down take a part too.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),
@@ -634,7 +648,7 @@ export const DRAFTER_KINDS = {
   addDocumentTemplateRevision: {
     input: DocumentTemplateDraftSchema,
     guidance:
-      'Create or change a printable document template (quote, invoice, work order and so on) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), linked (a listed relation of records that link here, 1 to 6 of their columns, an order, a sum, the stages to leave out when the person names some, and one listed table under each), under (header fields and worked-out figures printed after the tables, such as the total the record shows), currencyField, format, pageNumbers; A header field or a column may also be a field of a linked record, such as the customer’s name: write link>field or link>link>field from the listed links. everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
+      'Create or change a printable document template (quote, invoice, work order) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), linked (a listed relation of records that link here, 1 to 6 of their columns, an order, a sum, the stages to leave out when the person names some, and one listed table under each), under (header fields and worked-out figures printed after the tables, such as the total the record shows), currencyField, format, pageNumbers; A header field or a column may also be a field of a linked record, such as the customer’s name: write link>field or link>link>field from the listed links. everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
   },
   retireDocumentTemplate: {
     input: DocumentTemplateRetireDraftSchema,
@@ -770,7 +784,12 @@ function jsonSchema(schema: z.ZodType): Json {
     // the conditionOnRecord trigger line; the patch parser still checks every
     // node against the member's own schema.
     override: (context) => {
-      if ((context.zodSchema as unknown) !== ConditionPredicateSchema) return;
+      // SMART-LIST-1: the one language of conditions has the same nodes.
+      if (
+        (context.zodSchema as unknown) !== ConditionPredicateSchema &&
+        (context.zodSchema as unknown) !== ConditionSchema
+      )
+        return;
       for (const key of Object.keys(context.jsonSchema))
         delete (context.jsonSchema as Json)[key];
       Object.assign(context.jsonSchema, {

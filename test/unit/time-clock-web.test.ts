@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { timeAnswers } from '../../apps/web/src/engine-answers/time.js';
+import { drawnByDefault, knownRows } from '../helpers/record-part-pages.js';
 import {
   hours,
   timeClockResultSentence,
@@ -9,7 +11,6 @@ import {
 import {
   renderMyTimeEntries,
   renderTimeClockIndicator,
-  renderTimeEntries,
   withTimeClockIndicator,
 } from '../../apps/web/src/surface-composition.js';
 
@@ -153,8 +154,10 @@ test("the indicator shows the viewer's clocks with Clock out, and names an unrea
   assert.match(stale, /Clocked in for 12 h 45 min\. Forgot to clock out\?/u);
 });
 
+const timeHtml = (rows: Parameters<typeof timeAnswers>[0]) =>
+  drawnByDefault(timeAnswers(rows));
 test('the Time list shows who, day, from, to (+1 day), hours, status and marks', () => {
-  const html = renderTimeEntries('Time', [
+  const html = timeHtml([
     {
       entryId: 'a',
       state: 'closed',
@@ -180,26 +183,18 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
       marks: ['Open too long'],
     },
   ]);
-  assert.match(
-    html,
-    /<td>02:00 \+1 day<\/td><td>4\.00 h<\/td><td>Closed<\/td>/u,
-  );
+  const TIME = 'northstar.time:source.entries';
+  const rows = knownRows(html, TIME);
+  assert.deepEqual(rows[0]!.slice(3, 6), ['02:00 +1 day', '4.00 h', 'Closed']);
   // TIME-NOTES-1: the note sits in its own entry's row, as text, never markup.
-  const row = (id: string) =>
-    html.split(`data-time-entry="${id}"`)[1]!.split('</tr>')[0]!;
-  assert.match(html, /<th scope="col">Note<\/th>/u);
-  assert.match(
-    row('a'),
-    /Replaced &lt;b&gt;seal&lt;\/b&gt; &amp; hose<\/span><\/td>$/u,
-  );
-  assert.match(row('b'), /<td><\/td>$/u);
+  assert.match(html, />Note<\/th>/u);
+  assert.match(html, /Replaced &lt;b&gt;seal&lt;\/b&gt; &amp; hose<\/td>/u);
+  assert.equal(rows[0]![7], 'Replaced <b>seal</b> & hose');
+  assert.equal(rows[1]![7], '');
   assert.match(html, /Open since 08:02/u);
   assert.match(html, /Open too long/u);
-  assert.match(renderTimeEntries('Time', []), /No time recorded yet\./u);
-  assert.match(
-    renderTimeEntries('Time', null),
-    /Time could not be read\. Try again\./u,
-  );
+  assert.match(timeHtml([]), /No time recorded yet\./u);
+  assert.match(timeHtml(null), /Time could not be read\. Try again\./u);
 });
 
 test('Clock out returns to the page the person was on', () => {

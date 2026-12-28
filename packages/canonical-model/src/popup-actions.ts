@@ -1,10 +1,13 @@
 import { z } from 'zod';
+import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
   layoutDigest,
   LayoutTextSchema,
   type LayoutDefinition,
+  type SurfaceLayout,
 } from './layout.js';
+import { TickedRowsTarget, tickButtonsProblem } from './tick-actions.js';
 import {
   buttonEntry,
   buttonOffers,
@@ -49,9 +52,9 @@ const STANDING_PLACES: Readonly<
   Record<'task' | 'record' | 'line' | 'row' | 'list', readonly ButtonPlace[]>
 > = {
   task: ['record'],
-  record: ['record'],
+  record: ['record', 'part'],
   line: ['line'],
-  row: ['row'],
+  row: ['row', 'part'],
   list: ['list'],
 };
 const version = z.literal('v6');
@@ -80,7 +83,7 @@ const source = z.discriminatedUnion('kind', [
 ]);
 /** BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
  * stays readable when the entry is gone: the button is idle then. */
-const EngineActionTarget = z.strictObject({
+export const EngineActionTarget = z.strictObject({
   schemaVersion: version,
   kind: z.literal('engineAction'),
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
@@ -106,7 +109,7 @@ export const PopupRevisionSchema = z.strictObject({
   place: z.enum(BUTTON_PLACES).optional(),
   /** The part of the record page it stands in: with the place `part`, and only
    * then. It is idle with its part. */
-  part: id.optional(),
+  part: z.string().regex(PART_ID).optional(),
   /** BUTTON-ACTS-1: the heading of its page, and the words of the yes. */
   words: z
     .strictObject({
@@ -135,6 +138,8 @@ export const PopupRevisionSchema = z.strictObject({
       workflowId: id,
       contractVersion: digest,
     }),
+    // TICK-ACT-1: the button stands over the ticked rows of a list.
+    TickedRowsTarget,
     EngineActionTarget,
   ]),
   inputs: z
@@ -198,7 +203,10 @@ export interface PopupOption {
   page: string;
   slot: string;
   label: string;
-  target: Exclude<PopupRevision['target'], { kind: 'workflowStart' }>;
+  target: Exclude<
+    PopupRevision['target'],
+    { kind: 'workflowStart' | 'tickedRows' }
+  >;
   fields: Field[];
   sources: Field[];
   existing: PopupRevision[];
@@ -206,6 +214,9 @@ export interface PopupOption {
   engine?: StepButtonEntry;
   /** Where its button stands. */
   place?: ButtonPlace;
+  /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
+   * act on the record, else the ones that show the rows it acts on. */
+  parts?: readonly { readonly id: string; readonly label: string }[];
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -349,6 +360,19 @@ export function stepOptions(
           .map((f) => fieldOf(f, entity))
       : [];
   const all = (surface.popupActions ?? []) as PopupRevision[];
+  const arranged =
+    ((surface.layouts ?? []) as SurfaceLayout[]).find(
+      ({ body }) => body.mode === 'detail',
+    )?.body.parts ?? [];
+  const partsFor = (on: StepOn) =>
+    arranged
+      .filter(
+        ({ entries }) =>
+          on === 'record' ||
+          (typeof on === 'object' &&
+            entries.some(({ source: shown }) => shown === on.row)),
+      )
+      .map((part) => ({ id: part.id, label: part.label.text }));
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
     ...(!hasRoomForButton(all, { place: placeOf(entry.button.on) }) && {
@@ -362,6 +386,7 @@ export function stepOptions(
     existing: existingOf(entry.kind),
     engine: entry,
     place: placeOf(entry.button.on),
+    parts: partsFor(entry.button.on),
     target: {
       kind: 'engineAction',
       schemaVersion: 'v6',
@@ -890,6 +915,11 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
     ],
   };
 }
+/** Every other button is read by what it names: an entry of the catalogue, or
+ * the ticked rows' action, which rides the manifest beside the lists. */
+const startsTask = ({ kind }: PopupRevision['target']): boolean =>
+  kind !== 'engineAction' && kind !== 'tickedRows';
+
 /** Whether any page has, or had, a button of an engine's action. */
 export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
   surfaces.some((surface) =>
@@ -899,16 +929,33 @@ export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
   );
 
 export function compiledPopups(def: LayoutDefinition, surface: Row) {
-  const all = surface.popupActions as PopupRevision[];
+  const list = surface.archetype === 'list';
+  const own = surface.popupActions as PopupRevision[];
+  // TICK-ACT-1: a button over ticked rows stands over a list, says so, and has a
+  // limit of its own.
+  const ticked = own.filter((r) => r.target.kind === 'tickedRows');
+  if (
+    ticked.some((r) => !list || r.inputs.length) ||
+    own.some(
+      (r) =>
+        // Where an engine's own button may stand is asked while it is drafted.
+        r.target.kind !== 'engineAction' &&
+        (buttonPlace(r) === 'tickedRows') !== (r.target.kind === 'tickedRows'),
+    )
+  )
+    throw new Error('A button of this action does not stand in that place.');
+  const tickedProblem = ticked.length ? tickButtonsProblem(surface) : null;
+  if (tickedProblem) throw new Error(tickedProblem);
+  const all = own;
   // A page whose buttons all start engines asks nothing of the design.
-  const options = all.some(({ target }) => target.kind !== 'engineAction')
+  const options = all.some(({ target }) => startsTask(target))
     ? taskOptions(def, surface)
     : [];
   const ids = all.map((r) => r.actionId);
   /** Buttons that stand in each place; a Task's stand on the page. */
   const placed = new Map<string, number>();
   for (const one of all) {
-    if (one.status !== 'active') continue;
+    if (one.status !== 'active' || one.target.kind === 'tickedRows') continue;
     const place = placeKey(one);
     placed.set(place, (placed.get(place) ?? 0) + 1);
   }
@@ -924,7 +971,7 @@ export function compiledPopups(def: LayoutDefinition, surface: Row) {
     );
   return all.map((revision) => ({
     revision,
-    ...(revision.status === 'active' && revision.target.kind !== 'engineAction'
+    ...(revision.status === 'active' && startsTask(revision.target)
       ? { task: resolvePopup(options, revision) }
       : {}),
   }));

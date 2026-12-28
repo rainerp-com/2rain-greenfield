@@ -3,6 +3,12 @@
  * as a design only, drafted as the forms draft it. It starts no database, so
  * a unit test may use it. Hires and tools are a test case only (rule 17).
  */
+import {
+  PREPARED_DRAFTS_SOURCE,
+  PREPARED_LEFT_SOURCE,
+  PREPARED_RUNS_SOURCE,
+} from '../../packages/canonical-model/src/prepared-source.js';
+import { readyList } from './source-lists.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -472,6 +478,14 @@ export function composeHires(
       entity: `${NS}entity.${local}`,
       prepare: 'whenDue',
     });
+  // TICK-ACT-1: the ready-made lists a company adds with it.
+  if (prepared.length)
+    for (const source of [
+      PREPARED_DRAFTS_SOURCE,
+      PREPARED_LEFT_SOURCE,
+      PREPARED_RUNS_SOURCE,
+    ])
+      add(readyList(source)(authored) as unknown as CustomizationPatch);
   const first = members;
   const before = authored;
   members = [];

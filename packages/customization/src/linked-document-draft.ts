@@ -1,4 +1,5 @@
 import { relationLabels } from './relation-labels.js';
+import { mainLinesOf } from '../../canonical-model/src/main-lines.js';
 import { chargeColumns } from './editable-charge.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -201,7 +202,7 @@ export function receiptLineSource(
       ?.companyOwned
   )
     return null;
-  const line = lineTableEntityId(header);
+  const line = mainLinesOf(base, header);
   const fields = base.fields.filter(
     (f) =>
       f.lifecycle !== 'retired' &&
@@ -1258,8 +1259,8 @@ export function staffProgressTargets(
       !progress ||
       !source ||
       !isTenantId(source) ||
-      measure.sourceLineType !== lineTableEntityId(source) ||
-      link.targetLineType !== lineTableEntityId(target)
+      measure.sourceLineType !== mainLinesOf(base, source) ||
+      link.targetLineType !== mainLinesOf(base, target)
     )
       return [];
     const queries: string[] = [];
@@ -2010,8 +2011,8 @@ export function staffChargeTargets(
       !path ||
       !isTenantId(path.orderEntityId) ||
       !isTenantId(path.deliveryEntityId) ||
-      path.orderLineEntityId !== lineTableEntityId(path.orderEntityId) ||
-      path.deliveryLineEntityId !== lineTableEntityId(path.deliveryEntityId)
+      path.orderLineEntityId !== mainLinesOf(model, path.orderEntityId) ||
+      path.deliveryLineEntityId !== mainLinesOf(model, path.deliveryEntityId)
     )
       return [];
     const item = model.relations.find(

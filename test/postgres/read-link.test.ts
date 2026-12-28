@@ -25,6 +25,7 @@ import {
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { linksAgain } from '../helpers/links-again.js';
 import { at, id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
 
 const HOUR = 3_600_000;
@@ -673,30 +674,27 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             companyOwnership: 'entityOwned',
             fields: [{ label: 'Name', type: 'text', required: true }],
           });
-          const count = () =>
-            f.app.runtime.entry.run({}, (view) =>
-              f.app.runtime.documents!.contactLinksEndedCount!(view, {
-                companyId: company,
-                entityId: id('entity.' + TYPE),
-              }),
-            );
+          // SMART-LIST-1: the list that tells them, as a company makes it.
+          const again = linksAgain(f, company);
+          await again.make();
+          const count = async () => (await again.read()).length;
           const all = await count();
-          assert.ok(all && all > 0, 'the change ended no link');
+          assert.ok(all > 0, 'the change ended no link');
           const right = await f.pool.query(
             `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
             w.scope,
           );
           // The right is given back before the answer is judged: a red here
           // must not leave the rest of the file without it.
-          let without: number | undefined;
+          let without: number | null = null;
           try {
-            without = await count();
+            without = await count().catch(() => null);
           } finally {
             await putBack(right.rows);
           }
           assert.equal(
             without,
-            0,
+            null,
             'a person who may not send these links read how many there are',
           );
           assert.equal(await count(), all);

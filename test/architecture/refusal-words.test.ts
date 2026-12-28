@@ -46,6 +46,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
   'profile.ts': 'the import page',
+  'record-file-read.ts': 'the import page',
   'record-import-csv.ts': 'the import page',
   'record-import-jobs.ts': 'the import page',
   'record-import-mapping.ts': 'the import page',

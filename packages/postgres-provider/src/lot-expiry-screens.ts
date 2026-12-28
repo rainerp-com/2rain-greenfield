@@ -16,11 +16,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
-  type SemanticQueryResultEnvelope,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
-import { display, exact, multiply } from './inventory-valuation.js';
-import { itemValueListQuery } from './inventory-valuation-read-model.js';
 import {
   arrivingLots,
   lotLines,
@@ -134,9 +130,6 @@ export interface ExpiringLot {
   readonly quantity: string;
   readonly expires: string | null;
   readonly expired: boolean;
-  /** LOT-EXPIRY-1: "CAD 16.25"; null: its cost is not known. Absent for who
-   * may not see what items cost. */
-  readonly value?: string | null;
 }
 /** A lot that comes in, and the day it has already. */
 export interface ArrivingLot {
@@ -153,16 +146,12 @@ export interface LotDayRow {
   readonly expires: string;
 }
 export interface LotExpiryPage {
-  readonly today: string;
+  /** The day it is in this business; null where no item was asked. */
+  readonly today: string | null;
   readonly mayDate: boolean;
   /** LOT-EXPIRY-1: what the company chose, or what counts until it does. */
-  readonly rule: { readonly refuse: boolean; readonly days: number };
-  /** Within how many days the list looks. */
-  readonly days: number;
-  /** What the lots are worth could not be worked out just now. */
-  readonly valueUnread?: true;
-  /** Lots on hand of dated items that have no day. */
-  readonly undated: number;
+  readonly rule: { readonly refuse: boolean };
+  /** Of the asked item. */
   readonly lots: readonly ExpiringLot[];
   /** Only for one asked item. */
   readonly item: {
@@ -219,29 +208,6 @@ interface HeldLot {
   readonly expired: boolean;
   readonly daysLeft: number | null;
 }
-interface ItemWorth {
-  readonly average: string | null;
-  readonly onHand: string;
-  readonly whole: string;
-  /** How many of it have no known cost; '0' when every one has. */
-  readonly unvalued: string;
-}
-
-/** What so many of an item are worth: all of it is exactly the item's value,
- * a part is that many at its average. Null in two currencies, or while some of
- * the item have no known cost: the average is that of the others, and which
- * lot those are in is not known. */
-export function lotValue(
-  worth: ItemWorth | undefined,
-  quantity: string,
-): string | null {
-  const said = /^([A-Z]{3}) (\d+(?:\.\d+)?)$/u.exec(worth?.average ?? '');
-  if (!worth || !said || worth.unvalued !== '0') return null;
-  return worth.onHand === quantity && worth.whole.startsWith(`${said[1]!} `)
-    ? worth.whole
-    : `${said[1]!} ${display(multiply(exact(said[2]!), exact(quantity)), 2)}`;
-}
-
 /** The namespace of the supplied stock records. */
 const namespaceOf = (storage: StorageTargetPayloadV1) =>
   storage.entities
@@ -338,68 +304,12 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       pool,
       trustedContextForRequestRuntimeView(view),
       (client) =>
-        client.query<{ refuse: boolean; days: number }>(
-          'SELECT refuse_expired AS refuse,soon_days AS days FROM platform.stock_lot_rule($1::uuid)',
+        client.query<{ refuse: boolean }>(
+          'SELECT refuse_expired AS refuse FROM platform.stock_lot_rule($1::uuid)',
           [company],
         ),
     );
-    return rows[0] ?? { refuse: false, days: 30 };
-  };
-  /** What each item is worth on average, as the page "Inventory value" says
-   * it to this person; null when they may not see it. */
-  const itemValues = async (
-    view: RequestRuntimeView,
-    company: string,
-    wanted: ReadonlySet<string>,
-  ): Promise<ReadonlyMap<string, ItemWorth> | null> => {
-    const query = itemValueListQuery(view);
-    if (!query) return null;
-    const { queryId, legalEntityScope, readModel } = query;
-    const worth = new Map<string, ItemWorth>();
-    let cursor: string | null = null;
-    try {
-      do {
-        const { records, listCoverage }: SemanticQueryResultEnvelope =
-          await queries.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId,
-            arguments: {
-              includeArchived: true,
-              [legalEntityScope.operand.parameterId]: company,
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor,
-                matchMode: 'substring',
-                pageSize: 100,
-                relationLabels: [],
-                search: '',
-                sort: [],
-              },
-            },
-          });
-        for (const { recordId, values } of records) {
-          if (!wanted.has(recordId)) continue;
-          const figure = (key: string) => values[readModel.resultFields[key]!];
-          const average = figure('average_cost');
-          // Left out of the answer: this person may not see it.
-          if (average === undefined) return null;
-          worth.set(recordId, {
-            average: typeof average === 'string' ? average : null,
-            onHand: String(figure('on_hand') ?? ''),
-            whole: String(figure('inventory_value') ?? ''),
-            unvalued: String(figure('unvalued_quantity') ?? ''),
-          });
-        }
-        cursor =
-          worth.size < wanted.size && listCoverage?.hasMore
-            ? listCoverage.nextCursor
-            : null;
-      } while (cursor);
-    } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return null;
-      throw error;
-    }
-    return worth;
+    return rows[0] ?? { refuse: false };
   };
   const screens = {
     /** What is open here at all, whether the reader is the owner, and what
@@ -518,13 +428,13 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
     setRule(
       view: RequestRuntimeView,
       company: string,
-      rule: { readonly refuse: boolean; readonly days: number },
+      rule: { readonly refuse: boolean },
     ): Promise<string | null> {
-      return write(view, 'SELECT platform.stock_lot_rule_set($1,$2,$3)', [
-        company,
-        rule.refuse,
-        rule.days,
-      ]);
+      return write(
+        view,
+        'SELECT platform.stock_lot_rule_set($1,$2,(SELECT r.soon_days FROM platform.stock_lot_rule($1) r))',
+        [company, rule.refuse],
+      );
     },
     /**
      * The lots a Task is about to bring in, of the items whose lots have a
@@ -728,11 +638,12 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         'read committed',
       );
     },
-    /** Lots on hand that are over or end within `days`, or one item's lots. */
+    /** What the company chose, and the lots of one asked item. Which lots end
+     * soon is a report of the company (BOOKS-REPORT-1). */
     async page(
       view: RequestRuntimeView,
       company: string,
-      asked: { readonly days: number | null; readonly itemId: string | null },
+      asked: { readonly itemId: string | null },
     ): Promise<LotExpiryPage | 'withheld'> {
       const storage = await storageOf(pool, view);
       if (!(await mayReadMovements(queries, view, storage, company)))
@@ -740,28 +651,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       const ns = namespaceOf(storage);
       const { items } = await screens.parts(view, company);
       const rule = await ruleOf(view, company);
-      const days = asked.days ?? rule.days;
-      const all = await onHand(
-        view,
-        storage,
-        company,
-        asked.itemId ? [asked.itemId] : [...items],
-      );
-      const { today } = all;
-      const held = all.held.filter(
-        ({ daysLeft }) =>
-          asked.itemId !== null || (daysLeft !== null && daysLeft <= days),
-      );
-      // Only the list says what is at stake, and only to who may see costs.
-      const values =
-        asked.itemId === null && held.length
-          ? await itemValues(
-              view,
-              company,
-              new Set(held.map((h) => h.item)),
-              // The days matter more: the list stands without its values.
-            ).catch(() => 'unread' as const)
-          : null;
+      const { held, today } = asked.itemId
+        ? await onHand(view, storage, company, [asked.itemId])
+        : { held: [], today: null };
       const names = (entity: string, ids: readonly string[]) =>
         readRecordLabels(
           queries,
@@ -828,13 +720,6 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         today,
         mayDate,
         rule,
-        days,
-        ...(values === 'unread' && { valueUnread: true as const }),
-        undated: new Set(
-          all.held
-            .filter(({ expires }) => expires === null)
-            .map(({ item, lot }) => `${item}/${lot}`),
-        ).size,
         lots: held.map((row) => ({
           itemId: row.item,
           item: itemNames.get(row.item)!,
@@ -843,10 +728,6 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           quantity: row.quantity,
           expires: row.expires,
           expired: row.expired,
-          ...(values &&
-            values !== 'unread' && {
-              value: lotValue(values.get(row.item), row.quantity),
-            }),
         })),
         item: asked.itemId
           ? {

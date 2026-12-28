@@ -1,4 +1,6 @@
 /** SERVICE-DUE-1: due-changes.ts applied, normalized and compiled. */
+import { DUE_SOURCE } from '../../packages/canonical-model/src/due-again-source.js';
+import { readyList } from './source-lists.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -55,6 +57,15 @@ export function dueRelease(
     customPermissionBindings(authored),
   );
 }
+
+/** A design with the list of what is due, as one press in Customize makes it. */
+export const withDueList = (chain: readonly Json[] = dueChain()): Json[] => [
+  ...chain,
+  readyList(DUE_SOURCE)(dueAuthored(chain) as never) as unknown as Json,
+];
+export const DUE_LIST = `${DUE_NS}:surface.custom_due_list`;
+export const dueView = (label: string) =>
+  `${DUE_NS}:list_view.custom_custom_due_list_${label.toLowerCase().replaceAll(' ', '_')}`;
 
 export const HIRE = `${DUE_NS}:entity.custom_hire`;
 /** The same design with a second rule and a Hire that books a Machine. */

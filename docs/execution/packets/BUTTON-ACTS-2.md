@@ -9,7 +9,8 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 ## Where this stands
 - Design read: REVISE at 2b45e9b3e, direction right; its seven points and the conditions for Merge duplicate stand as rulings and are taken over below. BATCH-282 is merged (cba37c6eb).
 - Done: point 1 (`needs`), doors 1a, 1b, 2a, 3, 4, 5, 6 and 7. An invoice or a customer link set up in the real sign-in brings its button; the review compares the form without it and asks that it is the platform's own.
-- Next: then TICK-ACT-1 is merged and door 2b follows.
+- BATCH-283 is merged at ab3646f0b6: it holds TICK-ACT-1's accepted last head (aafc649e1) already joined with batch 282, so no conflict is solved twice. My difference reads from there.
+- Next: door 2b on TICK-ACT-1's half, then controls, wide gates.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |

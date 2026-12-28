@@ -1,16 +1,16 @@
-import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 /**
- * SHOP-STOCK-1: two pages of daily stock. "Pick list": what is to be taken
- * next, by place, to print. "Expiry dates of lots": what ends within a number
- * of days, the date of each lot and the yes to an expired one. Both exist only
- * where they were opened here and a company added them; the database and the
- * reader's own rights decide everything shown and written. The markup is the
- * composition interpreter's (`renderDailyStockPage`).
+ * SHOP-STOCK-1: two pages where the stock engine asks a company for its own
+ * choices: which records take goods from stock, and which items have lots with
+ * a last good day, the day of each lot and the yes to an expired one. What is
+ * to be taken and what ends soon are reports a company makes. Both pages exist
+ * only where they were opened here; the database and the reader's own rights
+ * decide everything shown and written. The markup is the composition
+ * interpreter's (`renderDailyStockPage`).
  */
 export const LOT_EXPIRY_PARAMETER = 'lotExpiry';
 export const PICK_LIST_PARAMETER = 'pickList';
 export const LOT_EXPIRY_TITLE = 'Expiry dates of lots';
-export const PICK_LIST_TITLE = 'Pick list';
+export const TO_TAKE_TITLE = 'What is to be taken from stock';
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const realDay = (value: string) =>
@@ -20,13 +20,11 @@ const realDay = (value: string) =>
 
 export const lotExpiryHref = (company: string | null, itemId?: string) =>
   `/?${new URLSearchParams({ [LOT_EXPIRY_PARAMETER]: '', ...(company && { company }), ...(itemId && { item: itemId }) }).toString()}`;
-export const PICK_CHOICE = 'choose';
 export const PICK_STAGE = 'stage:';
 /** Where a type of booked unit is kept, or `off`. */
 export const PICK_UNIT = 'unit:';
-export const pickChoiceHref = (company: string) =>
-  `/?${new URLSearchParams({ [PICK_LIST_PARAMETER]: '', company, [PICK_CHOICE]: '1' }).toString()}`;
-export const pickListHref = () => `/?${PICK_LIST_PARAMETER}=`;
+export const pickChoiceHref = (company?: string) =>
+  `/?${new URLSearchParams({ [PICK_LIST_PARAMETER]: '', ...(company && { company }) }).toString()}`;
 
 export interface DailyStockShown {
   readonly lotExpiry: boolean;
@@ -40,19 +38,17 @@ export interface DailyStockShown {
   }[];
 }
 /** Whether a menu may name the page: it leads somewhere for this reader. */
-export const leadsTo = (
-  shown: DailyStockShown,
-  part: 'lotExpiry' | 'pickList',
-): boolean =>
-  shown[part] && (shown.owner || shown.added.some((one) => one.part === part));
-/** PICK-LIST-1: where the owner says in Customize what the list is made of;
- * null for everybody else, and while no company has added the list. */
-export const pickChoiceFor = (shown: DailyStockShown | null): string | null => {
-  const added = shown?.added.find((one) => one.part === 'pickList');
-  return shown?.owner && shown.pickList && added
-    ? pickChoiceHref(added.company)
+export const leadsToExpiry = (shown: DailyStockShown): boolean =>
+  shown.lotExpiry &&
+  (shown.owner || shown.added.some((one) => one.part === 'lotExpiry'));
+/** PICK-LIST-1: where the owner says in Customize which records take from
+ * stock; null for everybody else. */
+export const pickChoiceFor = (shown: DailyStockShown | null): string | null =>
+  shown?.owner && shown.pickList
+    ? pickChoiceHref(
+        shown.added.find((one) => one.part === 'pickList')?.company,
+      )
     : null;
-};
 export interface DailyStockGateway {
   shown(view: never): Promise<DailyStockShown>;
   parts(
@@ -107,7 +103,7 @@ export interface DailyStockGateway {
   setRule(
     view: never,
     company: string,
-    rule: { readonly refuse: boolean; readonly days: number },
+    rule: { readonly refuse: boolean },
   ): Promise<string | null>;
   fromFile(
     view: never,
@@ -128,22 +124,9 @@ export interface DailyStockGateway {
   page(
     view: never,
     company: string,
-    asked: { readonly days: number | null; readonly itemId: string | null },
+    asked: { readonly itemId: string | null },
   ): Promise<LotExpiryView | 'withheld'>;
-  readonly pick: {
-    types(view: never, company: string): Promise<readonly PickTypeView[]>;
-    list(
-      view: never,
-      company: string,
-      asked: {
-        readonly type: PickTypeView;
-        readonly dayField: string | null;
-        readonly day: string | null;
-        readonly recordIds: readonly string[];
-      },
-    ): Promise<PickListView>;
-  };
-  /** PICK-LIST-1: one list over every record type the company chose. */
+  /** PICK-LIST-1: which records take from stock, as the company chose. */
   readonly sheet: {
     sources(view: never, company: string): Promise<readonly PickSourceView[]>;
     offers(view: never, company: string): Promise<readonly PickOfferView[]>;
@@ -153,17 +136,6 @@ export interface DailyStockGateway {
       source: PickSourceView,
       on: boolean,
     ): Promise<string | null>;
-    today(view: never, company: string): Promise<{ readonly day: string }>;
-    sheet(
-      view: never,
-      company: string,
-      asked: {
-        readonly from: string;
-        readonly to: string;
-        readonly undated: boolean;
-        readonly place: string | null;
-      },
-    ): Promise<PickSheetView | { readonly withheld: string }>;
   };
 }
 export interface PickSourceView {
@@ -180,47 +152,6 @@ interface PickOfferView extends PickTypeView {
     readonly links: readonly { readonly id: string; readonly label: string }[];
   }[];
 }
-export interface PickSheetLineView {
-  readonly record: PickRecordView;
-  readonly take: string;
-  readonly gets: string | null;
-  readonly lots: readonly {
-    readonly number: string;
-    readonly quantity: string;
-    readonly expires: string | null;
-    readonly chosen: boolean;
-    readonly not?: 'expired' | 'kept' | 'gone';
-  }[];
-  readonly choose: 'lot' | 'serial' | null;
-  readonly inUnit: string | null;
-  readonly notYet: boolean;
-}
-export interface PickSheetView {
-  readonly made: {
-    readonly day: string;
-    readonly time: string;
-    readonly zone: string;
-  };
-  readonly groups: readonly {
-    readonly placeId: string | null;
-    readonly place: string | null;
-    readonly items: readonly {
-      readonly what: string;
-      readonly unit: string | null;
-      readonly needed: string;
-      readonly there: string | null;
-      readonly short: string | null;
-      readonly lines: readonly PickSheetLineView[];
-    }[];
-    readonly units: PickListView['rows'];
-  }[];
-  readonly places: readonly { readonly id: string; readonly name: string }[];
-  readonly records: readonly PickRecordView[];
-  readonly noDay: number;
-  readonly earlier: number;
-  readonly notAsked: number;
-  readonly unitsUnread: readonly string[];
-}
 export interface ArrivingLotView {
   readonly itemId: string;
   readonly item: string;
@@ -234,12 +165,8 @@ interface LotDayRow {
   readonly expires: string;
 }
 interface LotExpiryView {
-  readonly today: string;
   readonly mayDate: boolean;
-  readonly rule: { readonly refuse: boolean; readonly days: number };
-  readonly days: number;
-  readonly valueUnread?: true;
-  readonly undated: number;
+  readonly rule: { readonly refuse: boolean };
   readonly lots: readonly {
     readonly itemId: string;
     readonly item: string;
@@ -248,8 +175,6 @@ interface LotExpiryView {
     readonly quantity: string;
     readonly expires: string | null;
     readonly expired: boolean;
-    /** Absent for who may not see costs; null when it is not known. */
-    readonly value?: string | null;
   }[];
   readonly item: {
     readonly id: string;
@@ -284,37 +209,6 @@ interface PickTypeView {
     readonly label: string;
   }[];
 }
-export interface PickRecordView {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly name: string;
-  readonly day: string | null;
-}
-export interface PickListView {
-  readonly records: readonly PickRecordView[];
-  readonly more: boolean;
-  readonly rows: readonly {
-    readonly record: PickRecordView;
-    readonly place: string | null;
-    readonly what: string;
-    readonly unit: string | null;
-    readonly take: string;
-    readonly here: string | null;
-    readonly short: string | null;
-    readonly lots: string | null;
-    readonly from: string | null;
-    readonly held: { readonly until: string | null } | null;
-    readonly noPlace?:
-      'hidden' | 'links' | 'none' | 'empty' | 'lost' | 'notChosen';
-    readonly unknown: 'expired' | 'unit' | 'place' | null;
-  }[];
-  readonly stockWithheld: boolean;
-  readonly unread: readonly {
-    readonly what: 'lines' | 'bookings';
-    readonly denied: boolean;
-    readonly names: readonly string[];
-  }[];
-}
 
 interface PageHead {
   readonly title: string;
@@ -332,35 +226,6 @@ export interface LotExpiryShown extends PageHead {
   /** What was pasted, when it was refused. */
   readonly pasted: string;
   readonly read: LotExpiryView | 'withheld';
-}
-export interface PickListShown extends PageHead {
-  readonly kind: 'pick';
-  /** The company does not have it yet and the reader may add it. */
-  readonly offered: boolean;
-  readonly print?: true;
-  /** Null: nothing to choose from. */
-  readonly chosen: {
-    readonly types: readonly PickTypeView[];
-    readonly type: PickTypeView;
-    readonly dayField: PickTypeView['days'][number] | null;
-    readonly day: string | null;
-    readonly ticked: readonly string[];
-    readonly list: PickListView;
-    readonly said: string;
-    /** Where each record opens, by its ID; null where it cannot be opened. */
-    readonly hrefs: ReadonlyMap<string, string | null>;
-  } | null;
-}
-/** PICK-LIST-1: the list of the day, or the sentence why there is none. */
-export interface PickSheetShown extends PageHead {
-  readonly kind: 'sheet';
-  readonly print?: true;
-  readonly from: string;
-  readonly to: string;
-  readonly undated: boolean;
-  readonly place: string | null;
-  readonly sheet: PickSheetView | { readonly withheld: string };
-  readonly hrefs: ReadonlyMap<string, string | null>;
 }
 /** The owner's choice of what the list is made of. */
 export interface PickChoiceShown extends PageHead {
@@ -399,8 +264,6 @@ export type DailyStockPage =
   | { readonly kind: 'absent' }
   | { readonly kind: 'go'; readonly to: string }
   | LotExpiryShown
-  | PickListShown
-  | PickSheetShown
   | PickChoiceShown;
 type Form = Readonly<Record<string, string>>;
 export interface DailyStockContext {
@@ -441,7 +304,7 @@ export async function dailyStockPage(
   context = { ...context, companies };
   return expiry
     ? expiryPage(view, url, context, form, shown, company)
-    : pickPage(view, url, context, form, shown, company);
+    : choicePage(view, context, form, shown, company);
 }
 
 /** Most rows of one paste. */
@@ -533,13 +396,11 @@ async function expiryPage(
   let problem: string | null = null;
   if (form && !itemId) {
     if (form.act === 'rule')
-      problem = !/^\d{1,4}$/u.test(form.soonDays ?? '')
-        ? 'Enter a number of days from 1 to 3650. Nothing was changed.'
-        : form.expired !== 'ask' && form.expired !== 'refuse'
+      problem =
+        form.expired !== 'ask' && form.expired !== 'refuse'
           ? 'Choose what happens with an expired lot. Nothing was changed.'
           : await gateway.setRule(view, company, {
               refuse: form.expired === 'refuse',
-              days: Number(form.soonDays),
             });
     else if (form.act === 'file') {
       const read = readLotDays(form.rows ?? '');
@@ -562,9 +423,7 @@ async function expiryPage(
     if (problem === null)
       return { kind: 'go', to: lotExpiryHref(company, itemId) };
   }
-  const typed = url.searchParams.get('days') ?? '';
-  const days = /^\d{1,4}$/u.test(typed) ? Number(typed) : null;
-  const read = await gateway.page(view, company, { days, itemId });
+  const read = await gateway.page(view, company, { itemId });
   return {
     kind: 'expiry',
     title: LOT_EXPIRY_TITLE,
@@ -579,182 +438,6 @@ async function expiryPage(
   };
 }
 
-/** A unit that is only held may lapse: it is not said to be booked. */
-export const bookedWords = (
-  from: string,
-  held: { readonly until: string | null } | null,
-  zone: string | null,
-) =>
-  held
-    ? `Only held${held.until ? ` until ${companyMomentWords(held.until, zone)}` : ''}, not confirmed; from ${companyMomentWords(from, zone)}`
-    : `Booked from ${companyMomentWords(from, zone)}`;
-const some = (names: readonly string[]) =>
-  names.length > 5
-    ? `${names.slice(0, 5).join(', ')} and ${String(names.length - 5)} more`
-    : names.join(', ');
-
-/** The head of the list. It says "nothing" only of what was read and known. */
-export function pickListSaid(list: PickListView, which: string): string {
-  const count = (n: number, one: string, many: string) =>
-    `${String(n)} ${n === 1 ? one : many}`;
-  const lines = list.rows.filter((row) => row.from === null);
-  const short = lines.filter((row) => row.short !== null && row.short !== '0');
-  const unknown = lines.filter((row) => row.short === null);
-  const because = (why: 'expired' | 'unit' | 'place') =>
-    unknown.filter((row) => row.unknown === why).length;
-  const quiet = list.records.filter(
-    (record) =>
-      !list.rows.some((row) => row.record.recordId === record.recordId),
-  ).length;
-  const sorted = because('expired');
-  return [
-    `${count(list.records.length, 'record', 'records')}${which}.`,
-    short.length && `${count(short.length, 'line is', 'lines are')} short.`,
-    unknown.length &&
-      `Of ${count(unknown.length, 'line', 'lines')} it is not known whether anything is short.`,
-    lines.length &&
-      !short.length &&
-      !unknown.length &&
-      !list.unread.length &&
-      'Nothing is short.',
-    !list.rows.length &&
-      (list.unread.length
-        ? 'Nothing was found to take in what could be read.'
-        : 'Nothing is to be taken.'),
-    quiet &&
-      list.rows.length &&
-      !list.unread.length &&
-      `${count(quiet, 'of them has', 'of them have')} nothing to take.`,
-    list.more &&
-      'There are more records than this list reads; choose a day to see the others.',
-    list.stockWithheld && 'What is here and what is short is not shown to you.',
-    sorted &&
-      `You may not see stock movements, so expired stock could not be taken off for ${count(sorted, 'line', 'lines')}.`,
-    because('unit') &&
-      `${count(because('unit'), 'line is', 'lines are')} in another unit than the product is counted in.`,
-    because('place') &&
-      `${count(because('place'), 'line names', 'lines name')} no place to take from.`,
-    lines.length &&
-      !list.stockWithheld &&
-      'Short counts only the records on this list, in the order of their day and name.',
-    ...list.unread.map(({ what, denied, names }) =>
-      denied
-        ? `You may not read the ${what} of ${some(names)}, so what they need is not on this list.`
-        : `The ${what} of ${some(names)} could not be read, so what they need may be missing. Open this list again.`,
-    ),
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-/** What the list of the day leaves out, and what one must know of it. */
-export function pickSheetSaid(sheet: PickSheetView): readonly string[] {
-  const count = (n: number, one: string, many: string) =>
-    `${String(n)} ${n === 1 ? one : many}`;
-  const items = sheet.groups.flatMap((group) => group.items);
-  const short = items.filter(
-    ({ short }) => short !== null && short !== '0',
-  ).length;
-  const unknown = items.filter(({ short }) => short === null).length;
-  const units = sheet.groups.some((group) => group.units.length);
-  return [
-    !items.length && !units && 'Nothing is to be taken.',
-    items.length > 0 &&
-      (short
-        ? `${count(short, 'item is', 'items are')} short.`
-        : !unknown && 'Nothing is short.'),
-    unknown > 0 &&
-      `Of ${count(unknown, 'item', 'items')} it is not known whether anything is short.`,
-    sheet.noDay > 0 &&
-      `${count(sheet.noDay, 'record has no day', 'records have no day')} and still ${sheet.noDay === 1 ? 'needs' : 'need'} something: not on this list.`,
-    sheet.earlier > 0 &&
-      `${count(sheet.earlier, 'record has an earlier day', 'records have an earlier day')} and still ${sheet.earlier === 1 ? 'needs' : 'need'} something: not on this list. Choose an earlier From to see ${sheet.earlier === 1 ? 'it' : 'them'}.`,
-    sheet.notAsked > 0 &&
-      `${count(sheet.notAsked, 'more record of another day was', 'more records of other days were')} not asked what they booked.`,
-    sheet.unitsUnread.length > 0 &&
-      `What ${some(sheet.unitsUnread)} booked could not be read here, so it is not on this list.`,
-    items.length > 0 &&
-      'Short counts only what is on this list; the line that was made first is served first.',
-  ].filter((said): said is string => typeof said === 'string');
-}
-/** Why the place of a booked unit is not known. */
-export const noPlaceSaid = {
-  hidden: '',
-  lost: '',
-  notChosen: '',
-  links:
-    'Its kind has more than one link to a place. The owner chooses which one counts.',
-  none: 'Its kind has no link to a place.',
-  empty: 'Its place is not filled in.',
-} as const;
-const NOT_USABLE = {
-  expired: 'expired',
-  kept: 'kept for something else',
-  gone: 'not here any more',
-} as const;
-/** What one record takes of an item: "Order 102 takes 1 of 3". */
-export function pickLineSaid(line: PickSheetLineView): string {
-  const { take, gets, lots, choose, inUnit, notYet } = line;
-  const from = [
-    ...lots.map(
-      ({ number, quantity, expires, chosen, not }) =>
-        `${quantity} of ${number}${expires ? `, expires ${expires}` : ''}${chosen ? ', chosen' : ''}${not ? `, ${NOT_USABLE[not]}` : ''}`,
-    ),
-    ...(choose
-      ? [
-          `choose the ${choose === 'lot' ? 'lot' : 'serial number'}${lots.length ? ' of the rest' : ''}`,
-        ]
-      : []),
-    ...(inUnit ? [`change the line to ${inUnit} before it is taken`] : []),
-    ...(notYet ? ['Take is not offered in its stage'] : []),
-  ];
-  return `${gets === null ? `needs ${take}` : `takes ${gets}${gets === take ? '' : ` of ${take}`}`}${from.length ? ` (${from.join(', ')})` : ''}`;
-}
-
-async function sheetPage(
-  view: never,
-  url: URL,
-  { gateway, hrefOf }: DailyStockContext,
-  head: PageHead,
-): Promise<DailyStockPage> {
-  const { company } = head;
-  const typed = (name: string) => {
-    const day = url.searchParams.get(name) ?? '';
-    return realDay(day) ? day : null;
-  };
-  const from = typed('from') ?? (await gateway.sheet.today(view, company)).day;
-  const until = typed('to') ?? from;
-  const to = until < from ? from : until;
-  const undated = url.searchParams.has('undated');
-  const asked = url.searchParams.get('place') ?? '';
-  const place = UUID.test(asked) ? asked : null;
-  const sheet = await gateway.sheet.sheet(view, company, {
-    from,
-    to,
-    undated,
-    place,
-  });
-  const print = url.searchParams.has('print');
-  return {
-    ...head,
-    kind: 'sheet',
-    ...(print && { print }),
-    from,
-    to,
-    undated,
-    place,
-    sheet,
-    hrefs: new Map(
-      'withheld' in sheet || print
-        ? []
-        : sheet.records.map((record) => [
-            record.recordId,
-            hrefOf(record, company),
-          ]),
-    ),
-  };
-}
-
 /** What the list is made of. The owner alone opens and changes it. */
 async function choicePage(
   view: never,
@@ -763,13 +446,20 @@ async function choicePage(
   shown: DailyStockShown,
   company: string,
 ): Promise<DailyStockPage> {
-  if (!shown.owner || !(await gateway.parts(view, company)).pickList)
-    return { kind: 'absent' };
+  if (!shown.owner) return { kind: 'absent' };
   let problem: string | null = null;
   if (form) {
     if (form.act !== 'source' && form.act !== 'sourceOff')
       return { kind: 'absent' };
-    problem = await gateway.sheet.setSource(
+    // Kept for this company from the first choice on.
+    if (form.act === 'source' && !(await gateway.parts(view, company)).pickList)
+      problem = await gateway.setPart(view, {
+        company,
+        part: 'pickList',
+        itemId: null,
+        on: true,
+      });
+    problem ??= await gateway.sheet.setSource(
       view,
       company,
       {
@@ -799,7 +489,7 @@ async function choicePage(
   const offers = await gateway.sheet.offers(view, company);
   return {
     kind: 'choice',
-    title: PICK_LIST_TITLE,
+    title: TO_TAKE_TITLE,
     status: problem === null ? 200 : 422,
     companies,
     company,
@@ -833,95 +523,5 @@ async function choicePage(
         })),
       };
     }),
-  };
-}
-
-async function pickPage(
-  view: never,
-  url: URL,
-  context: DailyStockContext,
-  form: Form | null,
-  shown: DailyStockShown,
-  company: string,
-): Promise<DailyStockPage> {
-  const { gateway } = context;
-  const here = `/?${new URLSearchParams({ [PICK_LIST_PARAMETER]: '', company }).toString()}`;
-  const choosing = url.searchParams.has(PICK_CHOICE);
-  if (choosing) return choicePage(view, context, form, shown, company);
-  let problem: string | null = null;
-  if (form) {
-    if (form.act !== 'on' && form.act !== 'off') return { kind: 'absent' };
-    problem = await gateway.setPart(view, {
-      company,
-      part: 'pickList',
-      itemId: null,
-      on: form.act === 'on',
-    });
-    if (problem === null) return { kind: 'go', to: here };
-  }
-  const { pickList: on } = await gateway.parts(view, company);
-  const head = {
-    kind: 'pick' as const,
-    title: PICK_LIST_TITLE,
-    status: problem === null ? 200 : 422,
-    companies: context.companies,
-    company,
-    zone: (await context.zoneOf?.(company)) ?? null,
-    owner: shown.owner,
-    problem,
-  };
-  if (!on)
-    return shown.owner
-      ? { ...head, offered: true, chosen: null }
-      : { kind: 'absent' };
-  if ((await gateway.sheet.sources(view, company)).length)
-    return sheetPage(view, url, context, head);
-  const types = await gateway.pick.types(view, company);
-  const type =
-    types.find(({ entityId }) => entityId === url.searchParams.get('type')) ??
-    types[0];
-  if (!type) return { ...head, offered: false, chosen: null };
-  const dayField =
-    type.days.find(({ fieldId }) => fieldId === url.searchParams.get('by')) ??
-    type.days[0] ??
-    null;
-  const typedDay = url.searchParams.get('day') ?? '';
-  const day = dayField && realDay(typedDay) ? typedDay : null;
-  const ticked = [
-    ...new Set(url.searchParams.getAll('record').filter((id) => UUID.test(id))),
-  ].slice(0, 60);
-  const list = await gateway.pick.list(view, company, {
-    type,
-    dayField: dayField?.fieldId ?? null,
-    day: ticked.length ? null : day,
-    recordIds: ticked,
-  });
-  const print = url.searchParams.has('print');
-  return {
-    ...head,
-    offered: false,
-    ...(print && { print }),
-    chosen: {
-      types,
-      type,
-      dayField,
-      day,
-      ticked,
-      list,
-      said: pickListSaid(
-        list,
-        ticked.length
-          ? ' you ticked'
-          : day
-            ? ` with ${dayField!.label} ${day}`
-            : ', all that are open',
-      ),
-      hrefs: new Map(
-        list.records.map((record) => [
-          record.recordId,
-          print ? null : context.hrefOf(record, company),
-        ]),
-      ),
-    },
   };
 }

@@ -574,8 +574,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'More is left to pay than the bill was for. Check both amounts.',
   'openItemCarryIn.linesRefused':
     'An open bill is brought in as one amount, without lines. Take the lines off.',
-  'openItemCarryIn.notEntered':
-    'The open bill was not entered. Check its number, its date and what is left to pay.',
   'openItemCarryIn.numberInSeriesRange':
     'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
   'openItemCarryIn.numberMissing': 'Type the number of the old bill.',
@@ -1075,6 +1073,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The record does not say clearly how often it is billed. Fill that in.',
   'billing.sourceChanged':
     'What is to be billed changed at this moment. Bill again.',
+  SOURCE_LIST_CHANGED:
+    'The application was changed while this list was read. Open the page again.',
+  SOURCE_LIST_TOO_MANY:
+    'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
     'Days from that date on are billed already, so a new price cannot begin there. Choose a later day.',
   BILLING_PRICED_ITEM_INVALID:

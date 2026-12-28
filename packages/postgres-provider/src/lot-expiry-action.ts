@@ -3,7 +3,7 @@
  * a lot is good to, and the one yes that lets an expired lot go out. Both stand
  * on the record of the item. Which items have such days in which company, who may
  * enter one and whether a company lets an expired lot go at all is decided by the
- * database (0306, 0339, 0386), again at the write.
+ * database (0306, 0339, 0393), again at the write.
  */
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -84,9 +84,7 @@ export function lotEngine(
       recordId: itemId,
       label: (await named(view, entityId, [itemId])).get(itemId)!,
     };
-    const page = company
-      ? await lots.page(view, company, { days: null, itemId })
-      : null;
+    const page = company ? await lots.page(view, company, { itemId }) : null;
     if (page === 'withheld') return { kind: 'refused', reason: 'withheld' };
     if (act === 'dateLot' && page && !page.mayDate)
       return { kind: 'refused', reason: 'denied' };
@@ -202,7 +200,7 @@ export function lotEngine(
             sentences: [
               ...(expires
                 ? [
-                    `It is good to the end of that day, and the day is printed beside the lot.${expires < page!.today ? ' That day is over, so it does not go out without a yes of its own.' : ''}`,
+                    `It is good to the end of that day, and the day is printed beside the lot.${page!.today && expires < page!.today ? ' That day is over, so it does not go out without a yes of its own.' : ''}`,
                   ]
                 : ['It has no day any more and is not listed as expiring.']),
               ...(lot!.expires

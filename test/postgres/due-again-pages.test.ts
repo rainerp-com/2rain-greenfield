@@ -15,7 +15,11 @@ import {
   HIRE,
   dueBookingChain,
   dueRelease,
+  dueView,
+  DUE_LIST,
+  withDueList,
 } from '../helpers/due-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { plusDays, withDueWorld } from '../helpers/due-world.js';
 
 const RECORDS = 10_000;
@@ -64,34 +68,53 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         { machine: mill.recordId },
       );
 
-      await t.test('the Due page, its link and its choices', async () => {
-        const home = await page('/');
-        assert.match(home, /<a href="\/\?due=[^"]*">Due<\/a>/u);
-        const all = await page(`/?due&company=${w.company}&show=all`);
-        assert.match(
-          text(all),
-          /Overdue: 1 · Due soon: 0 · Not known: 2 · Not due yet: 1/u,
+      /** One view of the list of what is due, with the count on each tab. */
+      const due = async (label: string, more = '') => {
+        const html = await page(
+          `/?surface=${DUE_LIST}&view=${dueView(label)}&${DUE_NS}:parameter.custom_plan_list_legal_entity_scope=${w.company}${more}`,
         );
-        // 172.5 - 100 = 72.5 used of 50: 22.5 over, due at 150.
-        assert.match(text(all), /at 150 Hours, 22\.5 over/u);
-        assert.match(all, new RegExp(`record=${plan.recordId}`, 'u'));
-        const now = await page(`/?due&company=${w.company}`);
-        assert.match(text(now), /Grease/u);
-        assert.doesNotMatch(text(now), /Belts/u);
-        assert.match(text(now), /No day it was last done/u);
-        const other = await page(`/?due&company=${w.company}&type=${DUE.job}`);
-        assert.match(other, /data-due-refusal="undeclared"/u);
-        await page('/?due&show=nonsense', 404);
-        const list = await page(`/?surface=${DUE_NS}:surface.custom_plan_list`);
-        assert.match(list, /data-due-list-link/u);
-      });
+        const count = (of: string) =>
+          Number(
+            new RegExp(
+              `data-view-id="${dueView(of)}"[^>]*><span>[^<]*</span><span class="list-view__count" data-view-count="(\\d+)"`,
+              'u',
+            ).exec(html)?.[1],
+          );
+        return { html, text: text(html), count };
+      };
+      await t.test(
+        'the list of what is due, its place and its views',
+        async () => {
+          const home = await page('/');
+          assert.ok(home.includes(DUE_LIST), 'it is not in the menu');
+          const all = await due('Everything');
+          // Overdue 1, due soon 0, not known 2, not due yet 1.
+          assert.deepEqual(
+            ['Overdue', 'Due soon', 'Due now', 'Everything'].map(all.count),
+            [1, 0, 3, 4],
+          );
+          // 172.5 - 100 = 72.5 used of 50: 22.5 over, due at 150.
+          assert.match(
+            all.text,
+            /Grease Service Press Overdue .*150 Hours -22\.5 Hours/u,
+          );
+          assert.match(all.html, new RegExp(`record=${plan.recordId}`, 'u'));
+          const now = await due('Due now');
+          assert.match(now.text, /Grease/u);
+          assert.doesNotMatch(now.text, /Belts/u);
+          assert.match(now.text, /No day it was last done/u);
+          // What is not a view of it is not opened as one.
+          const nonsense = await due('nonsense');
+          assert.doesNotMatch(nonsense.html, /data-view-id="[^"]*nonsense/u);
+        },
+      );
 
       await t.test('the record and what it is about', async () => {
         for (const html of [
           await recordPage('plan', plan.recordId),
           await recordPage('machine', press.recordId),
         ]) {
-          assert.match(html, /data-due-panel="due"/u);
+          assert.match(html, /data-known="northstar\.service:source\.due"/u);
           assert.match(text(html), /22\.5 over/u);
         }
         assert.doesNotMatch(
@@ -102,7 +125,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const job = await w.add('job', {});
         assert.doesNotMatch(
           await recordPage('job', job.recordId),
-          /data-due-panel/u,
+          /northstar\.service:source\.due/u,
         );
       });
 
@@ -131,7 +154,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           await w.list({ record: { entityId: DUE.plan, id: monthly.recordId } })
         ).rows[0]!;
         const daysTo = (Date.parse(dueOn!) - Date.parse(today)) / 86_400_000;
-        const note = /data-due-booked/u;
+        const note = /service:source\.before_booking_ends/u;
         // It ends the day before the belts are due: nothing is said.
         assert.doesNotMatch(await book(mill.recordId, 2, daysTo - 1), note);
         // It ends on the day itself.
@@ -210,6 +233,20 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         assert.match(html, /“Months” is 0: nothing can be due again after/u);
       });
 
+      await t.test('without one list, each in turn, no other day', async () => {
+        const { asked } = await oneListAway({
+          admin: w.admin,
+          gateway: w.app.runtime.queryGateway,
+          run: (work) =>
+            w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => work(view as never),
+            ),
+          company: w.company,
+        });
+        assert.deepEqual(asked, ['northstar.due:source.due']);
+      });
+
       await t.test('ten thousand records in under a second', async () => {
         // Copies of three stored rows, made by the test's own database login.
         const { table, column } = await w.tables();
@@ -278,16 +315,21 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           const times: number[] = [];
           for (let k = 0; k < 5; k += 1) {
             const from = performance.now();
-            const html = await page(`/?due&company=${w.company}&show=all`);
+            const all = await due('Everything');
             times.push(performance.now() - from);
-            assert.match(
-              text(html),
-              new RegExp(
-                `Overdue: ${String(want.overdue)} · Due soon: ${String(want.soon)} · Not known: ${String(want.unknown)} · Not due yet: ${String(want.later)}`,
-                'u',
-              ),
+            assert.deepEqual(
+              {
+                overdue: all.count('Overdue'),
+                soon: all.count('Due soon'),
+                unknown:
+                  all.count('Due now') -
+                  all.count('Overdue') -
+                  all.count('Due soon'),
+                later: all.count('Everything') - all.count('Due now'),
+              },
+              want,
             );
-            assert.match(text(html), /more are not on this page/u);
+            assert.match(all.text, /Page 1 of \d+/u);
           }
           t.diagnostic(
             `${label}: ${times.map((ms) => Math.round(ms)).join(', ')} ms`,
@@ -300,7 +342,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const settled = await timed('10,000 records, analysed');
         assert.ok(
           Math.max(fresh, settled) < 1000,
-          `the Due page took ${String(Math.round(Math.max(fresh, settled)))} ms`,
+          `the list of what is due took ${String(Math.round(Math.max(fresh, settled)))} ms`,
         );
       });
 
@@ -313,11 +355,15 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         );
         assert.ok(rowCount);
         const html = await recordPage('hire', hires.at(-1)!);
-        assert.match(html, /data-due-booked/u, 'nothing was said');
+        assert.match(
+          html,
+          /service:source\.before_booking_ends/u,
+          'nothing was said',
+        );
         assert.match(text(html), /you may not open every list/u);
       });
     },
-    dueRelease(dueBookingChain()),
+    dueRelease(withDueList(dueBookingChain())),
   );
 });
 
@@ -380,7 +426,7 @@ test(
         );
         assert.match(
           await page('hire', hire.recordId),
-          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /reminders:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the booking says nothing of what is overdue',
         );
 
@@ -470,7 +516,7 @@ test(
         booking = await step('start', { ...booking, reason: null });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /data-due-booked/u,
+          /service:source\.before_booking_ends/u,
         );
         booking = await step('exchange', {
           ...booking,
@@ -479,7 +525,7 @@ test(
         });
         assert.match(
           await page('hire', visit.recordId),
-          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /reminders:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the note is not about the one that is out now',
         );
         await step('exchange', {
@@ -489,7 +535,7 @@ test(
         });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /data-due-booked/u,
+          /service:source\.before_booking_ends/u,
           'the note is still about the one that came back',
         );
       },

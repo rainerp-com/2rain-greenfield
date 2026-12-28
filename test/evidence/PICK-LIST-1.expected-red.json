@@ -106,33 +106,18 @@
     },
     {
       "name": "pl1-unit-without-place-vanishes",
-      "claim": "A booked unit without a known place stands on every shop's list. The mutant leaves it out where a shop is asked for.",
-      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
-      "original": "        asked.place === null || location === null || location === asked.place;",
-      "replacement": "        asked.place === null || location === asked.place;",
+      "claim": "What has no known place may lie in any: who asks for one shop still sees it. The mutant leaves it out.",
+      "file": "packages/canonical-model/src/source-report-read.ts",
+      "original": "        keys[i] === null ||\n",
+      "replacement": "",
       "test": {
-        "files": ["test/postgres/pick-sheet-booked.test.ts"]
+        "files": ["test/unit/source-report-lists.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/pick-sheet-booked.test.ts",
-          "name": "one without a place stands on every shop’s list, with its name and its hire",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/pick-sheet-booked.test.ts",
-          "name": "a kind with two links to a place waits for the owner’s choice, and says so",
-          "expected": "The expression evaluated to a falsy value"
-        },
-        {
-          "file": "test/postgres/pick-sheet-booked.test.ts",
-          "name": "one the reader may not open: chosen, and no name, number or place of it",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/pick-sheet-booked.test.ts",
-          "name": "without the right to the kind at all, the same, never “not chosen yet”",
-          "expected": "Expected values to be strictly deep-equal"
+          "file": "test/unit/source-report-lists.test.ts",
+          "name": "who asks for one answer sees its rows, their sums, and what has no answer",
+          "expected": "Expected values to be strictly"
         }
       ]
     }

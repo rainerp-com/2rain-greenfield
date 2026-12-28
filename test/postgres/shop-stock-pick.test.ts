@@ -9,8 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import { pickListSaid } from '../../apps/web/src/daily-stock.js';
-import { pickListRead } from '../../packages/postgres-provider/src/pick-list-read.js';
+import { pickSheetRead } from '../../packages/postgres-provider/src/pick-sheet-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -18,10 +17,13 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
+  choosePicks,
   managerIsOwner,
   openDailyStock,
   pickListUrl,
-  pickRows,
+  PICKS,
+  sheetRows,
+  toTakeUrl,
 } from '../helpers/daily-stock-world.js';
 import {
   MANAGER,
@@ -45,8 +47,8 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
     'shop-stock-pick',
     async ({ connection, pool }) => {
       const line = await prepareLineStockWorld(connection, pool, 'shop-pick', {
-        before: [lotButtons()],
         lineStock: false,
+        before: [PICKS, lotButtons()],
       });
       try {
         const { world } = line;
@@ -89,13 +91,15 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           });
           return { status: response.status, html: await response.text() };
         };
-        const press = (act: string, cookie = MANAGER.headers.cookie) =>
-          fetch(pickListUrl(line.app.baseUrl), {
-            method: 'POST',
-            redirect: 'manual',
-            headers: { cookie, origin: line.app.baseUrl },
-            body: new URLSearchParams({ act }),
-          });
+        const settings = async () =>
+          (await fetch(toTakeUrl(line.app.baseUrl), MANAGER)).status;
+        const STAGES = {
+          stages: [
+            `${NS}state.custom_repair_order_open`,
+            `${NS}state.custom_repair_order_parts_used`,
+          ],
+          by: `${NS}field.custom_repair_order_needed_by`,
+        };
         const needed = async (recordId: string, day: string) =>
           line.succeeded(
             await world.invoke('custom_repair_order_update', {
@@ -128,71 +132,99 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
         const two = await job('Job 2', '5', bolt);
         await job('Job 3', '1', bolt, '2027-05-05');
 
+        const NOBODY =
+          /Nobody has said yet which records take something from stock/u;
         await t.test(
-          'nothing is there until it is opened and the owner adds it',
+          'nothing is there until it is opened and the owner says what counts',
           async () => {
-            assert.equal((await page()).status, 403);
-            assert.equal((await press('on')).status, 403);
+            assert.equal(await settings(), 403);
+            assert.match(words((await page()).html), NOBODY);
             await openDailyStock(pool, scope, ['pickList']);
-            assert.equal((await page()).status, 403, 'opened, and not added');
+            assert.equal(await settings(), 403, 'opened, and not the owner');
             const owner = await managerIsOwner(line, pool, scope);
             await switchStockTracking(pool, scope, owner, COMPANY);
-            assert.match((await page()).html, /data-pick-list-off/u);
-            assert.equal((await press('on')).status, 303);
+            assert.equal(await settings(), 200);
+            assert.match(words((await page()).html), NOBODY);
+            assert.equal(
+              (await choosePicks(line.app.baseUrl, ORDERS, STAGES)).status,
+              303,
+            );
             assert.equal((await page()).status, 200);
+            // A colleague in the same company, once it is chosen there.
+            const ownerIs = (held: boolean) =>
+              pool.query(
+                `UPDATE platform.current_policy_memberships m SET revoked_at=CASE WHEN $3 THEN NULL ELSE clock_timestamp() END
+                 FROM platform.current_policy_roles r
+                 WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id) AND r.role_key='staff-owner' AND (m.tenant_id,m.principal_id)=($1,$2)`,
+                [scope.tenantId, owner, held],
+              );
+            await ownerIs(false);
+            const seen = await settings();
+            await ownerIs(true);
+            assert.equal(seen, 403, 'a colleague opened the owner’s page');
+            assert.equal(await settings(), 200);
           },
         );
 
-        const day = { type: ORDERS, day: DAY };
+        const of = (on: string) => ({ from: on, to: on });
+        const day = of(DAY);
         await t.test(
           'of a day: 6 here, 4 and 5 wanted, 3 short on the second',
           async () => {
             const { html } = await page(day);
-            assert.deepEqual(pickRows(html), [
+            assert.deepEqual(sheetRows(html), [
               [
                 place,
-                `4 ${line.baseUnit}`,
                 'BOLT (BOLT)',
-                `Job 1 ${DAY}`,
-                '4',
-                '0',
-                '',
-              ],
-              [
-                place,
-                `5 ${line.baseUnit}`,
-                'BOLT (BOLT)',
-                `Job 2 ${DAY}`,
-                '2',
+                `9 ${line.baseUnit}`,
+                '6',
                 '3',
-                '',
+                'Job 1 takes 4; Job 2 takes 2 of 5',
               ],
             ]);
-            assert.match(words(html), /1 line is short\./u);
-          },
-        );
-        await t.test(
-          'of ticked records: only those, and all that is free is theirs',
-          async () => {
-            const { html } = await page({
-              type: ORDERS,
-              record: [two.recordId],
-            });
-            assert.deepEqual(
-              pickRows(html).map((row) => row.slice(3, 6)),
-              [[`Job 2 ${DAY}`, '5', '0']],
+            assert.match(words(html), /1 item is short\./u);
+            // A name opens its record: its own buttons take the goods.
+            assert.match(
+              html,
+              new RegExp(`<a href="[^"]*${one.recordId}[^"]*">Job 1</a>`, 'u'),
             );
           },
         );
         await t.test(
-          'a page to print has the same rows and no form',
+          'of one record: its own line, with the share it has on the whole list',
           async () => {
-            const { html } = await page({ ...day, print: '1' });
-            assert.match(html, /class="standalone print-page"/u);
-            assert.doesNotMatch(html.slice(html.indexOf('<main')), /<form/u);
-            assert.equal(pickRows(html).length, 2);
+            const { html } = await page({ ...day, record: two.recordId });
+            assert.deepEqual(
+              sheetRows(html).map((row) => [row[2], row[4], row[5]]),
+              [[`5 ${line.baseUnit}`, '3', 'Job 2 takes 2 of 5']],
+            );
           },
         );
+        await t.test('the file has the same rows', async () => {
+          const { html } = await page(day);
+          const href = /<a download href="([^"]+)"/u
+            .exec(html)![1]!
+            .replaceAll('&amp;', '&');
+          const file = await (
+            await fetch(new URL(href, line.app.baseUrl), MANAGER)
+          ).text();
+          assert.deepEqual(
+            file
+              .split('\r\n')
+              .slice(1, 4)
+              .map((one) =>
+                one
+                  .split(',')
+                  .map((cell) => cell.slice(1, -1))
+                  .filter((_, at) => [0, 5, 7, 10, 13, 16].includes(at)),
+              ),
+            [
+              ['Row', 'BOLT (BOLT)', 'Job 1', '4', '4', '0'],
+              ['Row', 'BOLT (BOLT)', 'Job 2', '5', '2', '3'],
+              ['Sum', 'BOLT (BOLT)', '', '9', '6', '3'],
+            ],
+          );
+        });
         await t.test(
           'what was taken is not listed again; the list itself wrote nothing',
           async () => {
@@ -210,10 +242,14 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               (await line.post(await line.review(slip!.id))) as never,
             );
             assert.deepEqual(
-              pickRows((await page(day)).html).map((row) => row.slice(1, 6)),
+              sheetRows((await page(day)).html).map((row) => row.slice(2)),
               [
-                [`1 ${line.baseUnit}`, 'BOLT (BOLT)', `Job 1 ${DAY}`, '1', '0'],
-                [`5 ${line.baseUnit}`, 'BOLT (BOLT)', `Job 2 ${DAY}`, '2', '3'],
+                [
+                  `6 ${line.baseUnit}`,
+                  '3',
+                  '3',
+                  'Job 1 takes 1; Job 2 takes 2 of 5',
+                ],
               ],
             );
           },
@@ -256,12 +292,11 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
             await job('Job 4', '4', paint, '2027-05-06');
             await job('Job 5', '3', paint, '2027-05-06');
             assert.deepEqual(
-              pickRows(
-                (await page({ type: ORDERS, day: '2027-05-06' })).html,
-              ).map((row) => row[6]),
+              sheetRows((await page(of('2027-05-06'))).html).map(
+                (row) => row[5],
+              ),
               [
-                '4 of X (expires 2098-01-31)',
-                '1 of X (expires 2098-01-31), 2 of Y (expires 2098-03-31)',
+                'Job 4 takes 4 (4 of X, expires 2098-01-31); Job 5 takes 3 (1 of X, expires 2098-01-31, 2 of Y, expires 2098-03-31)',
               ],
             );
           },
@@ -283,12 +318,16 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
             assert.ok(dated.given);
             // 5 of X are left: 4 for the first, 1 of 3 for the second.
             assert.deepEqual(
-              pickRows(
-                (await page({ type: ORDERS, day: '2027-05-06' })).html,
-              ).map((row) => row.slice(4)),
+              sheetRows((await page(of('2027-05-06'))).html).map((row) =>
+                row.slice(2),
+              ),
               [
-                ['4', '0', '4 of X (expires 2098-01-31)'],
-                ['1', '2', '1 of X (expires 2098-01-31)'],
+                [
+                  `7 ${line.baseUnit}`,
+                  '5',
+                  '2',
+                  'Job 4 takes 4 (4 of X, expires 2098-01-31); Job 5 takes 1 of 3 (1 of X, expires 2098-01-31)',
+                ],
               ],
             );
           },
@@ -304,7 +343,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           try {
             return await line.app.runtime.entry.run(MANAGER, async (view) => {
               const { queryGateway } = line.app.runtime;
-              const read = pickListRead(runtimePool, {
+              const read = pickSheetRead(runtimePool, {
                 invoke: (
                   ...asked: [typeof view, SemanticQueryRequestEnvelope]
                 ) =>
@@ -322,71 +361,54 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
                   asked[1] === `${NS}query.${denied}`
                     ? Promise.resolve('denied')
                     : queryGateway.previewEligibility(...asked),
+                previewOwnRecordsOnly:
+                  queryGateway.previewOwnRecordsOnly.bind(queryGateway),
+                previewWithheldFields:
+                  queryGateway.previewWithheldFields.bind(queryGateway),
               } as never);
-              const type = (await read.types(view, COMPANY)).find(
-                ({ entityId }) => entityId === ORDERS,
-              )!;
-              const asked = {
-                type,
-                dayField: `${NS}field.custom_repair_order_needed_by`,
-                day,
-                recordIds: [],
-              };
+              const asked = { ...of(day), undated: false };
               // Another company's list holds nothing of this one.
-              assert.deepEqual(
-                (await read.list(view, randomUUID(), asked)).records,
-                [],
+              assert.match(
+                JSON.stringify(await read.sheet(view, randomUUID(), asked)),
+                NOBODY,
               );
-              return read.list(view, COMPANY, asked);
+              return read.sheet(view, COMPANY, asked);
             });
           } finally {
             await runtimePool.end();
           }
         };
-        const figures = (list: Awaited<ReturnType<typeof without>>) =>
-          list.rows.map(({ take, here, short }) => [take, here, short]);
         await t.test(
-          'a person who may not read reservations is not told what is here or short',
+          'who may not read what the figures rest on is told so, and no figure',
           async () => {
-            const list = await without('reservation_list', DAY);
-            assert.equal(list.stockWithheld, true);
-            assert.deepEqual(figures(list), [
-              ['1', null, null],
-              ['5', null, null],
-            ]);
+            for (const [denied, why] of [
+              ['reservation_list', /you may not see all of the stock/u],
+              ['custom_repair_order_lines_list', /you may not read all/u],
+            ] as const) {
+              const list = await without(denied, DAY);
+              assert.ok('withheld' in list, denied);
+              assert.match(list.withheld, why);
+              assert.doesNotMatch(list.withheld, /Job|BOLT|Nothing is/u);
+            }
           },
         );
         await t.test(
-          'who may not see movements is told that expired stock is not taken off, and no figure',
+          'who may not see movements gets no figure of an item with lots',
           async () => {
-            const list = await without('inventory_movement_list', '2027-05-06');
-            assert.deepEqual(figures(list), [
-              ['4', null, null],
-              ['3', null, null],
-            ]);
-            assert.match(
-              pickListSaid(list, ''),
-              /expired stock could not be taken off for 2 lines/u,
+            const lots = await without('inventory_movement_list', '2027-05-06');
+            assert.ok(
+              'withheld' in lots,
+              'a figure was told of an item with lots',
             );
-            assert.doesNotMatch(pickListSaid(list, ''), /Nothing is short/u);
-            // Of an item without dates nothing can be expired.
+            // Of an item without lots nothing can be expired.
+            const bolts = await without('inventory_movement_list', DAY);
+            assert.ok('groups' in bolts);
             assert.deepEqual(
-              figures(await without('inventory_movement_list', DAY)),
-              [
-                ['1', '1', '0'],
-                ['5', '2', '3'],
-              ],
+              bolts.groups.flatMap(({ items }) =>
+                items.map(({ needed, there, short }) => [needed, there, short]),
+              ),
+              [['6', '3', '3']],
             );
-          },
-        );
-        await t.test(
-          'lines that may not be read are named with their records, never as nothing',
-          async () => {
-            const list = await without('custom_repair_order_lines_list', DAY);
-            assert.deepEqual(list.rows, []);
-            const said = pickListSaid(list, '');
-            assert.match(said, /You may not read the lines of Job 1, Job 2/u);
-            assert.doesNotMatch(said, /Nothing is to be taken/u);
           },
         );
         await t.test(
@@ -403,36 +425,41 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
                 patch: { [`${NS}field.custom_repair_order_lines_unit`]: 'BOX' },
               } as Record<string, ImmutableJsonValue>),
             );
-            const that = { type: ORDERS, day: '2027-05-07' };
+            const that = of('2027-05-07');
             const alone = (await page(that)).html;
-            assert.deepEqual(
-              pickRows(alone).map((row) => row.slice(1)),
-              [
-                [
-                  '2 BOX',
-                  'PAINT (PAINT)',
-                  'Job 6 2027-05-07',
-                  'Not known',
-                  'Not known',
-                  'Change the line to EA first',
-                ],
-              ],
-            );
+            const boxed = [
+              place,
+              'PAINT (PAINT)',
+              '2 BOX',
+              'Not known',
+              'Not known',
+              'Job 6 needs 2 (change the line to EA before it is taken)',
+            ];
+            assert.deepEqual(sheetRows(alone), [boxed]);
             assert.doesNotMatch(words(alone), /Nothing is short/u);
             // The boxes take nothing away from the line after them.
             await job('Job 7', '5', paint, '2027-05-07');
-            assert.deepEqual(pickRows((await page(that)).html)[1]?.slice(4), [
-              '5',
-              '0',
-              '5 of X (expires 2098-01-31)',
+            assert.deepEqual(sheetRows((await page(that)).html), [
+              [
+                place,
+                'PAINT (PAINT)',
+                `5 ${line.baseUnit}`,
+                '5',
+                '0',
+                'Job 7 takes 5 (5 of X, expires 2098-01-31)',
+              ],
+              boxed,
             ]);
           },
         );
-        await t.test('taken off again: the page is gone', async () => {
-          assert.equal((await press('off')).status, 303);
-          assert.match((await page(day)).html, /data-pick-list-off/u);
+        await t.test('taken off again: nobody has said', async () => {
+          assert.equal(
+            (await choosePicks(line.app.baseUrl, ORDERS, null)).status,
+            303,
+          );
+          assert.match(words((await page(day)).html), NOBODY);
           await openDailyStock(pool, scope, ['pickList'], false);
-          assert.equal((await page(day)).status, 403);
+          assert.equal(await settings(), 403);
         });
       } finally {
         await line.close();

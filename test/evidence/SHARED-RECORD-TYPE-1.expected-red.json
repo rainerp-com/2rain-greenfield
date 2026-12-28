@@ -124,8 +124,8 @@
       "name": "h1-line-table-position",
       "claim": "Review H1: a record type's first line table is always <type>_lines whatever its label, so an incoming table is matched, added and referenced by its real identity. With the slug guess the existing first table's identity is wrong and a reference to the incoming first table silently lands on the existing type's first lines (stock or posting from another business's lines).",
       "file": "packages/customization/src/record-type-reuse.ts",
-      "original": "        entity: `${entity}_${parts.tables.length ? slug(m.label) : 'lines'}`,\n",
-      "replacement": "        entity: `${entity}_${slug(m.label)}`,\n",
+      "original": "        entity: `${entity}_${m.key ?? (parts.tables.length ? slug(m.label) : 'lines')}`,\n",
+      "replacement": "        entity: `${entity}_${m.key ?? slug(m.label)}`,\n",
       "test": {
         "files": ["test/unit/record-type-reuse.test.ts"]
       },
