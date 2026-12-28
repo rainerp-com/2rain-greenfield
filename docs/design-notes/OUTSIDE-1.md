@@ -1,6 +1,6 @@
 # OUTSIDE-1 · One design for the webstore and the customer portal
 
-Status: DESIGN, 28 December 2026. Written on `origin/main` 8cbfe2c74a. Slice 1 is being built; nothing
+Status: DESIGN, access decided by the owner 28 December 2026 (section 8). Written on `origin/main` 8cbfe2c74a. Slice 1 is being built; nothing
 here is open to anybody outside. An independent read the same day found fourteen gaps; they are worked in
 below and listed in section 10. Owner, 28 December: "design both as one"; Stripe takes cards, later;
 email goes through Outlook, Gmail or Titan. Tier: **Critical** from slice 5 on (outside access, money).
@@ -177,17 +177,16 @@ For a company that signs in, a new kind of change stays shut until its own revie
 in the demo only until then. 2 and 3 are built side by side and change nothing for outsiders. 7 needs only 5, so the portal does not wait
 for the store. Migrations start at 4 or 5; a number is taken at the join.
 
-## 8. Questions for the owner, with what I advise
+## 8. What the owner decided (28 December 2026: "yes to all", to the advice given)
 
-1. **May a stranger see chosen things and send a request without signing in?** Yes, with limits.
-2. **May a request become a booking without a person of the company?** Later, for each record type, off until
-   the company turns it on. First version: a person presses.
-3. **May a customer stay signed in and see all their own records?** Yes, with a passkey, until closed.
-4. **May a customer start a payment?** Yes, for their own invoice.
-5. **Does the site say how many are free?** Only yes or no, unless the company chooses the number.
-6. **Which service answers calls?** Not needed before slice 9.
+1. A stranger may see chosen things and send a request without signing in, **with limits**.
+2. A request does not become a booking without a person of the company in the first version.
+3. A customer may stay signed in and see all their own records, with a passkey, until closed.
+4. A customer may start a payment for their own invoice, once Stripe is connected.
+5. The site says only yes or no to "is it free", unless a company chooses to show the number.
 
-Slices 1 to 4 need none of these answers.
+Still to be asked: which service answers calls (slice 9), the Stripe and mail accounts themselves, and the
+moment a real site of a real company opens. Building behind a closed door needs none of these.
 
 ## 9. Not decided here
 
