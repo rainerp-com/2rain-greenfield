@@ -48,16 +48,16 @@ None are declared as expected-red yet. Taken out by hand, each made its own test
 files; the address, no customer, lines of another record, hidden, refused, failed or cut lines, a hidden number; a linked
 record kept or failed told as empty, or read one by one; five reads of all companies; time after the last read. Without it:
 copies, exchanges, bills, one percentage, amounts named, record numbers, price notes, linked costs, gone links.
-Former costs, without it: carried on, button, fill, step, exchange, bill, mark-up, the saved change; on the database: offers
+Former costs, without it: carried on, buttons, fill, step, exchange, bill, mark-up, the saved change; on the database: offers
 kept over a rollback, the preview's word, the refusal. Another customer: by a record's link, a line's, itself, none, several.
 
 ## Gates (laptop)
-- Typecheck, eslint and prettier on touched files, `regen-shared --check`: clean. Language coverage needs 4 GB for Node.
-- PostgreSQL: `outside-preview` 30 (over HTTP), `outside-former-costs`, `starting-values-withheld`. Before the last two
-  pieces: `paper-names`, `paper-names-issued`, `linked-paper-signed`, `role-reads`.
-- Without it: `outside-view-customize` 40, `outside-page` 13, starting values, agreed prices, roles, customer B, kinds,
-  assistant gates, general blocks. Only before: `job-gaps-276`, upgrades of both kinds, every other block beside it
-  (1,834 of 1,834), Chromium. **Not run:** the full CI, the other upgrades, the signed-in browser suite, the demo.
+- After the join with batch 283: typecheck in its two parts, eslint, prettier, `regen-shared --check`: clean. The whole
+  architecture suite, language coverage (needs 4 GB for Node), and 46 unit files of the joined code pass.
+- PostgreSQL after the join: `outside-preview` 30 (over HTTP), `outside-former-costs`, `paper-names` 18, `role-reads` 12,
+  `record-parts-rows` 4, `charge-so-far` 9. Only before it: `starting-values-withheld`, `paper-names-issued`,
+  `linked-paper-signed`, 1,834 pairs of blocks, Chromium.
+- **Not run:** the full CI, the pairs and Chromium after the join, the signed-in browser suite, the demo.
 
 ## Review
 Each part was read once (revise) and fixed, but for design section 10 and the Limits. Former costs, other customers: unread.
