@@ -41,6 +41,11 @@
           "file": "test/postgres/line-accounts.test.ts",
           "name": "a cost ended early goes there too",
           "expected": "the rest of a cost went to another account"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "a line that says its account and no kind is of the kind of that account",
+          "expected": "the account did not say the kind of its line"
         }
       ]
     },
