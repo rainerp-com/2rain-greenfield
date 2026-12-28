@@ -7,6 +7,7 @@ import {
   documentDeadline,
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
+import { labelledThing } from '../../../packages/runtime/src/label-address.js';
 import { displayInstant } from './date-time-field.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 
@@ -299,7 +300,7 @@ export function mountDocumentHttp(
               {
                 surfaceId: target.surfaceId,
                 companyId: target.companyId,
-                recordIds: url.searchParams.getAll('record'),
+                of: url.searchParams.getAll('record').map(labelledThing),
                 copies: Number(url.searchParams.get('copies') ?? '1'),
               },
               url.searchParams.get('template') ?? '',

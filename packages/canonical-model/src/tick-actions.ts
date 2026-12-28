@@ -409,7 +409,7 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ),
   ];
   for (const { kind, ticked, offer, label, version, all } of acts) {
-    const [operationId] = offer.operationIds;
+    const operationId = ticked.named ?? offer.operationIds[0];
     if (offer.entityId === undefined || operationId === undefined) continue;
     const ownAsks = all.flatMap((ask): TickOwnAsk[] =>
       ask.type === 'lines'
@@ -418,7 +418,12 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     );
     if (ownAsks.length < all.length) continue;
     const contractVersion = layoutDigest({
-      entry: { kind, by: ticked.by, together: ticked.together },
+      entry: {
+        kind,
+        by: ticked.by,
+        together: ticked.together,
+        ...(ticked.opens && { opens: ticked.opens }),
+      },
       version,
       entityId: offer.entityId,
       operationIds: offer.operationIds,
@@ -641,6 +646,8 @@ export interface CompiledTickAction {
   /** Rows of one press. */
   readonly most: number;
   readonly kind: StepKind;
+  /** It only opens this, and asks for no yes. */
+  readonly opens?: TickedRows['opens'];
   /** What it really does, beside the company's own word for it. */
   readonly does: string;
   readonly says: string;
@@ -698,6 +705,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         })),
         most: Math.min(entry.ticked.most ?? MOST_TICKED, MOST_TICKED),
         kind: entry.kind,
+        ...(entry.ticked.opens && { opens: entry.ticked.opens }),
         does: entry.name,
         says: entry.ticked.says,
         effects: entry.effects,

@@ -32,7 +32,11 @@ import { readCivilDate } from '../../runtime/src/civil-date.js';
 import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import type { DocumentPdfInput } from './document-pdf.js';
-import { drawnCode, NO_CODE_TO_PRINT } from './paper-code.js';
+import {
+  drawnCode,
+  NO_CODE_TO_PRINT,
+  type PrintedCode,
+} from './paper-code.js';
 import {
   linkedPaperReader,
   type LinkedPaperBlock,
@@ -262,7 +266,7 @@ export async function readDocumentTemplateSources(
   /** PAPER-NAMES-1: what linked records said when a bill was issued. */
   asIssued: () => Promise<AsIssued | null> = () => Promise.resolve(null),
   /** SCAN-1: the code of the record, as this person may see it. */
-  codeOf: () => Promise<string | null> = () => Promise.resolve(null),
+  codeOf: () => Promise<PrintedCode | null> = () => Promise.resolve(null),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -508,7 +512,7 @@ export async function materializeDocumentTemplate<
     record: Row,
   ) => Promise<readonly DocumentPdfInput['blocks'][number][]>,
   names?: LinkedNames,
-  codeOf: () => Promise<string | null> = () => Promise.resolve(null),
+  codeOf: () => Promise<PrintedCode | null> = () => Promise.resolve(null),
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
@@ -572,8 +576,13 @@ export async function materializeDocumentTemplate<
         ),
       });
     } else if (block.kind === 'code') {
-      const code = await codeOf();
-      if (code === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);
+      const found = await codeOf();
+      if (found === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);
+      const { code, part } = found;
+      // Which batch or unit it is, for a person who has no scanner.
+      const said = part === null ? null : safeDocumentPdfText(`No. ${part}`);
+      if (said && !blocks.some((one) => 'text' in one && one.text === said))
+        blocks.push({ kind: 'text', text: said });
       const drawn = drawnCode(block.draw, code);
       blocks.push({
         ...drawn,

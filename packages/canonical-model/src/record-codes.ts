@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
+import { numberedParts, type NumberedPart } from './numbered-parts.js';
 
 /**
  * SCAN-1: the record types whose records can have codes: a barcode or a tag a
@@ -101,10 +102,16 @@ export interface BoundRecordCodes extends RecordCodeType {
   /** The type's own edit: who may do it may add and take off codes. */
   readonly editOperationId: string;
   readonly editPermissionId: string;
+  /** The types whose records name one batch or unit of a record of this one. */
+  readonly parts?: readonly Omit<NumberedPart, 'ofEntityId'>[];
 }
 
-export const bindRecordCodes = (def: unknown): readonly BoundRecordCodes[] =>
-  recordCodesOf(def).map((type) => {
+export const bindRecordCodes = (def: unknown): readonly BoundRecordCodes[] => {
+  const numbered = numberedParts((key) => rows(def, key));
+  return recordCodesOf(def).map((type) => {
+    const parts = numbered.flatMap(({ ofEntityId, ...part }) =>
+      ofEntityId === type.entityId ? [part] : [],
+    );
     const read = recordReadQuery(
       { operations: rows(def, 'operations'), queries: rows(def, 'queries') },
       type.entityId,
@@ -115,8 +122,10 @@ export const bindRecordCodes = (def: unknown): readonly BoundRecordCodes[] =>
       readPermissionId: target(read?.permission),
       editOperationId: String(edit?.operationId),
       editPermissionId: target(edit?.permission),
+      ...(parts.length && { parts }),
     };
   });
+};
 
 /** The types of a pinned surface payload whose records can have codes. */
 export const pinnedRecordCodes = (

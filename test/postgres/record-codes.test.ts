@@ -323,7 +323,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       assert.equal(await before(blue, scope), low.recordId);
       const [last] = await asked(
         'manager',
-        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,$5)',
+        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,NULL,$5)',
         [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-400'],
       );
       assert.equal(last!.was_record, low.recordId);
@@ -337,7 +337,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       );
       const [unheard] = await asked(
         'manager',
-        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,$5)',
+        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,NULL,$5)',
         [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-500'],
       );
       assert.equal(unheard!.standing, 'free');
@@ -470,7 +470,7 @@ test('a code names one record, for whoever may open it', async (t) => {
           [EDIT_KETTLE, KETTLE, scope, blue.recordId, live!.codeId],
         ],
         [
-          'record_code_standing($1,$2,$3,$4,$5)',
+          'record_code_standing($1,$2,$3,$4,NULL,$5)',
           [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-300'],
         ],
       ];
@@ -484,7 +484,7 @@ test('a code names one record, for whoever may open it', async (t) => {
         await asked('manager', `SELECT platform.${call}`, values);
       }
       const codesOf = (actor: Actor) =>
-        asked(actor, 'SELECT * FROM platform.record_codes_of($1,$2,$3,$4)', [
+        asked(actor, 'SELECT * FROM platform.record_codes_of($1,$2,$3,$4,NULL)', [
           `${NS}:permission.custom_kettle_read`,
           KETTLE,
           scope,

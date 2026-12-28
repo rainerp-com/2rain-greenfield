@@ -545,11 +545,17 @@ export function tickRun(
 
   const engineOf = (action: CompiledTickAction): TickedHalf | undefined =>
     engines.of(action.kind)?.ticked;
+  /** The half of an act that opens a paper and does nothing else. */
+  const papersOf = (action: CompiledTickAction) =>
+    action.opens && engines.of(action.kind)?.papers;
   /** An act of an engine that takes each row by itself, as its button does. */
   const engineRow = (action: CompiledTickAction) => {
     const engine = engines.of(action.kind);
     const entry = buttonEntry(action.kind);
-    return entry?.family === 'engine' && engine && !engine.ticked
+    return entry?.family === 'engine' &&
+      engine &&
+      !engine.ticked &&
+      !engine.papers
       ? tickedEngineRow(engine, entry)
       : null;
   };
@@ -583,7 +589,13 @@ export function tickRun(
   ): Promise<ReadonlySet<string>> => {
     const allowed = new Set<string>();
     const half = engineOf(action);
+    const papers = papersOf(action);
     for (const { entityId } of action.on) {
+      if (action.opens) {
+        if (await papers?.may({ view, company }, entityId))
+          allowed.add(entityId);
+        continue;
+      }
       if (half?.may) {
         if (await half.may({ view, company, action })) allowed.add(entityId);
         continue;
@@ -635,7 +647,9 @@ export function tickRun(
         found.add(recordId);
     return found;
   };
-  const admitted = async (request: TickRequest) => {
+  const admitted = async (
+    request: Pick<TickRequest, 'view' | 'company' | 'action' | 'rows'>,
+  ) => {
     if (
       !request.rows.length ||
       request.rows.length > request.action.most ||
@@ -687,7 +701,17 @@ export function tickRun(
     );
   };
 
+  /** SCAN-1: the papers of these rows, for an act that writes nothing; null for
+   * who may not, and for any act that does more. */
+  const open = async (
+    request: Pick<TickRequest, 'view' | 'company' | 'action' | 'rows'>,
+  ) => {
+    const papers = papersOf(request.action);
+    return papers && (await admitted(request)) ? papers.open(request) : null;
+  };
+
   const review = async (request: TickRequest): Promise<TickReview> => {
+    if (request.action.opens) return { status: 'withheld' };
     if (!(await admitted(request))) return { status: 'withheld' };
     const { action, rows } = request;
     const engine = engineRow(action);
@@ -846,6 +870,7 @@ export function tickRun(
     digest: string,
   ): Promise<TickOutcome> => {
     const { action, rows, view } = request;
+    if (action.opens) return { status: 'withheld' };
     const context = trustedContextForRequestRuntimeView(view);
     const commit = async (
       attempt: string,
@@ -1055,6 +1080,7 @@ export function tickRun(
           );
       return found;
     },
+    open,
     review,
     did,
     press,

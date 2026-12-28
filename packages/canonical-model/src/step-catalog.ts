@@ -33,6 +33,9 @@ import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { LIVE_CODES_SOURCE } from './record-codes.js';
+import { isLabel } from './label-paper.js';
+import { numberedParts } from './numbered-parts.js';
+import { recordGetOf } from './record-fact.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -69,7 +72,8 @@ export type StepEngineKind =
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
-  | 'moveCode';
+  | 'moveCode'
+  | 'openLabels';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -108,6 +112,13 @@ export interface TickedRows {
   /** What it really does, whatever words a company gives its button: read by who
    * approves the button and by who presses it. */
   readonly says: string;
+  /** What a button names it by, where the operation it rests on is that of
+   * another act as well. */
+  readonly named?: string;
+  /** SCAN-1: it only opens a paper of the ticked rows and writes nothing, so it
+   * asks for no yes: it says how many there are and which rows are left out,
+   * and why. An act that writes anything never says this. */
+  readonly opens?: 'paper';
 }
 
 export interface StepCatalogEntry {
@@ -468,20 +479,61 @@ const makesMoves = ({ part, operation }: DesignIndex) => {
 /** SCAN-1: the types whose records have codes, with the edit whose right it
  * takes to change them. */
 const codedTypes =
-  (makes = false) =>
-  ({ part, operationsOf }: DesignIndex): readonly StepOffer[] =>
-    part('recordCodes').flatMap((one) => {
+  (
+    makes = false,
+    /** Also a record that names one batch or unit of such a record. */
+    ofParts = false,
+  ) =>
+  ({ part, operationsOf }: DesignIndex): readonly StepOffer[] => {
+    const coded = part('recordCodes');
+    const numbered = ofParts && coded.length ? numberedParts(part) : [];
+    return coded.flatMap((one) => {
       const entityId = String(one.entityId);
       const [edit] = operationsOf(entityId, 'updateRecordEffect')
         .map(({ operationId }) => String(operationId))
         .sort();
       return edit && (!makes || one.makes === true)
-        ? [{ entityId, operationIds: [edit] }]
+        ? [
+            entityId,
+            ...numbered.flatMap((own) =>
+              own.ofEntityId === entityId ? [own.entityId] : [],
+            ),
+          ].map((on) => ({ entityId: on, operationIds: [edit] }))
         : [];
     });
+  };
+/** The types with a label in use, and the ones whose records name a batch or a
+ * unit of theirs. It rests on their own read. */
+const labelledTypes = (def: unknown): readonly StepOffer[] => {
+  const all = def as Readonly<Record<string, readonly Row[] | undefined>>;
+  const part = (key: string) => all[key] ?? [];
+  const live = new Set(
+    part('documentTemplatePointers').map((one) => String(one.activeRevisionId)),
+  );
+  const labelled = new Set(
+    part('documentTemplateRevisions').flatMap((one) =>
+      live.has(String(one.revisionId)) &&
+      isLabel(one as unknown as Parameters<typeof isLabel>[0])
+        ? [String(one.entityId)]
+        : [],
+    ),
+  );
+  if (!labelled.size) return [];
+  return [
+    ...labelled,
+    ...numberedParts(part).flatMap(({ entityId, ofEntityId }) =>
+      labelled.has(ofEntityId) ? [entityId] : [],
+    ),
+  ].flatMap((entityId) => {
+    const read = recordGetOf(def, entityId);
+    return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+  });
+};
 const CODE_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'That record is not here, or you cannot open it.',
+  noPart:
+    'This names no batch and no unit by its number, so there is nothing a code could go on. Nothing was changed.',
   notAllowed: 'You do not have the right to change the codes of this record.',
   gone: 'This code is not on this record any more. Nothing was changed.',
   removed:
@@ -497,6 +549,8 @@ const CODE_COMPARED = {
   before:
     'The code, its record and the right are asked again under the lock of the code. Whether it is the number of another record is looked for just before that.',
 } as const;
+const CODE_OF_PART =
+  'Where the record names one batch or unit of a thing, the code is that of the batch or the unit.';
 const A_PERSON_READS_IT =
   'a person reads the code from the thing in front of them';
 const MOVE_REFUSALS = {
@@ -1271,6 +1325,12 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // SCAN-1: the codes of a record.
   addCode: engine('addCode', ['record', 'value'], {
     notAStep: A_PERSON_READS_IT,
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.add_code',
+      says: `The code you scan or type beside each row goes on it. ${CODE_OF_PART}`,
+    },
     button: {
       version: 1,
       on: 'record',
@@ -1287,7 +1347,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           maximumLength: 120,
         },
       ],
-      offered: { byDesign: codedTypes() },
+      offered: { byDesign: codedTypes(false, true) },
       reads: [
         'which code goes on which record',
         'the record it was on before, where the person may open that one',
@@ -1306,17 +1366,24 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   makeCode: engine('makeCode', ['record', 'value'], {
     notAStep: 'its code is for a label a person puts on the thing',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.make_code',
+      says: `Each row gets a new code of its own. ${CODE_OF_PART}`,
+    },
     button: {
       version: 1,
       on: 'record',
       label: 'Make a code',
       does: 'It makes a new code for this record, for a thing that came without one. Scanning or typing the code then finds the record. Nothing else on the record changes.',
       asks: [],
-      offered: { byDesign: codedTypes(true) },
+      offered: { byDesign: codedTypes(true, true) },
       reads: ['which record gets a code, and how many it has'],
       refusals: {
         ...CODE_REFUSALS,
         notMadeHere: 'Codes are not made here for these records.',
+        has: 'This batch or unit has a code already. Print its label.',
       },
       again:
         'The same form makes one code, however often it is sent. Another press of the button makes another code.',
@@ -1381,6 +1448,23 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // SCAN-1: an act that only opens a paper.
+  openLabels: {
+    ...engine('openLabels', ['record'], {
+      notAStep: 'its answer is a paper, for the person who asks for it',
+      button:
+        'It opens the labels of several records together: put it over the ticked rows of a list. The page of one record has its labels under Files.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.open_labels',
+      opens: 'paper',
+      label: 'Print labels',
+      says: 'It opens one paper with a label for each ticked row. A row that names a batch or a unit of a thing gets the label of that batch or unit. Nothing is changed, kept or sent, so it asks for no yes.',
+      offered: labelledTypes,
+    },
+  },
   // LEDGER-FILE-1: an act that answers with a file.
   ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
@@ -1510,9 +1594,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
+  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked'> & {
     readonly notAStep: string;
-    readonly button: StepButton;
+    readonly button: StepButton | string;
   },
 ): StepCatalogEntry {
   return {

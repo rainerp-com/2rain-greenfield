@@ -223,9 +223,10 @@ function control(
   kind: string,
   options: readonly { readonly id: string; readonly label: string }[],
   value: string,
-  { required = true, maximumLength }: Partial<StepAsk> = {},
+  { required = true, maximumLength, takes }: Partial<StepAsk> = {},
 ): string {
-  const own = ` name="${h(name)}" aria-label="${h(label)}"${required ? ' required' : ''}${maximumLength ? ` maxlength="${String(maximumLength)}"` : ''}`;
+  // SCAN-1: a box that asks for a code keeps what a scanner types.
+  const own = ` name="${h(name)}" aria-label="${h(label)}"${required ? ' required' : ''}${maximumLength ? ` maxlength="${String(maximumLength)}"` : ''}${takes === 'code' ? ' data-scan-input' : ''}`;
   if (kind === 'textFieldType' && (maximumLength ?? 0) > ONE_LINE)
     return `<textarea${own} rows="6">\n${h(value)}</textarea>`;
   const choices =
@@ -507,6 +508,7 @@ export async function tickPages(
     step === 'press' || step === 'look'
       ? new Map<string, never>()
       : await gateway.starts(view, company, action, ticked);
+  if (action.opens) return openPapers(host, action, ticked, gone, back);
   const rows: ShownRow[] = [];
   const stopped: string[] = [];
   for (const row of ticked) {
@@ -1111,6 +1113,59 @@ export async function tickPages(
       );
     }
   }
+}
+
+/** SCAN-1: an act that only opens a paper: how many are on it, which rows are
+ * not and why, and the paper. Nothing is written, so nothing is confirmed. */
+async function openPapers(
+  { view, company, gateway, shell, refuse, hrefOf }: TickPageHost,
+  action: CompiledTickAction,
+  ticked: readonly ShownRow[],
+  gone: readonly string[],
+  back: string,
+): Promise<TickPage> {
+  const opened = await gateway.open({
+    view,
+    company,
+    action,
+    rows: ticked.map(({ entityId, recordId, revision }) => ({
+      entityId,
+      recordId,
+      revision,
+      answers: {},
+    })),
+  });
+  if (!opened) return refuse('OPERATION_PERMISSION_DENIED', 403);
+  const named = (recordId: string) => {
+    const row = ticked.find((one) => one.recordId === recordId)!;
+    const href = hrefOf(row.entityId, recordId);
+    return href ? `<a href="${h(href)}">${h(row.title)}</a>` : h(row.title);
+  };
+  const left = [
+    ...gone.map(h),
+    ...opened.left.map(
+      ({ recordId, why }) =>
+        `<strong>${named(recordId)}:</strong> ${h(why.sentence)}`,
+    ),
+  ];
+  const { papers } = opened;
+  return shell(
+    `${heading(action.button)}${really(action)}${left.length ? panel(papers.length ? 'Left out' : 'Nothing to open', listed(left), 'alert') : ''}${
+      papers.length
+        ? panel(
+            'Ready to print',
+            papers
+              .map(
+                ({ label, count, href }) =>
+                  `<p><a class="primary-action" data-tick-paper href="${h(href)}" target="_blank" rel="noopener">${h(`Open ${label}: ${rowsWord(count)}`)}</a></p>`,
+              )
+              .join(''),
+            'status',
+          )
+        : ''
+    }${back}`,
+    papers.length ? 200 : 422,
+  );
 }
 
 const moneyOf = (result: TickResult): readonly Amount[] =>

@@ -9,6 +9,9 @@ import type { RequestRuntimeView } from './request-runtime-view.js';
 export interface CodedRecord {
   readonly entityId: string;
   readonly recordId: string;
+  /** One batch or unit of the record, by its number; none: the record itself.
+   * Its codes are of the company whose stock it is, also of a shared record. */
+  readonly trackingNumber?: string | null;
 }
 export interface RecordCode {
   readonly codeId: string;
@@ -106,7 +109,17 @@ export interface RecordCodesGateway {
   ): Promise<
     readonly (CodedRecord & { readonly trackingNumber: string | null })[]
   >;
-  /** The codes of one record, live ones first; null when its type has none. */
+  /** What a record stands for where codes are meant: itself, or the batch or
+   * unit it names (goods that came in). Null: this person may not open it, or
+   * nothing here has codes. `noPart`: it names no number. */
+  meant(
+    view: RequestRuntimeView,
+    company: string | null,
+    record: CodedRecord,
+  ): Promise<CodedRecord | 'noPart' | null>;
+  /** The codes of one record, live ones first; null when its type has none. Of a
+   * batch or unit that is named, only its own; without one, all: those of its
+   * batches and units too, where this person may see stock numbers. */
   codesOf(
     view: RequestRuntimeView,
     company: string | null,
@@ -169,12 +182,16 @@ export interface RecordCodesGateway {
 }
 
 /** The code a paper prints of a record: the newest one made here, else the
- * newest one it came with; never that of a batch or a unit. Null: it has none. */
-export function codeToPrint(codes: readonly RecordCode[]): string | null {
+ * newest one it came with; never that of another batch or unit than the one it
+ * is of. Null: it has none. */
+export function codeToPrint(
+  codes: readonly RecordCode[],
+  part: string | null = null,
+): string | null {
   const own = codes
     .filter(
       ({ removedAt, trackingNumber }) =>
-        removedAt === null && trackingNumber === null,
+        removedAt === null && trackingNumber === part,
     )
     .sort((a, b) =>
       a.addedAt < b.addedAt ? 1 : a.addedAt > b.addedAt ? -1 : 0,

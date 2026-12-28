@@ -35,6 +35,8 @@ import {
   type DocumentUpload,
   type FileChanges,
   type FileTurn,
+  type LabelledThing,
+  type LabelPaper,
   type LabelRequest,
   type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
@@ -1188,47 +1190,33 @@ export class PostgresDocumentGateway implements DocumentGateway {
    */
   async labels(
     view: RequestRuntimeView,
-    { surfaceId, companyId, recordIds, copies }: LabelRequest,
+    asked: LabelRequest,
     templateId: string,
     signal: AbortSignal,
     deadline = documentDeadline(signal),
   ): Promise<Buffer> {
-    if (
-      !recordIds.length ||
-      !Number.isSafeInteger(copies) ||
-      copies < 1 ||
-      new Set(recordIds).size !== recordIds.length
-    )
-      throw notFound();
-    if (recordIds.length * copies > MAX_LABELS)
-      throw new DocumentRequestError(
-        422,
-        `At most ${String(MAX_LABELS)} labels are printed at a time.`,
-      );
-    const targetOf = (recordId: string) => ({ surfaceId, companyId, recordId });
-    const template = this.activeTemplate(
-      view,
-      targetOf(recordIds[0]!),
-      templateId,
-    );
-    if (!isLabel(template)) throw notFound();
+    const { template, targetOf } = this.labelsAsked(view, asked, templateId);
+    const { of, copies } = asked;
     const made: Awaited<ReturnType<typeof this.prepareTemplate>>[] = [];
     // Four at a time: each reads its record in transactions of its own.
-    for (let from = 0; from < recordIds.length; from += 4)
+    for (let from = 0; from < of.length; from += 4)
       made.push(
         ...(await Promise.all(
-          recordIds.slice(from, from + 4).map((recordId, at) =>
+          of.slice(from, from + 4).map((one, at) =>
             this.prepareTemplate(
               view,
-              targetOf(recordId),
+              targetOf(one),
               template,
               'label',
               deadline,
+              undefined,
+              false,
+              one.trackingNumber,
             ).catch((error: unknown) => {
-              if (recordIds.length > 1 && error instanceof DocumentRequestError)
+              if (of.length > 1 && error instanceof DocumentRequestError)
                 throw new DocumentRequestError(
                   error.status,
-                  `Label ${String(from + at + 1)} of ${String(recordIds.length)}: ${error.message} Nothing was printed.`,
+                  `Label ${String(from + at + 1)} of ${String(of.length)}: ${error.message} Nothing was printed.`,
                 );
               throw error;
             }),
@@ -1247,6 +1235,138 @@ export class PostgresDocumentGateway implements DocumentGateway {
     await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
     for (const { confirm } of made) await confirm();
     return bytes;
+  }
+
+  private labelsAsked(
+    view: RequestRuntimeView,
+    { surfaceId, companyId, of, copies }: LabelRequest,
+    templateId: string,
+  ) {
+    if (
+      !of.length ||
+      !Number.isSafeInteger(copies) ||
+      copies < 1 ||
+      new Set(
+        of.map((one) => `${one.recordId} ${one.trackingNumber ?? ''}`),
+      ).size !== of.length ||
+      // Which batch a company has is told in that company alone.
+      (companyId === null && of.some((one) => one.trackingNumber !== null))
+    )
+      throw notFound();
+    if (of.length * copies > MAX_LABELS)
+      throw new DocumentRequestError(
+        422,
+        `At most ${String(MAX_LABELS)} labels are printed at a time.`,
+      );
+    const targetOf = ({ recordId }: LabelledThing) => ({
+      surfaceId,
+      companyId,
+      recordId,
+    });
+    const template = this.activeTemplate(view, targetOf(of[0]!), templateId);
+    if (!isLabel(template)) throw notFound();
+    return { template, targetOf };
+  }
+
+  /** The same work as `labels`, thrown away: what it would refuse is said of
+   * each record by itself. */
+  async labelsLeftOut(
+    view: RequestRuntimeView,
+    asked: LabelRequest,
+    templateId: string,
+  ): Promise<ReadonlyMap<number, string>> {
+    const { template, targetOf } = this.labelsAsked(view, asked, templateId);
+    const deadline = documentDeadline();
+    const left = new Map<number, string>();
+    const saying = (at: number) => (error: unknown) => {
+      if (!(error instanceof DocumentRequestError)) throw error;
+      left.set(at, error.message);
+      return null;
+    };
+    const drawn: { at: number; input: DocumentPdfInput }[] = [];
+    for (let from = 0; from < asked.of.length; from += 4) {
+      const some = await Promise.all(
+        asked.of.slice(from, from + 4).map((one, index) =>
+          this.prepareTemplate(
+            view,
+            targetOf(one),
+            template,
+            'label',
+            deadline,
+            undefined,
+            false,
+            one.trackingNumber,
+          )
+            .then(({ input }) => ({ at: from + index, input }))
+            .catch(saying(from + index)),
+        ),
+      );
+      drawn.push(...some.flatMap((one) => one ?? []));
+    }
+    const draw = (inputs: readonly DocumentPdfInput[]) =>
+      renderDocumentPdf(
+        labelSheets(
+          inputs[0]!,
+          inputs.map(({ blocks }) => blocks),
+        ),
+        deadline.signal,
+      );
+    // Whether each fits is known when it is drawn: all at once, and one by one
+    // only where one of them did not.
+    if (drawn.length)
+      await draw(drawn.map(({ input }) => input)).catch(
+        async (error: unknown) => {
+          if (!(error instanceof DocumentRequestError)) throw error;
+          for (const { at, input } of drawn)
+            await draw([input]).catch(saying(at));
+        },
+      );
+    return left;
+  }
+
+  /** The labels in use for a type, for who may print one: with the rights of a
+   * preview, or the tick of a role for papers. */
+  async labelPapers(
+    view: RequestRuntimeView,
+    companyId: string | null,
+    entityId: string,
+  ): Promise<readonly LabelPaper[]> {
+    const projection = documentDefinition(view);
+    const surfaceId = projection?.bindings.find(
+      (one) => one.entityId === entityId,
+    )?.surfaceIds[0];
+    const live = new Set(
+      projection?.templates?.pointers.map((one) => one.activeRevisionId),
+    );
+    const labels = (projection?.templates?.revisions ?? []).filter(
+      (one) =>
+        one.entityId === entityId && live.has(one.revisionId) && isLabel(one),
+    );
+    if (!surfaceId || !labels.length) return [];
+    const may = await withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const scope = companyId ?? 'shared';
+        return (
+          (await this.holds(client, view, scope, [
+            DOCUMENT_PERMISSIONS.view,
+            DOCUMENT_PERMISSIONS.download,
+          ])) ||
+          (companyId !== null &&
+            (await this.holds(client, view, scope, [
+              documentPaperPermission(entityId),
+            ])))
+        );
+      },
+    );
+    return may
+      ? labels.map(({ templateId, label }) => ({
+          surfaceId,
+          templateId,
+          label,
+        }))
+      : [];
   }
 
   private activeTemplate(
@@ -1315,6 +1435,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline: DocumentDeadline,
     agreedWithout?: string | null,
     makesByTick = false,
+    /** SCAN-1: a label of one batch or unit of the record, by its number. */
+    part: string | null = null,
   ) {
     const preview = how !== 'make';
     let byTick = makesByTick;
@@ -1387,15 +1509,19 @@ export class PostgresDocumentGateway implements DocumentGateway {
               ...lines,
             ),
           () => asIssuedReader(this.pool, view, target, template.entityId),
-          async () =>
-            codeToPrint(
+          async () => {
+            const code = codeToPrint(
               (
                 await this.codes.codesOf(view, target.companyId, {
                   entityId: template.entityId,
                   recordId: target.recordId,
+                  trackingNumber: part,
                 })
               )?.codes ?? [],
-            ),
+              part,
+            );
+            return code === null ? null : { code, part };
+          },
         ),
         brand: await this.companyBrand.resolve(
           view,

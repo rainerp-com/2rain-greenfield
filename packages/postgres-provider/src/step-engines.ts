@@ -43,7 +43,10 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { TickedHalf } from '../../runtime/src/tick-engine.js';
+import type {
+  TickedHalf,
+  TickedPapers,
+} from '../../runtime/src/tick-engine.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -286,11 +289,16 @@ export interface StepEngine {
   /** TICK-ACT-1: how it is done over ticked rows that are put together, inside
    * the one transaction of the runner (`tick-run.ts`). */
   readonly ticked?: TickedHalf;
+  /** SCAN-1: how it opens papers of ticked rows, where that is all it does. */
+  readonly papers?: TickedPapers;
 }
 /** TICK-ACT-1: an engine that is only there over ticked rows. */
-export const tickedOnly = (kind: string, ticked: TickedHalf): StepEngine => ({
+export const tickedOnly = (
+  kind: string,
+  half: TickedHalf | { readonly papers: TickedPapers },
+): StepEngine => ({
   kind,
-  ticked,
+  ...('papers' in half ? half : { ticked: half }),
   may: () => Promise.resolve(false),
   read: () => Promise.resolve({ kind: 'refused', reason: 'unavailable' }),
 });

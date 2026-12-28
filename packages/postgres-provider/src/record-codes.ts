@@ -64,6 +64,31 @@ export function createRecordCodesGateway(options: {
     company: string | null,
   ) =>
     pinnedRecordReadQuery(view, entityId)?.legalEntityScope ? company : null;
+  /** A batch or a unit is of the company whose stock it is. */
+  const ownerOf = (
+    view: RequestRuntimeView,
+    { entityId, trackingNumber }: CodedRecord,
+    company: string | null,
+  ) => (trackingNumber ? company : companyOf(view, entityId, company));
+  /** Whether this person may see lot and serial numbers here: who may read what
+   * came and went. Nobody else is told that a code is one of a batch or unit. */
+  const seesNumbers = async (
+    view: RequestRuntimeView,
+    type: BoundRecordCodes | undefined,
+    company: string | null,
+  ) => {
+    for (const { entityId } of type?.parts ?? []) {
+      const read = pinnedRecordReadQuery(view, entityId);
+      if (
+        read &&
+        company &&
+        (await queries.previewEligibility(view, read.queryId, company)) ===
+          'eligible'
+      )
+        return true;
+    }
+    return false;
+  };
   const mayOpen = async (
     view: RequestRuntimeView,
     company: string | null,
@@ -76,8 +101,7 @@ export function createRecordCodesGateway(options: {
       companyId: company,
     })) === 'read';
 
-  /** No code goes on a record that was removed; one that is there may leave. */
-  const live = async (
+  const readLive = async (
     view: RequestRuntimeView,
     company: string | null,
     { entityId, recordId }: CodedRecord,
@@ -94,7 +118,15 @@ export function createRecordCodesGateway(options: {
           : {}),
       },
     });
-    if (records[0]?.recordId !== recordId)
+    return records[0]?.recordId === recordId ? records[0] : null;
+  };
+  /** No code goes on a record that was removed; one that is there may leave. */
+  const live = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    record: CodedRecord,
+  ) => {
+    if (!(await readLive(view, company, record)))
       throw new RecordCodeRefusal('removed');
   };
   const mayEdit = async (
@@ -129,11 +161,15 @@ export function createRecordCodesGateway(options: {
     record: CodedRecord,
   ): Promise<{ type: BoundRecordCodes; owner: string | null }> {
     const type = typeOf(view, record.entityId);
-    if (!type || !(await mayOpen(view, company, record)))
+    if (
+      !type ||
+      (record.trackingNumber && !company) ||
+      !(await mayOpen(view, company, record))
+    )
       throw new RecordCodeRefusal('notFound');
     if (!(await mayEdit(view, type, company)))
       throw new RecordCodeRefusal('notAllowed');
-    return { type, owner: companyOf(view, record.entityId, company) };
+    return { type, owner: ownerOf(view, record, company) };
   }
   async function write<T>(
     view: RequestRuntimeView,
@@ -170,16 +206,47 @@ export function createRecordCodesGateway(options: {
       for (const { e, r, t } of rows) {
         const record = { entityId: e, recordId: r };
         // A type whose codes were taken off again finds nothing.
-        if (typeOf(view, e) && (await mayOpen(view, company, record)))
-          found.push({ ...record, trackingNumber: t });
+        const type = typeOf(view, e);
+        if (type && (await mayOpen(view, company, record)))
+          found.push({
+            ...record,
+            trackingNumber:
+              t !== null && (await seesNumbers(view, type, company)) ? t : null,
+          });
       }
       return found;
+    },
+
+    async meant(view, company, record) {
+      const { entityId, recordId } = record;
+      if (typeOf(view, entityId)) return { entityId, recordId };
+      for (const type of pinnedRecordCodes(view.projections.surface.payload)) {
+        const part = type.parts?.find((one) => one.entityId === entityId);
+        if (!part) continue;
+        if (!(await mayOpen(view, company, record))) return null;
+        const row = await readLive(view, company, record);
+        const kept = (fieldId: string) =>
+          row?.withheldFieldIds?.includes(fieldId) ? null : row?.values[fieldId];
+        const [of, number] = [
+          kept(part.recordFieldId),
+          kept(part.numberFieldId),
+        ];
+        return typeof of === 'string' &&
+          typeof number === 'string' &&
+          number.trim()
+          ? { entityId: type.entityId, recordId: of, trackingNumber: number }
+          : 'noPart';
+      }
+      return null;
     },
 
     async codesOf(view, company, record) {
       const type = typeOf(view, record.entityId);
       if (!type) return null;
       if (!(await mayOpen(view, company, record)))
+        throw new RecordCodeRefusal('notFound');
+      const numbers = await seesNumbers(view, type, company);
+      if (record.trackingNumber && !numbers)
         throw new RecordCodeRefusal('notFound');
       return withTrustedRequestRead(
         pool,
@@ -193,23 +260,27 @@ export function createRecordCodesGateway(options: {
             added_at: Date;
             removed_at: Date | null;
           }>(
-            'SELECT code_id::text, code, made, tracking_number, added_at, removed_at FROM platform.record_codes_of($1,$2,$3,$4)',
+            'SELECT code_id::text, code, made, tracking_number, added_at, removed_at FROM platform.record_codes_of($1,$2,$3,$4,$5)',
             [
               type.readPermissionId,
               record.entityId,
-              companyOf(view, record.entityId, company),
+              company,
               record.recordId,
+              record.trackingNumber ?? null,
             ],
           );
           return {
-            codes: rows.slice(0, RECORD_CODES_SHOWN).map((row) => ({
+            codes: rows
+              .slice(0, RECORD_CODES_SHOWN)
+              .filter((row) => numbers || row.tracking_number === null)
+              .map((row) => ({
               codeId: row.code_id,
               code: row.code,
               made: row.made,
               trackingNumber: row.tracking_number,
               addedAt: row.added_at.toISOString(),
-              removedAt: row.removed_at?.toISOString() ?? null,
-            })),
+                removedAt: row.removed_at?.toISOString() ?? null,
+              })),
             more: rows.length > RECORD_CODES_SHOWN,
             zone: await zoneOf(client, company),
           };
@@ -242,12 +313,13 @@ export function createRecordCodesGateway(options: {
               was_record: string | null;
               was_until: Date | null;
             }>(
-              'SELECT standing, was_entity, was_record::text, was_until FROM platform.record_code_standing($1,$2,$3,$4,$5)',
+              'SELECT standing, was_entity, was_record::text, was_until FROM platform.record_code_standing($1,$2,$3,$4,$5,$6)',
               [
                 type.editPermissionId,
                 record.entityId,
                 owner,
                 record.recordId,
+                record.trackingNumber ?? null,
                 code,
               ],
             )
@@ -276,12 +348,13 @@ export function createRecordCodesGateway(options: {
         throw new RecordCodeRefusal('numberOf');
       await write(view, (client) =>
         client.query(
-          'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,$6)',
+          'SELECT platform.record_code_add($1,$2,$3,$4,$5,$6,$7)',
           [
             type.editPermissionId,
             record.entityId,
             owner,
             record.recordId,
+            record.trackingNumber ?? null,
             code,
             form ?? null,
           ],
@@ -295,12 +368,13 @@ export function createRecordCodesGateway(options: {
       await live(view, company, record);
       const { rows } = await write(view, (client) =>
         client.query<{ code: string }>(
-          'SELECT platform.record_code_make($1,$2,$3,$4,NULL,$5) AS code',
+          'SELECT platform.record_code_make($1,$2,$3,$4,$5,$6) AS code',
           [
             type.editPermissionId,
             record.entityId,
             owner,
             record.recordId,
+            record.trackingNumber ?? null,
             form ?? null,
           ],
         ),

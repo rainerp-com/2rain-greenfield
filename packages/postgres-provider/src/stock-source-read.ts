@@ -6,6 +6,7 @@
  */
 import {
   MOVED_FOR,
+  STOCK_CAME_IN_SOURCE,
   STOCK_AT_DAY_SOURCE,
   STOCK_COLUMNS as C,
   STOCK_FREE_SOURCE,
@@ -92,8 +93,8 @@ const NAMED = {
   unit: C.unit,
 };
 
-function movements(at: EngineReadAt): EngineRelation {
-  if (!at.period) throw new Error('Movements are of a period');
+function movements(at: EngineReadAt, cameIn = false): EngineRelation {
+  if (!cameIn && !at.period) throw new Error('Movements are of a period');
   const s = base(at);
   const slip = at.storage.relations.find(
     (r) => r.relationId === `${s.ns}:relation.inventory_movement_transaction`,
@@ -107,7 +108,7 @@ function movements(at: EngineReadAt): EngineRelation {
   const day = s.day(s.m('effective_at'));
   return {
     kind: 'statement',
-    text: `SELECT h.*,${s.named} FROM (
+    text: `SELECT h.*,${s.named}${cameIn ? `,'${s.movement.entityId} '||h.row_id AS movement,concat_ws(', ',${s.item.sql},h.number) AS arrived` : ''} FROM (
         SELECT m.record_id::text AS row_id,${day} AS day,
           coalesce(t.${q(fulfillmentColumn(paper, 'inventory_transaction_number'))}::text,m.record_id::text) AS slip,
           ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,${s.m('tracking_number')}::text AS number,
@@ -118,8 +119,8 @@ function movements(at: EngineReadAt): EngineRelation {
         FROM ${s.from} LEFT JOIN north_star_module.${q(paper.physicalTableName)} t
           ON t.tenant_id=m.tenant_id AND t.environment_id=m.environment_id
          AND t.${q(paper.recordIdentity.column)}=m.${q(slip.relationColumn.physicalName)}
-        WHERE ${s.mine}) h ${s.names}
-      WHERE h.day BETWEEN ${s.bind(at.period.from)}::date AND ${s.bind(at.period.to)}::date`,
+        WHERE ${s.mine}${cameIn ? ` AND btrim(${s.m('tracking_number')}::text)<>'' AND ${s.m('quantity_delta')}>0` : ''}) h ${s.names}
+      ${at.period && !cameIn ? `WHERE h.day BETWEEN ${s.bind(at.period.from)}::date AND ${s.bind(at.period.to)}::date` : ''}`,
     values: s.values,
     columns: {
       ...NAMED,
@@ -128,8 +129,9 @@ function movements(at: EngineReadAt): EngineRelation {
       number: C.number,
       quantity: C.quantity,
       for_what: C.forWhat,
-      reason: C.reason,
-      takes_back: C.takesBack,
+      ...(cameIn
+        ? { movement: C.movement, arrived: C.arrived }
+        : { reason: C.reason, takes_back: C.takesBack }),
     },
   };
 }
@@ -297,6 +299,8 @@ registerEngineSourceReader({
     switch (sourceId) {
       case STOCK_MOVEMENTS_SOURCE:
         return Promise.resolve(movements(at));
+      case STOCK_CAME_IN_SOURCE:
+        return Promise.resolve(movements(at, true));
       case STOCK_AT_DAY_SOURCE:
         return Promise.resolve(atDay(at));
       case STOCK_FREE_SOURCE:

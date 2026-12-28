@@ -15,6 +15,12 @@ import {
 } from '../../canonical-model/src/label-paper.js';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 
+/** The code of a record, or of one batch or unit of it by its number. */
+export interface PrintedCode {
+  readonly code: string;
+  readonly part: string | null;
+}
+
 /** `wide` and `high` with the white it needs around it, in its own steps; each
  * dark piece as [from the left, from the top, how wide]. Bars have no height. */
 export interface DrawnCode {

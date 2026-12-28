@@ -11,6 +11,7 @@ import type {
   RecordCodesGateway,
 } from '../../runtime/src/record-codes.js';
 import { RecordCodeRefusal } from '../../runtime/src/record-codes.js';
+import { pinnedRecordCodes } from '../../canonical-model/src/record-codes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { wallDay } from '../../runtime/src/time-words.js';
@@ -71,9 +72,42 @@ export function recordCodeEngines({
     }
     return null;
   };
+  /** What the codes of a thing go on: the record itself, or the batch or unit
+   * it names, called by its record and its number. */
+  const subjectOf = async (
+    view: RequestRuntimeView,
+    { company, ...thing }: StepThing,
+  ): Promise<
+    { readonly record: CodedRecord; readonly own: StepRecord } | StepRefused
+  > => {
+    const record = await codes.meant(view, company, {
+      entityId: thing.entityId!,
+      recordId: thing.recordId!,
+    });
+    if (record === 'noPart') return refused('noPart');
+    const own = record && (await called(view, company, record));
+    if (!own) return refused('notFound');
+    return {
+      record,
+      own: {
+        ...own,
+        label: [own.label, record.trackingNumber].filter(Boolean).join(', '),
+      },
+    };
+  };
+  /** The type whose codes a record of this one stands for. */
+  const codedType = (view: RequestRuntimeView, entityId: string) =>
+    pinnedRecordCodes(view.projections.surface.payload).find(
+      (type) =>
+        type.entityId === entityId ||
+        type.parts?.some((part) => part.entityId === entityId),
+    )?.entityId;
+  const mayChange = async (view: RequestRuntimeView, thing: StepThing) => {
+    const type = thing.entityId && codedType(view, thing.entityId);
+    return type ? codes.mayChange(view, thing.company, type) : [];
+  };
   const may = async (view: RequestRuntimeView, thing: StepThing) =>
-    thing.entityId !== null &&
-    (await codes.mayChange(view, thing.company, thing.entityId)).length > 0;
+    (await mayChange(view, thing)).length > 0;
   /** What a refusal of the engine is as one of the catalogue. */
   const running = async (
     run: () => Promise<StepDone | StepRefused>,
@@ -168,9 +202,9 @@ export function recordCodeEngines({
         { filled }: { readonly filled: boolean },
       ): ReturnType<StepEngine['read']> {
         const { company } = thing;
-        const record = recordOf(thing);
-        const own = await called(view, company, record);
-        if (!own) return refused('notFound');
+        const subject = await subjectOf(view, thing);
+        if ('kind' in subject) return subject;
+        const { record, own } = subject;
         if (!filled)
           return {
             kind: 'ask',
@@ -191,6 +225,11 @@ export function recordCodeEngines({
               ? await codes.find(view, company, code)
               : [];
           const there = on && (await called(view, company, on, true));
+          if (there && on.recordId === record.recordId)
+            return {
+              ...refused(stands.standing, there),
+              sentence: `This code is on ${[there.label, on.trackingNumber].filter(Boolean).join(', ')} already. Nothing was changed. Take it off there first.`,
+            };
           return there
             ? {
                 ...refused(stands.standing, there),
@@ -248,20 +287,24 @@ export function recordCodeEngines({
       kind: 'makeCode',
       ...common,
       may: async (view: RequestRuntimeView, thing: StepThing) =>
-        thing.entityId !== null &&
-        (await codes.mayChange(view, thing.company, thing.entityId)).some(
-          ({ makes }) => makes,
-        ),
+        (await mayChange(view, thing)).some(({ makes }) => makes),
       async read(
         view: RequestRuntimeView,
         thing: StepThing,
       ): ReturnType<StepEngine['read']> {
         const { company } = thing;
-        const record = recordOf(thing);
-        const own = await called(view, company, record);
-        const has = own && (await codes.codesOf(view, company, record));
-        if (!own || !has) return refused('notFound');
-        const live = has.codes.filter(({ removedAt }) => !removedAt).length;
+        const subject = await subjectOf(view, thing);
+        if ('kind' in subject) return subject;
+        const { record, own } = subject;
+        const has = await codes.codesOf(view, company, record);
+        if (!has) return refused('notFound');
+        const part = record.trackingNumber ?? null;
+        const live = has.codes.filter(
+          ({ removedAt, trackingNumber }) =>
+            !removedAt && trackingNumber === part,
+        ).length;
+        // Goods of one batch may have come in twice: one code is enough.
+        if (part && live) return refused('has');
         return {
           kind: 'review',
           parts: [
@@ -316,6 +359,9 @@ export function recordCodeEngines({
               rows: [
                 { label: 'Code', value: one.code },
                 { label: 'Record', value: own },
+                ...(one.trackingNumber
+                  ? [{ label: 'Batch or unit', value: one.trackingNumber }]
+                  : []),
               ],
             },
             {
@@ -333,7 +379,7 @@ export function recordCodeEngines({
               (await codes.takeOff(
                 view,
                 company,
-                record,
+                { ...record, trackingNumber: one.trackingNumber },
                 one.codeId,
                 requestKey,
               ))

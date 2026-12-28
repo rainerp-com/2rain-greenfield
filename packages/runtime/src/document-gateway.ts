@@ -70,9 +70,20 @@ export const DOCUMENT_PAGE_SIZE = 50;
 export interface LabelRequest {
   readonly surfaceId: string;
   readonly companyId: string | null;
-  readonly recordIds: readonly string[];
-  /** Of each record. */
+  readonly of: readonly LabelledThing[];
+  /** Of each of them. */
   readonly copies: number;
+}
+/** A record, or one batch or unit of it by its number. */
+export interface LabelledThing {
+  readonly recordId: string;
+  readonly trackingNumber: string | null;
+}
+/** One label in use for a type, where this person may print it. */
+export interface LabelPaper {
+  readonly surfaceId: string;
+  readonly templateId: string;
+  readonly label: string;
 }
 
 export interface StatementSelection {
@@ -322,6 +333,19 @@ export interface DocumentGateway {
     signal: AbortSignal,
     deadline?: DocumentDeadline,
   ): Promise<Buffer>;
+  /** The labels this person may print of a type; none for who may print none. */
+  labelPapers?(
+    view: RequestRuntimeView,
+    companyId: string | null,
+    entityId: string,
+  ): Promise<readonly LabelPaper[]>;
+  /** Why each of these cannot be printed now, in words, by its place among
+   * them; the others can. Nothing is made or kept. */
+  labelsLeftOut?(
+    view: RequestRuntimeView,
+    asked: LabelRequest,
+    templateId: string,
+  ): Promise<ReadonlyMap<number, string>>;
   previewTemplate?(
     view: RequestRuntimeView,
     target: DocumentTarget,

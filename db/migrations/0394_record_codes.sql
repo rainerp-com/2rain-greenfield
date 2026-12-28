@@ -13,6 +13,8 @@
 -- 4. record_code_move takes a code off one record and puts it on another, both or nothing. record_code_standing says
 --    before a yes what adding would answer, and where the code was before. Every change keeps the key of the form
 --    that made it, so record_code_did can say what a person's own form did when an answer was lost.
+-- 5. A code of a batch or a unit (tracking_number) is always of the company whose stock it is, also where all companies
+--    share the item: no company learns which numbers another one has.
 -- No role, permission or table grant. Eight EXECUTE grants, for the serving login.
 
 -- The one rule by which two codes are the same: letters without their case, no spaces or signs nobody sees, and
@@ -34,7 +36,7 @@ CREATE TABLE platform.record_codes (
   entity_id text NOT NULL, record_id uuid NOT NULL,
   -- The batch or the unit of the record, by its tracking number (0244); none: the record itself.
   tracking_number text CHECK (btrim(tracking_number)<>''),
-  company_id uuid,
+  company_id uuid CHECK (company_id IS NOT NULL OR tracking_number IS NULL),
   added_by uuid NOT NULL, added_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   removed_by uuid, removed_at timestamptz,
   -- The form that put it on, and the one that took it off: each does its work once.
@@ -140,14 +142,14 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
 
 -- What adding this code to this record would answer now (free, here, taken, tooShort, tooLong), and the record it was
 -- taken off last, for this company or a shared one: the caller reads that record as the asking person.
-CREATE FUNCTION platform.record_code_standing(permission text,entity text,company uuid,record uuid,code text)
+CREATE FUNCTION platform.record_code_standing(permission text,entity text,company uuid,record uuid,tracking text,code text)
 RETURNS TABLE(standing text,was_entity text,was_record uuid,was_until timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   k text:=north_star_internal.record_code_key(code); BEGIN
   IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
   SELECT CASE WHEN k IS NULL OR length(k)<3 OR length(btrim(code))<3 THEN 'tooShort' WHEN length(k)>120 OR length(btrim(code))>120 THEN 'tooLong'
-    ELSE coalesce((SELECT CASE WHEN (c.entity_id,c.record_id)=(entity,record) AND c.tracking_number IS NULL THEN 'here' ELSE 'taken' END
+    ELSE coalesce((SELECT CASE WHEN (c.entity_id,c.record_id)=(entity,record) AND c.tracking_number IS NOT DISTINCT FROM tracking THEN 'here' ELSE 'taken' END
       FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)
         AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1),'free') END INTO standing;
   IF standing='free' THEN
@@ -168,14 +170,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
 $$;
 
--- The codes of one record, those taken off after the live ones; one more than a page shows, so that it can say so.
-CREATE FUNCTION platform.record_codes_of(permission text,entity text,company uuid,record uuid)
+-- The codes of one record, or of one batch or unit of it alone, those taken off after the live ones; one more than a page
+-- shows, so that it can say so. Of a shared record also those of the batches and units this company has.
+CREATE FUNCTION platform.record_codes_of(permission text,entity text,company uuid,record uuid,tracking text)
 RETURNS TABLE(code_id uuid,code text,made boolean,tracking_number text,added_at timestamptz,removed_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c.code_id,c.code_text,c.made,c.tracking_number,c.added_at,c.removed_at FROM platform.record_codes c
     WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(),entity,record)
-      AND c.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
+      AND (c.company_id IS NULL OR c.company_id=company) AND (tracking IS NULL OR c.tracking_number=tracking)
+      AND north_star_internal.file_import_reader(permission,entity,c.company_id)
     ORDER BY c.removed_at DESC NULLS FIRST,c.added_at,c.code_id LIMIT 201
 $$;
 
@@ -190,12 +194,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
   platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
-  platform.record_code_standing(text,text,uuid,uuid,text),platform.record_code_did(uuid),
-  platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) FROM PUBLIC;
+  platform.record_code_standing(text,text,uuid,uuid,text,text),platform.record_code_did(uuid),
+  platform.record_codes_of(text,text,uuid,uuid,text),platform.record_code_find(text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
   platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
-  platform.record_code_standing(text,text,uuid,uuid,text),platform.record_code_did(uuid),
-  platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) TO north_star_runtime;
+  platform.record_code_standing(text,text,uuid,uuid,text,text),platform.record_code_did(uuid),
+  platform.record_codes_of(text,text,uuid,uuid,text),platform.record_code_find(text,uuid) TO north_star_runtime;
 
 -- The parts of a change that stay closed for a signed-in owner until their own review: the text of 0392, with
 -- two rows of this packet. Batch 283 states it last; whoever joins the two keeps every row of both.
