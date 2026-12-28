@@ -36,7 +36,11 @@ const START = Date.UTC(2027, 0, 1);
 const dayOf = (n: number) =>
   new Date(START + n * 86_400_000).toISOString().slice(0, 10);
 
-export function drawnBooks(cases: number): {
+export function drawnBooks(
+  cases: number,
+  /** `settled`: in the end all is paid, matched, turned back or sold. */
+  end: 'open' | 'settled' = 'open',
+): {
   readonly rows: Rows;
   readonly said: Said;
   readonly periods: readonly (readonly [string, string])[];
@@ -45,8 +49,9 @@ export function drawnBooks(cases: number): {
   const said = new Map<Entry, Record<Goods, readonly ModelRow[]>>();
   for (let n = 1; n <= cases; n += 1) {
     const d = dice(n * 7919);
-    (d.chance(0.75) ? settled : journal)(d, b, said, n);
+    (d.chance(0.65) ? settled : journal)(d, b, said, n);
   }
+  if (end === 'settled') closeAll(b);
   return {
     rows: b,
     said,
@@ -271,9 +276,7 @@ function settled(
     if (gone)
       _.set(took, {
         paid: [],
-        sold: [
-          { day: took.day, what: 'goods', account: '5000', amount: -gone },
-        ],
+        sold: [written({ day: took.day, account: '5000', amount: -gone })],
       });
     let undone: Entry | null = null;
     if (d.chance(0.4)) {
@@ -282,9 +285,7 @@ function settled(
       if (gone)
         _.set(undone, {
           paid: [],
-          sold: [
-            { day: undone.day, what: 'goods', account: '5000', amount: gone },
-          ],
+          sold: [written({ day: undone.day, account: '5000', amount: gone })],
         });
       if (undone.day === took.day) throw new Error('an undo of the same day');
     }
@@ -321,6 +322,11 @@ function settled(
         );
     }
 }
+const written = (row: Omit<ModelRow, 'what' | 'written'>): ModelRow => ({
+  ...row,
+  what: 'goods',
+  written: true,
+});
 const both = (
   rows: readonly ModelRow[],
 ): Record<Goods, readonly ModelRow[]> => ({ paid: rows, sold: rows });
@@ -342,12 +348,18 @@ function journal(
     account,
     amount,
   });
-  const engine = (reason: string) => ({
+  /** The same without money. */
+  const w = (what: string, account: string, amount: number): ModelRow => ({
+    ...r(what, account, amount),
+    written: true,
+  });
+  const engine = (...reasons: readonly string[]) => ({
     kind: 'posting',
-    reason,
+    reason: d.one(reasons),
     type: 'invented.books:entity.slip',
     record: crypto.randomUUID(),
   });
+  const GOES = ['stock.shipment', 'stock.release', 'stock.difference'];
   const [lines, paid, sold, more] = d.one<
     readonly [
       Line[],
@@ -356,22 +368,72 @@ function journal(
       Parameters<typeof b.entry>[2]?,
     ]
   >([
-    [l(['6000', -x], ['1010', x]), [r('cost', '6000', -x)], null],
-    [l(['1010', -x], ['4000', x]), [r('income', '4000', x)], null],
-    [l(['1010', -x], ['1020', x]), [], null],
+    [
+      l(['6100', -x], ['1010', x]),
+      [r('cost', '6100', -x)],
+      null,
+      engine('bank.fee', 'postingRule.post'),
+    ],
+    [
+      l(['1010', -x], ['4000', x]),
+      [r('income', '4000', x)],
+      null,
+      engine('bank.interest', 'bank.postReversal', 'postingRule.reverse'),
+    ],
+    [l(['1010', -x], ['1020', x]), [], null, engine('bank.deposit')],
     [l(['1010', -x], ['2500', x]), [r('apart', '2500', x)], null],
     [l(['1500', -x], ['1010', x]), [r('apart', '1500', -x)], null],
     [
       l(['6000', -x], ['1550', x]),
-      [r('hand', '6000', -x)],
+      [w('hand', '6000', -x)],
       null,
       engine('fixedAsset.depreciation'),
     ],
-    [l(['6000', -x], ['2200', x]), [r('by_hand', '6000', -x)], null],
+    [
+      l(['1550', -x], ['6000', x]),
+      [w('hand', '6000', x)],
+      null,
+      engine('fixedAsset.depreciationReversal'),
+    ],
+    // Sold for x, with y more than it still stood for in the books.
+    [
+      l(['1010', -x], ['1550', -7], ['1500', x - y + 7], ['4100', y]),
+      [r('apart', '1500', x), w('hand', '4100', y)],
+      null,
+      engine('fixedAsset.disposal'),
+    ],
+    [l(['6000', -x], ['2200', x]), [w('by_hand', '6000', -x)], null],
     [l(['2200', -x], ['1010', x]), [r('earlier', '2200', -x)], null],
     [l(['1400', -x], ['1010', x]), [r('ahead', '1400', -x)], null],
-    [l(['6010', -x], ['1400', x]), [r('by_hand', '6010', -x)], null],
+    [l(['6010', -x], ['1400', x]), [w('by_hand', '6010', -x)], null],
+    [l(['2300', -x], ['4000', x]), [w('by_hand', '4000', x)], null],
     [l(['6000', -x - y], ['1010', x], ['2500', y]), [r('mixed', '', -x)], null],
+    // Against another debt, and that debt paid: a cost once, when written.
+    [
+      l(['6000', -x], ['2400', x]),
+      [w('hand', '6000', -x)],
+      null,
+      engine('intercompany.post', 'postingRule.post'),
+    ],
+    [
+      l(['2400', -x], ['6010', x]),
+      [w('hand', '6010', x)],
+      null,
+      engine('intercompany.reversal'),
+    ],
+    [l(['2400', -x], ['1010', x]), [r('apart', '2400', -x)], null],
+    // One entry with costs owed and something else, line by line.
+    [
+      l(['6000', -x - y], ['2200', x], ['2400', y]),
+      [w('hand', '6000', -x - y), w('earlier', '2200', x)],
+      null,
+    ],
+    [
+      l(['6010', -x], ['1300', -y], ['2200', x + y]),
+      [w('hand', '6010', -x), w('earlier', '2200', x + y)],
+      null,
+    ],
+    [l(['1500', -x], ['2200', x]), [w('earlier', '2200', x)], null],
     [
       l(['1010', -x], ['6100', -y], ['4000', x + y]),
       [r('cost', '6100', -y), r('income', '4000', x + y)],
@@ -382,32 +444,164 @@ function journal(
       [r('income', '4000', x), r('tax', '2100', y)],
       null,
     ],
-    [l(['1200', -x], [CLEARING, x]), [], null, engine('stock.receipt')],
+    [
+      l(['1200', -x], [CLEARING, x]),
+      [],
+      null,
+      engine('stock.receipt', 'stock.supplierTakeBack'),
+    ],
+    [
+      l([CLEARING, -x], ['1200', x]),
+      [],
+      null,
+      engine('stock.receiptMirror', 'stock.supplierReturn'),
+    ],
     [
       l(['5000', -x], ['1200', x]),
       [],
-      [r('goods', '5000', -x)],
-      engine('stock.shipment'),
+      [w('goods', '5000', -x)],
+      engine(...GOES),
     ],
-    [l(['5000', -x], ['1200', x]), [], [r('goods', '5000', -x)]],
+    [
+      l(['1200', -x], ['5000', x]),
+      [],
+      [w('goods', '5000', x)],
+      engine(...GOES.map((one) => `${one}Mirror`), 'stock.shipmentPartReturn'),
+    ],
+    [l(['5000', -x], ['1200', x]), [], [w('goods', '5000', -x)]],
     [
       l(['1200', -x - y], ['5000', x], ['6000', y]),
       [],
-      [r('goods', '5000', x), r('moved', '6000', y)],
+      [w('goods', '5000', x), w('moved', '6000', y)],
       engine('stock.finished'),
+    ],
+    [
+      l(['5000', -x], ['6000', -y], ['1200', x + y]),
+      [],
+      [w('goods', '5000', -x), w('moved', '6000', -y)],
+      engine('stock.finishUndone'),
     ],
     [
       l(['1200', -x], ['1010', x]),
       [r('goods', '1200', -x)],
       [r('stock', '1200', -x)],
     ],
+    // Goods from another company of ours, and goods and their cost by hand.
+    [
+      l(['1200', -x], ['2400', x]),
+      [w('goods', '1200', -x)],
+      [],
+      engine('stock.companyMove'),
+    ],
+    [
+      l(['2400', -x], ['1200', x]),
+      [w('goods', '1200', x)],
+      [],
+      engine('stock.companyMoveMirror'),
+    ],
+    [l(['5000', -x], ['2400', x]), [w('goods', '5000', -x)], null],
+    [l(['5000', -x], ['2200', x]), [], [w('by_hand', '5000', -x)]],
+    [l(['1200', -x], ['2200', x]), [], [w('earlier', '2200', x)]],
     [
       l(['6000', -x], ['4000', x]),
-      [r('hand', '6000', -x), r('hand', '4000', x)],
+      [w('hand', '6000', -x), w('hand', '4000', x)],
       null,
     ],
   ]);
   said.set(b.entry(day, lines, more), { paid, sold: sold ?? paid });
+}
+
+/** Everything comes to its end: papers paid or used, months run, goods billed,
+ * received and sold, and what is owed or paid ahead by hand paid or turned back. */
+function closeAll(b: ReturnType<typeof booksOf>) {
+  const day = '2029-06-01';
+  let second = 0;
+  const now = () => {
+    second += 1;
+    return `${day}T${new Date(second * 1000).toISOString().slice(11, 19)}Z`;
+  };
+  const live = new Map<string, number>();
+  for (const { source, target, amount, undoneAt } of b.uses)
+    if (undoneAt === null)
+      for (const { record } of [source, target])
+        live.set(record, (live.get(record) ?? 0) + amount);
+  const voided = new Set(
+    b.entries
+      .filter(({ reason }) => reason === 'openItem.void')
+      .map(({ record }) => record),
+  );
+  for (const entry of b.entries.filter(
+    (one) =>
+      one.reason === 'openItem.issue' &&
+      [INVOICE, SUPPLIED, CREDIT].includes(one.type!) &&
+      !voided.has(one.record),
+  )) {
+    const owed = entry.lines.find(({ account }) =>
+      ['1100', '2000'].includes(account),
+    )!;
+    const left = Math.abs(owed.amount) - (live.get(entry.record!) ?? 0);
+    if (left === 0) continue;
+    const paper = { type: entry.type!, record: entry.record!, entry };
+    const way = -Math.sign(owed.amount) * left;
+    const other = b.paper(
+      { [INVOICE]: RECEIPT, [SUPPLIED]: PAYOUT, [CREDIT]: INVOICE }[
+        entry.type!
+      ]!,
+      day,
+      [
+        { account: owed.account, amount: way },
+        { account: entry.type === CREDIT ? '4000' : '1010', amount: -way },
+      ],
+      { at: now() },
+    );
+    if (entry.type === CREDIT) b.use(paper, other, left, now());
+    else b.use(other, paper, left, now());
+  }
+  b.plans.forEach((plan, at) => {
+    const way = plan.role === 'revenue' ? 1 : -1;
+    b.plans[at] = {
+      ...plan,
+      months: plan.months.map((month) => ({
+        ...month,
+        ran:
+          month.ran ??
+          b.entry(
+            day,
+            [
+              { account: plan.waits, amount: -way * month.amount },
+              { account: month.to, amount: way * month.amount },
+            ],
+            {
+              kind: 'recognition',
+              reason: 'recognition.end',
+              type: 'northstar.ledger:source.recognition_run',
+              record: crypto.randomUUID(),
+            },
+          ),
+      })),
+    };
+  });
+  const close = (account: string, to: string, reason: string | null) => {
+    const left = b.entries
+      .flatMap((one) => one.lines)
+      .filter((line) => line.account === account)
+      .reduce((sum, { amount }) => sum + amount, 0);
+    if (left)
+      b.entry(
+        day,
+        [
+          { account, amount: -left },
+          { account: to, amount: left },
+        ],
+        reason === null ? {} : { kind: 'posting', reason },
+      );
+  };
+  close(CLEARING, '1200', 'stock.receipt');
+  close('1200', '5000', 'stock.shipment');
+  close('2200', '1010', null);
+  close('1400', '6010', null);
+  close('2300', '4100', null);
+  close('2400', '1010', null);
 }
 
 /** Years of a busy company: each year 10,000 payments on 12,000 lines of bills

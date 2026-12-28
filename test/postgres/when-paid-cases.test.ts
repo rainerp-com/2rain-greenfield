@@ -541,6 +541,102 @@ export async function figures(
     },
   );
 
+  await t.test(
+    'a cost written against another debt counts once, on its own day',
+    async () => {
+      const b = await fresh();
+      // Wages of 5,000.00 against wages to pay, paid the month after.
+      b.entry('2027-01-31', lines(['6000', -5000], ['2400', 5000]));
+      b.entry('2027-02-03', lines(['2400', -5000], ['1010', 5000]));
+      // A deposit by hand, given back: never a cost.
+      b.entry('2027-01-05', lines(['1010', -70], ['2400', 70]));
+      b.entry('2027-02-05', lines(['2400', -70], ['1010', 70]));
+      // Costs another company of ours paid.
+      b.entry('2027-02-10', lines(['6010', -30], ['2400', 30]), {
+        kind: 'posting',
+        reason: 'intercompany.post',
+      });
+      await b.write();
+      assert.deepEqual(
+        (await b.month('2027-01')).rows,
+        { 'apart 2400': 70, 'hand 6000': -5000 },
+        'a cost against another debt is told as owed',
+      );
+      assert.deepEqual((await b.month('2027-02')).rows, {
+        'apart 2400': -5070,
+        'hand 6010': -30,
+      });
+      // The profit in the books and the profit when paid are the same.
+      assert.deepEqual(await b.proof('2027-01-01', '2027-12-31'), {
+        books: -5030,
+      });
+    },
+  );
+
+  await t.test(
+    'one entry with costs owed and something else is sorted line by line',
+    async () => {
+      const b = await fresh();
+      b.entry(
+        '2027-01-31',
+        lines(['6000', -5000], ['2200', 1200], ['2400', 3800]),
+      );
+      b.entry('2027-02-03', lines(['2400', -3800], ['1010', 3800]));
+      b.entry('2027-03-03', lines(['2200', -1200], ['1010', 1200]));
+      // 100.00 and 5.00 of tax, owed together, then paid.
+      b.entry('2027-04-30', lines(['6010', -100], ['1300', -5], ['2200', 105]));
+      b.entry('2027-05-20', lines(['2200', -105], ['1010', 105]));
+      // Goods by hand against another debt: their cost counts once too.
+      b.entry('2027-06-10', lines(['1200', -60], ['2400', 60]));
+      b.entry('2027-07-10', lines(['5000', -60], ['1200', 60]));
+      await b.write();
+      const all = ['01', '02', '03', '04', '05', '06', '07'];
+      const rows = [];
+      for (const month of all) rows.push((await b.month(`2027-${month}`)).rows);
+      assert.deepEqual(rows, [
+        { 'earlier 2200': 1200, 'hand 6000': -5000 },
+        { 'apart 2400': -3800 },
+        { 'earlier 2200': -1200 },
+        { 'earlier 2200': 105, 'hand 6010': -100 },
+        { 'earlier 2200': -105 },
+        { 'goods 1200': -60 },
+        {},
+      ]);
+      const sold = [];
+      for (const month of all.slice(5))
+        sold.push((await b.month(`2027-${month}`, 'sold')).rows);
+      assert.deepEqual(sold, [{}, { 'goods 5000': -60 }]);
+    },
+  );
+
+  await t.test(
+    'a dated line and a plain one on the same account of prepaid costs',
+    async () => {
+      const b = await fresh();
+      const both = b.paper(
+        SUPPLIED,
+        '2027-01-10',
+        lines(['1400', -1500], ['2000', 1500]),
+      );
+      b.use(payout(b, '2027-01-20', 1500), both, 150000, noon('2027-01-20'));
+      // No month has run and the line names no account: it is the one account
+      // of its kind, where its months will go.
+      b.plans.push({
+        paper: both,
+        entry: both.entry,
+        waits: '1400',
+        role: 'other_expense',
+        account: null,
+        lineId: '00000000-0000-4000-8000-000000000001',
+        months: [{ amount: 120000, ran: null, to: '6900' }],
+      });
+      await b.write();
+      const { rows, why } = await b.month('2027-01');
+      assert.deepEqual(rows, { 'ahead 1400': -300, 'cost 6900': -1200 });
+      assert.deepEqual(why, { by_hand: -300, spread: -1200 });
+    },
+  );
+
   await t.test('a voided bill, a paper from before these books', async () => {
     const b = await fresh();
     b.void(bill(b, '2027-02-01', 80), '2027-03-02');
@@ -691,25 +787,69 @@ export async function figures(
       },
     );
 
-  await t.test(
-    'sold or used: costs that finished goods took over stand under their own name',
-    async () => {
-      const b = await fresh();
-      b.entry('2027-02-20', lines(['1200', -90], ['5000', 40], ['6000', 50]), {
-        kind: 'posting',
-        reason: 'stock.finished',
-      });
-      await b.write();
-      const { rows, why } = await b.month('2027-02', 'sold');
-      assert.deepEqual(rows, { 'goods 5000': 40, 'moved 6000': 50 });
-      assert.deepEqual(why, { books: 90, moved: -50 });
-      assert.deepEqual(
-        (await b.month('2027-02')).rows,
-        {},
-        'the cost in the books stands beside the bill',
-      );
-    },
-  );
+  for (const [name, day, months] of [
+    [
+      'before',
+      '2027-01-20',
+      [
+        { 'cost 6000': -50, 'goods 5000': -40 },
+        { 'goods 5000': 40, 'moved 6000': 50 },
+        { 'goods 5000': -90 },
+      ],
+    ],
+    [
+      'after',
+      '2027-03-20',
+      [
+        { 'goods 5000': -40 },
+        { 'goods 5000': 40, 'moved 6000': 50 },
+        { 'cost 6000': -50, 'goods 5000': -90 },
+      ],
+    ],
+  ] as const)
+    await t.test(
+      `sold or used: costs that finished goods took over count once, the bill paid ${name}`,
+      async () => {
+        const b = await fresh();
+        // Outside work for 50.00 and parts for 40.00 become goods for 90.00.
+        b.use(payout(b, day, 50), bill(b, '2027-01-05', 50), 5000, noon(day));
+        const engine = (reason: string) => ({ kind: 'posting', reason });
+        const finished = lines(['1200', -90], ['5000', 40], ['6000', 50]);
+        b.entry(
+          '2027-01-10',
+          lines(['5000', -40], ['1200', 40]),
+          engine('stock.shipment'),
+        );
+        b.entry('2027-02-20', finished, engine('stock.finished'));
+        // Undone and finished again: the same once more.
+        b.entry(
+          '2027-02-21',
+          finished.map((one) => ({ ...one, amount: -one.amount })),
+          engine('stock.finishUndone'),
+        );
+        b.entry('2027-02-22', finished, engine('stock.finished'));
+        b.entry(
+          '2027-03-25',
+          lines(['5000', -90], ['1200', 90]),
+          engine('stock.shipment'),
+        );
+        await b.write();
+        const rows = [];
+        for (const month of ['2027-01', '2027-02', '2027-03'])
+          rows.push((await b.month(month, 'sold')).rows);
+        assert.deepEqual(rows, months);
+        const why = await b.proof('2027-01-01', '2027-03-31', 'sold');
+        assert.equal(
+          Object.values(why).reduce((sum, one) => sum + one, 0),
+          -90,
+          'what goods took over counts twice',
+        );
+        // When paid for: the outside work alone, and parts by their bill.
+        assert.deepEqual(await b.paid('2027-01-01', '2027-03-31'), {
+          'cost 6000': -50,
+        });
+      },
+    );
 
   await t.test(
     'what nobody can explain stands there with its amount',
@@ -845,7 +985,7 @@ export async function drawn(
               one.lines.filter(({ account }) => MONEY.includes(account)),
             ),
           ),
-          total(inside(plain).filter((row) => !isWritten(row, goods))),
+          total(inside(plain).filter(({ written }) => !written)),
         );
         compared += found.length;
         // The same movement as the report of the balances tells.
@@ -859,12 +999,60 @@ export async function drawn(
         );
         assert.equal(
           held!.moved,
-          total(found.filter((row) => !isWritten(row, goods))),
+          total(inside(plain).filter(({ written }) => !written)),
         );
       }
     }
     assert.ok(compared > 5000, `only ${String(compared)} rows were compared`);
   });
+
+  await t.test(
+    'when all is paid, matched, turned back or sold in the end, both profits are the same to the cent',
+    async () => {
+      const company = await anotherCompany(first);
+      const { rows, said } = drawnBooks(300, 'settled');
+      await writeBooks(company, rows);
+      // Money that nobody can sort is in no profit: whoever drew it says which.
+      const unsorted = new Set(
+        [...said].flatMap(([entry, told]) =>
+          told.paid.some(({ what }) => what === 'mixed') ? [entry] : [],
+        ),
+      );
+      const profit = rows.entries
+        .filter((one) => !unsorted.has(one))
+        .flatMap((one) => one.lines)
+        .filter(({ account }) => account >= '4000')
+        .reduce((sum, { amount }) => sum + amount, 0);
+      const ways = new Set(rows.entries.map(({ reason }) => reason));
+      assert.ok(ways.size > 25, [...ways].join(' '));
+      for (const goods of ['paid', 'sold'] as const) {
+        const found = await whenPaid(
+          company,
+          goods,
+          '2020-01-01',
+          '2030-12-31',
+        );
+        assert.equal(
+          found
+            .filter(({ counts }) => counts === 'yes')
+            .reduce((sum, { amount }) => sum + amount, 0),
+          profit,
+          `goods ${goods}: something never counts, or twice`,
+        );
+        const why = sums(
+          await steps(company, goods, '2020-01-01', '2030-12-31'),
+          ({ reason }) => reason,
+        );
+        // Nothing is left between the two but the money that is not sorted.
+        assert.deepEqual(
+          Object.keys(why).filter((one) => !['books', 'mixed'].includes(one)),
+          goods === 'sold' ? [] : ['goods_billed', 'goods_sold'],
+          JSON.stringify(why),
+        );
+        assert.equal((why.goods_billed ?? 0) + (why.goods_sold ?? 0), 0);
+      }
+    },
+  );
 
   await t.test(
     'a busy year with a year behind it stays within the time a report has',
@@ -893,7 +1081,3 @@ export async function drawn(
     },
   );
 }
-/** Rows without money: written by hand, and the cost of goods as in the books. */
-const isWritten = (row: { what: string }, goods: Goods) =>
-  ['hand', 'by_hand', 'moved'].includes(row.what) ||
-  (goods === 'sold' && row.what === 'goods');

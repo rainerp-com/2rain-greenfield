@@ -40,13 +40,23 @@ const LINE: Readonly<Record<string, readonly [string, string]>> = {
 };
 const PAPERS = [INVOICE, CREDIT, SUPPLIED];
 export const MONEY = ['1010', '1020', '1050'];
-export const PROFIT = ['income', 'cost', 'goods', 'hand', 'earlier', 'ahead'];
+export const PROFIT = [
+  'income',
+  'cost',
+  'goods',
+  'hand',
+  'earlier',
+  'ahead',
+  'moved',
+];
 
 export interface ModelRow {
   readonly day: string;
   readonly what: string;
   readonly account: string;
   readonly amount: number;
+  /** Without money: written by hand, or the cost of goods as in the books. */
+  readonly written?: true;
 }
 /** What the drawn entries that are no papers come to, said by whoever drew them. */
 export type Said = ReadonlyMap<
@@ -82,7 +92,13 @@ export function model(rows: Rows, said: Said, goods: Goods): ModelRow[] {
           told.push({ day: entry.day, what: 'unmatched', account, amount });
       } else if (goods === 'sold' && account === '5000')
         // A price difference on a bill: a cost of that day, as in the books.
-        told.push({ day: entry.day, what: 'goods', account, amount });
+        told.push({
+          day: entry.day,
+          what: 'goods',
+          account,
+          amount,
+          written: true,
+        });
   }
   // The pages of a notebook: one for each line of each paper.
   const pages = new Map(
