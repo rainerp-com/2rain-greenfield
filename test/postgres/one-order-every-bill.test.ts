@@ -8,20 +8,33 @@
  * is paid; and the books are in balance.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { withGoingWorld, type GoingWorld } from '../helpers/going-out-world.js';
 import { publishedEarlier } from '../helpers/hire-invoices.js';
 import { BILL, EXTRA, JOB } from '../helpers/money-asks-design.js';
-import { said } from '../helpers/money-asks-world.js';
+import { MANAGER, said } from '../helpers/money-asks-world.js';
+import { withStaffOwner } from '../helpers/staff-role-assignment.js';
 import {
+  AHEAD,
   NOTE,
   ONE_ORDER_STEPS,
+  PAID_OUT,
   REQUEST,
   WISH,
   WORK,
 } from '../helpers/one-order-design.js';
-import { field, ZONE } from '../helpers/proof-names.js';
+import { field, N, ZONE } from '../helpers/proof-names.js';
 import { controls } from '../helpers/rate-hires.js';
 
 const DAY = 86_400_000;
@@ -75,11 +88,12 @@ async function office(w: GoingWorld) {
         count: '10',
         measure: 'pcs',
         worth: '120',
+        agreed: '120',
       },
       { parent: request, for_the_job: on },
     );
   };
-  /** The outfitter's bill for it, issued. */
+  /** The outfitter's bill for it, a draft. */
   const note = async (on: string, asked: string, amount: string) => {
     const id = await w.create(
       NOTE,
@@ -91,9 +105,72 @@ async function office(w: GoingWorld) {
       { line_number: '1', item: 'Ropes', amount, count: '10', measure: 'pcs' },
       { parent: id, job: on, wish: asked },
     );
-    await w.confirm(
+    return id;
+  };
+  const issueNote = async (id: string) =>
+    w.confirm(
       `${NOTE}_action_issue`,
       await w.review(`${NOTE}_action_issue`, id),
+    );
+  /** Asked for, and let through by one who holds the role, with a reason. */
+  const letThrough = async (id: string) => {
+    const input = await w.onRecord(NOTE, id);
+    await w.runtime.entry.run(MANAGER, (view) =>
+      w.runtime.recordApprovals.submit(
+        view,
+        `${N}operation.${NOTE}_action_issue`,
+        input as never,
+        COMPANY,
+      ),
+    );
+    await asChecker(w, async (run) => {
+      const [asked] = (
+        await run((view) => w.runtime.recordApprovals.worklist(view))
+      ).filter((one) => one.recordId === id && one.status === 'PENDING');
+      assert.ok(asked, 'nothing waits for the checker');
+      await run((view) =>
+        w.runtime.recordApprovals.decide(
+          view,
+          asked.approvalId,
+          'APPROVED',
+          'Agreed by phone',
+        ),
+      );
+    });
+  };
+  /** So much paid to the outfitter before its note, for this job. */
+  const paidAhead = async (on: string, amount: string) => {
+    const paper = async (type: string, more: Record<string, string>) =>
+      w.create(
+        type,
+        { name: 'Ahead', currency: 'CAD', document_date: today, amount },
+        { supplier: outfitter, ...more },
+      );
+    const payment = await paper(PAID_OUT, {});
+    const { rows } = await w.pool.query<{ id: string }>(
+      `SELECT account_id::text AS id FROM platform.ledger_accounts
+        WHERE kind_role_id='northstar.ledger:role.cash' ORDER BY account_code LIMIT 1`,
+    );
+    await w.confirm(
+      `${PAID_OUT}_action_issue`,
+      await w.runtime.entry.run(MANAGER, (view) =>
+        w.runtime.operationGateway.prepareIssueConfirmation(
+          view,
+          `${N}operation.${PAID_OUT}_action_issue`,
+          payment,
+          COMPANY,
+          undefined,
+          rows[0]!.id,
+        ),
+      ),
+    );
+    const id = await paper(AHEAD, { held_for: on });
+    await w.confirm(
+      `${AHEAD}_action_issue`,
+      await w.review(`${AHEAD}_action_issue`, id, {
+        source: payment,
+        applicationId: randomUUID(),
+      }),
     );
   };
   /** 100.00 a day from the start of the year, on the page of a job. */
@@ -171,7 +248,60 @@ async function office(w: GoingWorld) {
     await w.issue(drafts[0]!);
     return drafts[0]!;
   };
-  return { job, work, wish, note, priced, moved, charge, billed, issueDraft };
+  return {
+    job,
+    work,
+    wish,
+    note,
+    issueNote,
+    letThrough,
+    paidAhead,
+    priced,
+    moved,
+    charge,
+    billed,
+    issueDraft,
+  };
+}
+
+/** What one person who holds the role "Checker" does, signed in. */
+async function asChecker(
+  { app, pool }: GoingWorld,
+  work: (
+    run: <T>(ask: (view: RequestRuntimeView) => Promise<T>) => Promise<T>,
+  ) => Promise<void>,
+) {
+  const { tenantId, environmentId } = app.runtime.identity;
+  const { host, port, user, database } = pool.options;
+  const connection = { host, port, user, database } as pg.PoolConfig;
+  const own = new pg.Pool({
+    ...connection,
+    max: 3,
+    user: 'north_star_runtime',
+  });
+  try {
+    await withStaffOwner(
+      pool,
+      connection,
+      { tenantId, environmentId },
+      async ({ account, give }) => {
+        const principalId = await account('Cho Checker');
+        await give(principalId, 'Checker');
+        const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+          new AuthenticatedRequestEntryAdapter(async () => ({
+            tenantId,
+            environmentId,
+            principalId,
+          })),
+          new PostgresRequestRuntimeViewService(own),
+          new PostgresCurrentPolicyGateway(own, []),
+        );
+        await work((ask) => entry.run({}, ask));
+      },
+    );
+  } finally {
+    await own.end();
+  }
 }
 
 test('one order, and every way to a bill', { timeout: 900_000 }, (t) =>
@@ -212,8 +342,17 @@ test('one order, and every way to a bill', { timeout: 900_000 }, (t) =>
         await w.bill(JOB, order);
         bills.push(await x.issueDraft());
         assert.deepEqual(await w.amounts(bills[1]!), ['144.00', '180.00']);
-        // 135.00 for what was expected at 120.00.
-        await x.note(order, asked, '135');
+        // 135.00 for what was expected at 120.00. It waits for a yes, and until
+        // then the customer is charged nothing for it.
+        const dearer = await x.note(order, asked, '135');
+        assert.match(
+          await said(x.issueNote(dearer)),
+          /approv/iu,
+          'a note above what was agreed was issued without a yes',
+        );
+        assert.match(await said(w.bill(JOB, order)), /Nothing new to bill/u);
+        await x.letThrough(dearer);
+        await x.issueNote(dearer);
         await w.bill(JOB, order);
         bills.push(await x.issueDraft());
         assert.deepEqual(await w.amounts(bills[2]!), ['18.00']);
@@ -230,6 +369,23 @@ test('one order, and every way to a bill', { timeout: 900_000 }, (t) =>
       const tent = await w.booked(JOB, order);
       const owes = (amount: string) =>
         new RegExp(`Gala is not paid yet: CAD ${amount} is missing`, 'u');
+      await t.test(
+        'what the outfitter is paid ahead pays nothing',
+        async () => {
+          await x.paidAhead(order, '500');
+          // By a rule that ticks every kind on offer, and by one that ticks none.
+          for (const action of ['make_ready', 'settle']) {
+            const why = (await w.stops(JOB, action, order)) ?? 'it may go';
+            assert.match(why, owes('1,042\\.00'));
+            assert.doesNotMatch(
+              why,
+              /Paid ahead|500\.00/u,
+              'money paid to a supplier is said to be held for the customer',
+            );
+          }
+        },
+      );
+
       await t.test('nothing goes out before all of it is paid', async () => {
         const ready = () => w.move(JOB, 'make_ready', order);
         // The extra has a bill of its own, which is not the order's.
@@ -269,7 +425,8 @@ test('one order, and every way to a bill', { timeout: 900_000 }, (t) =>
           { asked_for_as: for_it },
         );
         await x.moved(gone, 'strike_off', began + 3.25 * DAY);
-        await x.note(gone, for_it, '135');
+        // Not above 10 %: it asks nobody.
+        await x.issueNote(await x.note(gone, for_it, '132'));
         assert.notEqual(await said(w.bill(JOB, gone)), 'done');
         assert.match(await x.charge(gone), /400\.00/u);
         assert.deepEqual(await w.amounts(await x.issueDraft()), ['400.00']);
@@ -294,12 +451,15 @@ test('one order, and every way to a bill', { timeout: 900_000 }, (t) =>
            HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END)<>0`,
         );
         assert.equal(uneven.rows.length, 0, 'an entry that is not even');
-        // Two notes of 135.00 are owed; all but the 400.00 of Fair is paid.
+        // Two notes, 135.00 and 132.00, are owed and 500.00 is paid ahead; all
+        // but the 400.00 of Fair is paid.
         assert.deepEqual(
           rows.map(({ role, net }) => [role.split('.').at(-1), Number(net)]),
           [
-            ['expense', 270_00],
-            ['payable', -270_00],
+            ['cash', -500_00],
+            ['expense', 267_00],
+            ['payable', -267_00],
+            ['prepaid_expense', 500_00],
             ['receivable', 400_00],
             ['revenue', -1_792_00],
             ['undeposited_funds', 1_392_00],

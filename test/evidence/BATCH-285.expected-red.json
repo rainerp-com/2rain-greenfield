@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-285",
+  "entries": [
+    {
+      "name": "b285-supplier-money-is-no-payment",
+      "claim": "Money a supplier was paid ahead for an order is no payment of the customer, also where the company links the two by the words “Held for”: it is not offered to be ticked, it lowers nothing that is missing, and nobody reads that it is held. Offered, an order could be let go with nothing received.",
+      "file": "packages/canonical-model/src/bills-paid.ts",
+      "original": "      item.direction === 'receivable' &&\n      rows(revision, 'relations').some(",
+      "replacement": "      rows(revision, 'relations').some(",
+      "test": {
+        "files": ["test/postgres/one-order-every-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-order-every-bill.test.ts",
+          "name": "what the outfitter is paid ahead pays nothing",
+          "expected": "money paid to a supplier is said to be held for the customer"
+        }
+      ]
+    }
+  ]
+}

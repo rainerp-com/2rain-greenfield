@@ -72,3 +72,11 @@ for (const [lane, closed] of Object.entries(OF_LANES))
       );
     }
   });
+
+/** BATCH-285: a part that waits for a yes of its own, by its name, in the other
+ * list. The next text of that function has to hold these as well. */
+test('the last text of the parts that wait names those of BILL-CONTROL-1', () => {
+  const last = functionTexts('north_star_internal.staff_part_waits').at(-1)!;
+  for (const part of ['approvalLines', 'supplierMoney'])
+    assert.equal(last.text.split(`('${part}',jsonb_path_exists(`).length, 2);
+});

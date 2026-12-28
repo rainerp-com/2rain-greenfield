@@ -27,7 +27,7 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import {
   heldForRelationId,
-  holdsMoney,
+  isHeldMoney,
   isOpenItemTargetIssue,
 } from '../../canonical-model/src/open-item.js';
 import { isCustomerInvoice } from '../../canonical-model/src/open-item-void.js';
@@ -203,7 +203,8 @@ export function heldWorthPlan(
       from(relation.sourceEntityId, relation.relationId);
   const all = catalog.flatMap((one) => {
     const binding = 'openItem' in one ? one.openItem : undefined;
-    if (!isOpenItemTargetIssue(binding) || !holdsMoney(binding)) return [];
+    if (!isOpenItemTargetIssue(binding) || !isHeldMoney(binding.issue.item))
+      return [];
     const { item } = binding.issue;
     const relationId = heldForRelationId(item.entityId);
     return relationTo(relationId)?.targetEntityId === heldForEntityId
@@ -233,7 +234,7 @@ export function heldWorthPlan(
   const paid = new Set(
     catalog.flatMap((one) => {
       const binding = 'openItem' in one ? one.openItem : undefined;
-      return isOpenItemTargetIssue(binding) && holdsMoney(binding)
+      return isOpenItemTargetIssue(binding) && isHeldMoney(binding.issue.item)
         ? [binding.apply.source.entityId]
         : [];
     }),
