@@ -1,0 +1,25 @@
+RULE ZERO COMES FIRST: GENERAL BLOCKS ONLY, NEVER A HAND-MADE PAGE. `git show origin/claude/lane-briefs:lane-briefs/RULE-ZERO.md`. It wins over this brief.
+YOUR ID: BILL-FIRST-1
+THE PAPER THAT COMES FIRST DECIDES THE WAY: receiving goods and issuing a supplier's bill become ordinary steps of a chain, and an order is no longer compulsory.
+THE OWNER, 28 December 2026: "there should be enough customization space using blocks, customer code and engines that any flexibility needed by companies (for example a company that doesn't do three way matching and just uses supplier bills to retroactively create po and receive item) can be accounted for". Critical: money, stock, rights.
+
+BASE: branch packet/BILL-FIRST-1 from origin/packet/BATCH-286 at 3a11c645a. Merge packet/BATCH-286 again when its record says BUILT, later origin/main; never rebase. Migration number provisional (0410); whoever joins you renumbers by the scripts.
+READ FIRST: in lane-briefs RULE-ZERO.md, OWNER-RULES-1225.md, CI-RULES-1227.md, "INSTALLS" and "POSTGRES IN THE SANDBOX" of FIELD-MEANING-1.md. In the tree AGENTS.md, docs/architecture/posting-kernel-guarantees.md, docs/design-notes/BILL-CLAIM.md, ADR-0093, the records of BILL-PRICE-1, BILL-CONTROL-1, BUTTON-ACTS-1 and -2.
+
+THE EXAMPLE THAT MUST WORK (by clicking, set up in Customize only): 10 filters at 12.00 came on 10 December without an order. On 14 December the supplier's bill of 120.00 is entered. One press, one review, one yes: the purchase order, the arrival dated 10 December and the match stand. Books: 10 Dec stock 120.00 / costs owed without a bill 120.00; 14 Dec costs owed without a bill 120.00 / payable 120.00. Never twice, also when two people press at once, the answer is lost, or the same paper is entered again.
+
+WHAT STANDS TODAY (read in the code, not run; prove each by a test before you build on it)
+- A record "Supplier paper" of the company's own, "Make a record from this" to the order, from the order to the arrival, from the arrival to the bill: works by the rules, in several presses.
+- Receiving can never be a step ("never a receipt", linked-step.ts:1265), nor issuing a supplier's bill. A day is not copied: the button puts in now. A bill line for goods must point to a receipt line (apply/open-item-posting.ts:36-76).
+- A receipt without an order books, but its bill is refused: the comparison wants exactly one order line behind each receipt line (0348_bill_price.sql:174, 0181_bill_issue_exact.sql:38-127; 0375_line_accounts.sql:181-185). The debt would stand for ever.
+- Days back: 7, fixed in apps/api/src/composition-root.ts:170; the engine takes 0 to 3,650 (conformance.ts:4607-4630).
+
+BUILD, in this order
+1. A company sets its own limit for days back, for all or for one record type, in Customize; 7 stays when nothing is chosen. The closed month stays the wall. Who presses still needs the right.
+2. The order side of the comparison is optional, chosen per kind of bill: "against the order and the arrival" (as today), "against the arrival only". Without an order the arrival's own price stands in for the ordered one, and the price difference rule goes on working from it. A receipt with an order still compares with it.
+3. "Receive" and "issue this paper" are steps of the existing chain, on a record an earlier step made or one that exists, on any record type that receives or posts (also a transfer, a return, a rental unit coming in). A step may copy a day from a field. All in one transaction or nothing; one review shows every record, every movement of stock and every entry that will stand; one yes by a person who holds each right that the steps need, asked again in the database. An approval that a step would need (a limit on the bill) stops the chain before anything is written, and says whose yes is missing. Nothing runs without a person's yes; the assistant and a company's own code may only propose it.
+4. Two set-ups as ready-made customizations a company takes, changes or leaves (data, no page): "The bill comes first" (order, arrival and match behind it) and "No orders" (bill to arrival). The same with other names on a type no code names.
+OUT: tax that is not claimed back inside the cost of goods, freight on the goods' own bill, goods on the way as an account, consignment. Write down where they would join.
+
+RIGHTS: no new role and no wider right. If a database function needs a grant, stop at the design and list it with one plain sentence each: the owner says yes first.
+WAY OF WORKING: a design of at most 120 lines first (docs/execution/packets/BILL-FIRST-1.md, Status: DESIGN): what the chain promises, locks and their order, what a lost answer does, every refusal in words, the review page, the grants, and what the four proofs above showed. Push it with a first line "DESIGN READY BILL-FIRST-1" and go on with part 1 while it is read. Then build, red first, with controls only for money, stock, rights and company separation. "CODE FINAL BILL-FIRST-1" when the gates of what you touched are green.
