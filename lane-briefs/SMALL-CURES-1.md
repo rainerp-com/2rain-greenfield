@@ -41,3 +41,8 @@ Filed ones to do now: F1 (the sentence names the stage of the record that stops 
 F7 with ROLE-SHARED-2: whoever holds a role's tick for the action keeps "Edit"; that lane has previewTickPress. If it is not in your base, one line under Join.
 Say in the record why the snapshot moves attest_booking_approval though no migration of yours touches it, or take that change out.
 Then merge b3fdd18bcb (0393 is taken: yours goes above it), wide gates, CODE FINAL. Only the difference since eabfa11da is read again.
+
+CURES READ (28 Dec, 11:22Z): REVISE at 5c58a2455 for one line; B1, F1, F2, F4 are right. origin/claude/review-SMALL-CURES-1-cures.
+C1. valueInFile (field-value-format.ts 418) returns the kept value for every field a form shows as a choice, so also for a real choice field, whose options Customize writes with IDs: "Good" leaves the file as "acme.kettles:option.condition_good". Cure: the early return holds only for a field whose kind is not enumFieldType. The same test gets such a field beside the text one: the file says "Good", and Import takes the file back with the same value. One control on that condition.
+Also: one line under Join for F7 (whoever holds a role's tick keeps "Edit": previewTickPress of ROLE-SHARED-2), and the record's gates and "Where this stands" as they are now.
+Only that line's surroundings need their tests again (exports, imports, choice names, the golden renders if they move); the wide gates that ran on 5c58a2455 count. Then CODE FINAL.
