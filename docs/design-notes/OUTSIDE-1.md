@@ -220,11 +220,26 @@ for the store. Migrations start at 4 or 5; a number is taken at the join.
 
 ## 8. What the owner decided (28 December 2026: "yes to all", to the advice given)
 
-1. A stranger may see chosen things and send a request without signing in, **with limits**.
+1. A stranger may see chosen things without signing in, **with limits**. Sending the basket asks for sign-up (6).
 2. A request does not become a booking without a person of the company in the first version.
 3. A customer may stay signed in and see all their own records, with a passkey, until closed.
 4. A customer may start a payment for their own invoice, once Stripe is connected.
 5. The site says only yes or no to "is it free", unless a company chooses to show the number.
+6. **No sign-up before checkout** (added the same day: "dont require signup till checkout, till then let them
+   explore and try using guest accounts"). Slice 6:
+   - Looking needs no account and stores nothing. The first thing a stranger **keeps** (a line in the basket, dates,
+     an answer in a form, a talk with the assistant) makes a **guest account** by itself: a random key in the
+     browser, no name, no email, no question asked. So a robot that only reads pages makes none.
+   - A guest can do everything up to sending: pick dates, ask if it is free and what it comes to, fill the basket,
+     fill in forms, talk with the assistant, and come back to it in the same browser.
+   - **Checkout is the only wall.** There they give a name and how to reach them, and make a sign-in. The basket and
+     what they typed go along, once. Prices and dates are asked anew, and a difference is shown first.
+   - A guest sees what everyone sees, never a customer's records, also when they type a known email. Whether an
+     email is known is not told. A person of the company decides that somebody new is a customer it has already.
+   - Limits for each guest, address and company; a guest account nobody used for 30 days is emptied. A guest holds no
+     stock and makes no booking (2).
+   - **Open, before slice 6:** proving an email needs the mail connection; until then checkout can make a passkey only.
+     Some people have no device for a passkey, so a code by email should stand beside it.
 
 Still to be asked: which service answers calls (slice 9), the Stripe and mail accounts themselves, and the
 moment a real site of a real company opens. Building behind a closed door needs none of these.
