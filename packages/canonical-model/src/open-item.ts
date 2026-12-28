@@ -369,10 +369,7 @@ export function openItemPostingReaderFloors(
 export const HELD_MONEY_ROLE =
   'northstar.ledger:role.other_current_liability' as const;
 
-/** The one link that names the record money is held for: the hold type's own
- * "Held for". Any other link the owner adds to the type says nothing here. */
-export const heldForRelationId = (holdEntityId: string) =>
-  holdEntityId.replace(':entity.', ':relation.') + '_held_for';
+export { heldForRelationId } from './held-for.js';
 
 /** DEPOSIT-HOLD-1: a target issue whose only counter is held money. */
 export function holdsMoney(

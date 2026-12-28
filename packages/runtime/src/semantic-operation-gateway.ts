@@ -3147,7 +3147,8 @@ export class SemanticOperationGateway {
           ((!only &&
             (one.kind === 'partsBack' ||
               one.kind === 'partsBilled' ||
-              one.kind === 'creditLimit')) ||
+              one.kind === 'creditLimit' ||
+              one.kind === 'billsPaid')) ||
             // SELL-HOME-1: who has it, before the press that would be refused.
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||

@@ -82,6 +82,7 @@ import {
   declaresHasLine,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
+  BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
   declaresNobodyHas,
@@ -94,6 +95,7 @@ import {
   STAYS_FINISHED_OPERATION_READER,
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
+import { declaresBillsPaid } from './bills-paid.js';
 import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
@@ -517,6 +519,8 @@ export function postingOperationReaderFloors(
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
+  // GOING-OUT-1: a lower runtime would let a record go that is not paid.
+  if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))

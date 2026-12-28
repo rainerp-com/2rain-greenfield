@@ -1,0 +1,310 @@
+/**
+ * GOING-OUT-1: whether what was billed from a record is paid, asked by the
+ * action the company chose and again when something of the record goes out.
+ *
+ * Its bills are the live lines a button or a price rule made from it, as its
+ * page finds them (`storedInvoiceLinesSql`), of its own company alone. What was
+ * paid is what every bill's own balance says, so a payment that was taken back
+ * is owed again. Money held for the record counts as far as its payment still
+ * funds it. One currency never pays another.
+ *
+ * Who refuses holds the bills and the money held still first: taking a payment
+ * back writes both, so of two at once one goes first. It never waits, as no
+ * fact does.
+ */
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import {
+  BILLS_PAID_SENTENCES as SAYS,
+  type PaidFigures,
+} from '../../canonical-model/src/bills-paid.js';
+import { percentUnits } from '../../canonical-model/src/bill-share.js';
+import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
+import {
+  heldForRelationId,
+  holdsMoney,
+  isOpenItemTargetIssue,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import { isCustomerInvoice } from '../../canonical-model/src/open-item-void.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { columnOf, entityOf, HERE } from './billed-stands.js';
+import type { CreditAnswer } from './credit-limit-fact.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
+import {
+  asRuntime,
+  hidden,
+  tells,
+  type Asked,
+  type FactAnswer,
+} from './record-facts.js';
+import { storedInvoiceLinesSql } from './record-invoiced-read.js';
+
+export type CompiledBillsPaid = Extract<
+  CompiledMoveCondition,
+  { kind: 'billsPaid' }
+>;
+
+const SCALE = 18;
+const units = (value: string | null): bigint => {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value ?? '0');
+  if (!match || (match[3]?.length ?? 0) > SCALE)
+    throw new Error('bills paid: an amount is not an exact decimal');
+  const all = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
+  return match[1] ? -all : all;
+};
+const text = (value: bigint): string => {
+  const whole = String(value / 10n ** BigInt(SCALE));
+  const rest = String(value % 10n ** BigInt(SCALE))
+    .padStart(SCALE, '0')
+    .replace(/0+$/u, '');
+  return rest ? `${whole}.${rest}` : whole;
+};
+/** So many percent of an amount, to the cent, half a cent up. */
+const shareOf = (value: bigint, percent: bigint): bigint => {
+  const cent = 10n ** BigInt(SCALE - 2);
+  const whole = 1_000_000n * cent;
+  return ((2n * value * percent + whole) / (2n * whole)) * cent;
+};
+
+interface Bill {
+  readonly entityId: string;
+  readonly id: string;
+  readonly draft: boolean;
+  readonly currency: string;
+  readonly total: bigint;
+  readonly owes: bigint;
+  /** What credit notes that are used on it took off. */
+  readonly credited: bigint;
+}
+
+/** The bills of the record, and what is held for it, by currency. */
+async function readPaid(
+  { client, storage: stored, given }: Asked<CompiledBillsPaid>,
+  hold: boolean,
+): Promise<{
+  readonly bills: readonly Bill[];
+  readonly held: ReadonlyMap<string, bigint>;
+}> {
+  const storage = stored as unknown as StorageTargetPayloadV1;
+  const { company, entityId, recordId } = given;
+  const catalog = given.view.projections.operation.payload;
+  if (company === null)
+    throw new Error('a record that is billed has a company');
+  // By the record and by each of its lines, removed ones too.
+  const sources = [{ entityId, recordId }];
+  for (const link of storage.relations) {
+    if (
+      link.targetEntityId !== entityId ||
+      !link.relationId.endsWith('_parent')
+    )
+      continue;
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, link.sourceEntityId))}
+        WHERE ${HERE} AND ${identifier(link.relationColumn.physicalName)} = $1`,
+      [recordId],
+    );
+    for (const { id } of rows)
+      sources.push({ entityId: link.sourceEntityId, recordId: id });
+  }
+  const items = await asRuntime(client, async () => {
+    const found = new Set<string>();
+    for (const source of sources) {
+      const { rows } = await client.query<{ itemId: string }>(
+        storedInvoiceLinesSql(company, source),
+      );
+      for (const { itemId } of rows) found.add(itemId);
+    }
+    return [...found];
+  });
+  const lock = hold ? ' FOR SHARE NOWAIT' : '';
+  const rowsOf = async (
+    item: OpenItemTypeBinding,
+    where: string,
+    values: readonly unknown[],
+  ) => {
+    const entity = entityOf(storage, item.entityId);
+    const at = (id: string) => columnOf(storage, entity, id);
+    return (
+      await client.query<{
+        id: string;
+        state: string | null;
+        currency: string | null;
+        total: string | null;
+        balance: string | null;
+      }>(
+        `SELECT record_id::text AS id, ${at(item.stateFieldId)}::text AS state,
+                ${at(item.currencyFieldId)}::text AS currency,
+                ${at(item.totalFieldId)}::text AS total, ${at(item.balanceFieldId)}::text AS balance
+           FROM ${fulfillmentTable(entity)}
+          WHERE ${HERE} AND legal_entity_id = $1 AND archived_at IS NULL AND ${where}
+          ORDER BY record_id${lock}`,
+        [company, ...values],
+      )
+    ).rows;
+  };
+  const operations = parsePinnedOperationCatalog(catalog).flatMap((one) =>
+    'openItem' in one && one.openItem ? [one.openItem] : [],
+  );
+  const bills: Bill[] = [];
+  for (const { item } of items.length ? invoiceTypesOf(catalog, '') : []) {
+    if (!isCustomerInvoice(item) || item.credits) continue;
+    const rows = (
+      await rowsOf(item, 'record_id = ANY($2::uuid[])', [items])
+    ).filter(({ state }) => state !== item.states.void);
+    if (!rows.length) continue;
+    const credited = new Map<string, bigint>();
+    for (const apply of operations) {
+      if (
+        apply.bindingVersion !== 'openItem.apply/v1' ||
+        apply.target.entityId !== item.entityId ||
+        !apply.source.credits
+      )
+        continue;
+      const used = entityOf(storage, apply.application.entityId);
+      const to = columnOf(storage, used, apply.application.targetRelationId);
+      const { rows: uses } = await client.query<{ id: string; sum: string }>(
+        `SELECT ${to}::text AS id, sum(${columnOf(storage, used, apply.application.amountFieldId)})::text AS sum
+           FROM ${fulfillmentTable(used)}
+          WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
+          GROUP BY 1`,
+        [rows.map(({ id }) => id)],
+      );
+      for (const { id, sum } of uses)
+        credited.set(id, (credited.get(id) ?? 0n) + units(sum));
+    }
+    for (const row of rows)
+      bills.push({
+        entityId: item.entityId,
+        id: row.id,
+        draft: row.state === item.states.draft,
+        currency: row.currency ?? '',
+        total: units(row.total),
+        owes: units(row.balance),
+        credited: credited.get(row.id) ?? 0n,
+      });
+  }
+  // Only what the company calls a part of the price, where it says so of any.
+  const kinds = operations.flatMap((one) =>
+    isOpenItemTargetIssue(one) &&
+    holdsMoney(one) &&
+    storage.relations.some(
+      (r) =>
+        r.relationId === heldForRelationId(one.issue.item.entityId) &&
+        r.targetEntityId === entityId,
+    )
+      ? [one.issue.item]
+      : [],
+  );
+  const priced = kinds.filter((item) => item.heldAs === 'partOfPrice');
+  const held = new Map<string, bigint>();
+  for (const item of new Map(
+    (priced.length ? priced : kinds).map((one) => [one.entityId, one]),
+  ).values()) {
+    const entity = entityOf(storage, item.entityId);
+    const link = columnOf(storage, entity, heldForRelationId(item.entityId));
+    for (const row of await rowsOf(item, `${link} = $2`, [recordId])) {
+      if (row.state === item.states.draft || row.state === item.states.void)
+        continue;
+      // What its balance says was released, or its payment was taken back.
+      const funds = units(row.total) - units(row.balance);
+      if (funds > 0n && row.currency)
+        held.set(row.currency, (held.get(row.currency) ?? 0n) + funds);
+    }
+  }
+  return { bills, held };
+}
+
+/** The answer; `within` asks for the figures of a record that is paid too. */
+export async function billsPaidAnswer(
+  asked: Asked<CompiledBillsPaid>,
+  within = false,
+  hold = asked.condition.otherwise === 'refuse',
+): Promise<CreditAnswer | null> {
+  const { given, condition: rule, names } = asked;
+  const { subject } = given;
+  const { bills, held } = await readPaid(asked, hold).catch(
+    (error: unknown) => {
+      if ((error as { code?: unknown }).code === '55P03')
+        throw new ModuleRuntimeInterpreterError(
+          'MODULE_TRANSITION_GUARD_REFUSED',
+          SAYS.busy(subject),
+        );
+      throw error;
+    },
+  );
+  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(
+    names.mayRead,
+  );
+  const stop = (sentence: string, about: readonly Bill[] = []): CreditAnswer =>
+    mayRead
+      ? {
+          over: true,
+          fact: tells(sentence, about[0]?.entityId ?? null, about.length),
+        }
+      : { over: true, fact: hidden(SAYS.hidden(subject)), unseen: true };
+  const name = (one: Bill) => names.title(one.entityId, one.id);
+  const issued = bills.filter((one) => !one.draft);
+  const drafts = bills.filter((one) => one.draft);
+  if (drafts.length)
+    return stop(
+      SAYS.draft(subject, mayRead ? await Promise.all(drafts.map(name)) : []),
+      drafts,
+    );
+  if (!issued.length) return stop(SAYS.none(subject));
+  const percent = rule.share === undefined ? null : percentUnits(rule.share);
+  const said: string[] = [];
+  const open: Bill[] = [];
+  let over = false;
+  for (const currency of [
+    ...new Set(issued.map((one) => one.currency)),
+  ].sort()) {
+    const own = issued.filter((one) => one.currency === currency);
+    const sum = (of: (one: Bill) => bigint) =>
+      own.reduce((all, one) => all + of(one), 0n);
+    // A bill that a credit took back is not owed, and was not paid either.
+    const billed = sum((one) => one.total - one.credited);
+    const paid = billed - sum((one) => one.owes);
+    const needed = percent === null ? billed : shareOf(billed, percent);
+    const kept = held.get(currency) ?? 0n;
+    const missing = needed - paid - kept;
+    if (missing > 0n) over = true;
+    else if (!within) continue;
+    const owing = own.filter((one) => one.owes > 0n);
+    if (missing > 0n) open.push(...owing);
+    if (!mayRead) continue;
+    const figures: PaidFigures = {
+      currency,
+      billed: text(billed),
+      paid: text(paid),
+      held: text(kept),
+      needed: text(needed),
+      missing: missing > 0n ? text(missing) : null,
+      open: await Promise.all(
+        owing
+          .slice(0, 4)
+          .map(async (one) => ({
+            name: await name(one),
+            owes: text(one.owes),
+          })),
+      ),
+    };
+    said.push(SAYS.figures(subject, rule.share, figures));
+  }
+  if (!over && !within) return null;
+  if (!mayRead) return over ? stop('') : null;
+  return { ...stop(said.join(' '), open), over };
+}
+
+/** Null while the bills are paid as far as they have to be. */
+export async function billsPaidFact(
+  asked: Asked<CompiledBillsPaid>,
+): Promise<FactAnswer | null> {
+  const answer = await billsPaidAnswer(asked);
+  return answer?.over ? answer.fact : null;
+}

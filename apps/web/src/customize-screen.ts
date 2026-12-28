@@ -40,6 +40,7 @@ import { StockLeaves } from '../../../packages/canonical-model/src/move-conditio
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
+import { billsPaidForms, billsPaidSubmission } from './bills-paid-form.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -8315,6 +8316,8 @@ export function ownWorkSubmission(
     return { kind: 'whenThen', ...whenThenSubmitted(form) };
   const credit = creditLimitSubmission(target, form);
   if (credit) return credit;
+  const paid = billsPaidSubmission(target, form);
+  if (paid) return paid;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
   if (form.requires === 'partsBack' && target.parts)
@@ -8486,6 +8489,7 @@ function guardMoveForms(targets: CustomizationTargets): string {
         : []),
       ...ownWorkForms(target),
       ...creditLimitForms(target),
+      ...billsPaidForms(target),
       ...target.linkedLifecycles.map(
         (link) =>
           `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused. You can leave such records out below.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}${OTHERWISE}<label><input type="checkbox" name="whenEmpty" value="allow"> Not for a record with no ${escapeHtml(link.targetLabel)} linked (a warning never is)</label><label>Your own sentence (optional, only when it refuses with nothing linked too) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,

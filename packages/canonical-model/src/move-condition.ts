@@ -46,7 +46,8 @@ export {
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
  *   as a reason, or a number of it, such as a price. It belongs to the one
  *   action that asks for it;
- * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line.
+ * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line;
+ * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -72,6 +73,10 @@ export const CREDIT_LIMIT_OPERATION_READER = 221;
 /** SELL-HOME-1: a move stops while anything has the record. Provisional:
  * renumbered at merge. */
 export const NOBODY_HAS_OPERATION_READER = 251;
+
+/** GOING-OUT-1: a move stops until its record is paid. Provisional: renumbered
+ * at merge. */
+export const BILLS_PAID_OPERATION_READER = 277;
 
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
@@ -195,6 +200,15 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     amount: z.strictObject({ fieldId: id, relationId: id.optional() }),
     /** The stages in which a record counts as agreed work. */
     agreedStateIds: z.array(id).min(1).max(12),
+    /** `warn` only on the action that lets a record through. */
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('billsPaid'),
+    /** So many percent of what was billed; absent, all of it. */
+    share: z.string().max(8).optional(),
+    /** Asked again when a booking of it is handed over or its stock leaves. */
+    atOut: z.literal(true).optional(),
     /** `warn` only on the action that lets a record through. */
     otherwise,
   }),
@@ -425,6 +439,18 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     /** The built-in customer: its built-in invoices and orders count too. */
     builtIn: z
       .strictObject({ readQueryIds: z.array(id).min(1).max(2) })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('billsPaid'),
+    share: z.string().max(8).optional(),
+    /** The gets of the customer invoices, and of the money held for it. */
+    billReadQueryIds: z.array(id).min(1).max(64),
+    heldReadQueryIds: z.array(id).max(64),
+    /** The stages a record that was let through stands in: not asked there. */
+    atOut: z
+      .strictObject({ letThroughStateIds: z.array(id).max(100) })
       .optional(),
     otherwise,
   }),
@@ -684,6 +710,7 @@ export function compiledMoveConditions(
         'partsBack',
         'partsBilled',
         'creditLimit',
+        'billsPaid',
       ].includes(c.kind)
         ? original
         : revision,

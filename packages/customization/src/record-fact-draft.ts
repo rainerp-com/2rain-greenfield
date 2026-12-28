@@ -424,6 +424,7 @@ const OTHER_CHOICES = [
   'partsBack',
   'partsBilled',
   'creditLimit',
+  'billsPaid',
   'signature',
   'filesGiven',
   'message',
@@ -561,6 +562,7 @@ const FACT_KINDS = new Set([
   'hasLine',
   'filesGiven',
   'creditLimit',
+  'billsPaid',
   'linkedActive',
   'linksAgree',
 ]);

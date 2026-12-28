@@ -1,5 +1,6 @@
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
+import { offeredBillsPaid } from './bills-paid-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
@@ -565,12 +566,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               clocks,
               partsBill,
               creditLimit,
+              billsPaid,
               signatures,
               files,
               facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}${offeredBillsPaid(billsPaid)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -2427,6 +2429,45 @@ function guardMoveMember(
       action: move.label,
       requires: fact,
       ...otherwise,
+    };
+  }
+  // GOING-OUT-1: its bills are paid.
+  if (req.billsPaid !== undefined) {
+    const { letThrough, ...wanted } = req.billsPaid as {
+      share?: string;
+      atOut?: true;
+      letThrough?: { action: string; reason: string };
+    };
+    const through = target?.moves.find(
+      (m) => m.operationId === letThrough?.action,
+    );
+    if (
+      !target?.billsPaid ||
+      !move ||
+      (letThrough && !through) ||
+      (wanted.atOut && !target.billsPaid.goesOut) ||
+      Object.keys(req).some(
+        (key) =>
+          !['entity', 'kind', 'action', 'billsPaid', 'otherwise'].includes(
+            key,
+          ) && req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type whose bills can be waited for, listed actions, and nothing else to wait for; it refuses, it never warns.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'billsPaid',
+        ...wanted,
+        ...(letThrough && through
+          ? { letThrough: { action: through.label, reason: letThrough.reason } }
+          : {}),
+      },
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.

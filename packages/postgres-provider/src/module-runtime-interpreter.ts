@@ -591,6 +591,7 @@ import {
 } from './record-facts.js';
 import {
   creditLimitAnswer,
+  figuresOf,
   figuresSeen,
   throughRefusal,
 } from './credit-limit-fact.js';
@@ -3970,7 +3971,7 @@ export class PostgresModuleRuntimeInterpreter
           if (coming) warnings.push(coming);
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
-            (condition) => condition.kind !== 'creditLimit',
+            ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
           );
           const beside = stockBesideMove(operations, definition.effect);
           const asks = asksNobodyHas(definition);
@@ -4101,7 +4102,7 @@ export class PostgresModuleRuntimeInterpreter
         context,
         () => this.#grantedReads(view, reads, company, null, new Set()),
       );
-      const [figures] = await withModuleRuntimeRole(client, () =>
+      const figures = await withModuleRuntimeRole(client, () =>
         creditFiguresOf(
           client,
           storage,
@@ -4109,11 +4110,15 @@ export class PostgresModuleRuntimeInterpreter
           definition,
           recordId,
           company,
-          creditLimitsOf(definition),
+          creditLimitsOf(definition).filter(({ stops }) => !stops),
           readable,
         ),
       );
-      return figures!;
+      return {
+        sentence:
+          figures.flatMap(({ sentence }) => sentence ?? []).join(' ') || null,
+        seen: figures.map(({ seen }) => seen).join('.'),
+      };
     });
   }
 
@@ -18602,13 +18607,14 @@ const creditReadsOfWrite = (
       : [],
   );
 };
-/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
+/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything;
+ * GOING-OUT-1: and whether its bills are paid. */
 const creditLimitsOf = (definition: MoveDefinition) =>
   [
     ...conditionsOf(definition, 'refuse'),
     ...conditionsOf(definition, 'warn'),
   ].flatMap((condition) =>
-    condition.kind === 'creditLimit'
+    condition.kind === 'creditLimit' || condition.kind === 'billsPaid'
       ? [
           {
             stops: condition.otherwise === 'refuse',
@@ -18640,9 +18646,9 @@ async function creditFiguresOf(
       company,
       readable,
     );
-    const answer = await creditLimitAnswer(
+    const answer = await figuresOf(
       { client, storage, given, condition: rule, names },
-      true,
+      false,
     );
     said.push({
       // One that will be stopped is no warning a person may confirm: the
@@ -18734,8 +18740,11 @@ async function requireConditionsMet(
   const conditions = conditionsOf(request.definition, 'refuse');
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
+  // Where an action lets it through two of them, each has its own name.
+  const given_ = isRecord(request.input) ? request.input[FIGURES_SEEN] : null;
+  const seen = typeof given_ === 'string' ? given_.split('.') : [];
   for (const condition of conditionsOf(request.definition, 'warn'))
-    if (condition.kind === 'creditLimit') {
+    if (condition.kind === 'creditLimit' || condition.kind === 'billsPaid') {
       const { given, names } = await conditionSubject(
         client,
         storage,
@@ -18747,7 +18756,7 @@ async function requireConditionsMet(
       );
       const wrong = await throughRefusal(
         { client, storage, given, condition, names },
-        isRecord(request.input) ? request.input[FIGURES_SEEN] : undefined,
+        seen.shift(),
       );
       if (wrong)
         throw failure(

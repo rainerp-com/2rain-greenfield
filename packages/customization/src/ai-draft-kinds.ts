@@ -6,6 +6,7 @@ import {
   DRAFTER_RECORD_FACTS,
   RECORD_FACT_GUIDANCE,
 } from './record-fact-draft.js';
+import { BILLS_PAID_GUIDANCE, DRAFTER_BILLS_PAID } from './bills-paid-draft.js';
 import {
   CREDIT_LIMIT_GUIDANCE,
   DRAFTER_CREDIT_LIMIT,
@@ -335,6 +336,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     ...DRAFTER_RECORD_FACTS,
     /** Or: the customer stays within the credit limit. */
     ...DRAFTER_CREDIT_LIMIT,
+    /** Or: its bills are paid. */
+    ...DRAFTER_BILLS_PAID,
     otherwise: z.enum(['refuse', 'warn']).optional(),
     /** Instead of link and states: a listed signature slot of that type. */
     signature: id.optional(),
@@ -551,7 +554,9 @@ export const DRAFTER_KINDS = {
       RECORD_FACT_GUIDANCE +
       ' ' +
       CREDIT_LIMIT_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, creditLimit or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' ' +
+      BILLS_PAID_GUIDANCE +
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
