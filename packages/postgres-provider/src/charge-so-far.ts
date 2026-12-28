@@ -32,7 +32,9 @@ import {
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
+  calledOffWords,
   centsAmount,
+  chargeCalledOffOf,
   chargeSoFarOf,
   type DatesPrice,
   type DatesPriceRequest,
@@ -119,6 +121,7 @@ import {
   type PlannedDates,
 } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
+import { storageOf } from './release-payload.js';
 import {
   joinOrOpenReadSnapshot,
   ReadSnapshotIntegrityError,
@@ -126,6 +129,8 @@ import {
   ReadSnapshotScopeError,
   withTrustedRequestRead,
 } from './request-context.js';
+
+export { payloadOf, storageOf } from './release-payload.js';
 
 /**
  * RUNNING-CHARGE-2: what each record on a page has been charged so far. Every
@@ -156,51 +161,6 @@ const PLANS_OF_ONE_READ = 16;
 /** How long a page works out charges before the rows left say so. A year of
  * hours that cost nearly a day takes most of a second for one record. */
 const PAGE_MS = 2_000;
-
-/** What a release holds of one kind, by content hash: it never changes. */
-const payloads = new Map<string, Promise<unknown>>();
-
-export async function storageOf(
-  pool: Pool,
-  view: RequestRuntimeView,
-): Promise<StorageTargetPayloadV1> {
-  const plan = await payloadOf(pool, view, PROJECTION_FAMILY_IDS.storageTarget);
-  if (!plan) throw new Error('The release has no single storage plan');
-  return plan as StorageTargetPayloadV1;
-}
-
-/** One payload that a request does not carry; null: the release has none. */
-export function payloadOf(
-  pool: Pool,
-  view: RequestRuntimeView,
-  familyId: string,
-): Promise<unknown> {
-  const key = `${view.release.contentHash} ${familyId}`;
-  const known = payloads.get(key);
-  if (known) return known;
-  const load = withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    async (client) => {
-      const found = await client.query<{ body: string }>(
-        `SELECT convert_from(blob.canonical_bytes,'UTF8') AS body
-           FROM platform.tenant_release_projection_links p
-           JOIN platform.tenant_release_chunk_links l USING (tenant_id,environment_id,release_id,projection_instance_id)
-           JOIN platform.read_tenant_release_artifacts($1) blob
-             ON blob.content_hash=l.chunk_hash AND blob.artifact_kind='projectionChunk'
-          WHERE (p.tenant_id,p.environment_id,p.release_id,p.projection_family_id)=($2,$3,$1,$4)`,
-        [view.release.releaseId, view.tenantId, view.environmentId, familyId],
-      );
-      if (found.rows.length > 1)
-        throw new Error('The release has more than one ' + familyId);
-      return found.rows[0] ? (JSON.parse(found.rows[0].body) as unknown) : null;
-    },
-  );
-  if (payloads.size >= 16) payloads.delete(payloads.keys().next().value!);
-  payloads.set(key, load);
-  load.catch(() => payloads.delete(key));
-  return load;
-}
 
 /**
  * SEVERAL-UNITS-1: what a record billed with its lines is asked by: its one
@@ -352,13 +312,19 @@ function dueSince({ due, reviewed }: DraftedPeriod): string | null {
     due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
   return opened.sort()[0] ?? null;
 }
+/** CANCELLED-CHARGES-1: nothing of a cancelled record is waited for. */
+const calledOffNow = (r: {
+  readonly reviewed: Pick<DraftedPeriod['reviewed'], 'evidence'>;
+}) => r.reviewed.evidence.calledOff?.at(-1)?.end === null;
 /** FEE-AT-28-1: a fee that is not billed yet, and goes with its time. */
 const feeWaits = (r: {
+  readonly reviewed: Pick<DraftedPeriod['reviewed'], 'evidence'>;
   readonly plan: Parameters<typeof billedWithTime>[0];
   readonly drafting: readonly unknown[];
   readonly coverage: BillingCoverage;
 }) =>
   billedWithTime(r.plan) &&
+  !calledOffNow(r) &&
   !r.drafting.length &&
   r.coverage.lines.every((line) => line.released);
 
@@ -852,7 +818,7 @@ export function chargesSoFar(
           })),
           current: first.current,
         });
-        const charge = chargeSoFarOf(
+        const summed = chargeSoFarOf(
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
@@ -879,6 +845,7 @@ export function chargesSoFar(
             reviewStatus: r.reviewStatus,
             charged: r.coverage.chargeSets.length > 0,
             waitsForEnd:
+              !calledOffNow(r) &&
               r.plan.schedule.kind === 'onServiceEnd' &&
               // FEE-AT-28-1: it waits for the end only as far as its time does.
               (!billedWithTime(r.plan) || timeAtEnd) &&
@@ -887,6 +854,13 @@ export function chargesSoFar(
             upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
           })),
         );
+        const calledOff = chargeCalledOffOf(
+          reviews.map((r) => r.reviewed.evidence),
+        );
+        const charge =
+          calledOff && summed.status === 'charge'
+            ? { ...summed, calledOff }
+            : summed;
         const fact = facts?.get(recordId);
         if (charge.status === 'charge' && input.comesTo) {
           const of = reviews.find((r) => r.plan.id === input.comesTo!.planId);
@@ -1577,7 +1551,7 @@ export function chargesSoFar(
 const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ): string =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.calledOff ? `. ${calledOffWords(charge).replace(/\.$/u, '')}` : ''}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
 
 /** The quote a figure is read through: of the first of its type's rules that
  * drafts onto an invoice. */

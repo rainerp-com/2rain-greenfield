@@ -97,11 +97,17 @@ import {
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
+  bandsWithoutCalledOff,
+  calledOffSince,
+  calledOffSpans,
+} from '../../domain/src/billing/called-off.js';
+import {
   withTrustedRequestCheck,
   withTrustedRequestRead,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
+import { calledOffOf } from './called-off-times.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
 import { letGoLines, type LetGoLines } from './let-go.js';
 
@@ -675,6 +681,14 @@ async function reviewService(
                 ),
             ),
     );
+    // CANCELLED-CHARGES-1: read after the moment of the review, so a move that
+    // comes between ends nothing that is billed here.
+    const calledOff = await calledOffOf(
+      pool,
+      view,
+      row,
+      snapshot.as_of.toISOString(),
+    );
     // A rule that prices what a booking holds never falls to the list price
     // because nothing is booked: nothing is known to be out then.
     if (b.pricedBy?.item?.source.kind === 'booked' && !snapshot.item)
@@ -747,6 +761,7 @@ async function reviewService(
           },
         ],
         pauses: [],
+        ...(calledOff.length && { calledOff: [...calledOff] }),
         ...(b.meterReadings && {
           meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
         }),
@@ -973,6 +988,24 @@ async function reviewService(
         },
       };
     }
+    const over = calledOffSince(evidence);
+    if (over !== null) {
+      if (over <= Date.parse(evidence.anchor))
+        throw new BillingReviewRefusal(
+          'billing.startNotAgreed',
+          'The billed record was cancelled before its start',
+          'This record was cancelled before its start, so there is nothing to bill.',
+        );
+      if (
+        evidence.serviceEnd === null ||
+        Date.parse(evidence.serviceEnd) > over
+      )
+        evidence.serviceEnd = new Date(over).toISOString();
+    }
+    evidence.bands = bandsWithoutCalledOff(
+      evidence.bands,
+      calledOffSpans(evidence),
+    );
     const quote = quoteBillingService(p, evidence);
     return {
       kind: 'quote' as const,
@@ -1218,6 +1251,24 @@ async function readArrearsCycle(
   // An agreed interval reviews its closed cycle and, for an advance fee, its
   // opened cycles (reviewArrearsCharges decides which are due).
   if (arrears.kind === 'periodMeter') {
+    // CANCELLED-CHARGES-1: its last cycle ends when it was cancelled, at the
+    // full minute, which is how a reading's own moment is entered.
+    const since = calledOffSince(evidence);
+    if (since !== null) {
+      const ended = Math.floor(since / 60_000) * 60_000;
+      if (ended <= Date.parse(evidence.anchor))
+        return reviewArrearsCharges(plan, evidence, undefined, side);
+      evidence.calledOff = evidence.calledOff!.map((time) =>
+        time.end === null
+          ? { ...time, start: new Date(ended).toISOString() }
+          : time,
+      );
+      if (
+        evidence.serviceEnd === null ||
+        Date.parse(evidence.serviceEnd) > ended
+      )
+        evidence.serviceEnd = new Date(ended).toISOString();
+    }
     // A meter plan never bills in advance (refused at parse).
     // A checkpoint is moved before the cycle is chosen (the agreed end is
     // already current here).

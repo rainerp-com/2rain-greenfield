@@ -104,6 +104,12 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
     )
     .max(32),
   pauses: z.array(interval.extend({ bandId: id.optional() })).max(256),
+  // CANCELLED-CHARGES-1, only when there was any: the time in which the billed
+  // record was cancelled, in order and apart. An open one still stands.
+  calledOff: z
+    .array(z.strictObject({ start: time, end: time.nullable() }))
+    .max(256)
+    .optional(),
   periodMeter: z
     .strictObject({
       streamId: id,

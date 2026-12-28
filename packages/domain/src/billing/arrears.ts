@@ -18,6 +18,13 @@ import {
 } from '../../../canonical-model/src/service-evidence.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
 import {
+  bandsWithoutCalledOff,
+  calledOffSince,
+  calledOffSpans,
+  openedAgain,
+  useWithoutCalledOff,
+} from './called-off.js';
+import {
   occurrences,
   openedOccurrences,
   owedAdvanceOccurrences,
@@ -404,10 +411,15 @@ export function reviewArrearsCharges(
     options.minimumDropped = true;
   // The protocol shape is enforced where it is consumed, so any provider's
   // decoder is held to it (northstar.service-use/v1).
+  const off = calledOffSpans(evidence);
   const use = input && {
     ...input,
-    snapshot: ServiceUseSnapshotSchema.parse(input.snapshot),
+    snapshot: useWithoutCalledOff(
+      ServiceUseSnapshotSchema.parse(input.snapshot),
+      off,
+    ),
   };
+  if (off.length) evidence.bands = bandsWithoutCalledOff(evidence.bands, off);
   // Early return is a rule key: it is rated under calculation v4 only, so a
   // plan that does not declare it cannot be handed one. LOST-UNIT-1B: a use that
   // ended with a loss is no early return, whatever the plan declares.
@@ -450,6 +462,7 @@ export function reviewArrearsCharges(
     )
       evidence.periodStart = movedPeriodStart(plan, evidence);
   }
+  const over = endCalledOff(evidence, use);
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   if (options?.soFar === 'asked')
@@ -464,6 +477,15 @@ export function reviewArrearsCharges(
     );
     if (!options.whole) return { status: 'notDue' as const };
   }
+  // Cancelled before any of it began: nothing is owed, also no fee or minimum.
+  if (over === 'never') {
+    if (options?.whole) Object.assign(options.whole, { cents: '0', parts: {} });
+    const billed = options?.whole ? null : allBilled(evidence);
+    return {
+      status: 'notDue' as const,
+      ...(billed && { overBilled: { cents: String(billed), goesOn: false } }),
+    };
+  }
   if (options?.whole) {
     Object.assign(
       options.whole,
@@ -472,7 +494,7 @@ export function reviewArrearsCharges(
     return { status: 'notDue' as const };
   }
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
-  const paused = isPaused(use) && !hasBillingUnusedTimeCredit(plan);
+  const paused = isBroken(evidence, use) && !hasBillingUnusedTimeCredit(plan);
   if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
   // Before the review, which moves the evidence to the period it rates.
@@ -657,11 +679,8 @@ function overBilledOf(
   use: ServiceUseInput | undefined,
   said: Said,
 ): OverBilled | null {
-  const billed = evidence.allocations.reduce(
-    (sum, a) => sum + BigInt(a.allocatedCents) + BigInt(a.reservedCents),
-    0n,
-  );
-  if (billed <= 0n) return null;
+  const billed = allBilled(evidence);
+  if (billed === null) return null;
   const through = Math.min(
     instant(evidence.asOf),
     evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd),
@@ -850,7 +869,7 @@ function reviewCharges(
   // take off what the earlier ones cost less. One whose time costs nothing more
   // is passed too, or it would read as if nothing after it were due. A period
   // that still has another charge to make is billed first.
-  while (cycle && isPaused(use) && !addsToBills(quote)) {
+  while (cycle && isBroken(evidence, use) && !addsToBills(quote)) {
     // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when;
     // time that costs nothing more is passed there too.
     if (hasBillingUnusedTimeCredit(plan) && takesBack(quote)) break;
@@ -1011,6 +1030,51 @@ const isPaused = (use: ServiceUseInput | undefined) =>
   engagementsWithUse(use.snapshot, use.subjectId).some(
     ({ pauses }) => pauses.length > 0,
   );
+
+/** The same where the billed record was cancelled for a while. */
+const isBroken = (
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+) => isPaused(use) || openedAgain(evidence);
+
+/** What stands on bills under this rule; null when nothing does. */
+function allBilled(evidence: BillingQuoteEvidence): bigint | null {
+  const billed = evidence.allocations.reduce(
+    (sum, a) => sum + BigInt(a.allocatedCents) + BigInt(a.reservedCents),
+    0n,
+  );
+  return billed > 0n ? billed : null;
+}
+
+/**
+ * CANCELLED-CHARGES-1: a cancelled record's service ended when it was
+ * cancelled. What the rule itself says of an early end still counts: a minimum
+ * term, and an early return that is billed to the agreed end. `never`: none of
+ * its time had begun, or what it bills by never was out.
+ */
+function endCalledOff(
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): 'never' | undefined {
+  const since = calledOffSince(evidence);
+  if (since === null) return undefined;
+  const idle = isIdle(use);
+  const held =
+    !idle &&
+    (use?.earlyReturn?.bill === 'agreedEnd' ||
+      use?.earlyReturn?.minimumTerm !== undefined);
+  if (
+    !held &&
+    (evidence.serviceEnd === null || instant(evidence.serviceEnd) > since)
+  )
+    evidence.serviceEnd = iso(since);
+  return idle ||
+    since <= instant(evidence.anchor) ||
+    (evidence.serviceEnd !== null &&
+      instant(evidence.serviceEnd) <= instant(evidence.anchor))
+    ? 'never'
+    : undefined;
+}
 
 const addsToBills = (quote: ReturnType<typeof quoteBillingCycle>) =>
   quote.lines.some((line) => BigInt(line.differenceCents) > 0n);

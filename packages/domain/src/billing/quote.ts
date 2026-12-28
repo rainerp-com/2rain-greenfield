@@ -26,6 +26,7 @@ import {
   type CalendarPin,
   type Span,
 } from './calendar.js';
+import { calledOffSpans } from './called-off.js';
 import {
   capValue,
   daysIn,
@@ -145,7 +146,7 @@ function deriveCoverage(
   });
   const eligible =
     e.basis === 'usageOnly'
-      ? [{ start: anchor, end: through }]
+      ? exclude([{ start: anchor, end: through }], calledOffSpans(e))
       : union(bands.flatMap((b) => b.eligible));
   const active =
     e.basis === 'usageOnly'
@@ -1169,6 +1170,12 @@ function calculate(
     e.agreedEnd === null || e.agreedEnd === undefined
       ? Number.POSITIVE_INFINITY
       : instant(e.agreedEnd);
+  // CANCELLED-CHARGES-1: a cycle that opened while the record was cancelled is
+  // billed from the moment it was opened again; one that had opened before is
+  // the rule's own to keep, as after any early end.
+  const off = calledOffSpans(e);
+  const openedWhileOff = (o: Pick<Occurrence, 'start'>) =>
+    off.some((s) => s.start <= o.start && o.start < s.end);
   const advanceCoverage = advance.length
     ? union([
         { start: anchor, end: agreedEnd },
@@ -1236,9 +1243,12 @@ function calculate(
           ).bands.map((b) => [
             b.id,
             union([
-              ...(b.eligible[0]
-                ? [{ start: anchor, end: b.eligible[0].start }]
-                : []),
+              ...exclude(
+                b.eligible[0]
+                  ? [{ start: anchor, end: b.eligible[0].start }]
+                  : [],
+                off,
+              ),
               ...b.active,
               ...committed.map((s) => ({
                 start: s.start,
@@ -1248,16 +1258,30 @@ function calculate(
           ]),
         )
       : null;
+  const openedCycles =
+    !used && advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
+      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd).filter(
+          (o) => o.start < committedFrom,
+        )
+      : [];
   const advancedThrough = used
     ? Math.max(anchor, ...[...used.values()].flat().map((s) => s.end))
     : advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
-      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
-          .filter((o) => o.start < committedFrom)
-          .reduce(
-            (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
-            heldThrough,
-          )
+      ? openedCycles.reduce(
+          (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
+          heldThrough,
+        )
       : anchor;
+  /** The floor of advance time, without what was cancelled in it. */
+  const advancedTime: readonly Span[] = off.length
+    ? union([
+        { start: anchor, end: heldThrough },
+        ...openedCycles.flatMap((o) => {
+          const cycle = { start: o.start, end: Math.min(o.fullEnd, agreedEnd) };
+          return openedWhileOff(o) ? exclude([cycle], off) : [cycle];
+        }),
+      ])
+    : [{ start: anchor, end: advancedThrough }];
   // The time the rent bills, for the meter allowance (ruling 2026-11-28:
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
@@ -1681,7 +1705,7 @@ function calculate(
       const active = used
         ? used.get(band.id)!
         : inAdvance
-          ? union([...band.active, { start: anchor, end: advancedThrough }])
+          ? union([...band.active, ...advancedTime])
           : band.active;
       timeRated = true;
       billedTime.push(...active);
@@ -2090,8 +2114,13 @@ function calculate(
           ? union([...committed, binding])
           : committed;
         for (const o of owed) {
+          const spans = o.term
+            ? held
+            : o.start >= committedFrom
+              ? afterReturn
+              : opened;
           const ms = covered(
-            o.term ? held : o.start >= committedFrom ? afterReturn : opened,
+            !o.term && openedWhileOff(o) ? exclude(spans, off) : spans,
             o.start,
             o.fullEnd,
           );

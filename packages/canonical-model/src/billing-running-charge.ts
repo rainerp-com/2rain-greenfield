@@ -1,5 +1,6 @@
 import type { BillingCoverageLine } from './billing-charge-set.js';
 import type { ChargeBalance } from './charge-balance.js';
+import { moneyText } from './money-text.js';
 
 /**
  * RUNNING-CHARGE-2: what one billed record has been charged so far, before
@@ -60,6 +61,8 @@ export type ChargeSoFar =
         readonly entityId: string;
         readonly recordId: string;
       }[];
+      /** CANCELLED-CHARGES-1, only of a record that is or was cancelled. */
+      readonly calledOff?: ChargeCalledOff;
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -192,6 +195,101 @@ export function centsAmount(cents: bigint): string {
   return `${negative ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
+/** CANCELLED-CHARGES-1: when a billed record was cancelled, for the words. */
+export interface ChargeCalledOff {
+  /** The zone its price rule counts its days in. */
+  readonly zone: string;
+  /** Since when it is cancelled; null while it stands. */
+  readonly since: string | null;
+  /** Its time had begun by then, under any of its rules. */
+  readonly began: boolean;
+  /** A rule of it bills on until then, as it says of an early end. */
+  readonly until?: string;
+  /** While it was cancelled, before it was opened again. */
+  readonly breaks: readonly { readonly start: string; readonly end: string }[];
+}
+
+/** What one review was worked out from, as those words need it. */
+export function chargeCalledOffOf(
+  rules: readonly {
+    readonly zone: string;
+    readonly anchor: string;
+    readonly serviceEnd: string | null;
+    readonly calledOff?:
+      | readonly { readonly start: string; readonly end: string | null }[]
+      | undefined;
+  }[],
+): ChargeCalledOff | undefined {
+  const [first] = rules;
+  const times = first?.calledOff ?? [];
+  if (!first || !times.length) return undefined;
+  const since = times.find(({ end }) => end === null)?.start ?? null;
+  const at = Date.parse;
+  const until =
+    since === null
+      ? undefined
+      : rules
+          .flatMap(({ serviceEnd }) =>
+            serviceEnd !== null && at(serviceEnd) > at(since)
+              ? [serviceEnd]
+              : [],
+          )
+          .sort()
+          .at(-1);
+  return {
+    zone: first.zone,
+    since,
+    began: since === null || rules.some(({ anchor }) => at(anchor) < at(since)),
+    ...(until !== undefined && { until }),
+    breaks: times.flatMap(({ start, end }) =>
+      end === null ? [] : [{ start, end }],
+    ),
+  };
+}
+
+/** The one sentence about it: when its charges stopped, and what is still owed
+ * for the time before. */
+export function calledOffWords(
+  charge: Pick<
+    Extract<ChargeSoFar, { status: 'charge' }>,
+    'calledOff' | 'unbilled' | 'currency'
+  >,
+): string {
+  const { calledOff } = charge;
+  if (!calledOff) return '';
+  const moment = (instant: string) => {
+    const part = (options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: calledOff.zone,
+        ...options,
+      }).format(new Date(instant));
+    return `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+  };
+  const { since, began, until, breaks } = calledOff;
+  const left = /[1-9]/u.test(charge.unbilled)
+    ? `${charge.currency} ${moneyText(charge.unbilled)} for the time before is still to bill`
+    : 'nothing for the time before is left to bill';
+  return [
+    ...breaks.map(
+      ({ start, end }) =>
+        `Not charged from ${moment(start)} to ${moment(end)}, while it was cancelled.`,
+    ),
+    ...(since === null
+      ? []
+      : !began
+        ? [
+            `Cancelled on ${moment(since)}, before its time began: nothing is charged for it.`,
+          ]
+        : until
+          ? [
+              `Cancelled on ${moment(since)}; its price rule charges on until ${moment(until)}, as it says of an early end.`,
+            ]
+          : [
+              `Cancelled on ${moment(since)}, and its charges stopped then: ${left}.`,
+            ]),
+  ].join(' ');
+}
+
 /** One price rule's review, as Generate's own review returns it. */
 export interface ReviewedCharge {
   /** The lines that still stand on an invoice (`liveCoverage`). */
@@ -296,6 +394,14 @@ export const atEndNote = (
       ? 'One part is billed once, when it ends.'
       : '';
 
+const withoutCalledOff = (
+  charge: Extract<ChargeSoFar, { status: 'charge' }>,
+): Extract<ChargeSoFar, { status: 'charge' }> => {
+  const rest = { ...charge };
+  delete (rest as { calledOff?: unknown }).calledOff;
+  return rest;
+};
+
 /** What the record page adds under the figure about what is due. */
 export function dueNote(
   charge: Extract<ChargeSoFar, { status: 'charge' }>,
@@ -303,6 +409,12 @@ export function dueNote(
   const next = charge.waits?.join(' ') ?? '';
   const withNext = (words: string) => [words, next].filter(Boolean).join(' ');
   const waits = atEndNote(charge);
+  const calledOff = calledOffWords(charge);
+  if (charge.calledOff?.since) return withNext(calledOff);
+  if (calledOff)
+    return [calledOff, dueNote(withoutCalledOff(charge))]
+      .filter(Boolean)
+      .join(' ');
   if (waits) return withNext(waits);
   if (charge.nothingDueYet) return withNext('No billing period is due yet.');
   return withNext(
