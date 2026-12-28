@@ -124,6 +124,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
   },
   right: {
+    ownEquipment: 'unavailable',
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
@@ -1233,8 +1234,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A connected system keeps this record up to date. Disconnect it there first.',
   'merge.contactAccount':
     'This contact has a customer sign-in, and a sign-in cannot move to another contact.',
-  'merge.costWaits':
-    'Some of its cost waits on an account while it is being made. Take that back on its page first (“Take waiting cost back”).',
   'merge.fixedAsset':
     'A fixed asset stands for it. Take that asset out of service first.',
   'merge.held': 'It is held for another record. Let it go there first.',
@@ -1660,12 +1659,19 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The typed amounts do not add up to the amount to add. Make them equal.',
   'stockFinish.allDone':
     'All of this record is finished already. If more were made, raise the number on the record first.',
+  'stockFinish.afterToday': 'That day is still to come. Name an earlier one.',
   'stockFinish.beforeCost':
     'A cost of this record has a later date. Date the finish that day or later.',
+  'stockFinish.beforePress':
+    'The cost of this record was put aside or finished on a later day. Name that day or a later one.',
+  'stockFinish.chosenFrom':
+    'Something else is chosen from a later day. Name that day or a later one.',
   'stockFinish.closed':
     'The books are closed for the day this would be posted on. Ask who may reopen them.',
   'stockFinish.currencies':
     'The cost of this record stands in more than one currency, so it cannot be put on one item. Ask your bookkeeper.',
+  'stockFinish.hoursWithoutRate':
+    'Some hours have no cost rate of work. Add one, or leave hours out of the cost.',
   'stockFinish.tooMany':
     'That is more than is still to finish on this record. Finish fewer, or raise the number on the record first.',
   'stockFinish.undoEarlier':
@@ -1674,6 +1680,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Take all of this finish out again, not a part of it.',
   'stockFinish.usedFor':
     'Say how many the cost so far was for: at least what you finish now, and at most what is still to finish. Leave it empty for all of them.',
+  'stockFinish.waitsMore':
+    'More waits here than this record still has of cost. Give it back first.',
+  'ownEquipment.closed':
+    'The books are closed for today. Ask who may reopen them.',
+  'ownEquipment.ready':
+    'It cannot be ready for use before the day it becomes equipment.',
+  'ownEquipment.wearDue':
+    'Post its wear up to the month before this one first.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(

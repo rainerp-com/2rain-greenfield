@@ -1094,7 +1094,7 @@ REVOKE ALL ON FUNCTION north_star_internal.stock_finish_plan_of_parts(uuid,text,
 GRANT EXECUTE ON FUNCTION platform.cost_ways_read(uuid,text,uuid),platform.cost_ways_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.cost_wait_review(uuid,text,uuid,text,date,text),platform.cost_wait_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb) TO north_star_runtime;
 
--- 0352 whole; a record is not merged away while a cost of it waits on an account.
+-- 0352 whole; a record is not archived, merged away or undone while a cost of it waits on an account.
 CREATE OR REPLACE FUNCTION north_star_internal.require_record_archivable(entity text,record uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')::jsonb; busy jsonb; BEGIN
@@ -1178,6 +1178,10 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
     WHERE (k.tenant_id,k.environment_id,k.entity_id,k.record_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record)
       AND north_star_internal.booking_kind_of(m.class_key) IS NOT NULL) THEN RAISE EXCEPTION 'booking.kindHasThings'; END IF;
+  -- MADE-COST-1: what still waits on an account goes back, or into goods, by the page of this very record: whatever puts it away.
+  IF EXISTS (SELECT FROM (SELECT DISTINCT w.company_id FROM platform.cost_waits w WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record)) w CROSS JOIN LATERAL north_star_internal.cost_waiting(w.company_id,entity,record))
+    THEN RAISE EXCEPTION 'stockFinish.stillWaits'; END IF;
   IF current_setting('north_star.merging_record',true) IS DISTINCT FROM record::text THEN RETURN; END IF;
   IF EXISTS (SELECT FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.entity_id,l.record_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND l.unlinked_at IS NULL)
@@ -1203,10 +1207,6 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
   IF EXISTS (SELECT FROM platform.fixed_assets f WHERE (f.tenant_id,f.environment_id,f.entity_id,f.record_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND f.disposed_on IS NULL)
     THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF;
-  -- MADE-COST-1: what still waits on an account goes back, or into goods, by the page of this very record.
-  IF EXISTS (SELECT FROM (SELECT DISTINCT w.company_id FROM platform.cost_waits w WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id)=
-      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record)) w CROSS JOIN LATERAL north_star_internal.cost_waiting(w.company_id,entity,record))
-    THEN RAISE EXCEPTION 'merge.costWaits'; END IF;
   IF EXISTS (SELECT FROM north_star_internal.record_holds_among(ARRAY[record]) h WHERE (h.entity_id,h.record_id)=(entity,record))
     THEN RAISE EXCEPTION 'merge.held'; END IF; END $$;
 

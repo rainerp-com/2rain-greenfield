@@ -342,7 +342,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.connection': 'connection',
   'merge.agreedPrices': 'agreedPrices',
   'merge.fixedAsset': 'fixedAsset',
-  'merge.costWaits': 'costWaits',
+  'stockFinish.stillWaits': 'costWaits',
   'merge.held': 'held',
 };
 

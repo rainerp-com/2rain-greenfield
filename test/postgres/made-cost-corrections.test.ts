@@ -13,6 +13,7 @@
  * | 1d   | 100.00          | 2 of 2    | a bill of 30.00   |  0.00 |  0.00 | 100.00 |
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { rolesOf } from '../helpers/item-cost-people.js';
@@ -22,6 +23,7 @@ import {
   LINES,
   madeCostWorld,
 } from '../helpers/made-cost-world.js';
+import { entity, JOB } from '../helpers/part-for-record-designs.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -72,6 +74,16 @@ test(
               const { summary } = await w.finish(id, item, '3');
               assert.match(summary, /at CAD 60\.00/u);
               assert.equal(await waits(), '40.00');
+              await assert.rejects(
+                w.scoped((db) =>
+                  db.query(
+                    'SELECT north_star_internal.require_record_archivable($1,$2)',
+                    [entity(JOB), id],
+                  ),
+                ),
+                /stockFinish\.stillWaits/u,
+                'a record goes away with a cost that waits',
+              );
               await w.planned(id, '3');
               const before = await cents('6000');
               await w.back(id);
@@ -255,6 +267,36 @@ test(
               assert.deepEqual(totals, [
                 { currency: 'CAD', amount: '40.00', entries: 1 },
               ]);
+            },
+          );
+
+          await t.test(
+            'hours of another company, and hours at a rate in another currency, are left out and named',
+            async () => {
+              const { id, item } = await job('1');
+              await w.outside(id, '10');
+              await w.clocked(id, 60, { work: 'welding' });
+              await w.clocked(id, 180, {
+                work: 'welding',
+                company: randomUUID(),
+              });
+              await w.rate('30', { work: 'helping', currency: 'USD' });
+              await w.clocked(id, 90, { work: 'helping' });
+              const { summary } = await w.finish(id, item, '1');
+              assert.match(
+                summary,
+                /1\.50 hours have a cost rate in USD and are left out/u,
+              );
+              assert.match(
+                summary,
+                /3\.00 hours belong to another company and are left out/u,
+              );
+              assert.deepEqual(
+                await w.held(item),
+                ['1', '50.00'],
+                'an hour of somebody else is in it',
+              );
+              await w.nothingApart();
             },
           );
 

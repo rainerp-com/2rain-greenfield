@@ -340,6 +340,8 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   partsUnnamed:
     'Parts were taken for this record without recording their cost on it, so what these goods cost would be too low. Let the lines record part costs, put those parts back and take them again, then finish.',
   nothingNew: 'There is nothing new to put on its account.',
+  stillWaits:
+    'Some of its cost waits on an account while it is being made. Take that back on its page first.',
   nothingWaits: 'Nothing of this record waits, so nothing can go back.',
   amountInvalid: 'Type an amount above zero, for example 40.00.',
   itemWaits:
