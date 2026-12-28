@@ -33,6 +33,11 @@
           "file": "test/postgres/books-gaps-money.test.ts",
           "name": "from, to, amount and day, read and booked",
           "expected": "one form did not book the money exactly once"
+        },
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "its journal is turned back like any other",
+          "expected": "deep-equal"
         }
       ]
     },

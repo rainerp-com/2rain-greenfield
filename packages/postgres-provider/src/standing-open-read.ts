@@ -43,6 +43,15 @@ const gate = ({ companies, view }: EngineReadAt) => [
   view.pointer.fence,
   view.entryPolicyVersion,
 ];
+/** Whether the books say anything to this person: they have started, and the
+ * ledger's own right to its figures is held. */
+const booksAnswer = async (at: EngineReadAt) =>
+  (
+    await at.client.query(
+      'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+      gate(at),
+    )
+  ).rows.length > 0;
 const issued = ({ view }: EngineReadAt): readonly OpenItemTypeBinding[] =>
   parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
     (op) =>
@@ -171,12 +180,7 @@ registerEngineSourceReader({
   provider: OWED_PROVIDER,
   source: async (at, _sourceId, partIds) => {
     const [company, ...rest] = gate(at);
-    // Books that have not started hold nothing to compare with.
-    const { rows } = await at.client.query(
-      'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
-      [company, ...rest],
-    );
-    if (!rows.length) return { kind: 'refused' };
+    if (!(await booksAnswer(at))) return { kind: 'refused' };
     const values: unknown[] = [company, ...rest];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
     const own = bind(`${companyOf(at)} ${String(company)}`);
@@ -226,8 +230,9 @@ registerEngineSourceReader({
 
 registerEngineSourceReader({
   provider: STOCK_BESIDE_PROVIDER,
-  source: (at) =>
-    Promise.resolve<EngineRelation>({
+  source: async (at): Promise<EngineRelation> => {
+    if (!(await booksAnswer(at))) return { kind: 'refused' };
+    return {
       kind: 'statement',
       text: `SELECT s.*, 'Stock' AS what, $6::text AS cure, $5::text AS company
           FROM north_star_internal.stock_source_beside_books($1, $2, $3, $4) s`,
@@ -246,5 +251,6 @@ registerEngineSourceReader({
         cure: STOCK_BESIDE.cure,
         company: STOCK_BESIDE.company,
       },
-    }),
+    };
+  },
 });
