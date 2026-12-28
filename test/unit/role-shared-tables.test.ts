@@ -12,7 +12,7 @@ import test from 'node:test';
 const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_cursors booking_resources
   contact_access_events contact_decisions contact_enrollments contact_grants cost_plans custody_events daily_items
   docgen_raised_records document_match_evaluations document_tax_assessments fixed_assets inventory_document_grants
-  inventory_movement_facts ledger_entries ledger_journal_repeat_drafts ledger_journal_repeats ledger_recognition_credits
+  intercompany_bills inventory_movement_facts ledger_entries ledger_journal_repeat_drafts ledger_journal_repeats ledger_recognition_credits
   ledger_recognition_reductions ledger_recognition_runs line_fill_claims open_item_carry_ins open_item_issued_numbers
   open_item_post_dispositions open_item_send_withdrawals open_item_sends open_item_target_sources open_item_void_undos
   open_item_voids record_creation_occurrences record_holds record_move_approvals signature_obligations
@@ -20,7 +20,7 @@ const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_c
   time_entry_heads time_entry_revisions work_log_entries work_log_records`;
 /** Files, work in progress and the running of the platform: no company's use. */
 const NO_COMPANYS_USE = `capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
-  document_upload_staging document_versions file_import_records file_import_returns personal_inbox staff_authentication_audit
+  document_upload_staging document_versions file_import_changes file_import_records file_import_returns personal_inbox staff_authentication_audit
   task_journal_dismissals task_journals workflow_condition_gaps workflow_condition_states workflow_date_registrations
   workflow_instances`;
 /** Somebody who took part is linked to the record by the message's own link. */

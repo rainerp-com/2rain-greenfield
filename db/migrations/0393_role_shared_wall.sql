@@ -80,6 +80,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         UNION ALL SELECT o.legal_entity_id FROM platform.open_item_supplied_lines o WHERE (o.tenant_id,o.environment_id)=(t,e) AND o.counterparty_id::text=record::text
         UNION ALL SELECT h.legal_entity_id FROM platform.custody_positions h WHERE (h.tenant_id,h.environment_id)=(t,e) AND h.holder_id::text=record::text
         UNION ALL SELECT r.company_id FROM platform.labour_rate_lines r WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.worker_record_id::text=record::text
+        UNION ALL SELECT i.company_id FROM platform.intercompany_parties i WHERE (i.tenant_id,i.environment_id,i.party_record_id)=(t,e,record)
         UNION ALL SELECT l.company_id FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.counterparty_party_id)=(t,e,record)) used
       WHERE used.c IS DISTINCT FROM company)
     OR EXISTS (SELECT FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.record_id)=(t,e,record) AND l.unlinked_at IS NULL)

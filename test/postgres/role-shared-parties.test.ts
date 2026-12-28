@@ -523,6 +523,22 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         } finally {
           other.release();
         }
+        // The other company says it is one of our own companies: its use too.
+        const partner = party('C-305', 'Named As Partner');
+        await w.press(PRIYA, 'party_create', partner, { tick: north });
+        const partnerNow = () =>
+          ask(
+            'party_update',
+            { party_name: 'B' },
+            { record: partner.recordId },
+          );
+        await partnerNow();
+        await w.pool.query(
+          `INSERT INTO platform.intercompany_parties (tenant_id,environment_id,company_id,counterparty_company_id,side,party_entity_id,party_record_id,named_by,named_request)
+             VALUES ($1,$2,$3,$4,'customer','northstar.app:entity.party',$5,gen_random_uuid(),gen_random_uuid())`,
+          [...w.scope, south, north, partner.recordId],
+        );
+        await assert.rejects(partnerNow(), /rolePress\.usedElsewhere/u);
         await order(south, shared.recordId);
         await assert.rejects(
           ask('party_update', { party_name: 'B' }, { record: shared.recordId }),
