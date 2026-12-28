@@ -1275,7 +1275,8 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
   assert.equal(preview.statusCode, 200);
   assert.match(preview.html, /data-confirmation-step="preview"/);
   assert.match(preview.html, /data-predicted-effects="registered-capability"/);
-  assert.match(preview.html, new RegExp(`<code>${capabilityId}</code>`));
+  // SMALL-CURES-1: the page a person says yes on carries no code.
+  assert.ok(!preview.html.includes(capabilityId));
   assert.match(preview.html, /<p class="eyebrow">Master<\/p>/u);
   assert.match(preview.html, /<p>Check the details, then confirm\.<\/p>/u);
   assert.match(
@@ -14495,6 +14496,8 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'legal_entity_list',
       // LOCATIONS: each row's location, for its status.
       'location_list',
+      // SMALL-CURES-1: the menu asks the figures of the lists it offers.
+      'party_list',
       'posted_stock_balance_list',
       'purchase_order_line_list',
       'purchase_order_list',
@@ -14505,25 +14508,33 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'workspace_stock_reservations',
     ].map((local) => id('query', local)),
   );
-  // A location belongs to no company: its List is read without one.
+  // A location, or a party, belongs to no company: read without one.
   const shared = (call: (typeof stockCalls)[number]) =>
-    (call.decisionInput as { queryId: string }).queryId ===
-    id('query', 'location_list');
+    ['location_list', 'party_list'].some(
+      (local) =>
+        (call.decisionInput as { queryId: string }).queryId ===
+        id('query', local),
+    );
   // The company's own record is read as a label is, without a company.
   const companyRead = (call: (typeof stockCalls)[number]) =>
     (call.decisionInput as { queryId: string }).queryId ===
     id('query', 'legal_entity_list');
-  assert.ok(
-    stockCalls
-      .filter((call) => !companyRead(call))
-      .every(
-        (call) =>
-          JSON.stringify(
-            (call.decisionInput as { arguments: Record<string, unknown> })
-              .arguments[parameter('item_stock_list')],
-          ) === (shared(call) ? undefined : JSON.stringify([scope])),
-      ),
-  );
+  // Each call names this one company, for the page it asks for: this List, or
+  // the Buying worklist that the menu offers. No call names any other.
+  const own = ['item_stock_list', 'item_buying_list'].map(parameter);
+  const companiesOf = (call: (typeof stockCalls)[number]) =>
+    Object.entries(
+      (call.decisionInput as { arguments: Record<string, unknown> }).arguments,
+    ).filter(([name]) => !['fieldIds', 'relationIds'].includes(name));
+  for (const call of stockCalls.filter((one) => !companyRead(one))) {
+    const companies = companiesOf(call);
+    assert.equal(companies.length, shared(call) ? 0 : 1);
+    for (const [name, members] of companies) {
+      assert.ok(own.includes(name));
+      assert.deepEqual(members, [scope]);
+    }
+  }
+  assert.ok(stockCalls.some((call) => companiesOf(call)[0]?.[0] === own[0]));
   assert.ok(
     stockCalls
       .filter(companyRead)

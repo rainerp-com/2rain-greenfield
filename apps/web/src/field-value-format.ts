@@ -49,7 +49,9 @@ const chosenWords = new WeakMap<
 >();
 /**
  * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
- * everywhere as the words of that choice, never as the value it is kept by.
+ * everywhere as the words of that choice, never as the value it is kept by. A
+ * value its own words begin with ("CAD · Canadian dollar") is no code: it
+ * stays short.
  */
 function choiceWords(
   view: RequestRuntimeView,
@@ -80,7 +82,9 @@ function choiceWords(
     );
     chosenWords.set(view, words);
   }
-  return typeof value === 'string' ? words.get(fieldId)?.get(value) : undefined;
+  const said =
+    typeof value === 'string' ? words.get(fieldId)?.get(value) : undefined;
+  return said?.startsWith(`${String(value)} `) ? undefined : said;
 }
 
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();

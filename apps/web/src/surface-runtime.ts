@@ -2330,10 +2330,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection.selected.surfaceRole === 'list' &&
         !selection.selected.report &&
         !selection.selected.openItemAccount,
-      selection.selected.surfaceRole === 'record' &&
-        (!binding.query.legalEntityScope || legalEntitySelection.length === 1)
-        ? { lines: lineWrites(view, selection) }
-        : undefined,
+      rightsAsked(view, selection, binding, legalEntitySelection),
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -4953,6 +4950,19 @@ async function starterInvitation(
       }
     : undefined;
 }
+
+/** What the page of a record asks before it offers; undefined on any other
+ * page, and where the company of the record is not known. */
+const rightsAsked = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  companies: readonly string[],
+) =>
+  selection.selected.surfaceRole === 'record' &&
+  (!binding.query.legalEntityScope || companies.length === 1)
+    ? { lines: lineWrites(view, selection) }
+    : undefined;
 
 /** The writes of lines that the form of this record's page makes. */
 function lineWrites(
@@ -9057,15 +9067,18 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
     });
+  const pageCompanies = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
     selection.selected,
     gateways.operationGateway,
-    legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    ),
+    pageCompanies,
+    false,
+    rightsAsked(view, selection, binding, pageCompanies),
   );
   if (Object.hasOwn(submission, 'paymentAction')) {
     if (!sameOrigin || fragment)
@@ -17813,7 +17826,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-under-yes>${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
