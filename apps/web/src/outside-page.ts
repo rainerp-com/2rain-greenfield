@@ -1,0 +1,215 @@
+import type {
+  OutsidePage,
+  OutsidePagePart,
+} from '../../../packages/canonical-model/src/outside-page.js';
+import type { OutsideRecords } from '../../../packages/postgres-provider/src/outside-records-read.js';
+import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+
+/**
+ * OUTSIDE-1, slice 3: how a page for people outside is drawn, by the kind of
+ * each part. It is a document of its own and not the application with parts
+ * left out: no menu, no command, no script. Today only staff open it, as a
+ * preview; the public site will draw with the same component.
+ *
+ * All of it comes in as words. Nothing here reads, and every word is escaped.
+ */
+export const OUTSIDE_PARAMETER = 'outside';
+export const CUSTOMER_PARAMETER = 'customer';
+
+export interface OutsideRecordsPageGateway {
+  read(
+    view: never,
+    request: {
+      readonly company: string;
+      readonly viewId: string;
+      readonly customer: string | null;
+    },
+  ): Promise<OutsideRecords>;
+}
+
+/** One value of a record, as people read it; null: there is none. */
+export interface OutsideValue {
+  readonly label: string;
+  readonly text: string | null;
+}
+/** A part with what it shows, ready to be drawn. */
+export type OutsideShown =
+  | Extract<OutsidePagePart, { kind: 'words' }>
+  | {
+      readonly kind: 'records';
+      readonly as: 'cards' | 'table';
+      readonly title: string;
+      /** null: it could not be read, or is not this person's to see. */
+      readonly records: readonly (readonly OutsideValue[])[] | null;
+      readonly more: boolean;
+    }
+  | { readonly kind: 'page'; readonly title: string; readonly href: string };
+
+export interface OutsidePreview {
+  readonly note: string;
+  /** What the person can choose: the company, and whose page it is. */
+  readonly choices: readonly {
+    readonly label: string;
+    readonly options: readonly {
+      readonly label: string;
+      readonly href: string;
+      readonly current: boolean;
+    }[];
+  }[];
+  readonly back: string;
+}
+
+const h = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+const STYLES = `
+*{box-sizing:border-box}
+.outside{margin:0;font:16px/1.6 Inter,system-ui,sans-serif;color:#1d2430;background:#f7f7f4}
+.outside a{color:inherit}
+.outside :focus-visible{outline:3px solid #2f6fdd;outline-offset:3px}
+.outside-preview{background:#1d2430;color:#fff;font-size:14px;padding:10px 20px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.outside-preview p{margin:0}
+.outside-preview nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.outside-preview a{min-height:32px;display:inline-flex;align-items:center}
+.outside-preview a[aria-current]{font-weight:600;text-decoration:none}
+.outside-head{max-width:1120px;margin:0 auto;padding:28px 24px 0;font-weight:600;letter-spacing:-.01em}
+.outside-main{max-width:1120px;margin:0 auto;padding:24px 24px 96px;display:grid;gap:56px}
+.outside-words{max-width:680px}
+.outside-words h1{font-size:clamp(34px,6vw,60px);line-height:1.05;letter-spacing:-.03em;margin:32px 0 20px;text-wrap:balance}
+.outside-words h2,.outside-records h2{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+.outside-words p{margin:0 0 14px;font-size:18px;color:#465063}
+.outside-words ul{margin:0 0 14px;padding-left:20px;font-size:18px;color:#465063}
+.outside-cards{list-style:none;margin:0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.outside-cards li{background:#fff;border:1px solid #e4e4dd;border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px}
+.outside-cards h3{margin:0;font-size:19px;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.outside-cards dl{margin:auto 0 0;display:grid;gap:8px}
+.outside-cards dl div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #efefe9;padding-top:8px}
+.outside-cards dt{color:#5b6576;font-size:14px}
+.outside-cards dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.outside-table{overflow-x:auto;background:#fff;border:1px solid #e4e4dd;border-radius:16px}
+.outside-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.outside-table th,.outside-table td{text-align:left;padding:13px 18px;border-bottom:1px solid #efefe9}
+.outside-table th{font-size:14px;font-weight:500;color:#5b6576;white-space:nowrap}
+.outside-table tbody tr:last-child td{border-bottom:0}
+.outside-quiet{color:#5b6576;margin:14px 0 0}
+.outside-button{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#1d2430;color:#fff!important;text-decoration:none;font-weight:600}
+@media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
+`;
+export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
+  'outside-page',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(STYLES, 'utf8'),
+  true,
+);
+
+/** The marks a text may have; everything else is plain words. */
+function words(text: string, heading: (words: string) => string): string {
+  return text
+    .split(/\n\s*\n/u)
+    .map((block) => {
+      const out: string[] = [];
+      let list: string[] = [];
+      let lines: string[] = [];
+      const close = () => {
+        if (lines.length) out.push(`<p>${lines.map(h).join('<br>')}</p>`);
+        if (list.length)
+          out.push(
+            `<ul>${list.map((one) => `<li>${h(one)}</li>`).join('')}</ul>`,
+          );
+        lines = [];
+        list = [];
+      };
+      for (const line of block.split('\n').map((one) => one.trim())) {
+        if (line.startsWith('# ')) {
+          close();
+          out.push(heading(h(line.slice(2).trim())));
+        } else if (line.startsWith('- ')) {
+          if (lines.length) close();
+          list.push(line.slice(2).trim());
+        } else if (line) {
+          if (list.length) close();
+          lines.push(line);
+        }
+      }
+      close();
+      return out.join('');
+    })
+    .join('');
+}
+
+function records(part: Extract<OutsideShown, { kind: 'records' }>): string {
+  const { records: rows, title } = part;
+  const quiet = (text: string) => `<p class="outside-quiet">${text}</p>`;
+  const [first] = rows ?? [];
+  const body =
+    rows === null
+      ? quiet('This cannot be shown just now.')
+      : first === undefined
+        ? quiet('There is nothing here at the moment.')
+        : part.as === 'table'
+          ? `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${first.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
+              .map(
+                (row) =>
+                  `<tr>${row.map(({ text }) => `<td>${h(text ?? '–')}</td>`).join('')}</tr>`,
+              )
+              .join('')}</tbody></table></div>`
+          : `<ul class="outside-cards">${rows
+              .map((row) => {
+                // The first value is what the card is called; an empty one is
+                // left out, for a card has room only for what there is.
+                const [name, ...facts] = row;
+                const said = facts.filter(({ text }) => text !== null);
+                return `<li><h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
+              })
+              .join('')}</ul>`;
+  return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${part.more ? quiet('There are more. Ask us.') : ''}</section>`;
+}
+
+/** The whole document of one page. */
+export function outsideDocument(
+  page: Pick<OutsidePage, 'title'>,
+  company: string,
+  parts: readonly OutsideShown[],
+  preview: OutsidePreview,
+): string {
+  // One main heading: the first the company wrote, else the page's name.
+  let main = false;
+  const heading = (text: string) => {
+    if (main) return `<h2>${text}</h2>`;
+    main = true;
+    return `<h1>${text}</h1>`;
+  };
+  const drawn = parts
+    .map((part) => {
+      switch (part.kind) {
+        case 'words':
+          return `<section class="outside-words" data-outside-part="words">${words(part.text, heading)}</section>`;
+        case 'page':
+          return `<p data-outside-part="page"><a class="outside-button" href="${h(part.href)}">${h(part.title)}</a></p>`;
+        case 'records':
+          return records(part);
+      }
+    })
+    .join('');
+  const title = main
+    ? ''
+    : `<section class="outside-words">${heading(h(page.title))}</section>`;
+  const choices = preview.choices
+    .map(
+      ({ label, options }) =>
+        `<nav aria-label="${h(label)}"><span>${h(label)}:</span>${options
+          .map(
+            (one) =>
+              `<a href="${h(one.href)}"${one.current ? ' aria-current="true"' : ''}>${h(one.label)}</a>`,
+          )
+          .join('')}</nav>`,
+    )
+    .join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="data:,"><title>${h(page.title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><aside class="outside-preview" aria-label="Preview" data-outside-preview><p>${h(preview.note)}</p>${choices}<a href="${h(preview.back)}">Back to Customize</a></aside><header class="outside-head">${h(company)}</header><main class="outside-main">${title}${drawn}</main></body></html>`;
+}

@@ -23,7 +23,12 @@ export interface BoundOutsideView extends OutsideView {
   readonly listQueryId?: string;
   readonly stateFieldId?: string;
   /** Of `customer`: the kind of record they are, and what the link is called. */
-  readonly customer?: { readonly typeId: string; readonly label: string };
+  readonly customer?: {
+    readonly typeId: string;
+    readonly label: string;
+    /** Their own read, which says whether they may be named. */
+    readonly queryId?: string;
+  };
   readonly labels: Readonly<Record<string, string>>;
 }
 
@@ -42,6 +47,8 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
       audience.kind === 'customer'
         ? type.owners.find((o) => o.id === audience.relationId)
         : undefined;
+    const who =
+      owner && (recordReadQuery(def as object, owner.typeId) as Row | null);
     return {
       ...one,
       typeLabel: type.label,
@@ -53,7 +60,13 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
             String(machine?.machineId).replace(':', ':derived_state_field.'),
         ),
       }),
-      ...(owner && { customer: { typeId: owner.typeId, label: owner.label } }),
+      ...(owner && {
+        customer: {
+          typeId: owner.typeId,
+          label: owner.label,
+          ...(who && { queryId: String(who.queryId) }),
+        },
+      }),
       labels: Object.fromEntries(
         one.parts.map(({ fieldId }) => [
           fieldId,

@@ -63,6 +63,7 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
+import { createOutsideRecordsGateway } from './outside-records-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
@@ -866,6 +867,13 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // OUTSIDE-1: what a view of “Show outside” shows, for staff who look at it.
+  const outsideRecords = createOutsideRecordsGateway({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
@@ -976,6 +984,7 @@ export function composeServingGateways(
     openAccounts,
     dueAgain,
     stepLate,
+    outsideRecords,
     heldRoles,
     ownResult,
     recordChanges,

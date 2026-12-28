@@ -205,6 +205,10 @@ export const outsideViewKind = defineChangeKind({
         ? `${label}, ${who}: change “${title}”`
         : `${label}, ${who}: new`;
     },
+    seeHref: (offer) => {
+      const id = now(offer)?.view;
+      return id && `/?${new URLSearchParams({ outside: id }).toString()}`;
+    },
     listed: true,
   },
 });

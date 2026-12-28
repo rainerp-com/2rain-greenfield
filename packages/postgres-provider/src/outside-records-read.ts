@@ -1,0 +1,233 @@
+/**
+ * OUTSIDE-1: which records a view of “Show outside” shows, for staff who look
+ * at it as an outsider would. Reads only. It answers with IDs: every value is
+ * then read by the ordinary read of the record, which decides again.
+ *
+ * It opens nothing. The person asks with their own rights: whoever may not open
+ * the list of the type gets nothing, a role kept to its own records gets those
+ * alone, and a view narrowed by a field this person does not see is not
+ * answered, for its answer would tell that field.
+ */
+import type { Pool } from 'pg';
+
+import {
+  boundOutsideViews,
+  type BoundOutsideView,
+} from '../../canonical-model/src/outside-binding.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import {
+  legalEntityIdsFromIssuedReadScope,
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { currentPolicyVersionOf } from './current-policy.js';
+import { activeReportCompany } from './grouped-report.js';
+import { dueStorage } from './meter-readings.js';
+import {
+  ownRecordsCondition,
+  verifyReportAuthority,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
+import {
+  withTrustedRequestTransaction,
+  withoutReadSnapshot,
+} from './request-context.js';
+
+/** Records on one part of a page, and customers to choose from. */
+const SHOWN = 24;
+const CUSTOMERS = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+export type OutsideRecords =
+  | {
+      readonly kind: 'records';
+      readonly recordIds: readonly string[];
+      readonly more: boolean;
+      /** How many of the view's fields this person does not see. */
+      readonly withheld: number;
+    }
+  /** The view is for a customer and none is chosen: whose records there are. */
+  | {
+      readonly kind: 'customers';
+      readonly customerIds: readonly string[];
+      readonly more: boolean;
+    }
+  | { readonly kind: 'unavailable' | 'failed' };
+
+export interface OutsideRecordsGateway {
+  read(
+    view: RequestRuntimeView,
+    request: {
+      readonly company: string;
+      readonly viewId: string;
+      readonly customer: string | null;
+    },
+  ): Promise<OutsideRecords>;
+}
+
+class Withheld extends Error {}
+
+export function createOutsideRecordsGateway(options: {
+  readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
+  readonly storage: (
+    releaseId: string,
+  ) => Promise<StorageTargetPayloadV1 | null>;
+}): OutsideRecordsGateway {
+  const { pool, queryGateway } = options;
+
+  /** What keeps the person to their own records; null: not theirs to open. */
+  const ownOf = async (
+    view: RequestRuntimeView,
+    one: BoundOutsideView,
+    company: string,
+  ): Promise<readonly OwnRecordsPlan[] | null> => {
+    const { listQueryId, queryId, entityId } = one;
+    // Asked first without recording a denial.
+    if (
+      (await queryGateway.previewEligibility(
+        view as never,
+        listQueryId ?? queryId,
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+    // A type of all companies has no list of one company; each of its records
+    // is decided by its own read.
+    if (!listQueryId) return [];
+    const allowed = await queryGateway.authorizeOwnOrWholeType(
+      view as never,
+      { queryId: listQueryId, entityId },
+      company,
+    );
+    return allowed &&
+      allowed.scope.policyVersion === view.entryPolicyVersion &&
+      legalEntityIdsFromIssuedReadScope(allowed.scope, view)[0] === company
+      ? allowed.own
+      : null;
+  };
+
+  const read: OutsideRecordsGateway['read'] = async (
+    view,
+    { company, viewId, customer },
+  ) => {
+    const one = boundOutsideViews(view.projections.surface.payload).find(
+      (candidate) => candidate.viewId === viewId,
+    );
+    if (!one || !UUID.test(company) || (customer && !UUID.test(customer)))
+      return { kind: 'unavailable' };
+    const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => Math.max(1, Math.floor(end - performance.now()));
+    const own = await ownOf(view, one, company);
+    if (!own) return { kind: 'unavailable' };
+    const shown = one.parts.map(({ fieldId }) => fieldId);
+    const hidden = await fieldsWithheldFrom(
+      await options.policy(view),
+      view,
+      [...shown, ...(one.only ? [one.only.fieldId] : [])],
+      undefined,
+      [company],
+    );
+    if (one.only && hidden.has(one.only.fieldId))
+      return { kind: 'unavailable' };
+    const storage = await options.storage(view.release.releaseId);
+    if (!storage) return { kind: 'failed' };
+    const context = trustedContextForRequestRuntimeView(view);
+    const at = dueStorage(storage, one.entityId, 'shared');
+    const values: unknown[] = [company];
+    const bound = (value: unknown) => `$${String(values.push(value))}`;
+    const conditions = own.map((plan) =>
+      ownRecordsCondition(storage, plan, values, 'r'),
+    );
+    if (one.stateFieldId && one.stateIds)
+      conditions.push(
+        `r.${at.column(one.stateFieldId)} = ANY(${bound(one.stateIds)}::text[])`,
+      );
+    // Empty counts as no.
+    if (one.only) conditions.push(`r.${at.column(one.only.fieldId)} IS TRUE`);
+    const link =
+      one.audience.kind === 'customer'
+        ? `r.${at.column(one.audience.relationId)}`
+        : null;
+    if (link && customer) conditions.push(`${link} = ${bound(customer)}::uuid`);
+    const where = [at.live('r'), ...conditions].join(' AND ');
+    const answer = await withReportReadSnapshot(
+      pool,
+      context,
+      async (client, held): Promise<OutsideRecords> => {
+        if (
+          currentPolicyVersionOf(held.policyVersion) !== view.entryPolicyVersion
+        )
+          return { kind: 'unavailable' };
+        await client.query("SELECT set_config('statement_timeout',$1,true)", [
+          String(Math.min(REPORT_READER_POLICY.statementMs, remaining())),
+        ]);
+        return withModuleRuntimeRole(client, async () => {
+          if (
+            !(await activeReportCompany(
+              client,
+              storage.entities,
+              view.tenantId,
+              view.environmentId,
+              company,
+            ))
+          )
+            return { kind: 'unavailable' } as const;
+          if (link && !customer) {
+            const { rows } = await client.query<{ id: string }>(
+              `SELECT DISTINCT ${link}::text AS id FROM ${at.table} r
+                WHERE ${where} AND ${link} IS NOT NULL
+                ORDER BY 1 LIMIT ${String(CUSTOMERS + 1)}`,
+              values,
+            );
+            return {
+              kind: 'customers' as const,
+              customerIds: rows.slice(0, CUSTOMERS).map(({ id }) => id),
+              more: rows.length > CUSTOMERS,
+            };
+          }
+          const { rows } = await client.query<{ id: string }>(
+            `SELECT r.${at.id}::text AS id FROM ${at.table} r
+              WHERE ${where} ORDER BY r.${at.id} LIMIT ${String(SHOWN + 1)}`,
+            values,
+          );
+          return {
+            kind: 'records' as const,
+            recordIds: rows.slice(0, SHOWN).map(({ id }) => id),
+            more: rows.length > SHOWN,
+            withheld: shown.filter((id) => hidden.has(id)).length,
+          };
+        });
+      },
+    );
+    // Nothing is shown to a person whose right ended while it was read.
+    if (answer.kind === 'records' || answer.kind === 'customers')
+      await withTrustedRequestTransaction(
+        pool,
+        context,
+        (client) => verifyReportAuthority(client, view as never, remaining),
+        remaining,
+      ).catch(() => {
+        throw new Withheld('Not authorized');
+      });
+    return answer;
+  };
+  return {
+    // The page gives its own connection back first, as Late does.
+    read: (view, request) =>
+      withoutReadSnapshot(async (): Promise<OutsideRecords> => {
+        try {
+          return await read(view, request);
+        } catch (error) {
+          return { kind: error instanceof Withheld ? 'unavailable' : 'failed' };
+        }
+      }),
+  };
+}

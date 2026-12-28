@@ -69,6 +69,7 @@ import {
   PICK_LIST_PARAMETER,
   pickChoiceFor,
 } from './daily-stock.js';
+import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
@@ -138,6 +139,7 @@ import {
   renderTaxReport,
   renderDailyStock,
   renderLate,
+  renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
   renderMyResult,
@@ -1853,6 +1855,20 @@ async function handleRequest(
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
           url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // OUTSIDE-1: a page for people outside, as staff see it before anybody.
+    if (
+      gateways?.outsideRecords &&
+      request.method === 'GET' &&
+      url.searchParams.has(OUTSIDE_PARAMETER)
+    ) {
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderOutsidePreview(view, url, gateways),
         ),
       );
       return;

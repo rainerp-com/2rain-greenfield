@@ -693,6 +693,16 @@ declaration(
   'entityId',
   id('entity.bookkeeping_draft'),
 ).lifecycle = 'retired';
+const shownOutside = applied(repairOrders, [
+  {
+    kind: 'declareOutsideView',
+    entity: id('entity.custom_repair_order'),
+    audience: 'everyone',
+    fields: [id('field.custom_repair_order_name')],
+    stages: [id('state.custom_repair_order_done')],
+  },
+]) as Base;
+const OUTSIDE_VIEW = String((shownOutside.outsideViews as Base[])[0]!.viewId);
 const withoutRepairList = structuredClone(repairOrders);
 declaration(
   withoutRepairList,
@@ -2064,6 +2074,19 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // OUTSIDE-1: a view the destination does not have cannot stand on a page.
+  declareOutsidePage: {
+    source: shownOutside,
+    conflict: repairOrders,
+    change: {
+      kind: 'declareOutsidePage',
+      audience: 'everyone',
+      title: 'What we repaired',
+      parts: [`cards ${OUTSIDE_VIEW}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: OUTSIDE_VIEW,
   },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {

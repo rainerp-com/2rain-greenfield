@@ -161,6 +161,10 @@ export const outsidePageKind = defineChangeKind({
       const title = now(offer)?.title;
       return title ? `“${title}”, ${who}: change` : `New page ${who}`;
     },
+    seeHref: (offer) => {
+      const id = now(offer)?.page;
+      return id && `/?${new URLSearchParams({ outside: id }).toString()}`;
+    },
     listed: true,
   },
 });

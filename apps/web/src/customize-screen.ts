@@ -10198,7 +10198,11 @@ export function renderChangeKindForm(
       return `<label>${h(field.label)} <input name="${h(field.name)}"${value ? ` value="${h(value)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
-  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;
+  const seen = descriptor.builder.seeHref?.(offer);
+  const see = seen
+    ? `<p><a href="${h(seen)}">See it as it stands now</a></p>`
+    : '';
+  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
 /** The drafter input a submitted declarative form stands for. */

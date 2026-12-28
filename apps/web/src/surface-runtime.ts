@@ -188,6 +188,19 @@ import {
 } from './first-page.js';
 import { lateHref, type LatePageGateway } from './step-late.js';
 import {
+  boundOutsideViews,
+  type BoundOutsideView,
+} from '../../../packages/canonical-model/src/outside-binding.js';
+import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
+import {
+  CUSTOMER_PARAMETER,
+  OUTSIDE_PARAMETER,
+  outsideDocument,
+  type OutsideRecordsPageGateway,
+  type OutsideShown,
+  type OutsideValue,
+} from './outside-page.js';
+import {
   declaresFirstPages,
   firstPagePartKey,
   type FirstPage,
@@ -1753,6 +1766,8 @@ export interface SurfaceRuntimeGateways {
   readonly dueAgain?: DuePageGateway;
   /** FIRST-PAGE-1: what is late, and which roles this person holds. */
   readonly stepLate?: LatePageGateway;
+  /** OUTSIDE-1: which records a view of “Show outside” shows. */
+  readonly outsideRecords?: OutsideRecordsPageGateway;
   readonly heldRoles?: HeldRolesPageGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
   readonly ownResult?: MyResultPageGateway;
@@ -21850,6 +21865,227 @@ export async function renderLate(
         : answer.kind === 'unavailable'
           ? 404
           : 503,
+  });
+}
+
+/** A record through its type's own read, which decides about it again; null
+ * when it is not this person's to see. */
+async function outsideRecord(
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryId: string,
+  recordId: string,
+  company: string,
+  queryGateway: SemanticQueryGateway,
+  shown: readonly string[],
+): Promise<SemanticRecordDto | null> {
+  const scope = registeredSemanticQueryFromPinnedView(
+    view,
+    queryId,
+  )?.legalEntityScope;
+  try {
+    const read = await queryGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: {
+          recordId,
+          ...(scope && { [scope.operand.parameterId]: company }),
+        },
+      },
+      { onlyTotals: new Set(shown) },
+    );
+    return read.outcome === 'exact' ? (read.records[0] ?? null) : null;
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
+}
+
+/**
+ * OUTSIDE-1: a page for people outside, or one view alone, as staff see it
+ * before anybody does. Each part is asked with this person's own rights, so it
+ * never shows them more than the application does; the note says so. Nothing is
+ * opened, stored or sent by looking.
+ */
+export async function renderOutsidePreview(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'outsideRecords' | 'queryGateway'>,
+): Promise<SurfaceRuntimeResponse> {
+  const { payload } = view.projections.surface;
+  const asked = url.searchParams.get(OUTSIDE_PARAMETER);
+  const views = boundOutsideViews(payload);
+  const pages = outsidePagesOf(payload);
+  const alone = views.find(({ viewId }) => viewId === asked);
+  const page =
+    pages.find(({ pageId }) => pageId === asked) ??
+    (alone && {
+      title: alone.title,
+      audience: alone.audience.kind,
+      parts: [{ kind: 'records', viewId: alone.viewId, as: 'cards' } as const],
+    });
+  const { outsideRecords, queryGateway } = gateways;
+  const companies = await openAccountsCompanies(view, queryGateway);
+  const wanted = url.searchParams.get('company');
+  const company = wanted
+    ? companies.find(({ recordId }) => recordId === wanted)
+    : (companies.find(({ main }) => main) ?? companies[0]);
+  if (!page || !outsideRecords || !company)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const customer = url.searchParams.get(CUSTOMER_PARAMETER);
+  const href = (
+    target: string,
+    with_: {
+      readonly company?: string;
+      readonly customer?: string | null;
+    } = {},
+  ) => {
+    const chosen = with_.customer === undefined ? customer : with_.customer;
+    return `/?${new URLSearchParams({
+      [OUTSIDE_PARAMETER]: target,
+      company: with_.company ?? company.recordId,
+      ...(chosen && { [CUSTOMER_PARAMETER]: chosen }),
+    }).toString()}`;
+  };
+  /** What a customer is called, when this person may open them. */
+  const nameOf = async (
+    { customer: kind }: BoundOutsideView,
+    id: string,
+  ): Promise<string | null> => {
+    const field = kind && displayFieldOf(view, kind.typeId);
+    if (!kind?.queryId || !field) return null;
+    const record = await outsideRecord(
+      view,
+      kind.queryId,
+      id,
+      company.recordId,
+      queryGateway,
+      [],
+    );
+    const name = record?.displayValues?.[field] ?? record?.values[field];
+    return typeof name === 'string' && name.trim() ? name : null;
+  };
+  const customers = new Map<string, string>();
+  let unnamed = false;
+  let withheld = 0;
+  const shown: OutsideShown[] = [];
+  // One at a time: each read takes a connection.
+  for (const part of page.parts) {
+    if (part.kind === 'words') {
+      shown.push(part);
+      continue;
+    }
+    if (part.kind === 'page') {
+      const to = pages.find(({ pageId }) => pageId === part.pageId);
+      if (to)
+        shown.push({ kind: 'page', title: to.title, href: href(to.pageId) });
+      continue;
+    }
+    const one = views.find(({ viewId }) => viewId === part.viewId);
+    if (!one) continue;
+    const answer = await outsideRecords.read(view as never, {
+      company: company.recordId,
+      viewId: one.viewId,
+      customer,
+    });
+    const records: OutsideValue[][] = [];
+    let failed = answer.kind === 'failed' || answer.kind === 'unavailable';
+    try {
+      if (answer.kind === 'customers')
+        for (const id of answer.customerIds) {
+          if (customers.has(id)) continue;
+          const name = await nameOf(one, id);
+          if (name) customers.set(id, name);
+          else unnamed = true;
+        }
+      if (answer.kind === 'records') {
+        withheld += answer.withheld;
+        for (const recordId of answer.recordIds) {
+          const record = await outsideRecord(
+            view,
+            one.queryId,
+            recordId,
+            company.recordId,
+            queryGateway,
+            one.parts.map(({ fieldId }) => fieldId),
+          );
+          if (!record) continue;
+          records.push(
+            one.parts.flatMap(({ fieldId }) => {
+              const value = record.values[fieldId];
+              // Absent is not empty: it is kept from this person.
+              if (value === undefined) return [];
+              return [
+                {
+                  label: one.labels[fieldId] ?? fieldId,
+                  text:
+                    value === null || value === ''
+                      ? null
+                      : displayFieldValue(view, record, fieldId, value),
+                },
+              ];
+            }),
+          );
+        }
+      }
+    } catch {
+      failed = true;
+    }
+    shown.push({
+      kind: 'records',
+      as: part.as,
+      title: one.title,
+      records: failed ? null : records,
+      more: 'more' in answer && answer.more,
+    });
+  }
+  const target = asked!;
+  return Object.freeze({
+    html: outsideDocument(page, company.label, shown, {
+      note: `Preview. Nobody outside can open this page. You see it with your own rights${withheld || unnamed ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
+      choices: [
+        ...(companies.length > 1
+          ? [
+              {
+                label: 'Company',
+                options: companies.map(({ recordId, label }) => ({
+                  label,
+                  href: href(target, { company: recordId, customer: null }),
+                  current: recordId === company.recordId,
+                })),
+              },
+            ]
+          : []),
+        ...(customers.size
+          ? [
+              {
+                label: 'As',
+                options: [...customers].map(([id, label]) => ({
+                  label,
+                  href: href(target, { customer: id }),
+                  current: false,
+                })),
+              },
+            ]
+          : customer
+            ? [
+                {
+                  label: 'As',
+                  options: [
+                    {
+                      label: 'Another customer',
+                      href: href(target, { customer: null }),
+                      current: false,
+                    },
+                  ],
+                },
+              ]
+            : []),
+      ],
+      back: '/?customize',
+    }),
+    statusCode: 200,
   });
 }
 

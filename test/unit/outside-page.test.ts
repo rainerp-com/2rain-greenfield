@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
+import { outsideDocument } from '../../apps/web/src/outside-page.js';
 import {
   normalizeApplicationPackage,
   outsidePageProblem,
@@ -103,7 +104,7 @@ test('what a customer alone may see never stands on a page for everyone', () => 
   );
   // Written straight into the design, the compiler's own question refuses it.
   const design = structuredClone(made(store));
-  (outsidePagesOf(design)[0] as { parts: unknown[] }).parts = [
+  (outsidePagesOf(design)[0] as unknown as { parts: unknown[] }).parts = [
     { kind: 'records', viewId: viewIdOf(design, 'Your jobs'), as: 'cards' },
   ];
   assert.match(
@@ -203,6 +204,11 @@ test('the form starts from what stands, and proposes what the assistant does', a
   const html = renderChangeKindForm(outsidePageKind, targets as never, at);
   assert.match(html, /<textarea name="texts:1"[^>]*># What we rent/u);
   assert.match(html, /<option value="text 1" selected>/u);
+  assert.ok(
+    html.includes(
+      `href="/?outside=${encodeURIComponent(offers[at]!.now!.page)}"`,
+    ),
+  );
   const input = customization.changeKindFormInput(outsidePageKind, offers[at], {
     title: 'Our machines',
     opensFirst: 'yes',
@@ -261,4 +267,53 @@ test('a release carries the pages, and each view with what a reader needs', () =
   ) as unknown as Json;
   assert.ok(jobs.queryId && jobs.listQueryId && jobs.stateFieldId);
   assert.equal((jobs.customer as Json).typeId, 'northstar.app:entity.party');
+});
+
+const PREVIEW = { note: 'Preview', choices: [], back: '/?customize' };
+test('a page is drawn by the kind of each part, and every word is only a word', () => {
+  const evil = '<script>alert(1)</script> "&';
+  const html = outsideDocument(
+    { title: evil },
+    evil,
+    [
+      { kind: 'words', text: `Hello\n# ${evil}\n- ${evil}\n- two\n\n${evil}` },
+      ...(['cards', 'table'] as const).map((as) => ({
+        kind: 'records' as const,
+        as,
+        title: evil,
+        more: true,
+        records: [
+          [
+            { label: evil, text: evil },
+            { label: 'Empty', text: null },
+          ],
+        ],
+      })),
+      { kind: 'page', title: evil, href: '/?outside="x' },
+    ],
+    { note: evil, choices: [], back: '/?customize' },
+  );
+  assert.ok(!/<script|style="|\son\w+=/iu.test(html));
+  assert.equal(html.match(/<h1>/gu)?.length, 1);
+  assert.match(html, /<ul><li>[^<]*<\/li><li>two<\/li><\/ul>/u);
+  assert.equal(html.match(/data-outside-part="records"/gu)?.length, 2);
+  // A card leaves an empty value out, a table keeps its place.
+  assert.equal(html.match(/Empty/gu)?.length, 1);
+  assert.match(html, /<td>–<\/td>/u);
+  assert.equal(html.match(/There are more\. Ask us\./gu)?.length, 2);
+  assert.match(html, /href="\/\?outside=&quot;x"/u);
+});
+
+test('what could not be read never looks as if there were nothing', () => {
+  const page = (records: [] | null) =>
+    outsideDocument(
+      { title: 'Ours' },
+      'Us',
+      [{ kind: 'records', as: 'cards', title: 'All', more: false, records }],
+      PREVIEW,
+    );
+  assert.match(page([]), /There is nothing here at the moment/u);
+  assert.match(page(null), /cannot be shown just now/u);
+  // A page without a heading of its own is headed by its name.
+  assert.match(page([]), /<h1>Ours<\/h1>/u);
 });

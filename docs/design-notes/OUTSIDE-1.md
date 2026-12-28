@@ -58,7 +58,7 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 | Block | What a company says | New? |
 |---|---|---|
 | **Show outside** `declareOutsideView` | This record type, to everyone or to the customer it belongs to: these parts, these stages, only records that say yes in this field | new, **slice 1** |
-| **Outside page** `declareOutsidePage` | A page: its address, title and parts, in order | new |
+| **Outside page** `declareOutsidePage` | A page: its address, title and parts, in order. Now: words, records as cards or a table, a button to another page | new, **slice 3** |
 | **Ask outside** `declareOutsideForm` | What an outsider fills in, and which record a person makes from it | new |
 | **Look** `declareCompanyLook` | Colours, corners, light or dark, also for the site | widened, after PR 379 |
 
@@ -91,8 +91,13 @@ order" is an entry of the step catalogue, so it is an ordinary button; it widens
 which already makes header and lines. **Open, and to be answered before slice 4:** "is it free" and "what
 does this come to" are about nothing that is saved, and none of the four catalogues holds such a question.
 Wired straight from a page to booking they would be a private wire. One of the four is widened by a question
-with declared inputs, answer and rights, and staff pages use the same entry. `declareOutsidePage` is
-likewise measured against today's pages first: widen those if they can carry it.
+with declared inputs, answer and rights, and staff pages use the same entry. 
+
+**Why the outside page is a block of its own.** It was measured against today's pages. A role's first page
+(`declareFirstPage`) holds staff lists, reports and Late, read with the rights of a member of staff, and has
+no words, address or audience. Widening it would let a staff list stand on a page for strangers. An outside
+page takes only words, Show-outside views and other outside pages, so that mistake cannot be made. Its parts
+are tagged and drawn by one component (`apps/web/src/outside-page.ts`), which the public site will use too.
 
 ## 5. The engines
 

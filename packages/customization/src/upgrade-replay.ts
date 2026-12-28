@@ -78,6 +78,8 @@ const declarationKeys = {
   logicBlocks: 'logicBlockId',
   mapPlacements: 'placementId',
   stateMachines: 'machineId',
+  outsideViews: 'viewId',
+  outsidePages: 'pageId',
 } as const;
 function declarations(def: Definition) {
   const ids = new Map<string, Member>();
@@ -118,8 +120,12 @@ function referencedIds(
   } else if (Array.isArray(value)) {
     for (const child of value) referencedIds(child, out, skipped);
   } else if (value && typeof value === 'object') {
-    // FIRST-PAGE-1: a part of a page names its list, view and sum in one word.
-    if ((value as { kind?: unknown }).kind === 'declareFirstPage')
+    // FIRST-PAGE-1, OUTSIDE-1: a part of a page names what it shows in one word.
+    if (
+      ['declareFirstPage', 'declareOutsidePage'].includes(
+        String((value as { kind?: unknown }).kind),
+      )
+    )
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
     const { kind } = value as { kind?: unknown };
