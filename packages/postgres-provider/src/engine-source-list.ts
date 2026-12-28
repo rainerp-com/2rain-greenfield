@@ -123,7 +123,7 @@ interface AllowedSource {
   readonly partIds: readonly string[];
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
   readonly hidden: ReadonlySet<string>;
-  /** What is no row here; asked once, and only by who says it. */
+  /** What is no row here, as it is now; asked only by who says it. */
   readonly beside: () => Promise<{
     readonly untold: number;
     readonly elsewhere: number;
@@ -214,11 +214,9 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
-    let counted: ReturnType<AllowedSource['beside']> | undefined;
     const beside = () =>
-      (counted ??=
-        options.beside?.[sourceId]?.(view, company, partIds) ??
-        Promise.resolve({ untold: 0, elsewhere: 0 }));
+      options.beside?.[sourceId]?.(view, company, partIds) ??
+      Promise.resolve({ untold: 0, elsewhere: 0 });
     // Without a list of its records there is nothing to open, unless something
     // waits here that the person may answer and not see.
     if (partIds.length === 0 && !(source.untold && (await beside()).untold > 0))

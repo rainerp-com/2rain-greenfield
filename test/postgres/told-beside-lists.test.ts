@@ -30,7 +30,7 @@ import {
   TECHNICIAN,
   VISIT,
 } from '../helpers/role-reads-fixture.js';
-import { readyList } from '../helpers/source-lists.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { outcome, type Person } from '../helpers/time-clock-world.js';
 import { COMPANY, openShop } from '../helpers/told-beside-world.js';
 
@@ -211,6 +211,49 @@ test('a request that the list does not tell is named at its address', async (t) 
       const inB = page.html.includes(`legal_entity_scope=${w.companyB}">Open`);
       assert.ok(page.html.includes(inB ? alpha : there));
     });
+
+    await t.test(
+      'what was answered in a request is not told as waiting after it',
+      () =>
+        w.run(w.ana.actor, async (view) => {
+          const untold = async () => {
+            let said: string | undefined;
+            await readSourceView(
+              {
+                invoke: async (...asked) => {
+                  const answer = await runtime.queryGateway.invoke(...asked);
+                  said = answer.listCoverage?.untold;
+                  return answer;
+                },
+              },
+              view,
+              WAITING,
+              'Mine to decide',
+              COMPANY,
+            );
+            return said;
+          };
+          assert.match(String(await untold()), /^2 more requests/u);
+          const request = (await runtime.recordApprovals.worklist(view)).find(
+            ({ recordId }) => recordId === seven,
+          )!;
+          assert.equal(
+            await runtime.recordApprovals.decide(
+              view,
+              request.approvalId,
+              'DECLINED',
+              'It is lent out already',
+            ),
+            'decided',
+          );
+          assert.match(
+            String(await untold()),
+            /^1 more request waits/u,
+            'the answered request still waits',
+          );
+        }),
+    );
+    await ask(`${KIT}_action_issue`, seven, null);
 
     await t.test(
       'somebody else’s record is told to nobody kept to their own, by no count either',

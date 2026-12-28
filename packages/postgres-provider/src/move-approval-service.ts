@@ -982,34 +982,40 @@ export class PostgresMoveApprovalService {
     dateTime?: { entityId: string; patch: MoveInput['arguments'] },
   ): Promise<T> {
     sameScope(view, context);
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
-      if (
-        write &&
-        !(await holdBusinessWriteFence(client, {
-          pointerId: view.pointer.pointerId,
-          releaseId: view.release.releaseId,
-          fence: view.pointer.fence,
-        }))
-      )
-        throw refuse(
-          'MODULE_MOVE_APPROVAL_RELEASE_CHANGED',
-          'The application changed while this was being submitted; submit it again.',
+    const done = withTrustedRequestTransaction(
+      this.pool,
+      context,
+      async (client) => {
+        if (
+          write &&
+          !(await holdBusinessWriteFence(client, {
+            pointerId: view.pointer.pointerId,
+            releaseId: view.release.releaseId,
+            fence: view.pointer.fence,
+          }))
+        )
+          throw refuse(
+            'MODULE_MOVE_APPROVAL_RELEASE_CHANGED',
+            'The application changed while this was being submitted; submit it again.',
+          );
+        const storage: StorageTargetPayloadV1 = await loadPinnedStorageTarget(
+          client,
+          { view, context } as never,
+          () => undefined,
         );
-      const storage: StorageTargetPayloadV1 = await loadPinnedStorageTarget(
-        client,
-        { view, context } as never,
-        () => undefined,
-      );
-      const entity = dateTime && entityOf(storage, dateTime.entityId);
-      const calendar =
-        entity &&
-        Object.keys(moveDateTimeArguments(entity, dateTime.patch)).length
-          ? await readBusinessCalendar(client)
-          : null;
-      return withModuleRuntimeRole(client, () =>
-        run(client, storage, calendar),
-      );
-    });
+        const entity = dateTime && entityOf(storage, dateTime.entityId);
+        const calendar =
+          entity &&
+          Object.keys(moveDateTimeArguments(entity, dateTime.patch)).length
+            ? await readBusinessCalendar(client)
+            : null;
+        return withModuleRuntimeRole(client, () =>
+          run(client, storage, calendar),
+        );
+      },
+    );
+    // What waited before a write is not told after it.
+    return write ? done.finally(() => this.#asked.delete(view)) : done;
   }
 
   /** ONE-DOOR-1: the linked steps of an approved move, under the caller's reads. */
@@ -2107,6 +2113,8 @@ export class PostgresMoveApprovalService {
                 : null;
       if (outcome) return { outcome };
       throw error;
+    } finally {
+      this.#asked.delete(view);
     }
   }
 }
