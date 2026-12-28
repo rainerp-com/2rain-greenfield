@@ -94,7 +94,7 @@ test(
         const open = await w.visit(run);
         const name = `tick_${bill!.id}`;
         const ticked = new RegExp(
-          `name="${name}" type="checkbox" value="(\\d+)"`,
+          `name="${name}" type="checkbox" value="([^"]+)"`,
           'u',
         ).exec(open.html);
         assert.ok(ticked, 'an opening bill is not among those to pay');

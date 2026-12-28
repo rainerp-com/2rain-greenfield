@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import type pg from 'pg';
 
 const MIGRATION = '0390_approved_changes.sql';
@@ -5,7 +7,8 @@ const MIGRATION = '0390_approved_changes.sql';
 /**
  * WRITTEN-AT-APPLY-1: the database as it stood before this migration, with
  * what is in it: what was approved since is approved, and no approval says
- * which changes it named. The next start migrates it.
+ * which changes it named. Later migrations stay, so the next start would call it
+ * drift: `approvedChanges` runs this one, as that start would have.
  */
 export async function beforeApprovedChanges(pool: pg.Pool): Promise<void> {
   const client = await pool.connect();
@@ -28,10 +31,26 @@ export async function beforeApprovedChanges(pool: pg.Pool): Promise<void> {
         ADD CONSTRAINT customization_upgrades_one_per_pair
           UNIQUE (tenant_id, environment_id, source_release_id, base_release_id);`);
     const { rowCount } = await client.query(
-      'DELETE FROM north_star_internal.schema_migrations WHERE name = $1',
+      'SELECT 1 FROM north_star_internal.schema_migrations WHERE name = $1',
       [MIGRATION],
     );
     if (rowCount !== 1) throw new Error(`${MIGRATION} was not applied`);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The migration itself, whole and in one transaction, as a start applies it. */
+export async function approvedChanges(pool: pg.Pool): Promise<void> {
+  const sql = await readFile(`db/migrations/${MIGRATION}`, 'utf8');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(sql);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

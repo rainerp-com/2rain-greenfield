@@ -1225,7 +1225,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   },
   // LEDGER-FILE-1: an act that answers with a file.
-  ledgerFile: engine('ledgerFile', ['figures'], {
+  ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
     button: {
       version: 1,
