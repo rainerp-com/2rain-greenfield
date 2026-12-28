@@ -1027,6 +1027,28 @@ test('what a cost was copied into is not offered after the copy is off', () => {
       },
     ],
     ['the bill to an own company', { ownCompanyBills: [{ copies: map }] }],
+    [
+      'the button “Pass on”',
+      {
+        surfaces: [
+          ...(on.surfaces as Json[]),
+          {
+            popupActions: [
+              {
+                status: 'active',
+                label: { text: 'Pass on' },
+                inputs: [
+                  {
+                    binding: ESTIMATE,
+                    source: { kind: 'recordField', fieldId: WORTH },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
   ] as const) {
     const copied = { ...on, ...part };
     assert.ok(offeredAfter(off, on, off).includes(ESTIMATE), by);

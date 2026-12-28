@@ -54,7 +54,7 @@ export interface CostParts {
  * What a button that makes a record, a step that opens one, an exchange that is
  * written down, a fill of lines or a bill to an own company writes from one
  * field into another: every pair of `from` and `to` in them, of the record, its
- * lines and its own line. The runtime leaves out copies on
+ * lines and its own line; and the inputs a button on a page starts with. The runtime leaves out copies on
  * invoices and on built-in records, for whoever reads those reads their
  * prices. That holds for staff and not for people outside, so none is left out
  * here. What a bill button charges is no copy: it is what the customer pays.
@@ -84,6 +84,19 @@ function copiesOf(def: unknown): readonly Copy[] {
     walk([one.map, one.amounts], named('the fill', one.label));
   for (const one of rows(def, 'ownCompanyBills'))
     walk(one.copies, 'the bill to an own company');
+  // A button on a page, a list or its ticked rows fills an input from a field.
+  for (const surface of rows(def, 'surfaces').filter(active))
+    for (const button of rows(surface, 'popupActions'))
+      if (button.status === 'active')
+        for (const { binding, source } of rows(button, 'inputs')) {
+          const { kind, fieldId } = (source ?? {}) as Row;
+          if (kind === 'recordField')
+            found.push({
+              from: String(fieldId),
+              to: String(binding),
+              by: named('the button', (button.label as Row | undefined)?.text),
+            });
+        }
   return found;
 }
 
