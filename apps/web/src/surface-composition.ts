@@ -2386,7 +2386,7 @@ function overBecause(one: LineOver): string {
   if (one.currency !== one.theirCurrency)
     return 'The currencies differ, so they are not compared.';
   if (one.unit === undefined) return '';
-  if (one.unit === null || one.theirUnit === null)
+  if (one.unit === null || !one.theirUnit)
     return 'A unit is missing on one side, so they are not compared.';
   return one.unit.toLowerCase() !== one.theirUnit.toLowerCase()
     ? 'Different units, so they are not compared.'
