@@ -275,10 +275,15 @@ async function engineRows(
   gateways: PagePartGateways,
   source: string,
 ): Promise<RecordPartAnswer | null> {
-  if (!gateways.rowsOfRecord || !company) return null;
+  // BOOKS-GAPS-1: on the page of one of our companies it is that company, not
+  // the one the person works in.
+  const of = record.entityId.endsWith(':entity.legal_entity')
+    ? record.recordId
+    : company;
+  if (!gateways.rowsOfRecord || !of) return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
-    company,
+    company: of,
     entityId: record.entityId,
     recordId: record.recordId,
     most: PAGE_ROWS,

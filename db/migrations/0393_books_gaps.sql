@@ -232,3 +232,71 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) TO north_star_runtime;
+
+-- Point 4. What stands open before a month is closed, as relations for the block that
+-- lists any source (as 0378, 0387). Each asks its own gate once more; neither writes.
+
+-- Lines of a bank account that stand on one side only: on a statement that is being
+-- reconciled without a match, or in the books since the last completed statement (with
+-- what that one carried over). An account no statement was ever completed for has every
+-- line of the books here. The right is that of matching them.
+CREATE FUNCTION north_star_internal.bank_source_not_matched(company uuid, released uuid, pinned_fence bigint)
+RETURNS TABLE (row_id text, account text, stands text, day date, words text, amount numeric, currency text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  today date; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))
+     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank')
+    THEN RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)
+      AND c.books_start IS NOT NULL) THEN RETURN; END IF;
+  today := north_star_internal.ledger_business_day(company, statement_timestamp());
+  RETURN QUERY
+    SELECT r.reconciliation_id || '/' || s.line_number, a.account_code || ' ' || a.label, 'statement', s.statement_date, s.description,
+        round(s.amount / 10::numeric ^ u.minor_unit, u.minor_unit), r.currency_code
+      FROM platform.bank_reconciliations r
+      JOIN platform.bank_statement_lines s ON (s.tenant_id, s.environment_id, s.reconciliation_id) = (r.tenant_id, r.environment_id, r.reconciliation_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = r.currency_code
+      WHERE (r.tenant_id, r.environment_id, r.company_id, r.state) = (t, e, company, 'open')
+        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.reconciliation_id, m.statement_line)
+          = (t, e, r.reconciliation_id, s.line_number) AND m.live)
+    UNION ALL
+    SELECT x.entry_number || '/' || l.line_number, a.account_code || ' ' || a.label, 'books', x.accounting_date, 'Journal entry ' || x.entry_number,
+        round(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END / 10::numeric ^ u.minor_unit, u.minor_unit), l.currency_code
+      FROM platform.ledger_accounts a
+      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.account_id) = (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (l.tenant_id, l.environment_id, l.entry_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code
+      LEFT JOIN LATERAL (SELECT p.* FROM platform.bank_reconciliations p
+        WHERE (p.tenant_id, p.environment_id, p.company_id, p.bank_account_id, p.currency_code, p.state)
+          = (t, e, company, a.account_id, l.currency_code, 'completed') ORDER BY p.period_end DESC LIMIT 1) prior ON true
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')
+        AND x.accounting_date <= today
+        AND (prior.reconciliation_id IS NULL OR x.accounting_date > prior.period_end
+          OR EXISTS (SELECT FROM platform.bank_outstanding_items c
+            WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion, c.entry_id, c.entry_line)
+              = (t, e, prior.reconciliation_id, prior.revision, l.entry_id, l.line_number)))
+        AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
+          AND a.account_id IN (d.due_from_account_id, d.due_to_account_id))
+        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
+          = (t, e, company, l.entry_id, l.line_number) AND m.live)
+        AND NOT north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today); END $$;
+
+-- What stock is worth by its movements and by the books: the ledger's own reconciliation.
+CREATE FUNCTION north_star_internal.stock_source_beside_books(company uuid, released uuid, pinned_fence bigint, epoch text)
+RETURNS TABLE (row_id text, currency text, own numeric, books numeric, held numeric, difference numeric)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); BEGIN
+  IF t IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)) THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY SELECT s.currency_code, s.currency_code, round(s.fact_minor / 10::numeric ^ u.minor_unit, u.minor_unit),
+      round(s.asset_minor / 10::numeric ^ u.minor_unit, u.minor_unit), round(s.held_minor / 10::numeric ^ u.minor_unit, u.minor_unit),
+      round(s.difference / 10::numeric ^ u.minor_unit, u.minor_unit)
+    FROM north_star_internal.stock_books_reconcile(company) s JOIN platform.ledger_currencies u ON u.currency_code = s.currency_code; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint),
+  north_star_internal.stock_source_beside_books(uuid,uuid,bigint,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint),
+  north_star_internal.stock_source_beside_books(uuid,uuid,bigint,text) TO north_star_module_runtime;

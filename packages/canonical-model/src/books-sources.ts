@@ -178,7 +178,7 @@ export function postingTypes(definition: unknown): {
 
 /** The application's own right to the statements: its income statement. The
  * engine's right alone also comes with closing the books. */
-const statementOf = (definition: unknown): string | undefined => {
+export const statementOf = (definition: unknown): string | undefined => {
   const found = rows(definition, 'queries').find((query) => {
     const model = query.readModel as
       { binding?: unknown; resultFields?: object } | undefined;
@@ -191,7 +191,7 @@ const statementOf = (definition: unknown): string | undefined => {
   return found && String(found.queryId);
 };
 /** The list a name comes out of: its right is the right to the name. */
-const listsOf = (definition: unknown, typeIds: readonly string[]) =>
+export const listsOf = (definition: unknown, typeIds: readonly string[]) =>
   typeIds.flatMap((typeId) => {
     const list = rows(definition, 'queries').find(
       (q) =>

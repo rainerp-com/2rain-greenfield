@@ -21,8 +21,6 @@ const expense = [
   role('fixed_asset'),
   role('bank_fees'),
 ] as const;
-// BOOKS-GAPS-1: a credit note may also be a cost: what is never paid.
-const written = [role('expense'), role('other_expense')] as const;
 const receipt = [role('cash'), role('undeposited_funds')] as const;
 const payment = [role('cash')] as const;
 // DEPOSIT-HOLD-1: HELD_MONEY_ROLE is offered to no document by its shape;
@@ -45,7 +43,7 @@ export type PostingShape = z.infer<typeof postingShape>;
 const table = {
   receivable: {
     debit: { lined: income, entered: income },
-    credit: { lined: [...income, ...written], entered: receipt },
+    credit: { lined: income, entered: receipt },
   },
   payable: {
     debit: { lined: expense, entered: expense },
@@ -57,6 +55,17 @@ export function postingRoles(shape: PostingShape): readonly string[] {
     shape.lineEntityId === null ? 'entered' : 'lined'
   ];
 }
+/**
+ * BOOKS-GAPS-1: what is never paid is a cost. A lined credit to a customer may
+ * be one, as the credit form asks it; it is offered to no type that has yet to
+ * say what it is, as money held and a refund are not.
+ */
+export const writtenOffRoles = (shape: PostingShape): readonly string[] =>
+  shape.direction === 'receivable' &&
+  shape.side === 'credit' &&
+  shape.lineEntityId !== null
+    ? [role('other_expense')]
+    : [];
 export function postingRoleLabel(id: string): string {
   const words = id.split('.').at(-1)!.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);

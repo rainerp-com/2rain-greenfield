@@ -60,8 +60,8 @@ export function bookButton(
 export const cellsOf = (html: string): readonly (readonly string[])[] =>
   [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]
     .map(([, row]) =>
-      [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
-        withoutTags(cell!).trim(),
+      [...row!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gu)].map(
+        ([, cell]) => withoutTags(cell!).trim(),
       ),
     )
     .filter((cells) => cells.length > 0);
@@ -133,10 +133,11 @@ export function booksGaps(w: MonthlyBooksWorld) {
         [company],
       )
     ).rows.map(({ said }) => said);
-  /** Gives a person every right there is but these, in one company alone. */
+  /** Gives a person every right there is but these, in one company alone, or
+   * in all (null), as the page of a company itself asks. */
   const holds = async (
     actor: string,
-    company: string,
+    company: string | null,
     left: readonly string[] = [],
   ) => {
     const principal = await w.app.runtime.entry.run(

@@ -12,6 +12,7 @@ import {
   creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
+  writtenOffRoles,
   postingPin,
   postingRuleId,
   targetPostingShape,
@@ -282,7 +283,7 @@ export function declareOpenItemPosting(
       ? [HELD_MONEY_ROLE]
       : creditUse
         ? [...postingRoles(shape), CASH]
-        : postingRoles(shape);
+        : [...postingRoles(shape), ...writtenOffRoles(shape)];
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

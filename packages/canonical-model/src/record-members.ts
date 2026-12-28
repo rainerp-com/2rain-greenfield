@@ -472,7 +472,7 @@ export const STAFF_CREDIT_ROLES = {
       label: 'Discounts given',
     },
     // BOOKS-GAPS-1: a cost, for what a customer will never pay (`write-off.ts`).
-    { role: 'northstar.ledger:role.expense', label: 'Expense' },
+    // Never “Expense”: what a customer sends back is no cost of the business.
     { role: 'northstar.ledger:role.other_expense', label: 'Other expense' },
     // CREDIT-PART-1: not one account but the invoice's own, line by line.
     {

@@ -165,6 +165,16 @@ test(
         const f = await ledgerFileWorld(w);
         const other = await f.company('SHED', 'Tool Shed');
         const theirs = await g.posted(last, 'Their rent', RENT, other);
+        // Over the end of a year: December is closed, January takes it back.
+        const december = await g.posted('2025-12-20', 'Winter', RENT, other);
+        await w.closeThrough('2025-12-31', other);
+        const winter = at(december, { company: other });
+        const shut = await winter.review({ day: '2025-12-31' });
+        assert.match(shut.text, /The books are closed through 2025-12-31/u);
+        const january = await winter.yes(
+          await winter.review({ day: '2026-01-05' }),
+        );
+        assert.match(january.text, /was turned back on 2026-01-05/u);
         const POST = 'northstar.ledger:permission.journal_post';
         await g.holds('buyer', COMPANY);
         const buyer = (id: string, company: string = COMPANY) =>
@@ -198,6 +208,8 @@ test(
         assert.equal((await g.entries()).length, was + 1);
         assert.deepEqual(await g.entries(other), [
           `1 ${last} manual 6000D35000 1010C35000`,
+          '2 2025-12-20 manual 6000D35000 1010C35000',
+          '3 2026-01-05 reversal takes back 2 6000C35000 1010D35000',
         ]);
       });
     });

@@ -256,7 +256,9 @@ test(
           async () => {
             const [first] = await w.documents(type(LOST));
             // On the credit note's own page: Release, read, confirm.
-            const page = w.recordUrl(LOST, first!.id, { openBalances: 'applied' });
+            const page = w.recordUrl(LOST, first!.id, {
+              openBalances: 'applied',
+            });
             const shown = await w.visit(page);
             const release = formOf(shown.html, 'unapplyReview');
             const read = await w.visit(

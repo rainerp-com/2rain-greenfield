@@ -71,6 +71,7 @@ import './step-due-read.js';
 import './links-again-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
+import './standing-open-read.js';
 import './reminders-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';

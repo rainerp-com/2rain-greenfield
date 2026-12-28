@@ -1656,7 +1656,7 @@ export const LINE_CREDIT_LEFT_OUT =
 
 /** BOOKS-GAPS-1: what an expense account means on a credit for a customer. */
 export const WRITE_OFF_WORDS =
-  'For an invoice to a customer, “Expense” or “Other expense” is for what will never be paid: each such credit says which of your accounts it goes to, and only somebody who may post journals issues it. An invoice with sales tax on it cannot be written off here.';
+  'For an invoice to a customer, “Other expense” is for what will never be paid: each such credit says which of your accounts it goes to, and only somebody who may post journals issues it. An invoice with sales tax on it cannot be written off here.';
 
 /** CREDIT-LINE-ACCOUNT-1: said where one account is chosen for many. */
 export const ONE_ACCOUNT_LOWERED =

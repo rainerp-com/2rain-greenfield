@@ -1,0 +1,250 @@
+/**
+ * The reading halves of `standing-open-sources.ts`, one for each engine. Each
+ * answers with one statement in the block's own snapshot; the ledger's gate and
+ * the bank's are asked again by the functions of 0393 and 0378. Nothing is
+ * worked out a second way: what stock is worth beside the books is the ledger's
+ * own reconciliation of it, and what is owed is what stands on the papers.
+ */
+import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
+import {
+  isOpenItemIssue,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import {
+  BANK_LEFT,
+  BANK_PROVIDER,
+  OWED_BESIDE,
+  OWED_PROVIDER,
+  STOCK_BESIDE,
+  STOCK_BESIDE_PROVIDER,
+  UNPOSTED,
+  UNPOSTED_PROVIDER,
+  unpostedPartId,
+} from '../../canonical-model/src/standing-open-sources.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registerEngineSourceReader,
+  type EngineReadAt,
+  type EngineRelation,
+} from './engine-source-reads.js';
+import { fieldOf, queryOf } from './line-stock-position-read.js';
+import { dueStorage } from './meter-readings.js';
+import { ownRecordsCondition } from './module-runtime-interpreter.js';
+
+const NOTHING: EngineRelation = { kind: 'rows', rows: [] };
+/** The company as the column `company` names it. */
+const companyOf = ({ storage }: EngineReadAt) =>
+  storage.entities.find(({ entityId }) =>
+    entityId.endsWith(':entity.legal_entity'),
+  )!.entityId;
+const gate = ({ companies, view }: EngineReadAt) => [
+  companies[0]!.company,
+  view.release.releaseId,
+  view.pointer.fence,
+  view.entryPolicyVersion,
+];
+const issued = ({ view }: EngineReadAt): readonly OpenItemTypeBinding[] =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'openItem' in op &&
+      isOpenItemIssue(op.openItem) &&
+      op.openItem.item.posting
+        ? [op.openItem.item]
+        : [],
+  );
+
+/** Of each type: the drafts, by the field of its stage and what is no draft. */
+const drafts = (at: EngineReadAt) => [
+  ...issued(at).map((item) => ({
+    entityId: item.entityId,
+    nameFieldId: fieldOf(item.entityId, 'name'),
+    dateFieldId: item.posting!.documentDateFieldId,
+    stateFieldId: item.stateFieldId,
+    state: item.states.draft,
+    is: '=' as const,
+  })),
+  ...parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
+    (op) => {
+      const { documentPosting: post } = op as unknown as {
+        readonly documentPosting?: {
+          readonly engine: string;
+          readonly header: { readonly entity: string };
+          readonly state: { readonly field: string; readonly to: string };
+          readonly roles: { readonly date: string; readonly memo?: string };
+        };
+      };
+      return op.lifecycle === 'active' && post?.engine === JOURNAL_ENGINE
+        ? [
+            {
+              entityId: post.header.entity,
+              nameFieldId:
+                post.roles.memo ?? fieldOf(post.header.entity, 'name'),
+              dateFieldId: post.roles.date,
+              stateFieldId: post.state.field,
+              // A journal that was marked ready is not in the books either.
+              state: post.state.to,
+              is: '<>' as const,
+            },
+          ]
+        : [];
+    },
+  ),
+];
+
+registerEngineSourceReader({
+  provider: UNPOSTED_PROVIDER,
+  source: (at, _sourceId, partIds) => {
+    const values: unknown[] = [at.companies[0]!.company];
+    const bind = (value: unknown) => `$${String(values.push(value))}`;
+    const own = bind(`${companyOf(at)} ${at.companies[0]!.company}`);
+    const text = drafts(at)
+      .filter(({ entityId }) => partIds.includes(unpostedPartId(entityId)))
+      .map((one) => {
+        const stored = dueStorage(at.storage, one.entityId);
+        const named = at.storage.entities
+          .find(({ entityId }) => entityId === one.entityId)!
+          .columns.some((c) => c.canonicalFieldId === one.nameFieldId);
+        // Who is kept to their own records is told those alone.
+        const kept = (at.own.get(queryOf(one.entityId)) ?? [])
+          .map(
+            (plan) =>
+              ` AND ${ownRecordsCondition(at.storage, plan, values, 'r')}`,
+          )
+          .join('');
+        const type = bind(one.entityId);
+        return `SELECT r.${stored.id}::text AS row_id, ${type}::text || ' ' || r.${stored.id}::text AS record,
+            ${named && !at.hidden.has(one.nameFieldId) ? `nullif(r.${stored.column(one.nameFieldId)}::text, '')` : 'NULL::text'} AS title,
+            ${type}::text AS kind, r.${stored.column(one.dateFieldId)}::date AS dated, ${own}::text AS company
+          FROM ${stored.table} r
+         WHERE ${stored.live('r')} AND r.${stored.column(one.stateFieldId)}::text ${one.is} ${bind(one.state)}::text${kept}`;
+      })
+      .join('\nUNION ALL\n');
+    return Promise.resolve<EngineRelation>(
+      text
+        ? {
+            kind: 'statement',
+            text,
+            values,
+            columns: {
+              record: UNPOSTED.record,
+              title: UNPOSTED.title,
+              kind: UNPOSTED.kind,
+              dated: UNPOSTED.day,
+              company: UNPOSTED.company,
+            },
+          }
+        : NOTHING,
+    );
+  },
+});
+
+registerEngineSourceReader({
+  provider: BANK_PROVIDER,
+  source: (at) =>
+    Promise.resolve<EngineRelation>({
+      kind: 'statement',
+      text: `SELECT b.*, $4::text AS company FROM north_star_internal.bank_source_not_matched($1, $2, $3) b`,
+      values: [
+        ...gate(at).slice(0, 3),
+        `${companyOf(at)} ${at.companies[0]!.company}`,
+      ],
+      columns: {
+        account: BANK_LEFT.account,
+        stands: BANK_LEFT.where,
+        day: BANK_LEFT.day,
+        words: BANK_LEFT.words,
+        amount: BANK_LEFT.amount,
+        currency: BANK_LEFT.currency,
+        company: BANK_LEFT.company,
+      },
+    }),
+});
+
+const CURE = {
+  receivable:
+    'Open accounts of customers on the page of the company: it names each paper and each posting that has none.',
+  payable:
+    'Open accounts of suppliers on the page of the company: it names each paper and each posting that has none.',
+} as const;
+registerEngineSourceReader({
+  provider: OWED_PROVIDER,
+  source: async (at, _sourceId, partIds) => {
+    const [company, ...rest] = gate(at);
+    // Books that have not started hold nothing to compare with.
+    const { rows } = await at.client.query(
+      'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+      [company, ...rest],
+    );
+    if (!rows.length) return { kind: 'refused' };
+    const values: unknown[] = [company, ...rest];
+    const bind = (value: unknown) => `$${String(values.push(value))}`;
+    const own = bind(`${companyOf(at)} ${String(company)}`);
+    const day = bind(at.companies[0]!.day);
+    const text = (['receivable', 'payable'] as const)
+      .filter((one) => partIds.includes(`${OWED_PROVIDER}:part.${one}`))
+      .map((direction) => {
+        const papers = issued(at)
+          .filter((item) => item.direction === direction)
+          .map((item) => {
+            const stored = dueStorage(at.storage, item.entityId);
+            const balance = `r.${stored.column(item.balanceFieldId)}::numeric`;
+            return `SELECT r.${stored.column(item.currencyFieldId)}::text AS currency, ${item.side === 'debit' ? balance : `-${balance}`} AS amount
+                FROM ${stored.table} r
+               WHERE ${stored.live('r')} AND r.${stored.column(item.stateFieldId)}::text = ANY(${bind([item.states.open, item.states.partiallySettled])}::text[])`;
+          })
+          .join(' UNION ALL ');
+        const net = direction === 'receivable' ? 'b.net' : '-b.net';
+        return `SELECT '${direction}/' || c.currency AS row_id, '${direction}' AS what, c.currency, c.own, c.books, c.own - c.books AS difference,
+            ${bind(CURE[direction])}::text AS cure, ${own}::text AS company
+          FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books
+            FROM (SELECT x.currency, sum(x.amount) AS amount FROM (${papers}) x GROUP BY 1) p
+            FULL JOIN (SELECT b.currency, sum(${net}) AS amount
+              FROM north_star_internal.ledger_source_balances($1, $2, $3, $4, ${day}::date) b WHERE b.kind = '${direction}' GROUP BY 1) l
+              ON l.currency = p.currency) c
+          WHERE c.own <> 0 OR c.books <> 0`;
+      })
+      .join('\nUNION ALL\n');
+    return text
+      ? {
+          kind: 'statement',
+          text,
+          values,
+          columns: {
+            what: OWED_BESIDE.what,
+            own: OWED_BESIDE.own,
+            books: OWED_BESIDE.books,
+            difference: OWED_BESIDE.difference,
+            currency: OWED_BESIDE.currency,
+            cure: OWED_BESIDE.cure,
+            company: OWED_BESIDE.company,
+          },
+        }
+      : NOTHING;
+  },
+});
+
+registerEngineSourceReader({
+  provider: STOCK_BESIDE_PROVIDER,
+  source: (at) =>
+    Promise.resolve<EngineRelation>({
+      kind: 'statement',
+      text: `SELECT s.*, 'Stock' AS what, $6::text AS cure, $5::text AS company
+          FROM north_star_internal.stock_source_beside_books($1, $2, $3, $4) s`,
+      values: [
+        ...gate(at),
+        `${companyOf(at)} ${at.companies[0]!.company}`,
+        'Movements that wait to be booked, and journals on the stock account that no movement made.',
+      ],
+      columns: {
+        what: STOCK_BESIDE.what,
+        own: STOCK_BESIDE.own,
+        books: STOCK_BESIDE.books,
+        held: STOCK_BESIDE.held,
+        difference: STOCK_BESIDE.difference,
+        currency: STOCK_BESIDE.currency,
+        cure: STOCK_BESIDE.cure,
+        company: STOCK_BESIDE.company,
+      },
+    }),
+});
