@@ -139,9 +139,9 @@ test(
           const open = async () => {
             const html = await post(actualUrl, button);
             assert.match(html, /<dialog open[^>]*data-task-fallback="page"/u);
-            assert.ok(
-              html.includes(operation) && html.includes(record.recordId),
-            );
+            assert.ok(html.includes(record.recordId));
+            // SMALL-CURES-1: a person reads no code of the action there.
+            assert.doesNotMatch(html, /<p>Operation: /u);
             const token = /name="taskToken" value="([^"]+)"/u.exec(html)?.[1];
             assert.ok(token);
             return { ...button, taskToken: token };

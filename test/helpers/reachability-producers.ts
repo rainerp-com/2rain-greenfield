@@ -604,6 +604,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/approval-by-lines.test.ts',
+    'test/unit/write-off.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

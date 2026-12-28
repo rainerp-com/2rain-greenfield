@@ -9,6 +9,8 @@ import type {
   SingleCustomizationPatch,
 } from '../patch.js';
 import { unsupported } from '../patch.js';
+import { writesOffIn } from '../../../canonical-model/src/write-off.js';
+import { WRITE_OFF_WITHOUT_TAX } from '../open-item-posting.js';
 import { addField } from './field.js';
 import { type Json, type Outcome, list, refusal, version } from './shared.js';
 
@@ -107,6 +109,11 @@ export function declareDocumentTax(
       `${label} already declares tax.`,
     );
   }
+  if (writesOffIn(authored, entityId))
+    return refusal(
+      'CUSTOMIZE_POSTING_CONFLICT',
+      `${label}: ${WRITE_OFF_WITHOUT_TAX}`,
+    );
   if (item.documentDateFieldId === undefined)
     return unsupported(
       'document tax without a document date',

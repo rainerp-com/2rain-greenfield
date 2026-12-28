@@ -81,6 +81,7 @@ import './approval-read.js';
 import './automation-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
+import './standing-open-read.js';
 import './reminders-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
@@ -136,6 +137,9 @@ import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { writeOffEngine } from './write-off-step.js';
+import { moneyMoveEngine } from './money-move-step.js';
+import { turnBackEngine } from './journal-turn-back.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -1191,6 +1195,9 @@ export function composeServingGateways(
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
     moveEngine({ ...acting, pool: runtimePool }),
+    turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,

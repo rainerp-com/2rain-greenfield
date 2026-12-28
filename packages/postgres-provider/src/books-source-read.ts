@@ -11,6 +11,7 @@ import {
   BOOKS_PROVIDER,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
+import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registerEngineSourceReader,
@@ -121,6 +122,20 @@ function jobJoins(at: EngineReadAt) {
   return { joins, cases, values };
 }
 
+/** The types whose documents are journals a person wrote. */
+const journalTypes = (at: EngineReadAt): readonly string[] =>
+  parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
+    (op) => {
+      const { documentPosting } = op as {
+        documentPosting?: { engine?: string; header?: { entity?: string } };
+      };
+      return documentPosting?.engine === JOURNAL_ENGINE &&
+        documentPosting.header?.entity
+        ? [documentPosting.header.entity]
+        : [];
+    },
+  );
+
 registerEngineSourceReader({
   provider: BOOKS_PROVIDER,
   async source(at, sourceId): Promise<EngineRelation> {
@@ -191,6 +206,8 @@ registerEngineSourceReader({
       text: `SELECT b.*,${group} AS account_group,
           -- A hidden type that is left is none of those the column names.
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
+          CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
+            WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
           ${party.sql} AS party,${job.sql} AS job
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
         ${[...party.joins, ...job.joins].join(' ')}`,
@@ -201,6 +218,7 @@ registerEngineSourceReader({
         entry: C.entry,
         how: C.how,
         takes_back: C.takesBack,
+        undone_at: C.undoneAt,
         came_from: C.from,
         party: C.party,
         job: C.job,

@@ -31,6 +31,7 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
+import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
@@ -2441,6 +2442,7 @@ export function customizationTargets(definition: {
         item.lines !== undefined &&
         item.documentDateFieldId !== undefined &&
         !taxed.has(String(item.entityId)) &&
+        !writesOffIn(definition, String(item.entityId)) &&
         definition.entities.some(
           (entity) =>
             entity.entityId === item.entityId && entity.lifecycle !== 'retired',

@@ -12,6 +12,8 @@ import {
   type LineAccountOffer,
   creditsMonths,
 } from '../../canonical-model/src/said-account.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { isWriteOff } from '../../canonical-model/src/write-off.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
@@ -477,6 +479,15 @@ type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
 type Kind = 'issue' | 'apply' | 'void' | 'unapply' | 'carryIn';
 type Version = OpenItemOperationBinding['bindingVersion'];
+/** Said as they are, on every page that can issue or use one. */
+export const WRITE_OFF_REFUSALS = {
+  right:
+    'This writes off what a customer owes. Only somebody who may post journals in this company does that. Nothing was posted.',
+  taxed:
+    'There is sales tax on this invoice, or it came from another system and nobody can say. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here.',
+  carries:
+    'A credit note that writes off never carries sales tax, and this kind of credit note has it switched on. What becomes of the tax when a customer never pays is for your accountant to decide. Nothing was written off.',
+} as const;
 const CAPABILITY: Readonly<Record<Kind, string>> = Object.freeze({
   issue: OPEN_ITEM_ISSUE_CAPABILITY,
   apply: OPEN_ITEM_APPLY_CAPABILITY,
@@ -523,6 +534,43 @@ function netMoves(moves: readonly ItemMove[]): ItemMove[] {
   return [...merged.values()].filter((move) => move.from !== move.to);
 }
 
+/** Whether the design declares sales tax on the papers of a type. */
+const declaresTax = (view: RequestRuntimeView, entityId: string): boolean =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'openItem' in op &&
+      isOpenItemIssue(op.openItem) &&
+      op.openItem.item.entityId === entityId &&
+      op.openItem.tax !== undefined,
+  );
+/**
+ * BOOKS-GAPS-1: a credit that writes off what a customer owes is a cost nobody
+ * billed, so it also takes the right to post a journal. It never carries sales
+ * tax, and is used on no invoice with sales tax on it: what becomes of that tax is
+ * not decided here. Asked by every door, before anything is written.
+ */
+export async function refuseWriteOff(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  company: string,
+  creditId: string,
+  used?: { readonly entityId: string; readonly recordIds: readonly string[] },
+): Promise<void> {
+  const { rows } = await client.query<{ why: 'right' | 'taxed' | null }>(
+    'SELECT platform.open_item_write_off_refusal($1,$2,$3,$4) AS why',
+    [
+      company,
+      used?.entityId ?? null,
+      used?.recordIds ?? null,
+      used ? declaresTax(view, used.entityId) : null,
+    ],
+  );
+  const why = rows[0]?.why;
+  if (why === 'right') return refused(WRITE_OFF_REFUSALS.right);
+  if (declaresTax(view, creditId)) return refused(WRITE_OFF_REFUSALS.carries);
+  if (why) return refused(WRITE_OFF_REFUSALS[why]);
+}
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -4289,6 +4337,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
     const tax = binding.tax;
+    if (isWriteOff(binding.item))
+      await refuseWriteOff(
+        client,
+        request.view,
+        prepared.company,
+        binding.item.entityId,
+      );
     const stateColumn = item.column(binding.item.stateFieldId);
     const unused = this.#unusedTime(
       client,
@@ -5066,6 +5121,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
+    if (isWriteOff(binding.source))
+      await refuseWriteOff(
+        client,
+        request.view,
+        prepared.company,
+        binding.source.entityId,
+        {
+          entityId: binding.target.entityId,
+          recordIds: prepared.applications.map((line) => line.target),
+        },
+      );
     const lines = this.#application(binding.application);
     const applicationEntity = lines.entity;
     const applicationTable = lines.table;

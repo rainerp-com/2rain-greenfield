@@ -58,6 +58,20 @@ export function postingRoles(shape: PostingShape): readonly string[] {
     shape.lineEntityId === null ? 'entered' : 'lined'
   ];
 }
+/**
+ * BOOKS-GAPS-1: what is never paid is a cost. A lined credit to a customer may
+ * be one, as the credit form asks it; it is offered to no type that has yet to
+ * say what it is, as money held and a refund are not.
+ */
+export const writtenOffRoles = (shape: PostingShape): readonly string[] =>
+  shape.direction === 'receivable' &&
+  shape.side === 'credit' &&
+  shape.lineEntityId !== null
+    ? [role('other_expense')]
+    : [];
+/** Why a credit note that writes off and sales tax do not go together. */
+export const WRITE_OFF_WITHOUT_TAX =
+  'A credit note that writes off what a customer never pays carries no sales tax. What becomes of that tax is for the accountant to decide.';
 export function postingRoleLabel(id: string): string {
   const words = id.split('.').at(-1)!.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
