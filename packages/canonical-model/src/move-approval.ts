@@ -106,7 +106,9 @@ export function issueOperations(revision: {
 }
 
 /** Whether an engine's act waits for an approval, or one looks at lines. */
-export function declaresApprovedIssue(revision: object): boolean {
+export function declaresApprovedIssue(revision: object | null): boolean {
+  // A release may hold no design.
+  if (!revision) return false;
   const issued = issueOperations(revision as { openItems?: unknown });
   return listOf<{
     transitions?: readonly {

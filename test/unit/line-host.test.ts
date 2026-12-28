@@ -4,6 +4,8 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
+import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
 import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
@@ -462,6 +464,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TICK_ACTIONS_OPERATION_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
+    // BILL-CONTROL-1: one number in two families.
+    APPROVED_ISSUE_OPERATION_READER,
+    LIST_FILE_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
