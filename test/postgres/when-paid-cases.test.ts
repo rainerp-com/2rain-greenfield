@@ -1,0 +1,776 @@
+// postgres-suite: postgres-242 (estimate 90 s)
+/**
+ * CASH-BASIS-1: income and costs when paid, held against figures worked out by
+ * hand and against a plain model. Three hundred drawn cases of papers, parts paid,
+ * payments undone, papers voided, tax, goods, spread lines, journals: every period
+ * adds up, the rows of money are the movement of the money accounts, and the proof
+ * from the profit in the books to the profit when paid ends at nothing left.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  supplierTypes,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+import { drawnBooks } from '../helpers/when-paid-drawn.js';
+import { model, MONEY, PROFIT } from '../helpers/when-paid-model.js';
+import {
+  anotherCompany,
+  booksOf,
+  CLEARING,
+  CREDIT,
+  INVOICE,
+  noon,
+  PAYOUT,
+  RECEIPT,
+  steps,
+  sums,
+  SUPPLIED,
+  whenPaid,
+  writeBooks,
+  type Goods,
+  type Line,
+  type WhenPaidOn,
+} from '../helpers/when-paid-world.js';
+import {
+  mooringInvoice,
+  mooringPayment,
+  neverPaid,
+} from '../helpers/write-off-designs.js';
+
+const lines = (...all: readonly (readonly [string, number])[]): Line[] =>
+  all.map(([account, amount]) => ({
+    account,
+    amount: Math.round(amount * 100),
+  }));
+/** Amounts as a person writes them. */
+const told = (all: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(all).map(([key, cents]) => [key, cents / 100]),
+  );
+
+function on(company: WhenPaidOn) {
+  const b = booksOf();
+  const paid = async (since: string, through: string, goods: Goods = 'paid') =>
+    told(
+      sums(
+        await whenPaid(company, goods, since, through),
+        ({ what, account }) => `${what} ${account ?? '-'}`,
+      ),
+    );
+  const proof = async (since: string, through: string, goods: Goods = 'paid') =>
+    told(
+      sums(await steps(company, goods, since, through), ({ reason }) => reason),
+    );
+  return {
+    ...b,
+    write: () => writeBooks(company, b),
+    paid,
+    proof,
+    /** A month: its rows, and its proof, which has to end at the same profit. */
+    async month(month: string, goods: Goods = 'paid') {
+      const [year, at] = month.split('-').map(Number);
+      const last = new Date(Date.UTC(year!, at!, 0)).toISOString().slice(0, 10);
+      const rows = await paid(`${month}-01`, last, goods);
+      const why = await proof(`${month}-01`, last, goods);
+      const cents = (
+        all: Record<string, number>,
+        keep: (key: string) => boolean,
+      ) =>
+        Object.entries(all).reduce(
+          (sum, [key, amount]) =>
+            sum + (keep(key) ? Math.round(amount * 100) : 0),
+          0,
+        );
+      assert.equal(
+        why.not_explained ?? why.tie_money ?? why.tie_owed,
+        undefined,
+        `${month}: ${JSON.stringify(why)}`,
+      );
+      assert.equal(
+        cents(why, () => true),
+        cents(rows, (key) => PROFIT.includes(key.split(' ')[0]!)),
+        `${month}: the proof ends elsewhere: ${JSON.stringify({ rows, why })}`,
+      );
+      return { rows, why };
+    },
+  };
+}
+
+test('income and costs when paid', { timeout: 900_000 }, async (t) => {
+  const chain = [mooringInvoice()];
+  chain.push(mooringPayment(chain));
+  chain.push(neverPaid(chain));
+  await withMonthlyBooks(
+    'when-paid-cases',
+    [...chain, supplierTypes()],
+    async (w) => {
+      const principalId = await w.app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        (view) =>
+          Promise.resolve(
+            trustedContextForRequestRuntimeView(view).principalId,
+          ),
+      );
+      const first: WhenPaidOn = {
+        pool: w.pool,
+        tenantId: w.tenantId,
+        environmentId: w.environmentId,
+        releaseId: w.releaseId,
+        principalId,
+        company: COMPANY,
+        accounts: new Map(),
+        table: w.table,
+      };
+      await figures(t, first);
+      await drawn(t, first);
+    },
+  );
+});
+
+export async function figures(
+  t: Pick<test.TestContext, 'test'>,
+  first: WhenPaidOn,
+) {
+  const fresh = async () => on(await anotherCompany(first));
+  const receipt = (
+    b: ReturnType<typeof on>,
+    day: string,
+    amount: number,
+    at = noon(day),
+  ) =>
+    b.paper(RECEIPT, day, lines(['1010', -amount], ['1100', amount]), { at });
+  const payout = (
+    b: ReturnType<typeof on>,
+    day: string,
+    amount: number,
+    at = noon(day),
+  ) => b.paper(PAYOUT, day, lines(['2000', -amount], ['1010', amount]), { at });
+  const invoice = (b: ReturnType<typeof on>, day: string, amount: number) =>
+    b.paper(INVOICE, day, lines(['1100', -amount], ['4000', amount]));
+  const bill = (
+    b: ReturnType<typeof on>,
+    day: string,
+    amount: number,
+    account = '6000',
+  ) => b.paper(SUPPLIED, day, lines([account, -amount], ['2000', amount]));
+
+  await t.test(
+    'goods bought in December and paid in January, a sale paid half and half',
+    async () => {
+      const b = await fresh();
+      b.entry('2026-12-03', lines(['1200', -40000], [CLEARING, 40000]), {
+        kind: 'posting',
+        reason: 'stock.receipt',
+      });
+      const goods = bill(b, '2026-12-05', 40000, CLEARING);
+      const sale = invoice(b, '2026-12-10', 60000);
+      b.entry('2026-12-10', lines(['5000', -25000], ['1200', 25000]), {
+        kind: 'posting',
+        reason: 'stock.shipment',
+      });
+      b.use(receipt(b, '2026-12-20', 30000), sale, 3000000, noon('2026-12-20'));
+      b.use(receipt(b, '2027-01-08', 30000), sale, 3000000, noon('2027-01-08'));
+      b.use(payout(b, '2027-01-15', 40000), goods, 4000000, noon('2027-01-15'));
+      await b.write();
+      const december = await b.month('2026-12');
+      assert.deepEqual(december.rows, { 'income 4000': 30000 });
+      assert.deepEqual(december.why, {
+        books: 35000,
+        goods_billed: -40000,
+        goods_sold: 25000,
+        not_yet: 10000,
+      });
+      assert.deepEqual((await b.month('2027-01')).rows, {
+        'goods 2250': -40000,
+        'income 4000': 30000,
+      });
+      // When sold or used: the cost as in the books, and the purchase is no cost.
+      assert.deepEqual((await b.month('2026-12', 'sold')).rows, {
+        'goods 5000': -25000,
+        'income 4000': 30000,
+      });
+      assert.deepEqual((await b.month('2027-01', 'sold')).rows, {
+        'income 4000': 30000,
+        'stock 2250': -40000,
+      });
+    },
+  );
+
+  await t.test('a bill with tax, half paid, then the rest', async () => {
+    const b = await fresh();
+    const one = b.paper(
+      SUPPLIED,
+      '2027-02-01',
+      lines(['6000', -1000], ['1300', -50], ['2000', 1050]),
+    );
+    b.use(payout(b, '2027-02-10', 525), one, 52500, noon('2027-02-10'));
+    b.use(payout(b, '2027-03-10', 525), one, 52500, noon('2027-03-10'));
+    await b.write();
+    assert.deepEqual((await b.month('2027-02')).rows, {
+      'cost 6000': -500,
+      'tax 1300': -25,
+    });
+    assert.deepEqual(await b.paid('2027-02-01', '2027-03-31'), {
+      'cost 6000': -1000,
+      'tax 1300': -50,
+    });
+  });
+
+  await t.test(
+    'three lines paid in three parts, one undone and paid again: to the cent',
+    async () => {
+      const b = await fresh();
+      const sale = b.paper(
+        INVOICE,
+        '2027-02-01',
+        lines(
+          ['1100', -100],
+          ['4000', 33.33],
+          ['4100', 33.33],
+          ['6900', 33.34],
+        ),
+      );
+      b.use(receipt(b, '2027-02-02', 33.33), sale, 3333, noon('2027-02-02'));
+      b.use(
+        receipt(b, '2027-02-03', 33.33),
+        sale,
+        3333,
+        noon('2027-02-03'),
+        noon('2027-02-04'),
+      );
+      b.use(receipt(b, '2027-02-05', 33.34), sale, 3334, noon('2027-02-05'));
+      b.use(receipt(b, '2027-02-06', 33.33), sale, 3333, noon('2027-02-06'));
+      await b.write();
+      const at = async (day: string) => {
+        const {
+          'income 4000': a = 0,
+          'income 4100': c = 0,
+          'cost 6900': d = 0,
+          'unmatched 1100': waits = 0,
+        } = await b.paid('2027-02-01', day);
+        return [a, c, d, waits];
+      };
+      assert.deepEqual(await at('2027-02-02'), [11.11, 11.11, 11.11, 0]);
+      assert.deepEqual(await at('2027-02-03'), [22.22, 22.22, 22.22, 0]);
+      assert.deepEqual(await at('2027-02-04'), [11.11, 11.11, 11.11, 33.33]);
+      assert.deepEqual(await at('2027-02-05'), [22.22, 22.22, 22.23, 33.33]);
+      assert.deepEqual(await at('2027-02-06'), [33.33, 33.33, 33.34, 33.33]);
+      await b.month('2027-02');
+    },
+  );
+
+  await t.test('one payment for three bills', async () => {
+    const b = await fresh();
+    const money = payout(b, '2027-02-10', 600);
+    for (const [account, amount] of [
+      ['6000', 100],
+      ['6010', 200],
+      ['6100', 300],
+    ] as const)
+      b.use(
+        money,
+        bill(b, '2027-02-01', amount, account),
+        amount * 100,
+        noon('2027-02-10'),
+      );
+    await b.write();
+    assert.deepEqual((await b.month('2027-02')).rows, {
+      'cost 6000': -100,
+      'cost 6010': -200,
+      'cost 6100': -300,
+    });
+  });
+
+  await t.test(
+    'a credit of 20.00 and 80.00 paid; 40.00 paid and 60.00 written off',
+    async () => {
+      const b = await fresh();
+      const credit = (day: string, amount: number, account: string) =>
+        b.paper(CREDIT, day, lines([account, -amount], ['1100', amount]));
+      const sale = invoice(b, '2027-02-01', 100);
+      b.use(credit('2027-02-05', 20, '4000'), sale, 2000, noon('2027-02-05'));
+      b.use(receipt(b, '2027-02-10', 80), sale, 8000, noon('2027-02-10'));
+      const never = invoice(b, '2027-03-01', 100);
+      b.use(receipt(b, '2027-03-10', 40), never, 4000, noon('2027-03-10'));
+      b.use(credit('2027-04-20', 60, '6900'), never, 6000, noon('2027-04-20'));
+      await b.write();
+      assert.deepEqual((await b.month('2027-02')).rows, { 'income 4000': 80 });
+      assert.deepEqual((await b.month('2027-03')).rows, { 'income 4000': 40 });
+      assert.deepEqual((await b.month('2027-04')).rows, {
+        'cost 6900': -60,
+        'income 4000': 60,
+      });
+    },
+  );
+
+  await t.test(
+    'money that is matched later waits under its own name, and a finished month never changes',
+    async () => {
+      const b = await fresh();
+      const sale = invoice(b, '2026-12-01', 100);
+      const money = receipt(b, '2026-12-28', 100);
+      await b.write();
+      const before = await b.month('2026-12');
+      assert.deepEqual(before.rows, { 'unmatched 1100': 100 });
+      b.entries.length = 0;
+      b.use(money, sale, 10000, noon('2027-01-06'), noon('2027-02-03'));
+      // Only the settlement is new; "applied" is what stands on the papers today.
+      await b.write();
+      assert.deepEqual(
+        await b.month('2026-12'),
+        before,
+        'a finished month changed',
+      );
+      assert.deepEqual((await b.month('2027-01')).rows, {
+        'income 4000': 100,
+        'unmatched 1100': -100,
+      });
+      assert.deepEqual(
+        (await b.month('2027-02')).rows,
+        { 'income 4000': -100, 'unmatched 1100': 100 },
+        'an undone payment turned another day',
+      );
+    },
+  );
+
+  await t.test(
+    'the day: entered and matched in one go, and money dated ahead',
+    async () => {
+      const b = await fresh();
+      b.use(
+        receipt(b, '2027-01-30', 100, noon('2027-02-02')),
+        invoice(b, '2027-01-02', 100),
+        10000,
+        '2027-02-02T13:00:00Z',
+      );
+      b.use(
+        receipt(b, '2027-03-02', 50, noon('2027-02-27')),
+        invoice(b, '2027-01-02', 50),
+        5000,
+        noon('2027-02-28'),
+      );
+      await b.write();
+      assert.deepEqual((await b.month('2027-01')).rows, { 'income 4000': 100 });
+      assert.deepEqual(
+        (await b.month('2027-02')).rows,
+        {},
+        'money counted before it moved',
+      );
+      assert.deepEqual((await b.month('2027-03')).rows, { 'income 4000': 50 });
+    },
+  );
+
+  await t.test(
+    'a machine, a loan, a fee, an own transfer, depreciation, the owner',
+    async () => {
+      const b = await fresh();
+      b.use(
+        payout(b, '2027-02-10', 12000),
+        bill(b, '2027-02-01', 12000, '1500'),
+        1200000,
+        noon('2027-02-10'),
+      );
+      b.entry('2027-02-02', lines(['1010', -5000], ['2500', 5000]));
+      b.entry('2027-02-03', lines(['6100', -12.5], ['1010', 12.5]), {
+        kind: 'posting',
+        reason: 'bank.fee',
+      });
+      b.entry('2027-02-04', lines(['1020', -700], ['1010', 700]));
+      b.entry('2027-02-05', lines(['1010', -90], ['1050', 90]), {
+        kind: 'posting',
+        reason: 'bank.deposit',
+      });
+      b.entry('2027-02-28', lines(['6010', -200], ['1550', 200]), {
+        kind: 'posting',
+        reason: 'fixedAsset.depreciation',
+      });
+      b.entry('2027-02-20', lines(['3000', -300], ['1010', 300]));
+      // Sold for 500.00: it cost 12,000.00 and 11,000.00 was written off.
+      b.entry(
+        '2027-02-25',
+        lines(
+          ['1500', 12000],
+          ['1550', -11000],
+          ['1010', -500],
+          ['6900', -500],
+        ),
+        { kind: 'posting', reason: 'fixedAsset.disposal' },
+      );
+      // A rent of 100.00 paid with 80.00 and a loan of 20.00: nobody can say.
+      b.entry('2027-02-26', lines(['6000', -100], ['1010', 80], ['2500', 20]));
+      // A sale of 100.00 less a fee of 3.00: all of it is profit.
+      b.entry('2027-02-27', lines(['1010', -97], ['6100', -3], ['4000', 100]));
+      await b.write();
+      const { rows, why } = await b.month('2027-02');
+      assert.deepEqual(rows, {
+        'apart 1500': -11500,
+        'apart 2500': 5000,
+        'apart 3000': -300,
+        'cost 6100': -15.5,
+        'hand 6010': -200,
+        'hand 6900': -500,
+        'income 4000': 100,
+        'mixed -': -80,
+      });
+      assert.deepEqual(why, { books: -715.5, mixed: 100 });
+    },
+  );
+
+  await t.test(
+    'a prepaid year: counted when paid, and its months are left out',
+    async () => {
+      const b = await fresh();
+      const year = b.paper(
+        SUPPLIED,
+        '2027-01-10',
+        lines(['1400', -1200], ['2000', 1200]),
+      );
+      b.use(payout(b, '2027-01-20', 1200), year, 120000, noon('2027-01-20'));
+      const january = b.entry(
+        '2027-01-31',
+        lines(['6000', -58.33], ['6010', -41.67], ['1400', 100]),
+        {
+          kind: 'recognition',
+          reason: 'recognition.run',
+          type: 'northstar.ledger:source.recognition_run',
+        },
+      );
+      // Insurance 700.00 and software 500.00 wait on ONE line of the entry.
+      const plan = (
+        account: string,
+        total: number,
+        share: number,
+        said: boolean,
+      ) => ({
+        paper: year,
+        entry: year.entry,
+        waits: '1400',
+        role: 'expense',
+        account: said ? account : null,
+        lineId:
+          `0000000${account.slice(2)}-0000-4000-8000-000000000001`.replace(
+            /^0{7}(..)-/u,
+            '000000$1-',
+          ),
+        months: [
+          { amount: share, ran: january, to: account },
+          { amount: total - share, ran: null, to: account },
+        ],
+      });
+      b.plans.push(
+        plan('6000', 70000, 5833, true),
+        plan('6010', 50000, 4167, false),
+      );
+      await b.write();
+      const { rows, why } = await b.month('2027-01');
+      assert.deepEqual(rows, { 'cost 6000': -700, 'cost 6010': -500 });
+      assert.deepEqual(why, { books: -100, spread: -1100 });
+    },
+  );
+
+  await t.test(
+    'costs owed by hand are no cost until they are paid',
+    async () => {
+      const b = await fresh();
+      b.entry('2026-12-31', lines(['6000', -500], ['2200', 500]));
+      b.entry('2027-01-01', lines(['6000', 500], ['2200', -500]), {
+        kind: 'reversal',
+      });
+      b.use(
+        payout(b, '2027-01-20', 500),
+        bill(b, '2027-01-10', 500),
+        50000,
+        noon('2027-01-20'),
+      );
+      // Never turned back: the bill is booked on the costs owed, and paid.
+      b.entry('2027-02-28', lines(['6010', -300], ['2200', 300]));
+      b.use(
+        payout(b, '2027-03-20', 300),
+        bill(b, '2027-03-10', 300, '2200'),
+        30000,
+        noon('2027-03-20'),
+      );
+      await b.write();
+      assert.deepEqual((await b.month('2026-12')).rows, {
+        'by_hand 6000': -500,
+      });
+      assert.deepEqual((await b.month('2027-01')).rows, {
+        'by_hand 6000': 500,
+        'cost 6000': -500,
+      });
+      assert.deepEqual((await b.month('2027-02')).why, {
+        books: -300,
+        by_hand: 300,
+      });
+      assert.deepEqual((await b.month('2027-03')).rows, {
+        'earlier 2200': -300,
+      });
+    },
+  );
+
+  await t.test('a voided bill, a paper from before these books', async () => {
+    const b = await fresh();
+    b.void(bill(b, '2027-02-01', 80), '2027-03-02');
+    const old = b.paper(
+      INVOICE,
+      '2019-12-31',
+      lines(['1100', -600], ['3900', 600]),
+      { kind: 'opening', reason: 'openItem.carryIn' },
+    );
+    b.use(receipt(b, '2027-02-20', 600), old, 60000, noon('2027-02-20'));
+    await b.write();
+    assert.deepEqual((await b.month('2027-02')).rows, { 'before 3900': 600 });
+    const march = await b.month('2027-03');
+    assert.deepEqual(
+      [march.rows, march.why],
+      [{}, { books: 80, earlier: -80 }],
+    );
+  });
+
+  await t.test(
+    'sold or used: what a bill itself says goods cost is in the profit of its own day',
+    async () => {
+      const b = await fresh();
+      // Ten at 10.00 came, four were sold, and the bill says 110.00.
+      b.entry('2027-02-01', lines(['1200', -100], [CLEARING, 100]), {
+        kind: 'posting',
+        reason: 'stock.receipt',
+      });
+      b.entry('2027-02-05', lines(['5000', -40], ['1200', 40]), {
+        kind: 'posting',
+        reason: 'stock.shipment',
+      });
+      const one = b.paper(
+        SUPPLIED,
+        '2027-02-10',
+        lines([CLEARING, -100], ['1200', -6], ['5000', -4], ['2000', 110]),
+      );
+      b.use(payout(b, '2027-03-10', 110), one, 11000, noon('2027-03-10'));
+      await b.write();
+      assert.deepEqual((await b.month('2027-02', 'sold')).rows, {
+        'goods 5000': -44,
+      });
+      assert.deepEqual((await b.month('2027-03', 'sold')).rows, {
+        'stock 1200': -6,
+        'stock 2250': -100,
+        'stock 5000': -4,
+      });
+      assert.deepEqual((await b.month('2027-02')).rows, {});
+      assert.deepEqual((await b.month('2027-03')).rows, {
+        'goods 1200': -6,
+        'goods 2250': -100,
+        'goods 5000': -4,
+      });
+    },
+  );
+
+  for (const [name, days, expected] of [
+    [
+      'not paid',
+      ['2027-03-10'],
+      [{ 'goods 5000': -20 }, { 'stock 6050': -50 }],
+    ],
+    [
+      'paid before',
+      ['2027-02-05'],
+      [{ 'goods 5000': -20, 'stock 6050': -50 }, {}],
+    ],
+    [
+      'half paid',
+      ['2027-02-05', '2027-03-10'],
+      [{ 'goods 5000': -20, 'stock 6050': -25 }, { 'stock 6050': -25 }],
+    ],
+  ] as const)
+    await t.test(
+      `sold or used: freight of 50.00 that went into goods, ${name}`,
+      async () => {
+        const b = await fresh();
+        const freight = bill(b, '2027-02-01', 50, '6050');
+        for (const day of days)
+          b.use(
+            payout(b, day, 50 / days.length),
+            freight,
+            5000 / days.length,
+            noon(day),
+          );
+        const took = b.entry(
+          '2027-02-20',
+          lines(['1200', -30], ['5000', -20], ['6050', 50]),
+          { kind: 'posting', reason: 'stock.costAdded' },
+        );
+        const undone = b.entry(
+          '2027-04-02',
+          lines(['1200', 30], ['5000', 20], ['6050', -50]),
+          { kind: 'posting', reason: 'stock.costUndone' },
+        );
+        b.added.push({
+          entry: freight.entry,
+          line: 1,
+          amount: 5000,
+          took,
+          undone,
+        });
+        await b.write();
+        assert.deepEqual(
+          [
+            (await b.month('2027-02', 'sold')).rows,
+            (await b.month('2027-03', 'sold')).rows,
+          ],
+          expected,
+        );
+        assert.deepEqual((await b.month('2027-04', 'sold')).rows, {
+          'cost 6050': -50,
+          'goods 5000': 20,
+          'stock 6050': 50,
+        });
+      },
+    );
+
+  await t.test(
+    'sold or used: costs that finished goods took over stand under their own name',
+    async () => {
+      const b = await fresh();
+      b.entry('2027-02-20', lines(['1200', -90], ['5000', 40], ['6000', 50]), {
+        kind: 'posting',
+        reason: 'stock.finished',
+      });
+      await b.write();
+      const { rows, why } = await b.month('2027-02', 'sold');
+      assert.deepEqual(rows, { 'goods 5000': 40, 'moved 6000': 50 });
+      assert.deepEqual(why, { books: 90, moved: -50 });
+      assert.deepEqual((await b.month('2027-02')).rows, {});
+    },
+  );
+
+  await t.test(
+    'no figure while a settlement cannot be followed, or the choice is missing',
+    async () => {
+      const company = await anotherCompany(first);
+      const b = booksOf();
+      const sale = b.paper(
+        INVOICE,
+        '2027-02-01',
+        lines(['1100', -100], ['4000', 100]),
+      );
+      const use = b.use(
+        b.paper(RECEIPT, '2027-02-02', lines(['1010', -100], ['1100', 100])),
+        sale,
+        10000,
+        noon('2027-02-02'),
+      );
+      await writeBooks(company, b);
+      assert.deepEqual(
+        await whenPaid(company, 'paid', '2027-02-02', '2027-02-01'),
+        [],
+      );
+      await company.pool
+        .query(
+          `UPDATE platform.trust_domain_events SET payload=payload-'applications' WHERE payload#>'{applications,value}' ? $1`,
+          [use.id],
+        )
+        .catch(() => undefined);
+      const hidden = await company.pool.connect();
+      try {
+        await hidden.query('SET session_replication_role = replica');
+        await hidden.query(
+          `UPDATE platform.trust_domain_events SET payload=payload-'applications' WHERE payload#>'{applications,value}' ? $1`,
+          [use.id],
+        );
+      } finally {
+        await hidden.query('RESET session_replication_role');
+        hidden.release();
+      }
+      await assert.rejects(
+        whenPaid(company, 'paid', '2027-02-01', '2027-02-28'),
+        /ledger\.settlementsUnknown/u,
+      );
+      assert.deepEqual(
+        (await whenPaid(company, 'paid', '2027-02-02', '2027-02-01')).map(
+          ({ what }) => what,
+        ),
+        ['unknown'],
+      );
+      for (const goods of [null, 'both', ''])
+        await assert.rejects(
+          whenPaid(company, goods as never, '2027-02-01', '2027-02-28'),
+          /ledger\.goodsNotSaid/u,
+        );
+    },
+  );
+}
+
+export async function drawn(
+  t: Pick<test.TestContext, 'test'>,
+  first: WhenPaidOn,
+) {
+  await t.test('three hundred drawn cases against a plain model', async () => {
+    const company = await anotherCompany(first);
+    const { rows, said, periods } = drawnBooks(300);
+    await writeBooks(company, rows);
+    let compared = 0;
+    for (const goods of ['paid', 'sold'] as const) {
+      const plain = model(rows, said, goods);
+      for (const [since, through] of periods) {
+        const inside = <T extends { readonly day: string }>(
+          all: readonly T[],
+        ) => all.filter(({ day }) => day >= since && day <= through);
+        const found = await whenPaid(company, goods, since, through);
+        const key = ({
+          day,
+          what,
+          account,
+        }: {
+          day: string;
+          what: string;
+          account: string | null;
+        }) => `${day} ${what} ${account ?? ''}`;
+        assert.deepEqual(
+          sums(found, key),
+          sums(inside(plain), key),
+          `${goods} ${since} ${through}`,
+        );
+        const why = sums(
+          await steps(company, goods, since, through),
+          ({ reason }) => reason,
+        );
+        assert.deepEqual(
+          ['not_explained', 'tie_money', 'tie_owed'].filter(
+            (one) => one in why,
+          ),
+          [],
+          `${goods} ${since} ${through}: ${JSON.stringify(why)}`,
+        );
+        const total = (all: readonly { amount: number }[]) =>
+          all.reduce((sum, one) => sum + one.amount, 0);
+        const booked = total(
+          inside(rows.entries).flatMap((one) =>
+            one.lines.filter(({ account }) => account >= '4000'),
+          ),
+        );
+        assert.equal(why.books ?? 0, booked);
+        assert.equal(
+          Object.values(why).reduce((a, b) => a + b, 0),
+          total(found.filter(({ counts }) => counts === 'yes')),
+        );
+        assert.equal(
+          -total(
+            inside(rows.entries).flatMap((one) =>
+              one.lines.filter(({ account }) => MONEY.includes(account)),
+            ),
+          ),
+          total(inside(plain).filter((row) => !isWritten(row, rows, goods))),
+        );
+        compared += found.length;
+      }
+    }
+    assert.ok(compared > 5000, `only ${String(compared)} rows were compared`);
+  });
+}
+/** Rows without money: written by hand, and the cost of goods as in the books. */
+const isWritten = (row: { what: string }, _: unknown, goods: Goods) =>
+  ['hand', 'by_hand', 'moved'].includes(row.what) ||
+  (goods === 'sold' && row.what === 'goods');
