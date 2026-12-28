@@ -1,9 +1,16 @@
 {
   "packet": "OUTSIDE-1",
   "rationale": {
-    "unobserved": "What of a record type may be shown to people outside the company (outsideViews). No first-party package declares it, so the coverage packages do not observe it, and nothing reads it at run time yet. outsideViewProblem is its one check, called by Customize apply and the compiler; test/unit/outside-view-customize.test.ts takes every option through apply, normalization, compilation, the refusals and the words, on made-up record types. Observe it here when a first-party package declares one."
+    "unobserved": "What of a record type may be shown to people outside the company (outsideViews) and the pages made of it (outsidePages). No first-party package declares them, so the coverage packages do not observe them; only the staff preview reads them at run time. outsideViewProblem and outsidePageProblem are their checks, called by Customize apply and the compiler; test/unit/outside-view-customize.test.ts and test/unit/outside-page.test.ts take every option through apply, normalization, compilation, the refusals and the words, and test/postgres/outside-preview.test.ts reads them on PostgreSQL, all on made-up record types. Observe them here when a first-party package declares one."
   },
   "obligationKinds": [
+    "authoredLanguage:$.outsidePages.$presence",
+    "authoredLanguage:$.outsidePages[].audience",
+    "authoredLanguage:$.outsidePages[].opensFirst",
+    "authoredLanguage:$.outsidePages[].opensFirst.$presence",
+    "authoredLanguage:$.outsidePages[].parts[].as",
+    "authoredLanguage:$.outsidePages[].parts[].kind",
+    "authoredLanguage:$.outsidePages[].schemaVersion",
     "authoredLanguage:$.outsideViews.$presence",
     "authoredLanguage:$.outsideViews[].audience.kind",
     "authoredLanguage:$.outsideViews[].only.$presence",
