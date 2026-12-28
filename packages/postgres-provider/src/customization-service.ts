@@ -2911,6 +2911,7 @@ export class PostgresCustomizationService {
           refundReadable: refund.readable,
           supplierReadable: refund.suppliers,
           receiptReadable: refund.receiptReadable,
+          supplierMoney: refund.supplierMoney,
         }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
@@ -3025,7 +3026,11 @@ export class PostgresCustomizationService {
         view,
         authored,
       );
-      return { readable, suppliers, receiptReadable, base };
+      // BILL-CONTROL-1: a supplier's money only where it was opened by name.
+      const supplierMoney = (await this.staffOpenedKinds(actor)).has(
+        'supplierMoney',
+      );
+      return { readable, suppliers, receiptReadable, supplierMoney, base };
     });
   }
 

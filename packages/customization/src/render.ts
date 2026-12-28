@@ -96,7 +96,8 @@ import {
   draftNameSentence,
 } from '../../canonical-model/src/line-words.js';
 import { lifecycleStateField } from './booking-rules.js';
-import { postingRoleLabel } from './open-item-posting.js';
+import { PAID_AHEAD_ACCOUNT, postingRoleLabel } from './open-item-posting.js';
+import { paidAheadTypes } from '../../canonical-model/src/open-item.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
 import {
   billedAmountWords,
@@ -1401,6 +1402,11 @@ export function renderReleaseDiff(input: {
     lines.push(
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
+    // BILL-CONTROL-1: money paid before the bill; whose decision the account is.
+    if (paidAheadTypes(to as never).has(rule.openItemEntityId))
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} keeps money paid to a supplier before the bill on the company's ${postingRoleLabel(roles.defaultRoleId)} account until it is used on a bill or comes back. ${PAID_AHEAD_ACCOUNT}`,
+      );
     const recognition = roles.recognition;
     if (recognition?.holdingRoleId)
       lines.push(

@@ -50,6 +50,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
       -- BILL-CONTROL-1: by its own name, also where approval by amount is open.
       ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").lines')),
+      -- BILL-CONTROL-1: money paid to a supplier before the bill, or paid back.
+      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),
       ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
       ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
       -- ROLE-PDF-1: waits for its own yes, also where the other ticks are open.

@@ -14,6 +14,7 @@ import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { COST_HOLDING_ROLES } from '../../canonical-model/src/recognition.js';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import {
   CREDIT_INVOICE_LINES,
@@ -1315,6 +1316,32 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To hold money received from a customer against a record (a deposit owed back, never income), draft {kind: "changeSet", selection: {kind: "customerCreditHold", credit, heldFor, label, applicationLabel, prefix}} with no patches: credit is a listed customer credit ID, heldFor a listed record type ID, label names the new held-money record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a hold debits the customer’s receivable and credits a liability. To give the money back or use it on an invoice, a person releases the applied amount and voids the hold, then refunds or applies the credit. Nothing is held by drafting it.',
   },
+  // BILL-CONTROL-1: the same builder for money paid to a supplier.
+  supplierMoney: {
+    choices: (targets: { supplierMoney?: readonly { credit: string }[] }) =>
+      (targets.supplierMoney ?? []).map((choice) => choice.credit),
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('supplierMoney'),
+        credit: z.enum(credits).meta({
+          description: 'A listed supplier payment or supplier credit ID',
+        }),
+        standsOn: z.enum(COST_HOLDING_ROLES).optional().meta({
+          description:
+            'The account money paid in advance stands on; absent when the supplier pays it back',
+        }),
+        label: name.meta({ description: 'The new record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type using the payment on it',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({ description: 'Its number prefix in capitals, such as PA' }),
+      }),
+    guidance:
+      'To show money paid to a supplier before the bill as paid in advance, draft {kind: "changeSet", selection: {kind: "supplierMoney", credit, standsOn, label, applicationLabel, prefix}} with no patches: credit is a listed payment, standsOn the account it stands on. Take standsOn only from the request: which account is right is the accountant’s decision, so if the request names none, report unsupported and ask for it. For money the supplier pays back leave standsOn out: it comes in on cash. A person releases the amount and applies the payment to the bill, in part or whole. Nothing is paid or booked by drafting it.',
+  },
   supplierSettlement: {
     choices: (targets: {
       supplierSettlements?: readonly { target: string }[];
@@ -1559,6 +1586,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
   heldMoneyTargets?: readonly { target: string }[];
+  supplierMoney?: readonly { credit: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
   creditNotes?: readonly { target: string }[];

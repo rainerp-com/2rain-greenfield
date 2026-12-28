@@ -4,6 +4,7 @@ import {
   ageOpenItems,
   bindOpenItemLedger,
   openOf,
+  paidAheadAt,
   compareWithLedger,
   DEFAULT_AGEING_DAYS,
   stateOpenItems,
@@ -610,6 +611,9 @@ export function createOpenAccountsGateway(options: {
           })),
           ledger,
           unposted: binding.unposted,
+          ...(binding.ahead.length && {
+            paidAhead: paidAheadAt(history, day, binding.ahead),
+          }),
           ...(request.itemsOf && {
             open: openOf(history, day, new Set(request.itemsOf)),
           }),

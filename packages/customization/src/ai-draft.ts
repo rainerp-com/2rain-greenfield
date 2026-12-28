@@ -375,6 +375,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             : []),
         ]
       : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier, and supplier credits (changeSet selection supplierMoney; credit is the ID; only one with paidMoney true can stand as paid in advance):',
+          ...targets.supplierMoney.map((choice) =>
+            JSON.stringify({
+              credit: choice.credit,
+              label: choice.label,
+              supplier: choice.customerLabel,
+              paidMoney: choice.supplier === 'paid',
+            }),
+          ),
+        ]
+      : []),
     ...(targets.supplierSettlements?.length
       ? [
           'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
@@ -1530,6 +1543,8 @@ export interface DraftingOptions<T> {
    * this author; absent, no refund selection is offered or accepted.
    */
   readonly refundReadable?: readonly StaffLineReference[];
+  /** BILL-CONTROL-1: the same reader's supplier payments and credits too. */
+  readonly supplierMoney?: boolean;
   /**
    * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
    * read now, filled only by the trusted provider, as for the manual supplier
@@ -1620,6 +1635,7 @@ function withGuidedChoices<T>(
   const {
     customerCreditRefunds: _ignored,
     heldMoneyTargets: _held,
+    supplierMoney: _supplierMoney,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
     creditNotes: _credits,
@@ -1661,18 +1677,25 @@ function withGuidedChoices<T>(
   const { choices } = customerCreditRefundPreview(
     options.definition,
     options.refundReadable,
+    undefined,
+    options.supplierMoney === true,
   );
+  const ours = choices.filter((choice) => choice.supplier);
+  const theirs = choices.filter((choice) => !choice.supplier);
   const heldTargets = heldRecordTargets(
     options.definition,
     options.receiptReadable ?? [],
   );
-  return choices.length
-    ? {
-        ...withSuppliers,
-        customerCreditRefunds: choices,
-        ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
-      }
-    : withSuppliers;
+  return {
+    ...withSuppliers,
+    ...(ours.length ? { supplierMoney: ours } : {}),
+    ...(theirs.length
+      ? {
+          customerCreditRefunds: theirs,
+          ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -1942,6 +1965,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.customerCreditRefunds?.length
       ? [
           'A cash refund of a customer credit, or money received from a customer and held for a record, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier in advance, or paid back by a supplier, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -2278,6 +2306,7 @@ async function draftWithKinds<T>(
     definition: options.definition,
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
+    supplierMoney: options.supplierMoney,
     supplierReadable: options.supplierReadable,
     receiptReadable: options.receiptReadable,
     linkedDocument,
@@ -2403,6 +2432,8 @@ interface DraftContext {
   readonly consentFloors?: Map<string, number | null>;
   /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
+  /** BILL-CONTROL-1: DraftingOptions.supplierMoney. */
+  readonly supplierMoney?: boolean | undefined;
   /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
   /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
@@ -3465,6 +3496,35 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerCreditHold' }
       : invalid('selection: the hold does not parse.');
+  },
+  supplierMoney(selection, context, invalid) {
+    if (
+      !context.definition ||
+      !context.refundReadable ||
+      !context.supplierMoney
+    )
+      return invalid(
+        'selection: no money paid to a supplier can be set up here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    const authored = canonicalAuthoredProjection(
+      catalogDefinition(context.definition),
+    );
+    const preview = customerCreditRefundPreview(
+      authored,
+      context.refundReadable,
+      request,
+      true,
+    );
+    if (preview.status !== 'preview' || !preview.refund.supplier)
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed supplier payment, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierMoney' }
+      : invalid('selection: the change does not parse.');
   },
   supplierSettlement(selection, context, invalid) {
     if (!context.definition || !context.supplierReadable)

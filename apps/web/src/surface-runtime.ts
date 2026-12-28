@@ -4430,7 +4430,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                   shown.refund.applicationLabel !==
                     refundRequest.applicationLabel ||
                   shown.refund.prefix !== refundRequest.prefix ||
-                  shown.refund.heldFor !== refundRequest.heldFor))
+                  shown.refund.heldFor !== refundRequest.heldFor ||
+                  shown.refund.standsOn !== refundRequest.standsOn))
             )
               return renderApplicationDiagnostic(409, {
                 code: 'FIELD_PREVIEW_STALE',
@@ -15029,14 +15030,22 @@ async function appliedPaymentDetails(
             currency,
           )
         : null;
-    const title = route.holds ? 'Held amounts' : 'Applied amounts';
+    // BILL-CONTROL-1: money paid to a supplier before the bill reads so.
+    const ahead = route.holds && route.item.target.direction === 'payable';
+    const title = ahead
+      ? 'Paid in advance'
+      : route.holds
+        ? 'Held amounts'
+        : 'Applied amounts';
     if (!rows.length)
       return `<section aria-label="${title}"><h2>${title}</h2><p>None now.</p></section>`;
     return (
       `<section aria-label="${title}"><h2>${title}</h2>` +
-      (route.holds
-        ? '<p>This money is held for a record and owed back. Release it, then void the hold it was for. After that it can be refunded or applied to an invoice.</p>'
-        : '') +
+      (ahead
+        ? '<p>This money was paid before the bill and stands on its own account. Use it on a bill below. Released by hand, its paper must be voided too before the payment can be used.</p>'
+        : route.holds
+          ? '<p>This money is held for a record and owed back. Release it, then void the hold it was for. After that it can be refunded or applied to an invoice.</p>'
+          : '') +
       '<table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th>' +
       (release ? '<th scope="col">Correction</th>' : '') +
       '</tr></thead><tbody>' +
@@ -15064,13 +15073,15 @@ async function appliedPaymentDetails(
         .join('') +
       '</tbody></table>' +
       (targets && release
-        ? '<h3>Use held money in one step</h3><p>This releases the amount, voids its hold and, if you choose a document, applies it there. Whatever is left stays the customer’s credit: refund it, apply it or hold it again.</p>' +
+        ? (ahead
+            ? '<h3>Use it on a bill in one step</h3><p>This takes the amount off its account, voids its paper and, if you choose a bill, applies it there, in part or whole. Whatever is left is an unused payment to this supplier: use it on another bill, say again that it is paid in advance, or let the supplier pay it back.</p>'
+            : '<h3>Use held money in one step</h3><p>This releases the amount, voids its hold and, if you choose a document, applies it there. Whatever is left stays the customer’s credit: refund it, apply it or hold it again.</p>') +
           rows
             .map(
               (row) =>
                 `<form method="post" action="${release}"><input type="hidden" name="operationId" value="${escapeHtml(route.operationId)}"><input type="hidden" name="paymentAction" value="heldUseReview"><input type="hidden" name="expectedRevision" value="${String(record.revision)}"><input type="hidden" name="heldApplicationId" value="${escapeHtml(row.recordId)}"><p>${escapeHtml(row.number)} · ${escapeHtml(currency + ' ' + row.amount)}</p>` +
                 (targets.length
-                  ? '<label>Apply it to<select name="balanceTarget"><option value="">Nothing now, keep it as credit</option>' +
+                  ? `<label>Apply it to<select name="balanceTarget"><option value="">${ahead ? 'Nothing now, keep it as an unused payment' : 'Nothing now, keep it as credit'}</option>` +
                     targets
                       .map(
                         (target) =>
@@ -15078,8 +15089,8 @@ async function appliedPaymentDetails(
                       )
                       .join('') +
                     `</select></label><label>Amount to apply (${escapeHtml(currency)})<input name="balanceAmount" inputmode="decimal"></label>`
-                  : '<p>No open document of this customer can be paid from it now.</p>') +
-                '<button type="submit" class="primary-action">Review held money</button></form>',
+                  : `<p>No open document of this ${ahead ? 'supplier' : 'customer'} can be paid from it now.</p>`) +
+                `<button type="submit" class="primary-action">${ahead ? 'Review its use' : 'Review held money'}</button></form>`,
             )
             .join('')
         : '') +
@@ -15489,7 +15500,14 @@ async function openBalances(
     '</a>';
   const link = hasApplications
     ? (route.holds ? '' : linkTo('applied', 'Show applied amounts')) +
-      (holds.length ? linkTo('held', 'Show held amounts') : '')
+      (holds.length
+        ? linkTo(
+            'held',
+            source.direction === 'payable'
+              ? 'Show what is paid in advance'
+              : 'Show held amounts',
+          )
+        : '')
     : '';
   if (!available || route.holds) return link;
   try {
@@ -17107,7 +17125,13 @@ const HELD_USE_NOT_ALLOWED: ReadonlySet<string> = new Set([
 ]);
 
 /** CREDIT-PART-1: why a press on held money did nothing, by the core's key. */
-export function heldUseRefusal(error: unknown): string | null {
+export function heldUseRefusal(error: unknown, ahead = false): string | null {
+  if (ahead)
+    return (
+      heldUseRefusal(error)
+        ?.replaceAll('held money', 'money paid in advance')
+        .replace('what is held now', 'what stands now') ?? null
+    );
   if (
     !(error instanceof Error) ||
     !/^openItem\.[a-zA-Z]+$/u.test(error.message)
@@ -17334,6 +17358,7 @@ async function submitHeldUse(
       return invalid();
     const used = target ? openItemUnits(amount, source.scale) : 0n;
     const newLine = randomUUID();
+    const ahead = source.direction === 'payable';
     const steps = stepsFor(hold.recordId, hold.revision, newLine);
     const [grant, ...grants] = await Promise.all(
       steps.map(({ operationId, input }) =>
@@ -17349,7 +17374,10 @@ async function submitHeldUse(
     );
     return renderConfirmationTransition(
       surface,
-      { label: 'use of held money', capabilityId: null },
+      {
+        label: ahead ? 'use of money paid in advance' : 'use of held money',
+        capabilityId: null,
+      },
       {
         operationId: route.operationId,
         paymentAction: 'heldUse',
@@ -17371,22 +17399,26 @@ async function submitHeldUse(
       back,
       {
         input: steps[0]!.input,
-        summary: `Release ${currency} ${line.amount} held on ${line.number}, void ${line.number}${
+        summary: `Release ${currency} ${line.amount} ${ahead ? 'paid in advance' : 'held'} on ${line.number}, void ${line.number}${
           selected
             ? ` and apply ${currency} ${words(used)} from ${number} to ${selected.label}`
             : ''
-        }? ${currency} ${words(free - used)} of ${number} is then the customer’s credit. All of it happens, or none of it.`,
+        }? ${currency} ${words(free - used)} of ${number} is then ${ahead ? 'an unused payment' : 'the customer’s credit'}. All of it happens, or none of it.`,
         columns: ['Step', 'Document', 'Amount'],
         rows: [
           [
-            'Release and void the hold',
+            ahead ? 'Release and void its paper' : 'Release and void the hold',
             line.number,
             `${currency} ${line.amount}`,
           ],
           ...(selected
             ? [['Apply', selected.label, `${currency} ${words(used)}`]]
             : []),
-          ['Left as credit', number, `${currency} ${words(free - used)}`],
+          [
+            ahead ? 'Left unused' : 'Left as credit',
+            number,
+            `${currency} ${words(free - used)}`,
+          ],
         ],
       },
     );
@@ -17399,11 +17431,13 @@ async function submitHeldUse(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // A step the core refused (it names a key, not a sentence) undid the whole
     // press: somebody else used the money or paid the document meanwhile.
-    const because = plainRefusalSentence(error) ?? heldUseRefusal(error);
+    const because =
+      plainRefusalSentence(error) ??
+      heldUseRefusal(error, route.item.source.direction === 'payable');
     if (because)
       return {
         statusCode: 422,
-        html: `<main role="alert" data-plain-refusal><h1>Held money not used</h1><p>${escapeHtml(because)}</p></main>`,
+        html: `<main role="alert" data-plain-refusal><h1>${route.item.source.direction === 'payable' ? 'Money paid in advance not used' : 'Held money not used'}</h1><p>${escapeHtml(because)}</p></main>`,
       };
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }

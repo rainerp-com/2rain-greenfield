@@ -478,6 +478,8 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** BILL-CONTROL-1: money paid to a supplier, and a supplier's credit. */
+  readonly supplierMoney?: readonly CustomerCreditChoice[];
   /** DEPOSIT-HOLD-1: the record types money can be held for. */
   readonly heldMoneyTargets?: readonly {
     readonly target: string;

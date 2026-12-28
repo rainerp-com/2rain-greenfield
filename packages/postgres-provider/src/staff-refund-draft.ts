@@ -210,6 +210,8 @@ export function staffRefundDraft(
     readonly submit?: StaffReviewSubmit;
     /** Review r2 R4: the sentence shown in place of "Send for review". */
     readonly withheld?: StaffReviewWithheld;
+    /** BILL-CONTROL-1: a supplier's money is offered once it is opened. */
+    readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
   },
 ) {
   return async (
@@ -263,6 +265,8 @@ export function staffRefundDraft(
       'eligible'
     )
       return null;
+    const supplierMoney =
+      (await drafts.openedKinds?.(context))?.has('supplierMoney') === true;
     if (refund === undefined) {
       // BUILDER-SHARED-REOPEN-1: the newest saved refund that the replay
       // matcher rebuilds exactly from this parent, and that previews now
@@ -275,13 +279,15 @@ export function staffRefundDraft(
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;
         // Only these editable fields cross the provider boundary.
-        const { label, credit, applicationLabel, prefix, heldFor } = verified;
+        const { label, credit, applicationLabel, prefix, heldFor, standsOn } =
+          verified;
         const choice = {
           label,
           credit,
           applicationLabel,
           prefix,
           ...(heldFor === undefined ? {} : { heldFor }),
+          ...(standsOn === undefined ? {} : { standsOn }),
         };
         const reopened = await staffRefundPreview(
           queries,
@@ -289,6 +295,7 @@ export function staffRefundDraft(
           definition,
           choice,
           true,
+          supplierMoney,
         );
         if (reopened.status !== 'preview') continue;
         return {
@@ -310,6 +317,7 @@ export function staffRefundDraft(
       definition,
       refund,
       true,
+      supplierMoney,
     );
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;

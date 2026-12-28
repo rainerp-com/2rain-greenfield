@@ -501,7 +501,11 @@ import {
   GAPS_WORDS,
   PRICED_BY_ORDER,
 } from '../../../packages/customization/src/priced-by-words.js';
-import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
+import {
+  PAID_AHEAD_ACCOUNT,
+  postingRoleLabel,
+} from '../../../packages/customization/src/open-item-posting.js';
+import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -4081,13 +4085,16 @@ function starterStepPanel(
 // customer; preview and save repeat every check on the server.
 function refundForm(base: string, refund: StaffRefundScreen): string {
   const request = refund.request ?? refund.saved;
+  // BILL-CONTROL-1: a payment to a supplier too, where the company has one.
+  const suppliers = refund.choices.some((choice) => choice.supplier);
+  const paid = refund.choices.some((choice) => choice.supplier === 'paid');
   return (
     (refund.saved && !refund.request
       ? '<p>Your saved refund draft is filled in. Preview it to check the current terms before you send it for review.</p>'
       : '') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<label>Refund record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(request?.label ?? '')}"></label>` +
-    '<label>Customer credit<select name="previewRefundCredit" required><option value="">Choose a credit type</option>' +
+    `<label>${suppliers ? 'Credit of a customer, or money paid to a supplier' : 'Customer credit'}<select name="previewRefundCredit" required><option value="">Choose a credit type</option>` +
     refund.choices
       .map(
         (choice) =>
@@ -4096,15 +4103,24 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       .join('') +
     '</select></label>' +
     // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
-    (refund.heldTargets?.length
-      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
-        refund.heldTargets
+    (refund.heldTargets?.length || paid
+      ? `<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">${suppliers ? 'It is paid back in cash' : 'Pay it back in cash'}</option>` +
+        (refund.heldTargets ?? [])
           .map(
             ({ target, label }) =>
               `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
           )
           .join('') +
-        '</select></label>'
+        (paid
+          ? COST_HOLDING_ROLES.map(
+              (role) =>
+                `<option value="${role}"${role === request?.standsOn ? ' selected' : ''}>Money paid to a supplier: paid in advance, on ${escapeHtml(postingRoleLabel(role))}</option>`,
+            ).join('')
+          : '') +
+        '</select></label>' +
+        (paid
+          ? `<p>Money paid before the bill stands on the account you choose here. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>`
+          : '')
       : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
@@ -4116,6 +4132,18 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.supplier) {
+    const name = escapeHtml(terms.label);
+    const account = escapeHtml(postingRoleLabel(terms.debitRoleId));
+    return (
+      (terms.standsOn
+        ? `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that a <strong>${escapeHtml(terms.creditLabel)}</strong> was paid before the bill. It debits <strong>${account}</strong> and credits payables, so the money is not counted as a cost and not taken off what is owed. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>` +
+          '<p>To use it on a bill, in part or whole, open the payment and choose the bill under its held amounts. What is left is an unused payment again: put it back as paid in advance, use it on another bill, or let the supplier pay it back.</p>'
+        : `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that the supplier paid money back. It debits <strong>${account}</strong> and credits payables.</p>`) +
+      `<p>Each takes its whole amount from one posted <strong>${escapeHtml(terms.creditLabel)}</strong> through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>This draft does not pay anyone or move any money.</p>'
+    );
+  }
   if (terms.heldFor !== undefined)
     return (
       `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
@@ -4140,10 +4168,16 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const use = request.heldFor ?? request.standsOn;
   const heldFor =
-    request.heldFor === undefined
+    use === undefined
       ? ''
-      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(use)}">`;
+  const title = refund.terms?.supplier
+    ? refund.terms.standsOn
+      ? 'Paid in advance to a supplier'
+      : 'Paid back by a supplier'
+    : 'Customer refund';
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
@@ -4154,15 +4188,15 @@ function renderRefundSlot(
   switch (slot) {
     case 'selection':
       return refund.terms
-        ? `<section class="panel"><h2>Customer refund</h2>${refundTerms(refund)}</section>`
+        ? `<section class="panel"><h2>${title}</h2>${refundTerms(refund)}</section>`
         : '';
     case 'properties':
       return (
         '<aside class="panel">' +
         (invalid
-          ? '<p role="alert">Choose a customer credit you can read and two distinct, unused record names.</p>'
+          ? `<p role="alert">${refund.choices.some((choice) => choice.supplier) ? 'Choose a credit or a payment you can read, two distinct, unused record names, and what fits it: a customer’s credit is paid back or held for a record, money paid to a supplier comes back or stands as paid in advance.' : 'Choose a customer credit you can read and two distinct, unused record names.'}</p>`
           : '') +
-        '<h2>New customer refund</h2>' +
+        `<h2>${refund.choices.some((choice) => choice.supplier) ? 'Money back, held or paid in advance' : 'New customer refund'}</h2>` +
         refundForm(base, refund) +
         (refund.offer && refund.terms
           ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
@@ -5710,7 +5744,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (design ? designForms(base, design) : '') +
             (refund?.choices.length
-              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
+              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.choices.some((choice) => choice.supplier) ? `${refund.saved ? 'Saved: money' : 'Money'} back, held or paid in advance` : refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
             rolesToGive(role) +
             (role?.choices.length
@@ -10497,6 +10531,26 @@ function openAccountsAgeing(
     .join('');
 }
 
+/** BILL-CONTROL-1: money paid before the bill, beside what is owed. */
+function openAccountsAhead(answer: OpenAccounts): string {
+  if (!answer.paidAhead?.length) return '';
+  const money = (value: string) =>
+    `<td class="print-amount">${escapeHtml(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-paid-ahead><h2>Paid in advance</h2><p>Paid before the bill. It stands on an account of its own and is not taken off what is owed until it is used on a bill.</p>${answer.paidAhead
+    .map(
+      ({ currency, rows, amount }) =>
+        `<div class="print-table"><table><thead><tr><th scope="col">Supplier</th><th scope="col" class="print-amount">We owe</th><th scope="col" class="print-amount">Paid in advance</th></tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr><th scope="row">${escapeHtml(row.partyTitle)}</th>${money(row.owed)}${money(row.amount)}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody><tfoot><tr><th scope="row" colspan="2">Total ${escapeHtml(currencyName(currency))}</th>${money(amount)}</tr></tfoot></table></div>`,
+    )
+    .join('')}</section>`;
+}
+
 /** The page says the ledger agrees, by how much it does not, or why neither. */
 function openAccountsLedger(answer: OpenAccounts): string {
   const { ledger, direction } = answer;
@@ -10576,7 +10630,9 @@ export function openAccountsBody(
           .map((a) =>
             openAccountsStatement(a, statement!.since, answer.day, link),
           )
-          .join('') + openAccountsAgeing(answer, ask, false)
+          .join('') +
+        openAccountsAgeing(answer, ask, false) +
+        openAccountsAhead(answer)
       : `<p>No documents up to ${escapeHtml(answer.day)}.</p>`;
     if (ask.print)
       return {
@@ -10590,7 +10646,7 @@ export function openAccountsBody(
   }
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}${openAccountsAhead(answer)}`,
   };
 }
 
