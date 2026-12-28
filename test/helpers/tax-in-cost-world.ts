@@ -124,7 +124,7 @@ async function onTop(w: BillPriceWorld) {
     const id = await w.create(
       NOTE,
       { name: 'Note', currency: 'CAD', document_date: dayOf() },
-      { account: w.supplierId },
+      { supplier: w.supplierId },
     );
     await w.create(
       `${NOTE}_lines`,

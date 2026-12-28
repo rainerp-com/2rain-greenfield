@@ -69,6 +69,7 @@ test('TAX-IN-COST-1: carried, made and credited', async (t) => {
       return w.confirm(goods, FINISH);
     };
     await w.setup!.enable(FINISH);
+    await w.account('6000', 'expense');
 
     for (const [code, legs, whole, worth] of [
       [
