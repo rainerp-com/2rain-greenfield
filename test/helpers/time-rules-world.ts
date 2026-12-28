@@ -90,13 +90,13 @@ export async function rulesWorld(name: string) {
       cookie: response.headers.get('set-cookie'),
     };
   };
-  const recordPath = (type: string, recordId: string, company = COMPANY) =>
+  const recordPath = (type: string, recordId: string, company: string = COMPANY) =>
     `/?${new URLSearchParams({
       surface: `${NS}:surface.${type}_detail`,
       record: recordId,
       [SCOPE(type)]: company,
     }).toString()}`;
-  const listPath = (type: string, company = COMPANY) =>
+  const listPath = (type: string, company: string = COMPANY) =>
     `/?${new URLSearchParams({
       surface: `${NS}:surface.${type}_list`,
       [`${NS}:parameter.${type}_list_legal_entity_scope`]: company,
@@ -109,7 +109,7 @@ export async function rulesWorld(name: string) {
     recordId: string,
     act: string,
     typed: Record<string, string> = {},
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const path = recordPath(type, recordId, company);
     const action = { compositionAction: `${NS}:action.${type}_${act}` };
@@ -148,7 +148,7 @@ export async function rulesWorld(name: string) {
     type: string,
     on: { readonly record: string; readonly entry: string } | 'list',
     typed: Record<string, string>,
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const path =
       on === 'list'
@@ -182,7 +182,7 @@ export async function rulesWorld(name: string) {
     button,
     recordPath,
     listPath,
-    page: (who: Person, type: string, recordId: string, company = COMPANY) =>
+    page: (who: Person, type: string, recordId: string, company: string = COMPANY) =>
       send(who, recordPath(type, recordId, company)),
     /** One picture on the record, as its upload leaves it. */
     async picture(who: Person, recordId: string, at?: string) {

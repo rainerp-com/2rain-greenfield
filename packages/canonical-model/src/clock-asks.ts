@@ -241,8 +241,11 @@ export function withClockAsks<C>(definition: unknown, composition: C): C {
       }),
       inputs: [
         ...inputs,
-        ...wanted.map(({ about: _about, ...input }, at) => ({
-          ...input,
+        ...wanted.map(({ inputId, label, required, presentation }, at) => ({
+          inputId,
+          label,
+          required,
+          presentation,
           orderKey: from + at + 1,
           type: 'text',
         })),

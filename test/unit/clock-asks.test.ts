@@ -247,8 +247,10 @@ test('declareClockAsks: the form and the assistant propose the same member', asy
   void _kind;
   void _entity;
   const input = customization.changeKindFormInput(clockAsksKind, offer, {
-    ...typed,
-    atEnd: typed.atEnd,
+    ...Object.fromEntries(
+      Object.entries(typed).filter(([name]) => name !== 'atEnd'),
+    ),
+    ...Object.fromEntries(typed.atEnd.map((id) => [`atEnd:${id}`, 'yes'])),
   } as never);
   assert.deepEqual(input, FIRING_ASKS);
   const [built] = customization.changeKindMembers(
