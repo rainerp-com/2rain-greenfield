@@ -88,9 +88,9 @@ test(
           account: chosen,
         });
         const [first, second, third] = [
-          await bill('60.00'),
+          await bill('60'),
           await bill('12.35'),
-          await bill('1.00'),
+          await bill('1'),
         ];
         const before = await w.books();
 
