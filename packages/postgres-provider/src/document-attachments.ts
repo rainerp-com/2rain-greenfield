@@ -1195,7 +1195,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
     signal: AbortSignal,
     deadline = documentDeadline(signal),
   ): Promise<Buffer> {
-    const { template, targetOf } = this.labelsAsked(view, asked, templateId);
+    const { template, targetOf, partOf } = this.labelsAsked(
+      view,
+      asked,
+      templateId,
+    );
     const { of, copies } = asked;
     const made: Awaited<ReturnType<typeof this.prepareTemplate>>[] = [];
     // Four at a time: each reads its record in transactions of its own.
@@ -1211,7 +1215,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
               deadline,
               undefined,
               false,
-              one.trackingNumber,
+              partOf(one),
+              asked.origin,
             ).catch((error: unknown) => {
               if (of.length > 1 && error instanceof DocumentRequestError)
                 throw new DocumentRequestError(
@@ -1246,9 +1251,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
       !of.length ||
       !Number.isSafeInteger(copies) ||
       copies < 1 ||
-      new Set(
-        of.map((one) => `${one.recordId} ${one.trackingNumber ?? ''}`),
-      ).size !== of.length ||
+      new Set(of.map((one) => `${one.recordId} ${one.trackingNumber ?? ''}`))
+        .size !== of.length ||
       // Which batch a company has is told in that company alone.
       (companyId === null && of.some((one) => one.trackingNumber !== null))
     )
@@ -1258,14 +1262,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
         422,
         `At most ${String(MAX_LABELS)} labels are printed at a time.`,
       );
+    // A record all companies share is read without one; the batch of it that is
+    // meant is of the company that asks.
+    const surface = view.projections.surface.payload as {
+      readonly surfaces?: readonly {
+        readonly surfaceId: string;
+        readonly dataSourceQueryId?: string;
+      }[];
+    };
+    const queryId = surface.surfaces?.find(
+      (one) => one.surfaceId === surfaceId,
+    )?.dataSourceQueryId;
+    const scoped =
+      queryId !== undefined &&
+      registeredQueryFromPinnedView(view, queryId)?.legalEntityScope;
     const targetOf = ({ recordId }: LabelledThing) => ({
       surfaceId,
-      companyId,
+      companyId: scoped ? companyId : null,
       recordId,
     });
+    const partOf = ({ trackingNumber }: LabelledThing) =>
+      trackingNumber === null || companyId === null
+        ? null
+        : { trackingNumber, companyId };
     const template = this.activeTemplate(view, targetOf(of[0]!), templateId);
     if (!isLabel(template)) throw notFound();
-    return { template, targetOf };
+    return { template, targetOf, partOf };
   }
 
   /** The same work as `labels`, thrown away: what it would refuse is said of
@@ -1275,7 +1297,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
     asked: LabelRequest,
     templateId: string,
   ): Promise<ReadonlyMap<number, string>> {
-    const { template, targetOf } = this.labelsAsked(view, asked, templateId);
+    const { template, targetOf, partOf } = this.labelsAsked(
+      view,
+      asked,
+      templateId,
+    );
     const deadline = documentDeadline();
     const left = new Map<number, string>();
     const saying = (at: number) => (error: unknown) => {
@@ -1295,7 +1321,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
             deadline,
             undefined,
             false,
-            one.trackingNumber,
+            partOf(one),
+            asked.origin,
           )
             .then(({ input }) => ({ at: from + index, input }))
             .catch(saying(from + index)),
@@ -1347,13 +1374,19 @@ export class PostgresDocumentGateway implements DocumentGateway {
       this.pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
-        const scope = companyId ?? 'shared';
+        const query = projection.bindings.find(
+          (one) => one.entityId === entityId,
+        )!.queryId;
+        const scope =
+          (registeredQueryFromPinnedView(view, query)?.legalEntityScope &&
+            companyId) ||
+          'shared';
         return (
           (await this.holds(client, view, scope, [
             DOCUMENT_PERMISSIONS.view,
             DOCUMENT_PERMISSIONS.download,
           ])) ||
-          (companyId !== null &&
+          (scope !== 'shared' &&
             (await this.holds(client, view, scope, [
               documentPaperPermission(entityId),
             ])))
@@ -1435,8 +1468,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline: DocumentDeadline,
     agreedWithout?: string | null,
     makesByTick = false,
-    /** SCAN-1: a label of one batch or unit of the record, by its number. */
-    part: string | null = null,
+    /** SCAN-1: a label of one batch or unit of the record, by its number, in the
+     * company whose stock it is. */
+    part: {
+      readonly trackingNumber: string;
+      readonly companyId: string;
+    } | null = null,
+    /** SCAN-1: our own address, for a QR code that a phone opens. */
+    origin?: string,
   ) {
     const preview = how !== 'make';
     let byTick = makesByTick;
@@ -1512,15 +1551,25 @@ export class PostgresDocumentGateway implements DocumentGateway {
           async () => {
             const code = codeToPrint(
               (
-                await this.codes.codesOf(view, target.companyId, {
-                  entityId: template.entityId,
-                  recordId: target.recordId,
-                  trackingNumber: part,
-                })
+                await this.codes.codesOf(
+                  view,
+                  part?.companyId ?? target.companyId,
+                  {
+                    entityId: template.entityId,
+                    recordId: target.recordId,
+                    trackingNumber: part?.trackingNumber ?? null,
+                  },
+                )
               )?.codes ?? [],
-              part,
+              part?.trackingNumber,
             );
-            return code === null ? null : { code, part };
+            return code === null
+              ? null
+              : {
+                  code,
+                  part: part?.trackingNumber ?? null,
+                  ...(origin !== undefined && { origin }),
+                };
           },
         ),
         brand: await this.companyBrand.resolve(

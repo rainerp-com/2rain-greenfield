@@ -202,7 +202,7 @@ GRANT EXECUTE ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text
   platform.record_codes_of(text,text,uuid,uuid,text),platform.record_code_find(text,uuid) TO north_star_runtime;
 
 -- The parts of a change that stay closed for a signed-in owner until their own review: the text of 0392, with
--- two rows of this packet. Batch 283 states it last; whoever joins the two keeps every row of both.
+-- four rows of this packet. Batch 283 states it last; whoever joins the two keeps every row of both.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -278,6 +278,9 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- SCAN-1: the code of the record on a paper, and labels.
       ('addDocumentTemplateRevision','$.**.kind ? (@ == "code")'),
       ('addDocumentTemplateRevision','$.**.documentKind ? (@ == "label")'),
+      ('declareRecordCodes','$.**.camera'),
+      -- and a button that a scan starts.
+      ('addPopupActionRevision','$.**.scan'),
       ('addReportRevision','$.**.kind ? (@ == "chart")'),
       ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
       -- REPORT-OPENS-1: grouped by the record a paper was raised from.

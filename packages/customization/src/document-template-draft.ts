@@ -267,7 +267,7 @@ export function templatePatchFromForm(
     { kind: 'heading', text: form.heading ?? '' },
     ...(form.body?.trim() ? [{ kind: 'text' as const, text: form.body }] : []),
     // SCAN-1: the code of the record, above its fields.
-    ...(['qr', 'bars'] as const).flatMap((draw) => {
+    ...(['qr', 'link', 'bars'] as const).flatMap((draw) => {
       if (form[`code_${draw}`] !== 'on') return [];
       if (!target.codes)
         throw new Error(
@@ -644,11 +644,11 @@ export const TemplateEditSchema = z.strictObject({
     .optional()
     .describe('Plain text under the heading; empty removes it'),
   codes: z
-    .array(z.enum(['qr', 'bars']))
+    .array(z.enum(['qr', 'bars', 'link']))
     .max(2)
     .optional()
     .describe(
-      'Print the code of the record as a QR code, as bars, or both; only where codes to scan are on. An empty list takes it off',
+      'Print the code of the record as a QR code, as bars, or both; only where codes to scan are on. On a label, link in place of qr is a QR code with an address, which a phone opens for a signed-in person. An empty list takes it off',
     ),
   fields: ids
     .optional()

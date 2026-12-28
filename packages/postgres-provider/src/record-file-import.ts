@@ -2005,7 +2005,8 @@ export function recordFileImport(
               ? reading.says
               : reading.kind === 'refused'
                 ? (reading.sentence ?? 'This step cannot be done here.')
-                : (reading.problem ?? 'This step asks for more.'),
+                : (reading.kind === 'ask' && reading.problem) ||
+                  'This step asks for more.',
           );
         const hash = (value: unknown) =>
           createHash('sha256')

@@ -354,6 +354,17 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
+import { cameraReads } from '../../../packages/canonical-model/src/record-codes.js';
+import {
+  ANSWER,
+  CODE,
+  COUNT,
+  START,
+  startOf,
+  startsHere,
+  startsOfRecord,
+  type ScanStarted,
+} from './scan-starts.js';
 import type { RecordCodesGateway } from '../../../packages/runtime/src/record-codes.js';
 import {
   renderFileImportPage,
@@ -523,6 +534,7 @@ import {
   loadDeclaredListCounts,
   renderScanAnswer,
   scanChoices,
+  type ScanChoice,
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {
@@ -2118,6 +2130,216 @@ export async function renderSurfaceRuntimeWithData(
     ),
   );
 }
+/** The record page a scan was made on, by the address the script gives. It is
+ * only looked up: whoever may not open that record is given no button of it. */
+function pageScannedOn(
+  view: RuntimeViewContract.RequestRuntimeView,
+  address: string | null,
+) {
+  if (!address?.startsWith('?')) return null;
+  const url = new URL(`/${address}`, 'http://surface-runtime.local');
+  const recordId = url.searchParams.get('record');
+  const chosen = selectSurface(view, url.pathname + url.search);
+  if (
+    'statusCode' in chosen ||
+    chosen.selected.surfaceRole !== 'record' ||
+    !recordId ||
+    !UUID_PATTERN.test(recordId)
+  )
+    return null;
+  try {
+    const companies = legalEntitySelectionForSurface(
+      readCompiledSurfaceDataBinding(view, chosen.selected),
+      url,
+    );
+    return companies.length > 1
+      ? null
+      : {
+          surface: chosen.selected,
+          company: companies[0] ?? null,
+          recordId,
+          href: startOf(url)?.page ?? url.pathname + url.search,
+        };
+  } catch {
+    return null;
+  }
+}
+/** What a scan of this record starts on the page of its type. */
+function startsAnywhere(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  one: ScanChoice,
+  where: 'anyPage' | 'link',
+): Promise<readonly ScanStarted[]> {
+  const page = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, surface) === one.entityId,
+  );
+  if (!page) return Promise.resolve([]);
+  const scoped =
+    readCompiledSurfaceDataBinding(view, page).query.legalEntityScope !==
+    undefined;
+  return startsOfRecord(
+    view,
+    {
+      ...(gateways.stepButtons && { stepButtons: gateways.stepButtons }),
+      read: ({ entityId, recordId }) =>
+        readShownRecord(
+          view,
+          surfaces,
+          gateways,
+          entityId,
+          recordId,
+          company ?? '',
+        ),
+      tasks: async (at, record) =>
+        new Set(
+          at.popupActions && gateways.operationGateway
+            ? (
+                await availablePopups(
+                  view,
+                  at.popupActions,
+                  record,
+                  scoped ? company : null,
+                  gateways.operationGateway,
+                )
+              ).map(({ revision }) => revision.actionId)
+            : [],
+        ),
+      holds: async (_at, record, when) =>
+        (
+          await shownParts(
+            {
+              view,
+              record,
+              company,
+              page: pageReadsOf(view, gateways, record, company),
+              children: [],
+            },
+            gateways,
+            [{ id: START, when } as never],
+          )
+        ).get(START) === 'yes',
+    },
+    page,
+    scoped ? company : null,
+    one,
+    where,
+  );
+}
+/** An address that starts a button of a page: the same as pressing it, and never
+ * a yes. A button that is not there leaves the page itself. */
+function answerStart(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateways: SurfaceRuntimeGateways,
+): Promise<SurfaceRuntimeResponse> | null {
+  const start = startOf(new URL(requestUrl, 'http://surface-runtime.local'));
+  if (!start) return null;
+  const chosen = selectSurface(view, start.page);
+  const button =
+    'statusCode' in chosen
+      ? undefined
+      : chosen.selected.popupActions?.find(
+          ({ revision }) =>
+            revision.actionId === start.actionId &&
+            revision.status === 'active',
+        )?.revision;
+  if (!button)
+    return Promise.resolve({ html: '', statusCode: 303, location: start.page });
+  const answers = Object.entries(start.answers);
+  return submitSurfaceRuntimeIntent(
+    view,
+    start.page,
+    button.target.kind === 'engineAction'
+      ? {
+          stepButton: start.actionId,
+          stepStage: answers.length ? 'review' : 'open',
+          ...Object.fromEntries(
+            answers.map(([id, value]) => [`${ANSWER}${id}`, value]),
+          ),
+        }
+      : { compositionAction: start.actionId },
+    gateways,
+  );
+}
+/**
+ * SCAN-1: a tag or a QR code with our address. It is opened by a signed-in
+ * person, in whichever of their companies the code names something: the page of
+ * the record, or the one button the company put on such a scan. Opening it
+ * changes nothing; an unknown code and one that is not theirs are one answer.
+ */
+async function answerCode(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateways: SurfaceRuntimeGateways,
+): Promise<SurfaceRuntimeResponse | null> {
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const code = url.searchParams.get(CODE);
+  if (code === null) return null;
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const { surfaces, navigation, selected } = selection;
+  const companies = (await openAccountsCompanies(view, gateways.queryGateway))
+    .map(({ recordId }) => recordId)
+    .slice(0, MOST_COMPANIES_OF_CODE);
+  const found = new Map<string, readonly ScanStarted[]>();
+  for (const company of companies.length ? companies : [null]) {
+    const { records } = await recordsNamed(
+      {
+        view,
+        company,
+        queries: gateways.queryGateway,
+        codes: gateways.recordCodes,
+      },
+      code,
+    );
+    for (const one of scanChoices(view, surfaces, company, records)) {
+      const key = `${one.entityId} ${one.recordId}`;
+      if (found.has(key)) continue;
+      const starts = await startsAnywhere(
+        view,
+        gateways,
+        surfaces,
+        company,
+        one,
+        'link',
+      );
+      found.set(
+        key,
+        starts.length
+          ? starts.map((start) => ({
+              href: start.href,
+              label: `${one.label}: ${start.label}`,
+            }))
+          : [{ label: one.label, href: one.href }],
+      );
+    }
+  }
+  const all = [...found.values()].flat();
+  if (all.length === 1)
+    return { html: '', statusCode: 303, location: all[0]!.href };
+  return {
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      `<section class="panel" data-code-answer><h1>${all.length ? 'Which one?' : 'Nothing by this code'}</h1>${
+        all.length
+          ? `<ul>${all.map(({ href, label }) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('')}</ul>`
+          : '<p>This code is not on any record you can open.</p>'
+      }</section>`,
+      null,
+    ),
+    statusCode: all.length ? 200 : 404,
+  };
+}
+/** A person with more companies than these scans inside one of them. */
+const MOST_COMPANIES_OF_CODE = 20;
 /**
  * SCAN-1: the page's own script asks what a scanned code names here, in the
  * company its page works in. It is read as the person who asks, and only told:
@@ -2143,11 +2365,27 @@ async function answerScan(
     },
     code,
   );
+  const choices = scanChoices(view, selection.surfaces, company, records);
+  const here = pageScannedOn(view, asked.get('scannedOn'));
+  const starts = new Map<ScanChoice, readonly ScanStarted[]>();
+  for (const one of choices) {
+    const found = here ? await startsHere(view, gateways, here, one) : [];
+    starts.set(
+      one,
+      found.length
+        ? found
+        : await startsAnywhere(
+            view,
+            gateways,
+            selection.surfaces,
+            company,
+            one,
+            'anyPage',
+          ),
+    );
+  }
   return {
-    html: renderScanAnswer(
-      scanChoices(view, selection.surfaces, company, records),
-      nameOnly,
-    ),
+    html: renderScanAnswer(choices, nameOnly, (one) => starts.get(one) ?? []),
     statusCode: 200,
   };
 }
@@ -2179,6 +2417,10 @@ async function renderSurfaceRuntimeWithDataInContext(
     gateways,
   );
   if (scanned) return scanned;
+  const opened =
+    answerStart(view, requestUrl, gateways) ??
+    (await answerCode(view, requestUrl, gateways));
+  if (opened) return opened;
   const first = await renderFirstPage(
     view,
     new URL(requestUrl, 'http://surface.local'),
@@ -12316,6 +12558,34 @@ async function submitStepButton(
           asked.yes.requestKey ? asked.yes : undefined,
         );
   if (!answer) return missing();
+  if (answer.kind === 'opens') {
+    // SCAN-1: nothing was written: the page itself opens.
+    const { record, count } = answer;
+    const page = mergeRecordLink(
+      view,
+      selection.surfaces,
+      record.company ?? company,
+    )(record.entityId, record.recordId);
+    const form =
+      count &&
+      selection.surfaces.find(
+        ({ surfaceRole, documentEditor: own }) =>
+          surfaceRole === 'form' &&
+          own?.recordSurfaceId === selection.selected.surfaceId,
+      );
+    if (!page || (count && !form)) return missing();
+    const to = new URL(
+      form
+        ? surfaceHref(form, record.recordId, false, {
+            view,
+            ...(company ? { legalEntitySelection: [company] } : {}),
+          })
+        : page,
+      url,
+    );
+    if (count) to.searchParams.set(COUNT, `${count.field}:${count.recordId}`);
+    return { html: '', statusCode: 303, location: to.pathname + to.search };
+  }
   if (answer.kind === 'done' && answer.file)
     return Object.freeze({
       // A spreadsheet reads the names right only with the mark in front.
@@ -19833,8 +20103,8 @@ function pageMessageSection(ref: SurfaceMessageRef): string {
 
 /** SCAN-1: what the reader of scans says and asks with; the script copies it and
  * makes no markup of its own. A page without it takes no scan. */
-const scanParts = (company: string) =>
-  `<template data-scan-parts data-company="${escapeHtml(company)}"><div class="scan-said" role="status" data-scan-said></div><button type="button" class="secondary-action" data-scan-choice></button></template>`;
+const scanParts = (company: string, camera: boolean) =>
+  `<template data-scan-parts data-company="${escapeHtml(company)}"><div class="scan-said" role="status" data-scan-said></div><button type="button" class="secondary-action" data-scan-choice></button></template>${camera ? '<button type="button" class="secondary-action scan-camera-open" data-scan-camera hidden>Scan with the camera</button>' : ''}`;
 
 function shellDocument(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -19954,7 +20224,7 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
-    ${scanParts(workspaceContext?.selectedRecordId ?? '')}
+    ${scanParts(workspaceContext?.selectedRecordId ?? '', cameraReads(view.projections.surface.payload))}
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;

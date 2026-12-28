@@ -76,6 +76,13 @@ import type {
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH, withPageScript } from './surface-client.js';
+import {
+  CAMERA_HEADERS,
+  CAMERA_PATH,
+  cameraPage,
+  NO_CAMERA,
+} from './scan-camera.js';
+import { cameraReads } from '../../../packages/canonical-model/src/record-codes.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
@@ -501,6 +508,8 @@ async function handleRequest(
     `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
+  // SCAN-1: the camera is for the one page that scans (`scan-camera.ts`).
+  response.setHeader('permissions-policy', NO_CAMERA);
 
   if (request.method !== 'GET' && (request.method !== 'POST' || !gateways)) {
     // One code had two sentences here, branching on whether gateways are
@@ -1453,6 +1462,22 @@ async function handleRequest(
     }))
   )
     return;
+  if (
+    url.pathname === CAMERA_PATH &&
+    request.method === 'GET' &&
+    gateways &&
+    (await entry
+      .run({ headers: request.headers }, (view) =>
+        Promise.resolve(cameraReads(view.projections.surface.payload)),
+      )
+      .catch(() => false))
+  ) {
+    for (const [name, value] of Object.entries(CAMERA_HEADERS))
+      response.setHeader(name, value);
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.end(cameraPage());
+    return;
+  }
   if (url.pathname !== '/') {
     writeHtml(
       response,

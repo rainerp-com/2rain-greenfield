@@ -5,6 +5,8 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   hasEngineButton,
+  hasScanStart,
+  SCAN_START_SURFACE_READER,
   popupOperationId,
   POPUP_READER,
 } from '../../canonical-model/src/popup-actions.js';
@@ -30,6 +32,8 @@ export function popupDeclarationProblem(
     return 'The pop-up declaration and reader floor disagree.';
   if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
     return 'The button of an engine action needs a newer reader.';
+  if (hasScanStart(declared) && floor < SCAN_START_SURFACE_READER)
+    return 'A button that a scan starts needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
     if (

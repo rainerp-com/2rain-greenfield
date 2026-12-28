@@ -244,6 +244,8 @@ export function stepPage(
           ' data-step-same-yes',
         )}`,
       );
+    case 'opens':
+      return whole(`<p>${said(answer.record)}</p>`);
     case 'nothing':
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,

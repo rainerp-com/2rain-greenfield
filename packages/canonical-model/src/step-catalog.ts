@@ -73,7 +73,9 @@ export type StepEngineKind =
   | 'makeCode'
   | 'takeOffCode'
   | 'moveCode'
-  | 'openLabels';
+  | 'openLabels'
+  | 'goTo'
+  | 'countLine';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -263,6 +265,8 @@ export interface StepAsk {
   readonly maximumLength?: number;
   /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
   readonly takes?: 'code';
+  /** SCAN-1: a scanned record may answer it, where a company says so. */
+  readonly scanned?: true;
   /** What it offers depends on the answer to this one, asked before it. */
   readonly after?: string;
 }
@@ -356,6 +360,9 @@ export interface StepButton {
   /** It writes nothing: it rests on a query, whose right its engine asks at the
    * offer, at the review and at the yes. */
   readonly readsOnly?: true;
+  /** SCAN-1: all it does is open a page, which writes nothing by itself, so
+   * there is nothing to say yes to. An act that writes never says this. */
+  readonly opens?: true;
 }
 
 const CHANGED = [
@@ -527,6 +534,75 @@ const labelledTypes = (def: unknown): readonly StepOffer[] => {
   ].flatMap((entityId) => {
     const read = recordGetOf(def, entityId);
     return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+  });
+};
+/** SCAN-1: whether a list can be looked through for the records that link to
+ * one: it is a list of records, with a view a company or we saved. */
+const listsRecords = (surface: Row): boolean => {
+  const list = surface.list as Row | undefined;
+  return (
+    surface.lifecycle !== 'retired' &&
+    surface.surfaceRole === 'list' &&
+    list !== undefined &&
+    list.source === undefined &&
+    Array.isArray(list.views) &&
+    list.views.length > 0
+  );
+};
+const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const queries = new Map(
+    part('queries').map((one) => [String(one.queryId), one]),
+  );
+  const listed = new Set(
+    part('surfaces').flatMap((surface) =>
+      listsRecords(surface)
+        ? [idOf(queries.get(idOf(surface.dataSource))?.sourceEntity)]
+        : [],
+    ),
+  );
+  const reads = new Map(
+    part('queries').flatMap((one) =>
+      one.queryType === 'get' && one.lifecycle !== 'retired' && !one.readModel
+        ? [[idOf(one.sourceEntity), String(one.queryId)] as const]
+        : [],
+    ),
+  );
+  return part('relations').flatMap((one) => {
+    const entityId = idOf(one.targetEntity);
+    const read = reads.get(entityId);
+    return one.lifecycle !== 'retired' &&
+      one.cardinality === 'manyToOne' &&
+      listed.has(idOf(one.sourceEntity)) &&
+      read
+      ? [{ entityId, operationIds: [read] }]
+      : [];
+  });
+};
+/** The types whose saved records are filled in with lines, on a form of theirs,
+ * where a line links to another record. */
+const countedLines = ({ part, operationsOf }: DesignIndex) => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const relations = new Map(
+    part('relations').map((one) => [String(one.relationId), one]),
+  );
+  return part('surfaces').flatMap((surface): StepOffer[] => {
+    const editor = surface.documentEditor as Row | undefined;
+    const parent = relations.get(String(editor?.parentRelationId));
+    if (surface.lifecycle === 'retired' || !editor || !parent) return [];
+    const [add] = operationsOf(
+      idOf(parent.sourceEntity),
+      'createRecordEffect',
+    ).map(({ operationId }) => String(operationId));
+    const links = [
+      ...((editor.lineFields ?? []) as readonly Row[]),
+      ...((editor.lineRelations ?? []) as readonly Row[]),
+    ].some((one) => (one.reference as Row | undefined)?.getQueryId);
+    return add && links
+      ? [{ entityId: idOf(parent.targetEntity), operationIds: [add] }]
+      : [];
   });
 };
 const CODE_REFUSALS = {
@@ -1331,6 +1407,20 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       named: 'northstar.codes:act.add_code',
       says: `The code you scan or type beside each row goes on it. ${CODE_OF_PART}`,
     },
+    onRow: {
+      label: 'Put its code on it',
+      asks: [
+        {
+          id: 'code',
+          label: 'Code',
+          type: 'text',
+          takes: 'code',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
     button: {
       version: 1,
       on: 'record',
@@ -1465,6 +1555,88 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       offered: labelledTypes,
     },
   },
+  // SCAN-1: from one record on to another, and one more on a line.
+  goTo: engine('goTo', ['record'], {
+    notAStep: 'it opens a page, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Go to a linked record',
+      does: 'It looks through one saved view of a list for the record that links to this one, and opens it. Where there are several, it asks which; where there is none, it says so. Nothing is changed.',
+      asks: [
+        {
+          id: 'where',
+          label: 'Look in',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'which',
+          label: 'Which one',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'where',
+        },
+      ],
+      anywhere: true,
+      readsOnly: true,
+      opens: true,
+      offered: { byDesign: linkedLists },
+      reads: ['the records of that view that link to this one'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        none: 'No record of that view links to this one, or none you can open.',
+        tooMany:
+          'Many records of that view link to this one. Open the list and choose there.',
+      },
+      again: 'A second press looks again.',
+      undo: 'There is nothing to undo.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
+  countLine: engine('countLine', ['record'], {
+    notAStep: 'a person reads the lines before they are saved',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Count one on the lines',
+      does: 'It opens this record to be filled in, with one more on the line that has what was scanned or chosen, or a new line with 1. Nothing is saved until the person presses Save there. What stands for one unit by its number is not counted twice. It takes nothing out of stock.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+          scanned: true,
+        },
+        {
+          id: 'where',
+          label: 'Which box of the line',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'what',
+        },
+      ],
+      anywhere: true,
+      opens: true,
+      offered: { byDesign: countedLines },
+      reads: ['what the lines of this record can have'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        noPlace: 'The lines of this record have no place for that.',
+      },
+      again:
+        'A second press counts one more, and that too is saved only there.',
+      undo: 'Nothing was saved. Leave the form, or press Undo there.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
   // LEDGER-FILE-1: an act that answers with a file.
   ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
@@ -1594,7 +1766,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked'> & {
+  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked' | 'onRow'> & {
     readonly notAStep: string;
     readonly button: StepButton | string;
   },

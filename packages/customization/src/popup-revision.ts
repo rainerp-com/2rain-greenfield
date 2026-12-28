@@ -4,6 +4,8 @@ import {
   normalizeApplicationPackage,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
+import { bindCondition } from '../../canonical-model/src/condition.js';
+import { ConditionSchema } from '../../canonical-model/src/schemas.js';
 import type { SingleCustomizationPatch } from './patch.js';
 import {
   tickedButtonMember,
@@ -50,6 +52,23 @@ export const PopupCommandSchema = z.strictObject({
   yes: z.string().optional(),
   /** RECORD-PARTS-1: the ID of the part of the page it stands in. */
   part: z.string().optional(),
+  /** SCAN-1: a scan starts it too: on its own page, where what was scanned
+   * answers the input named in fills; or when a record of this type is scanned on
+   * any page (anyPage) or by a tag or QR code that a phone opens (link), and with
+   * when only a record that meets the condition. */
+  scan: z
+    .discriminatedUnion('on', [
+      z.strictObject({ on: z.literal('page'), fills: z.string() }),
+      z.strictObject({
+        on: z.literal('record'),
+        at: z
+          .array(z.enum(['anyPage', 'link']))
+          .min(1)
+          .max(2),
+        when: ConditionSchema.optional(),
+      }),
+    ])
+    .optional(),
   inputs: z.array(selection).max(24),
   actionId: z.string().optional(),
   predecessor: z.string().optional(),
@@ -110,6 +129,19 @@ export function popupCommand(
       ? { place: 'part' as const, part }
       : o.place && o.place !== 'record' && { place: o.place }),
     label: { schemaVersion, text: c.label },
+    ...(c.scan && {
+      scan:
+        c.scan.on === 'page'
+          ? { schemaVersion, ...c.scan }
+          : {
+              schemaVersion,
+              on: c.scan.on,
+              at: c.scan.at,
+              ...(c.scan.when && {
+                when: bindCondition(c.scan.when, o.compared?.() ?? []),
+              }),
+            },
+    }),
     ...(o.engine && (own(c.title) ?? own(c.yes))
       ? {
           words: {

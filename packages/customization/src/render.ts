@@ -198,7 +198,10 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
-import { engineButtonSentences } from './engine-button-words.js';
+import {
+  engineButtonSentences,
+  scanStartSentences,
+} from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
@@ -1947,7 +1950,7 @@ export function renderReleaseDiff(input: {
         );
       } else if (block.kind === 'code') {
         lines.push(
-          `Shows the code of the record as ${block.draw === 'qr' ? 'a QR code' : 'bars'}: the newest one made here, else the newest one it came with. A record without a code gets no such paper.`,
+          `Shows the code of the record as ${block.draw === 'bars' ? 'bars' : 'a QR code'}: the newest one made here, else the newest one it came with. A record without a code gets no such paper.${block.draw === 'link' ? ' A phone that reads it opens your address with this code: a signed-in person sees the record, or the button you let such a scan start; anybody else sees the sign-in page and nothing of the record. Opening it changes nothing.' : ''}`,
         );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);
@@ -3031,6 +3034,8 @@ export function renderReleaseDiff(input: {
       lines.push(
         `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );
+      if (revision.status === 'active')
+        lines.push(...scanStartSentences(to as never, revision));
       if (revision.target.kind === 'engineAction') {
         if (revision.status === 'active')
           lines.push(...engineButtonSentences(to, revision));

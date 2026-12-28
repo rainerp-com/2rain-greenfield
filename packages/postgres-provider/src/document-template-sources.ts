@@ -33,6 +33,8 @@ import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import type { DocumentPdfInput } from './document-pdf.js';
 import {
+  codeAddress,
+  NO_ADDRESS_HERE,
   drawnCode,
   NO_CODE_TO_PRINT,
   type PrintedCode,
@@ -578,12 +580,17 @@ export async function materializeDocumentTemplate<
     } else if (block.kind === 'code') {
       const found = await codeOf();
       if (found === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);
-      const { code, part } = found;
+      const { code, part, origin } = found;
       // Which batch or unit it is, for a person who has no scanner.
       const said = part === null ? null : safeDocumentPdfText(`No. ${part}`);
       if (said && !blocks.some((one) => 'text' in one && one.text === said))
         blocks.push({ kind: 'text', text: said });
-      const drawn = drawnCode(block.draw, code);
+      if (block.draw === 'link' && origin === undefined)
+        throw new DocumentRequestError(422, NO_ADDRESS_HERE);
+      const drawn =
+        block.draw === 'link'
+          ? drawnCode('qr', code, codeAddress(origin!, code))
+          : drawnCode(block.draw, code);
       blocks.push({
         ...drawn,
         // The QR code says every sign; the line under it only what the font has.

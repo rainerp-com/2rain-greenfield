@@ -54,8 +54,13 @@ export function paperCodeRefusal(
       ? 'A label is printed on one of the label sizes. Choose one.'
       : 'Only a label is printed on a label size. Choose another page size, or make a label.';
   const codes = codeBlocksOf(revision);
-  if (new Set(codes.map(({ draw }) => draw)).size !== codes.length)
+  if (
+    new Set(codes.map(({ draw }) => (draw === 'bars' ? draw : 'qr'))).size !==
+    codes.length
+  )
     return 'A paper prints its code once as a QR code and once as bars, at most.';
+  if (!label && codes.some(({ draw }) => draw === 'link'))
+    return 'Only a label has a QR code that a phone opens as an address. Print the plain QR code on this paper.';
   if (
     codes.length &&
     !recordCodesOf(definition).some(

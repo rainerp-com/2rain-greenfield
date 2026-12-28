@@ -21,7 +21,9 @@ const NOT_HERE = 'What it stands for is not here, or you cannot open it.';
 export function openLabelsEngine({
   codes,
   documents,
+  called,
 }: {
+  readonly called: NonNullable<StepEngine['called']>;
   readonly codes: Pick<RecordCodesGateway, 'meant'>;
   readonly documents: Pick<
     DocumentGateway,
@@ -35,6 +37,8 @@ export function openLabelsEngine({
     )?.entityId ?? entityId;
   return tickedOnly('openLabels', {
     papers: {
+      called: ({ view, company }, row) =>
+        called(view, { ...row, company, rowId: null }),
       may: async ({ view, company }, entityId) =>
         ((
           await documents?.labelPapers?.(
@@ -94,6 +98,9 @@ export function openLabelsEngine({
                   companyId: company,
                   of: all.map(({ thing }) => thing),
                   copies: 1,
+                  // Only its length counts here: a long one, so that what is
+                  // said to fit does.
+                  origin: 'https://a-host-of-some-length.example.com',
                 },
                 paper.templateId,
               )) ?? new Map<number, string>();

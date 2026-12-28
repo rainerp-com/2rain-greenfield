@@ -468,7 +468,11 @@ export async function tickPages(
         entityId,
         recordId,
         revision: record.revision,
-        title: await host.titleOf(record),
+        title:
+          (await gateway.called(
+            { view, company, action },
+            { entityId, recordId },
+          )) ?? (await host.titleOf(record)),
         record,
         ...(turn && { turn }),
       });

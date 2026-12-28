@@ -45,6 +45,8 @@ interface Context {
   readonly answers: TickAnswers;
 }
 
+const ONE_AT_A_TIME =
+  'It opens a page, so it is done for one record at a time.';
 const words = (value: StepValue): string =>
   typeof value === 'string' ? value : value.label;
 /** The general parts of an engine, as one result of a review shows them. */
@@ -139,6 +141,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
+    if (seen.kind === 'opens') throw new TickRefusal(ONE_AT_A_TIME);
     return seen.kind === 'ask'
       ? {
           starts: seen.starts,
@@ -171,6 +174,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
+    if (seen.kind === 'opens') throw new TickRefusal(ONE_AT_A_TIME);
     if (seen.kind === 'ask')
       throw new TickRefusal(
         seen.problem ?? 'Something it needs is not filled in.',

@@ -3,6 +3,8 @@
  * action. All of it comes from the entry of the catalogue and from the button;
  * nothing here knows an engine.
  */
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
@@ -23,6 +25,48 @@ const PLACES: Readonly<Record<string, string>> = {
   row: 'It stands beside each row and acts on that row.',
   list: 'It stands above the list and acts on its records.',
 };
+
+/** SCAN-1: when a scan starts this button, for whoever approves it. */
+export function scanStartSentences(
+  definition: LayoutDefinition,
+  { scan, surface, target, inputs }: PopupRevision,
+): string[] {
+  if (!scan) return [];
+  const press =
+    'The scan only opens it: whatever it writes still waits for one press, by a person who may do it.';
+  if (scan.on === 'page') {
+    const asked =
+      target.kind === 'engineAction' &&
+      flatAsks(buttonEntry(target.action)?.button.asks ?? []).find(
+        ({ path }) => stepAskId(surface, ...path) === scan.fills,
+      )?.ask.label;
+    const label =
+      inputs.find(({ binding }) => binding === scan.fills)?.label?.text ??
+      (asked || scan.fills);
+    return [
+      `A scan on this page starts it, with what was scanned as “${label}”. ${press}`,
+    ];
+  }
+  const page = definition.surfaces.find((one) => one.surfaceId === surface);
+  const entity = (
+    definition.queries.find(
+      ({ queryId }) =>
+        queryId ===
+        (page?.dataSource as { targetId?: string } | undefined)?.targetId,
+    )?.sourceEntity as { targetId?: string } | undefined
+  )?.targetId;
+  const where = [
+    ...(scan.at.includes('anyPage')
+      ? ['is scanned on a page that is not being filled in']
+      : []),
+    ...(scan.at.includes('link')
+      ? ['is opened by a tag or a QR code with our address']
+      : []),
+  ].join(', or ');
+  return [
+    `It starts when a record of this page ${where}${scan.when ? `, only where ${conditionWords(scan.when.where, entity ? listConditionValues(definition as never, entity, []) : [])}` : ''}. ${press}`,
+  ];
+}
 
 export function engineButtonSentences(
   definition: LayoutDefinition,

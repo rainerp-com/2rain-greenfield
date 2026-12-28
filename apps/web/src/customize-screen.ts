@@ -305,6 +305,7 @@ import {
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   takesFrom,
+  type ScanStart,
   type PopupOption,
 } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
@@ -4859,14 +4860,18 @@ function conditionRows(
   ofCompany: boolean,
   now?: Condition,
   /** What keeps to it, and an ID of its own where a page has several. */
-  asked = { keep: 'Keep a record when', id: 'saved-view' },
+  asked: {
+    readonly keep: string;
+    readonly id: string;
+    readonly legend?: string;
+  } = { keep: 'Keep a record when', id: 'saved-view' },
 ): string {
   if (!values.length) return '';
   const said = now ? rowsOfCondition(now, values) : null;
   // One that no rows can say stays as it is until the person says another.
   const kept =
     now && !said
-      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">This view keeps only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
+      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">Now it is only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
       : '';
   const option = (value: string, words: string, chosen?: string) =>
     `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
@@ -4926,7 +4931,7 @@ function conditionRows(
       ],
       Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
     );
-  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+  return `<fieldset class="panel"><legend>${escapeHtml(asked.legend ?? 'By a condition')}</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
 }
 
 /** The condition a form describes; Customize judges it. */
@@ -6909,7 +6914,68 @@ function popupEditor(
     o.parts?.length
       ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part)}${o.parts.map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
       : ''
-  }${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+  }${fields.join('')}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+}
+
+/** SCAN-1: whether a scan starts this button too, and for which records. */
+const SCAN_ANY = 'record:anyPage';
+const SCAN_LINK = 'record:link';
+const SCAN_BOTH = 'record:anyPage,link';
+const SCAN_HERE = 'page:';
+function scanFields(o: PopupOption, now: ScanStart | undefined): string {
+  const asks = o.fields.filter(({ scanned }) => scanned);
+  if (!o.compared && !asks.length) return '';
+  const chosen = !now
+    ? ''
+    : now.on === 'page'
+      ? `${SCAN_HERE}${now.fills}`
+      : `record:${[...now.at].sort().join()}`;
+  const option = (value: string, words: string) =>
+    `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+  const values = o.compared?.() ?? [];
+  return `<fieldset class="panel"><legend>When something is scanned</legend><label>A scan starts this button <select name="scan">${option('', 'Never')}${asks
+    .map((f) =>
+      option(
+        `${SCAN_HERE}${f.id}`,
+        `On this page: what was scanned is “${f.label}”`,
+      ),
+    )
+    .join('')}${
+    o.compared
+      ? option(SCAN_ANY, 'On any page: for the record that was scanned') +
+        option(SCAN_LINK, 'By a tag or a QR code that a phone opens') +
+        option(SCAN_BOTH, 'On any page, and by a tag or a QR code')
+      : ''
+  }</select></label><small class="form-hint">The scan only opens it. Whatever it writes still waits for one press.</small>${
+    o.compared
+      ? `<details${now?.on === 'record' && now.when ? ' open' : ''}><summary>Only for some records</summary>${conditionRows(
+          values,
+          true,
+          now?.on === 'record' ? now.when?.where : undefined,
+          {
+            keep: 'Start it when',
+            id: 'scan-when',
+            legend: 'Which records',
+          },
+        )}</details>`
+      : ''
+  }</fieldset>`;
+}
+function scanFromForm(form: CustomizeScreenSubmission) {
+  const { scan } = form;
+  if (!scan) return {};
+  if (scan.startsWith(SCAN_HERE))
+    return {
+      scan: { on: 'page' as const, fills: scan.slice(SCAN_HERE.length) },
+    };
+  const { conditions: when } = conditionFromForm(form);
+  return {
+    scan: {
+      on: 'record' as const,
+      at: scan === SCAN_BOTH ? ['anyPage', 'link'] : [scan.split(':')[1]],
+      ...(when && { when }),
+    },
+  };
 }
 
 function plainButtonsSubmission(
@@ -6976,6 +7042,7 @@ function popupSubmission(
     actionId: form.button,
     predecessor: form.predecessor,
     retire: form.retire === 'yes',
+    ...scanFromForm(form),
     inputs,
   });
 }
@@ -7126,7 +7193,7 @@ function documentTemplateForm(
     : '';
   const linkedPart = linkedTemplateFields(target, current, headerPlaces);
   const heading = current?.layout.find((block) => block.kind === 'heading');
-  const code = (draw: 'qr' | 'bars', words: string, starts = false) =>
+  const code = (draw: 'qr' | 'bars' | 'link', words: string, starts = false) =>
     `<label><input type="checkbox" name="code_${draw}"${(current ? current.layout.some((block) => block.kind === 'code' && block.draw === draw) : starts) ? ' checked' : ''}> ${words}</label>`;
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
@@ -7151,6 +7218,7 @@ function documentTemplateForm(
       current?.format.pageSize,
     )}</select></label>
     ${code('qr', 'Its code as a QR code', true)}
+    ${code('link', 'Instead: a QR code with your address, which a phone opens for whoever is signed in')}
     ${code('bars', 'Its code as bars')}
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>

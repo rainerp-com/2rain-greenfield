@@ -27,6 +27,16 @@ export function uploadQueryParameters(url: URL) {
   };
 }
 
+/** SCAN-1: the address this person reached us by, for the QR code on a label.
+ * Only a machine of one's own is reached without TLS. */
+function ownAddress({ headers }: IncomingMessage): string {
+  const host = String(headers.host ?? '');
+  if (!/^[a-z0-9.-]{1,253}(?::\d{1,5})?$/iu.test(host))
+    throw new DocumentRequestError(400, 'The address of this page is unknown.');
+  const local = /^(?:localhost|127\.0\.0\.1)(?::|$)/iu.test(host);
+  return `${local ? 'http' : 'https'}://${host.toLowerCase()}`;
+}
+
 export function mountDocumentHttp(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   gateway: DocumentGateway,
@@ -302,6 +312,7 @@ export function mountDocumentHttp(
                 companyId: target.companyId,
                 of: url.searchParams.getAll('record').map(labelledThing),
                 copies: Number(url.searchParams.get('copies') ?? '1'),
+                origin: ownAddress(request),
               },
               url.searchParams.get('template') ?? '',
               controller.signal,

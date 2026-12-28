@@ -6,6 +6,7 @@ import {
   type PinnedOperation,
 } from './open-item-row-step.js';
 import { active, rows, target } from './record-fact.js';
+import { recordCodesOf } from './record-codes.js';
 import { STEP_CATALOG, type StepKind } from './step-catalog.js';
 
 /**
@@ -103,14 +104,57 @@ function moveRowSteps(def: unknown, entityId: string): RowStep[] {
   });
 }
 
+/** SCAN-1: a new record gets the code its row brings, under the edit of its
+ * type. The code stays with the record when the list is taken back, as the code
+ * of any removed record does. */
+const codeStep = (operationId: string): RowStep => {
+  const { label, asks } = STEP_CATALOG.addCode.onRow!;
+  return {
+    kind: 'addCode',
+    operationId,
+    label,
+    posts: false,
+    asks: asks.map((ask) => ({
+      name: ask.id,
+      column: askedColumn(ask.id),
+      label: ask.label,
+      kind: 'textFieldType',
+      ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      fills: [],
+    })),
+    needs: [],
+    writes: [],
+    key: asks.map((ask) => askedColumn(ask.id)),
+    undo: null,
+    says: 'Each record then gets the code its row says, in the same step, under the right to edit it of the person who confirms. A code that is in use already refuses its row.',
+  };
+};
+const codeRowSteps = (def: unknown, entityId: string): RowStep[] =>
+  recordCodesOf(def).some((one) => one.entityId === entityId)
+    ? rows(def, 'operations')
+        .filter(
+          (op) =>
+            active(op) &&
+            (op.effect as { kind?: string } | undefined)?.kind ===
+              'updateRecordEffect' &&
+            target((op.effect as { entity?: unknown }).entity) === entityId,
+        )
+        .map(({ operationId }) => String(operationId))
+        .sort()
+        .slice(0, 1)
+        .map(codeStep)
+    : [];
+
 /** Everything the catalogue offers for a new record of this type. */
 export const rowStepsOf = (
   def: unknown,
   entityId: string,
 ): readonly RowStep[] =>
-  [...openItemRowSteps(def, entityId), ...moveRowSteps(def, entityId)].filter(
-    ({ kind }) => STEP_CATALOG[kind].onRow,
-  );
+  [
+    ...openItemRowSteps(def, entityId),
+    ...moveRowSteps(def, entityId),
+    ...codeRowSteps(def, entityId),
+  ].filter(({ kind }) => STEP_CATALOG[kind].onRow);
 export const rowStepOf = (
   def: unknown,
   entityId: string,
@@ -139,6 +183,11 @@ export function pinnedRowStep(
   if (op?.lifecycle !== 'active') return undefined;
   if (op.openItem)
     return pinnedOpenItemStep(operations, entityId, operationId, isText);
+  if (
+    op.effect.kind === 'updateRecordEffect' &&
+    op.effect.entity?.targetId === entityId
+  )
+    return codeStep(operationId);
   return op.effect.kind === 'transitionStateEffect' &&
     op.effect.entity?.targetId === entityId
     ? moveStep(operationId, op.label ?? STEP_CATALOG.move.onRow!.label)

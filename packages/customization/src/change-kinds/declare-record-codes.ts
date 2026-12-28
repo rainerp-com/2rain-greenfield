@@ -16,6 +16,7 @@ export interface RecordCodesOffer {
   readonly entityId: string;
   readonly label: string;
   readonly codes: Codes;
+  readonly camera?: 'on' | 'off';
 }
 
 /** The persisted member (and the drafter input: the model emits it as is). */
@@ -23,6 +24,8 @@ export const RecordCodesPatch = z.strictObject({
   kind: z.literal('declareRecordCodes'),
   entity: draftId,
   codes: z.enum(CODES),
+  /** Whether the camera of a phone may read codes; not said, it stays. */
+  camera: z.enum(['on', 'off']).optional(),
   /** Written when the change is drafted, never by its author: the buttons it
    * brings (BUTTON-ACTS-1). None stored, none written. */
   buttons: z.array(BroughtButtonSchema).max(24).optional(),
@@ -34,8 +37,10 @@ const waysOf = (makes: boolean): Codes => (makes ? 'addAndMake' : 'add');
 export function recordCodesOffers(
   definition: Readonly<Record<string, unknown>>,
 ): RecordCodesOffer[] {
-  const now = new Map(
-    recordCodesOf(definition).map((one) => [one.entityId, waysOf(one.makes)]),
+  const all = recordCodesOf(definition);
+  const now = new Map(all.map((one) => [one.entityId, waysOf(one.makes)]));
+  const cameras = new Set(
+    all.flatMap(({ entityId, camera }) => (camera ? [entityId] : [])),
   );
   return ((definition.entities ?? []) as readonly Row[])
     .flatMap((entity) => {
@@ -43,11 +48,23 @@ export function recordCodesOffers(
       const has = now.get(entityId) ?? 'none';
       if (has === 'none' && recordCodeRefusal(definition, entityId) !== null)
         return [];
-      return CODES.filter((codes) => codes !== has).map((codes) => ({
-        entityId,
-        label: String(entity.label),
-        codes,
-      }));
+      const own = { entityId, label: String(entity.label) };
+      return [
+        ...CODES.filter((codes) => codes !== has).map(
+          (codes): RecordCodesOffer => ({ ...own, codes }),
+        ),
+        ...(has === 'none'
+          ? []
+          : [
+              {
+                ...own,
+                codes: has,
+                camera: cameras.has(entityId)
+                  ? ('off' as const)
+                  : ('on' as const),
+              },
+            ]),
+      ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
 }
@@ -57,6 +74,11 @@ const WAYS: Readonly<Record<Codes, string>> = {
   addAndMake: 'its records can have codes, also ones made here',
   none: 'its records have no codes',
 };
+
+const CAMERA = {
+  on: 'the camera of a phone may read codes',
+  off: 'the camera of a phone reads no codes',
+} as const;
 
 /** What the approver reads for each type whose codes come, change or go. */
 export function recordCodesSentences(
@@ -70,7 +92,22 @@ export function recordCodesSentences(
       ((def.entities ?? []) as readonly Row[]).find((e) => e.entityId === id)
         ?.label ?? id,
     );
+  const cameras = (def: Readonly<Row>) =>
+    new Set(recordCodesOf(def).flatMap((o) => (o.camera ? [o.entityId] : [])));
+  const [had, has] = [cameras(from), cameras(to)];
   return [
+    ...[...has]
+      .filter((id) => !had.has(id))
+      .map(
+        (id) =>
+          `The camera of a phone may read codes, for “${label(to, id)}” and whatever else has codes here: every page shows “Scan with the camera”, which opens a small page of its own. Only that page may use the camera, and the person allows it in their browser first. The pictures stay on the phone: nothing but the code that was read goes on, to the page it was opened from. It works on phones whose browser can read codes by itself; others, iPhones among them, are told so there.`,
+      ),
+    ...[...had]
+      .filter((id) => !has.has(id))
+      .map(
+        (id) =>
+          `“${label(from, id)}” no longer lets the camera of a phone read codes.`,
+      ),
     ...[...after]
       .filter(([id, makes]) => before.get(id) !== makes)
       .map(
@@ -94,7 +131,7 @@ export const recordCodesKind = defineChangeKind({
     code: 'CUSTOMIZE_RECORD_CODES_INVALID',
     repairable: true,
     rules: [
-      'declareRecordCodes names a listed record type; codes add lets its records have the codes they came with, addAndMake also codes made here, none takes codes off the type. Lines, and types nobody can edit, are not listed. It is refused when it changes nothing.',
+      'declareRecordCodes names a listed record type; codes add lets its records have the codes they came with, addAndMake also codes made here, none takes codes off the type; camera on lets the camera of a phone read codes, off takes that away, and not said it stays. Lines, and types nobody can edit, are not listed. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -117,7 +154,7 @@ export const recordCodesKind = defineChangeKind({
   drafter: {
     input: RecordCodesPatch.omit({ buttons: true }),
     guidance:
-      'Use declareRecordCodes when records must be found by scanning: a barcode, a QR code, or a tag on a part, a machine, a person, a place or any other record. codes add: only codes the things already carry. codes addAndMake: also codes made here, for things without one. codes none takes them off. It puts no code on any record: people do that on the record. Publishing adds no permissions and changes no record.',
+      'Use declareRecordCodes when records must be found by scanning: a barcode, a QR code, or a tag on a part, a machine, a person, a place or any other record. codes add: only codes the things already carry. codes addAndMake: also codes made here, for things without one. codes none takes them off. camera on, only when the person asks for it, lets the camera of a phone read codes. It puts no code on any record: people do that on the record. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareRecordCodes',
@@ -134,9 +171,16 @@ export const recordCodesKind = defineChangeKind({
     offerInput: (offer) => ({
       entity: (offer as RecordCodesOffer).entityId,
       codes: (offer as RecordCodesOffer).codes,
+      ...((offer as RecordCodesOffer).camera && {
+        camera: (offer as RecordCodesOffer).camera,
+      }),
     }),
     offerLabel: (offer) =>
-      `${(offer as RecordCodesOffer).label}: ${WAYS[(offer as RecordCodesOffer).codes]}`,
+      `${(offer as RecordCodesOffer).label}: ${
+        (offer as RecordCodesOffer).camera
+          ? CAMERA[(offer as RecordCodesOffer).camera!]
+          : WAYS[(offer as RecordCodesOffer).codes]
+      }`,
     listed: true,
   },
 });

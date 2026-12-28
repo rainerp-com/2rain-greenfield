@@ -10,6 +10,7 @@ import {
 import {
   allPopupOptions,
   hasRoomForButton,
+  sameScanStart,
   stepOptions,
   type PopupOption,
   type PopupRevision,
@@ -235,6 +236,28 @@ export function engineButtonsProblem(
     options ??= allPopupOptions(definition);
     const problem = engineButtonProblem(options, revision);
     if (problem) return problem;
+  }
+  return scanStartsProblem(members, definition);
+}
+/** SCAN-1: a scan starts one button. Asked of the pages this change touches. */
+function scanStartsProblem(
+  members: readonly SingleCustomizationPatch[],
+  { surfaces }: LayoutDefinition,
+): string | null {
+  const touched = new Set(
+    members.flatMap((member) =>
+      member.kind === 'addPopupActionRevision' && member.scan
+        ? [member.surface]
+        : [],
+    ),
+  );
+  for (const surface of surfaces) {
+    if (!touched.has(String(surface.surfaceId))) continue;
+    const twice = sameScanStart(
+      (surface.popupActions ?? []) as PopupRevision[],
+    );
+    if (twice)
+      return `A scan would start both “${twice[0].label.text}” and “${twice[1].label.text}”. Let it start one of them, or give each another condition.`;
   }
   return null;
 }

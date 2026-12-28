@@ -28,9 +28,9 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const REASONS: readonly RecordCodeRefusalReason[] = [
@@ -176,7 +176,7 @@ export function createRecordCodesGateway(options: {
     run: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
     try {
-      return await withTrustedRequestTransaction(
+      return await withRecordWrite(
         pool,
         trustedContextForRequestRuntimeView(view),
         run,
@@ -184,7 +184,13 @@ export function createRecordCodesGateway(options: {
       );
     } catch (error) {
       const said = error instanceof Error ? error.message : '';
-      const reason = REASONS.find((one) => said === `recordCode.${one}`);
+      // Inside somebody's longer transaction a code that was put on meanwhile is
+      // seen by the index alone.
+      const reason =
+        (error as { constraint?: unknown } | null)?.constraint ===
+        'record_codes_live'
+          ? 'taken'
+          : REASONS.find((one) => said === `recordCode.${one}`);
       throw reason ? new RecordCodeRefusal(reason) : error;
     }
   }
@@ -193,7 +199,7 @@ export function createRecordCodesGateway(options: {
     async find(view, company, code) {
       if (!pinnedRecordCodes(view.projections.surface.payload).length)
         return [];
-      const { rows } = await withTrustedRequestRead(
+      const { rows } = await withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) =>
@@ -226,7 +232,9 @@ export function createRecordCodesGateway(options: {
         if (!(await mayOpen(view, company, record))) return null;
         const row = await readLive(view, company, record);
         const kept = (fieldId: string) =>
-          row?.withheldFieldIds?.includes(fieldId) ? null : row?.values[fieldId];
+          row?.withheldFieldIds?.includes(fieldId)
+            ? null
+            : row?.values[fieldId];
         const [of, number] = [
           kept(part.recordFieldId),
           kept(part.numberFieldId),
@@ -248,7 +256,7 @@ export function createRecordCodesGateway(options: {
       const numbers = await seesNumbers(view, type, company);
       if (record.trackingNumber && !numbers)
         throw new RecordCodeRefusal('notFound');
-      return withTrustedRequestRead(
+      return withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => {
@@ -274,11 +282,11 @@ export function createRecordCodesGateway(options: {
               .slice(0, RECORD_CODES_SHOWN)
               .filter((row) => numbers || row.tracking_number === null)
               .map((row) => ({
-              codeId: row.code_id,
-              code: row.code,
-              made: row.made,
-              trackingNumber: row.tracking_number,
-              addedAt: row.added_at.toISOString(),
+                codeId: row.code_id,
+                code: row.code,
+                made: row.made,
+                trackingNumber: row.tracking_number,
+                addedAt: row.added_at.toISOString(),
                 removedAt: row.removed_at?.toISOString() ?? null,
               })),
             more: rows.length > RECORD_CODES_SHOWN,
@@ -302,7 +310,7 @@ export function createRecordCodesGateway(options: {
 
     async standing(view, company, record, code) {
       const { type, owner } = await changeable(view, company, record);
-      const { row, zone } = await withTrustedRequestRead(
+      const { row, zone } = await withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => ({
@@ -347,18 +355,15 @@ export function createRecordCodesGateway(options: {
       if (await numberOf(view, company, record, code))
         throw new RecordCodeRefusal('numberOf');
       await write(view, (client) =>
-        client.query(
-          'SELECT platform.record_code_add($1,$2,$3,$4,$5,$6,$7)',
-          [
-            type.editPermissionId,
-            record.entityId,
-            owner,
-            record.recordId,
-            record.trackingNumber ?? null,
-            code,
-            form ?? null,
-          ],
-        ),
+        client.query('SELECT platform.record_code_add($1,$2,$3,$4,$5,$6,$7)', [
+          type.editPermissionId,
+          record.entityId,
+          owner,
+          record.recordId,
+          record.trackingNumber ?? null,
+          code,
+          form ?? null,
+        ]),
       );
     },
 
@@ -427,7 +432,7 @@ export function createRecordCodesGateway(options: {
 
     async did(view, form) {
       if (!UUID.test(form)) return [];
-      const { rows } = await withTrustedRequestRead(
+      const { rows } = await withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) =>

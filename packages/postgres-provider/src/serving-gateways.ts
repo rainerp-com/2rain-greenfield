@@ -87,6 +87,7 @@ import {
 import { createRecordCodesGateway } from './record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
 import { openLabelsEngine } from './open-labels.js';
+import { countLineEngine, goToEngine } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -1021,6 +1022,7 @@ export function composeServingGateways(
   const receipts = formReceipts(runtimePool);
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
@@ -1033,8 +1035,15 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
-    ...recordCodeEngines({ codes: recordCodes, queryGateway }),
-    openLabelsEngine({ codes: recordCodes, documents }),
+    ...codeEngines,
+    goToEngine(runtimePool, queryGateway),
+    countLineEngine(queryGateway, recordCodes),
+    openLabelsEngine({
+      codes: recordCodes,
+      documents,
+      // A row is called alike, whatever is done with it.
+      called: codeEngines.find(({ kind }) => kind === 'makeCode')!.called!,
+    }),
     prepareDueEngine(
       runtimePool,
       queryGateway,

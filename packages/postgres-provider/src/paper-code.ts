@@ -19,6 +19,8 @@ import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 export interface PrintedCode {
   readonly code: string;
   readonly part: string | null;
+  /** Our own address, where a label is printed. */
+  readonly origin?: string;
 }
 
 /** `wide` and `high` with the white it needs around it, in its own steps; each
@@ -31,13 +33,24 @@ export interface DrawnCode {
   readonly dark: readonly (readonly [number, number, number])[];
 }
 
+/** What a QR code says that a phone opens: our address, then the code. */
+export const codeAddress = (origin: string, code: string): string =>
+  `${origin}/?code=${encodeURIComponent(code)}`;
+
 const refused = (sentence: string) => new DocumentRequestError(422, sentence);
 export const NO_CODE_TO_PRINT =
   'This record has no code yet, so there is nothing to scan on it. Add or make its code first.';
+export const NO_ADDRESS_HERE =
+  'This label has a QR code with an address, so it is printed with “Print label” on the page of the record, or over ticked rows.';
 export const LABEL_TOO_FULL =
   'What stands on this paper does not fit on its size, or its code would be too small to scan. Choose a larger size, or show less.';
 
-export function drawnCode(draw: 'qr' | 'bars', text: string): DrawnCode {
+export function drawnCode(
+  draw: 'qr' | 'bars',
+  text: string,
+  /** What it says to a scanner, where that is more than the text beside it. */
+  says = text,
+): DrawnCode {
   if (draw === 'bars') {
     const drawn = code128Bars(text);
     if (!drawn)
@@ -52,7 +65,7 @@ export function drawnCode(draw: 'qr' | 'bars', text: string): DrawnCode {
       dark: drawn.bars.map(({ at, wide }) => [at + BARS_BORDER, 0, wide]),
     };
   }
-  const squares = qrSquares(text);
+  const squares = qrSquares(says);
   if (!squares) throw refused(LABEL_TOO_FULL);
   return {
     kind: 'code',

@@ -24,7 +24,14 @@ export function applyRecordCodes(
   const all = recordCodesOf(authored);
   const now = all.find((one) => one.entityId === patch.entity);
   const makes = patch.codes === 'addAndMake';
-  if (patch.codes === 'none' ? !now : now?.makes === makes)
+  // Not said: it stays as it is.
+  const camera =
+    patch.camera === undefined ? now?.camera === true : patch.camera === 'on';
+  if (
+    patch.codes === 'none'
+      ? !now
+      : now?.makes === makes && (now.camera === true) === camera
+  )
     return refuse(
       now
         ? `Records of “${type}” already have codes in this way.`
@@ -36,7 +43,15 @@ export function applyRecordCodes(
     return refuse(`Records of “${type}” cannot have codes, because ${why}.`);
   const next = [
     ...all.filter((one) => one.entityId !== patch.entity),
-    ...(patch.codes === 'none' ? [] : [{ entityId: patch.entity, makes }]),
+    ...(patch.codes === 'none'
+      ? []
+      : [
+          {
+            entityId: patch.entity,
+            makes,
+            ...(camera && { camera: true as const }),
+          },
+        ]),
   ];
   if (next.length) authored.recordCodes = next as unknown as Json[];
   else delete authored.recordCodes;

@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  conditionProblem,
+  PlainBoundConditionSchema,
+  type ConditionValue,
+} from './condition.js';
+import { listConditionValues } from './list-conditions.js';
+import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
@@ -28,6 +35,9 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
+/** SCAN-1: a lower runtime knows no button that a scan starts. The number of the
+ * code on a paper, for both come with one release. */
+export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 const MOST_IN_A_PLACE = 3;
@@ -81,6 +91,31 @@ const source = z.discriminatedUnion('kind', [
     value: z.string().max(2000),
   }),
 ]);
+/**
+ * SCAN-1: the button is also started by a scan. `page`: on this very page, and
+ * what was scanned answers one of its questions. `record`: a record of this
+ * type was scanned, on any page or by a link on a tag or a QR code; `when`
+ * keeps it to records that meet a condition. A scan opens what the button opens
+ * and no more: whatever writes still waits for the one press.
+ */
+export const ScanStartSchema = z.discriminatedUnion('on', [
+  z.strictObject({
+    schemaVersion: version,
+    on: z.literal('page'),
+    fills: id,
+  }),
+  z.strictObject({
+    schemaVersion: version,
+    on: z.literal('record'),
+    at: z
+      .array(z.enum(['anyPage', 'link']))
+      .min(1)
+      .max(2)
+      .refine((all) => new Set(all).size === all.length),
+    when: PlainBoundConditionSchema.optional(),
+  }),
+]);
+export type ScanStart = z.infer<typeof ScanStartSchema>;
 /** BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
  * stays readable when the entry is gone: the button is idle then. */
 export const EngineActionTarget = z.strictObject({
@@ -114,6 +149,8 @@ export const PopupRevisionSchema = z.strictObject({
       yes: LayoutTextSchema.optional(),
     })
     .optional(),
+  /** SCAN-1: a scan starts it too. */
+  scan: ScanStartSchema.optional(),
   target: z.discriminatedUnion('kind', [
     z.strictObject({
       schemaVersion: version,
@@ -164,6 +201,7 @@ export const EngineButtonSchema = PopupRevisionSchema.extend({
  * everything. */
 export const BroughtButtonSchema = PopupRevisionSchema.omit({
   words: true,
+  scan: true,
 }).extend({
   target: EngineActionTarget,
   predecessor: z.null(),
@@ -194,6 +232,8 @@ type Field = {
   /** Asked again in each line of this group. */
   within?: string;
   maximumLength?: number;
+  /** SCAN-1: a scanned record may answer it. */
+  scanned?: true;
 };
 export interface PopupOption {
   surface: string;
@@ -214,6 +254,9 @@ export interface PopupOption {
   /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
    * act on the record, else the ones that show the rows it acts on. */
   parts?: readonly { readonly id: string; readonly label: string }[];
+  /** SCAN-1: what a condition on a scanned record of this page can go by; worked
+   * out when somebody looks. Absent: a scanned record does not start it. */
+  compared?: () => readonly ConditionValue[];
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -347,6 +390,7 @@ export function stepOptions(
     slot,
     sources: [] as Field[],
   };
+  const compared = comparedOf(def, entity);
   const there = (offers.get(over) ?? []).filter(
     ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
   );
@@ -382,6 +426,7 @@ export function stepOptions(
     ),
     existing: existingOf(entry.kind),
     engine: entry,
+    ...(entry.button.on === 'record' && { compared }),
     place: placeOf(entry.button.on),
     parts: partsFor(entry.button.on),
     target: {
@@ -403,6 +448,7 @@ export function stepOptions(
         required: ask.type === 'lines' || ask.required,
       }),
       ...(path.length > 1 ? { within: stepAskId(surfaceId, path[0]!) } : {}),
+      ...(ask.type !== 'lines' && ask.scanned && { scanned: ask.scanned }),
       ...(ask.type !== 'lines' && ask.maximumLength
         ? { maximumLength: ask.maximumLength }
         : {}),
@@ -459,6 +505,12 @@ export function popupOptions(
 ): PopupOption[] {
   return [...taskOptions(def, surface), ...stepOptions(def, surface, offers)];
 }
+
+/** The stored values of a record, as a condition asks of them. */
+const comparedOf =
+  (def: LayoutDefinition, entity: string | undefined) =>
+  (): readonly ConditionValue[] =>
+    entity ? listConditionValues(def as never, entity, []) : [];
 
 const fieldOf = (field: Row, entity: string | undefined): Field => {
   const type = field.fieldType as Row;
@@ -523,6 +575,7 @@ function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
     slot,
     sources,
     existing: (surface.popupActions ?? []) as PopupRevision[],
+    compared: comparedOf(def, entity),
   };
   const options: PopupOption[] = [];
   const ops = def.operations ?? [];
@@ -751,6 +804,20 @@ export function checkButtonShape(surface: Row, revision: PopupRevision): void {
     throw new Error('The page has no such place for a button.');
   if ((buttonPlace(revision) === 'part') !== (revision.part !== undefined))
     throw new Error('Say which part of the page the button stands in.');
+  const { scan, target } = revision;
+  const asked =
+    scan?.on === 'page' &&
+    revision.inputs.find(({ binding }) => binding === scan.fills);
+  if (
+    scan &&
+    (scan.on === 'page'
+      ? target.kind !== 'engineAction' ||
+        !asked ||
+        asked.source.kind !== 'userEntry'
+      : target.kind === 'tickedRows' ||
+        !['record', 'part'].includes(buttonPlace(revision)))
+  )
+    throw new Error('A scan cannot start this button in that way.');
   if (
     !revision.actionId.startsWith(
       revision.surface.split(':')[0] + ':action.custom_',
@@ -800,8 +867,67 @@ function checkedPopup<T>(
     })
   )
     throw new Error('A bound input was removed or changed.');
+  const problem = scanProblem(option, revision);
+  if (problem) throw new Error(problem);
   return resolved(option);
 }
+
+/** Why a scan cannot start a button of this option, in words, or null. */
+function scanProblem(
+  option: PopupOption,
+  { scan }: PopupRevision,
+): string | null {
+  if (!scan) return null;
+  if (scan.on === 'page')
+    return option.fields.some(({ id, scanned }) => id === scan.fills && scanned)
+      ? null
+      : 'What this button asks cannot be answered by a scan.';
+  if (!option.compared)
+    return 'A scanned record does not start a button that stands beside a line, a row or a list.';
+  return scan.when
+    ? conditionProblem(scan.when.where, option.compared(), {
+        rowLabel: option.page,
+        ofCompany: true,
+      })
+    : null;
+}
+/** Two buttons that a scan would start alike, or null: neither would be the one
+ * that is meant. Buttons with other conditions may stand beside each other; where
+ * a record meets several, the person is asked. */
+export function sameScanStart(
+  buttons: readonly PopupRevision[],
+): readonly [PopupRevision, PopupRevision] | null {
+  const live = buttons.filter(
+    ({ status, scan }) => status === 'active' && scan,
+  );
+  for (const [at, one] of live.entries())
+    for (const other of live.slice(at + 1)) {
+      const [a, b] = [one.scan!, other.scan!];
+      if (
+        a.on === 'record' &&
+        b.on === 'record' &&
+        a.at.some((where) => b.at.includes(where)) &&
+        layoutDigest(a.when ?? null) === layoutDigest(b.when ?? null)
+      )
+        return [one, other];
+      if (
+        a.on === 'page' &&
+        b.on === 'page' &&
+        one.target.kind === 'engineAction' &&
+        other.target.kind === 'engineAction' &&
+        one.target.action === other.target.action
+      )
+        return [one, other];
+    }
+  return null;
+}
+/** Whether any page has a button that a scan starts. */
+export const hasScanStart = (surfaces: readonly unknown[]): boolean =>
+  surfaces.some((surface) =>
+    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
+      ({ scan }) => scan,
+    ),
+  );
 
 function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
   // Nothing would read them: a Task is worded where it is made.

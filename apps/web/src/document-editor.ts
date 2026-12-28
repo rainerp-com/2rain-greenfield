@@ -50,6 +50,7 @@ import {
   ORDER_FOR_UNREAD,
   readOrderFor,
 } from './ordered-for.js';
+import { COUNT } from './scan-starts.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -4559,6 +4560,11 @@ async function editorResponse(
       }
     }
   }
+  // SCAN-1: opened with one more of something on its lines (`countLine`). It is
+  // the draft that is counted on, each time from what is saved.
+  const counted = submission ? null : url.searchParams.get(COUNT);
+  if (counted && buffer.withheld === 'none' && !buffer.pending)
+    await countScanned(counted);
   if (buffer.withheld === 'operation') return committed(buffer.said);
   if (buffer.withheld === 'partial') return partialCommitted();
   try {

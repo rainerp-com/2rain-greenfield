@@ -142,7 +142,12 @@ export function recordCodeEngines({
     thing: StepThing,
     requestKey: string,
   ) => told(view, thing.company, await codes.did(view, requestKey));
-  const common = { may, did };
+  const nameOf = async (view: RequestRuntimeView, thing: StepThing) => {
+    if (!thing.entityId || !thing.recordId) return null;
+    const subject = await subjectOf(view, thing);
+    return 'kind' in subject ? null : subject.own.label;
+  };
+  const common = { may, did, called: nameOf };
   /** A refusal while something is read is said, as one while it is done. */
   const reading =
     (read: StepEngine['read']): StepEngine['read'] =>

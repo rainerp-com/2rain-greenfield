@@ -115,7 +115,8 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
         // SCAN-1: the code of the record, as a QR code or as bars.
         z.strictObject({
           kind: z.literal('code'),
-          draw: z.enum(['qr', 'bars']),
+          // `link`: a QR code that says it behind our own address.
+          draw: z.enum(['qr', 'bars', 'link']),
         }),
         // PAPERS-LINKED-1: a figure the record's own read works out.
         field.extend({ kind: z.literal('worked') }),

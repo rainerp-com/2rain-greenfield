@@ -3847,7 +3847,7 @@ export function documentTemplatePromptLines(
                   : block.kind === 'linkedTable'
                     ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
                     : block.kind === 'code'
-                      ? `the code as ${block.draw === 'qr' ? 'a QR code' : 'bars'}`
+                      ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
                       : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');

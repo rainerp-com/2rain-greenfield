@@ -1031,6 +1031,25 @@ export function tickRun(
   return {
     may,
     own,
+    /** What the engine of an act calls a row, where it has a name for it. */
+    called: async (
+      {
+        view,
+        company,
+        action,
+      }: Pick<TickRequest, 'view' | 'company' | 'action'>,
+      row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    ): Promise<string | null> => {
+      const papers = papersOf(action);
+      if (papers) return papers.called?.({ view, company }, row) ?? null;
+      return (
+        engines.of(action.kind)?.called?.(view, {
+          ...row,
+          company,
+          rowId: null,
+        }) ?? null
+      );
+    },
     /** The record type a link names, for a row that is known by it. */
     linkTarget: async (
       view: RequestRuntimeView,

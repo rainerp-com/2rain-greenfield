@@ -165,6 +165,12 @@ export interface TickPaper {
 /** SCAN-1: the half of an engine whose act only opens papers of the ticked rows
  * (`TickedRows.opens`). It writes nothing, so nobody is asked for a yes. */
 export interface TickedPapers {
+  /** What a ticked row stands for is called, where the row has no name of its
+   * own; null for what this person may not open. */
+  called?(
+    run: Pick<TickRun, 'view' | 'company'>,
+    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+  ): Promise<string | null>;
   /** Whether this person may open such a paper of rows of this type. */
   may(
     run: Pick<TickRun, 'view' | 'company'>,

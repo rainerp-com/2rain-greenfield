@@ -27,6 +27,8 @@ export const recordCodeSchemas = (id: z.ZodType<string>) => ({
         entityId: id,
         /** Whether a code can also be made here, beside those things came with. */
         makes: z.boolean(),
+        /** The camera of a phone may read codes, on a page of its own. */
+        camera: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -41,11 +43,13 @@ export const recordCodeSchemas = (id: z.ZodType<string>) => ({
 export interface RecordCodeType {
   readonly entityId: string;
   readonly makes: boolean;
+  readonly camera?: true;
 }
 export const recordCodesOf = (def: unknown): readonly RecordCodeType[] =>
   rows(def, 'recordCodes').map((row) => ({
     entityId: String(row.entityId),
     makes: row.makes === true,
+    ...(row.camera === true && { camera: true as const }),
   }));
 export const declaresRecordCodes = (def: unknown): boolean =>
   recordCodesOf(def).length > 0;
@@ -126,6 +130,10 @@ export const bindRecordCodes = (def: unknown): readonly BoundRecordCodes[] => {
     };
   });
 };
+
+/** Whether a company lets the camera of a phone read its codes. */
+export const cameraReads = (surfacePayload: unknown): boolean =>
+  pinnedRecordCodes(surfacePayload).some(({ camera }) => camera);
 
 /** The types of a pinned surface payload whose records can have codes. */
 export const pinnedRecordCodes = (

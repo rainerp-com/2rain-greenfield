@@ -73,6 +73,8 @@ export interface LabelRequest {
   readonly of: readonly LabelledThing[];
   /** Of each of them. */
   readonly copies: number;
+  /** Our own address, `https://host`, for a QR code that a phone opens. */
+  readonly origin: string;
 }
 /** A record, or one batch or unit of it by its number. */
 export interface LabelledThing {

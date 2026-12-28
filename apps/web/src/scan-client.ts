@@ -43,6 +43,13 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     target.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
+  // An address is a code only when it is our own: what stands behind it is.
+  const codeIn = (text) => {
+    const said = text.trim();
+    if (!said.toLowerCase().startsWith(location.origin + '/?code=')) return said;
+    try { return new URL(said).searchParams.get('code') || said; } catch { return said; }
+  };
+
   /** Whether a box holds something else than the server put in it. */
   const changed = (one) => {
     if (one instanceof HTMLSelectElement) {
@@ -87,7 +94,11 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
       if (key === 'Enter' && counts(target)) event.preventDefault();
       return;
     }
-    if (asks(target)) return;
+    if (asks(target)) {
+      // It asks for a code, and a QR code of ours says it behind our address.
+      if (codeIn(read.text) !== read.text.trim() && target.value.includes(read.text.trim())) target.value = target.value.replace(read.text.trim(), codeIn(read.text));
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     endedAt = event.timeStamp;
@@ -208,13 +219,13 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   };
 
   const run = async ({ target, text, before }) => {
-    const code = text.trim();
+    const code = codeIn(text);
     if (!parts) return;
-    const query = new URLSearchParams({ scanned: code, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
+    const query = new URLSearchParams({ scanned: code, scannedOn: location.search, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
     if (!response.ok || !list) throw new Error('no answer');
-    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, label: one.textContent, href: one.getAttribute('href') }));
+    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
     const focused = placeOf(target);
     const plain = writes(target) && !focused;
     const partly = list.hasAttribute('data-name-only');
@@ -224,7 +235,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     // The selected box takes one of them, or one of them has a place here: the
     // others are not meant.
     const fits = focused ? records.filter((one) => one.entityId === focused.dataset.takes) : [];
-    const placed = fits.length ? fits : records.filter((one) => placesFor(one.entityId, null).length);
+    const placed = fits.length ? fits : records.filter((one) => placesFor(one.entityId, null).length || (one.starts.length && !filling()));
     const meant = placed.length ? placed : records;
     // A text keeps what it was given, unless the code names what has a place.
     if (plain && !placed.length) return;
@@ -232,6 +243,14 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     const record = meant.length === 1 ? meant[0] : await choose('“' + code + '” is on several records. Which one?', meant);
     if (!record) return;
     if (focused && writes(target)) giveBack({ target, before });
+    // What the company lets a scan start comes before a place on the page, but
+    // never takes a person away from what they are filling in.
+    if (record.starts.length && !fits.length && !filling()) {
+      const start = record.starts.length === 1 ? record.starts[0] : await choose('What about ' + record.label + '?', record.starts);
+      if (!start) return;
+      if (writes(target)) giveBack({ target, before });
+      return location.assign(start.href);
+    }
     const places = placesFor(record.entityId, focused);
     if (!places.length) {
       if (!filling()) return location.assign(record.href);
@@ -251,6 +270,33 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     if (place.box.matches('select')) return fillSelect(place.box, record);
     return fillField(place.box, record);
   };
+  // The camera has a window of its own, the only one that may use it. It says the
+  // code it read and nothing else, and this page takes it as any other scan.
+  const camera = document.querySelector('[data-scan-camera]');
+  if (camera && parts && 'BroadcastChannel' in window && window.isSecureContext) {
+    camera.hidden = false;
+    // The box that was selected stays so: it is what the scan is for.
+    camera.addEventListener('mousedown', (event) => event.preventDefault());
+    let channel = null;
+    camera.addEventListener('click', () => {
+      const at = document.activeElement || document.body;
+      const id = crypto.randomUUID();
+      if (channel) channel.close();
+      channel = new BroadcastChannel('northstar-scan-' + id);
+      channel.onmessage = ({ data }) => {
+        const text = data && typeof data.code === 'string' ? data.code.slice(0, 2000) : '';
+        if (text.trim().length < LEAST) return;
+        const target = at.isConnected ? at : document.body;
+        if (asks(target)) {
+          target.value = codeIn(text);
+          target.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+        take({ target, text, before: keep(target) });
+      };
+      window.open('/scan-camera#' + id, '_blank');
+    });
+  }
   // One after the other: each scan has one result, and none is lost while the
   // one before is answered. A scan that failed says so; it is never sent again.
   let waiting = Promise.resolve();
