@@ -15,6 +15,11 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'The day this journal is to be reversed on has not come yet. From that day the reversal can be confirmed here.',
     'ledger.reversalPosted':
       'The reversal of this journal is already in the books. Nothing was posted again.',
+    // BOOKS-GAPS-1: a posted journal turned back on a day a person names (0393).
+    'ledger.reversalNamed':
+      'This journal says itself on which day it is reversed. Confirm it on that day, on the journal’s page.',
+    'ledger.reversalBeforeEntry':
+      'A journal cannot be turned back before the day it is dated. Name that day or a later one.',
     'ledger.closeReversalDue':
       'A journal was to be reversed on or before that day, and its reversal is not in the books yet. Open the journal, choose Review the reversal and confirm it, then close the books again.',
     // SUPPLIER-CREDIT-1: stock, received-not-billed and Price difference.

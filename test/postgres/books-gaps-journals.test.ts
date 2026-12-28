@@ -13,7 +13,6 @@ import { bookButton, booksGaps, cellsOf } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   firstOf,
-  NS,
   today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
