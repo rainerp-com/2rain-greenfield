@@ -113,18 +113,36 @@
     {
       "name": "time-rules-own-records",
       "claim": "Whoever is kept to their own records reads and approves the hours of nobody else.",
-      "file": "packages/postgres-provider/src/time-rule-actions.ts",
-      "original": "    !(await ownRecordsFor(options.policy, view, [company])).has(entityId!)",
-      "replacement": "    (await ownRecordsFor(options.policy, view, [company])).size >= 0",
+      "file": "db/migrations/0393_time_rules.sql",
+      "original": "  IF act IN ('approve','takeBack') AND north_star_internal.time_only_own(t,e,binding->>'entityId',company)",
+      "replacement": "  IF false",
       "test": {
-        "files": ["test/postgres/time-rules-approved.test.ts"],
-        "namePattern": "^who sees only their own records approves nobody’s hours and reads none of them$"
+        "files": ["test/postgres/time-rules-cures.test.ts"],
+        "namePattern": "^who sees only their own records approves and takes back no hours past the page either$"
       },
       "kills": [
         {
-          "file": "test/postgres/time-rules-approved.test.ts",
-          "name": "who sees only their own records approves nobody’s hours and reads none of them",
-          "expected": "the hours of everybody were read by who sees only their own records"
+          "file": "test/postgres/time-rules-cures.test.ts",
+          "name": "who sees only their own records approves and takes back no hours past the page either",
+          "expected": "hours of others were approved by who sees only their own records"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-break-kept",
+      "claim": "A time that has ended keeps the break rule it was first ended under: a rule taken off or changed later adds and takes nothing.",
+      "file": "db/migrations/0393_time_rules.sql",
+      "original": "CASE WHEN was.state='closed' THEN was.break_rule WHEN",
+      "replacement": "CASE WHEN",
+      "test": {
+        "files": ["test/postgres/time-rules-cures.test.ts"],
+        "namePattern": "^a rule taken off, made stricter or a longer period later: an ended time keeps its break, a break that runs can end, and the week in the way is named and offered$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-cures.test.ts",
+          "name": "a rule taken off, made stricter or a longer period later: an ended time keeps its break, a break that runs can end, and the week in the way is named and offered",
+          "expected": "a rule taken off gave its break back"
         }
       ]
     }

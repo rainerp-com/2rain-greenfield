@@ -221,6 +221,18 @@ export async function rulesWorld(name: string) {
         ],
       );
     },
+    /** The key of this person's roles, as a published role has one; null: as
+     * the demo gave them. */
+    role: (who: Person, key: string | null) =>
+      w.admin.query(
+        `UPDATE platform.current_policy_roles r
+            SET role_key = CASE WHEN $4::text IS NULL THEN 'demo-' || r.role_id::text
+                                ELSE 'staff-business:' || $4 || ':' || r.role_id::text END
+           FROM platform.current_policy_memberships m
+          WHERE (m.tenant_id, m.environment_id, m.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+            AND (r.tenant_id, r.environment_id) = ($1, $2) AND m.principal_id = $3`,
+        [w.tenant, w.environment, who.principal, key],
+      ),
     /** What stands of a record's time now, in whole seconds. */
     seconds: async (type: string, recordId: string) =>
       (await w.entries('manager', type, recordId)).map((one) => one.seconds),

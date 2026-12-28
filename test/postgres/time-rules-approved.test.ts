@@ -460,17 +460,7 @@ test('who sees only their own records approves nobody’s hours and reads none o
   const press = () => s.button(w.ben, 'approveHours', LOAD, 'list', typed);
   // With the right alone the form is there.
   assert.match((await press()).review.text, /Ana Ruiz 1 2\.00 h/u);
-  const roles = (key: string | null) =>
-    w.admin.query(
-      `UPDATE platform.current_policy_roles r
-          SET role_key = CASE WHEN $4::text IS NULL THEN 'demo-' || r.role_id::text
-                              ELSE 'staff-business:' || $4 || ':' || r.role_id::text END
-         FROM platform.current_policy_memberships m
-        WHERE (m.tenant_id, m.environment_id, m.role_id) = (r.tenant_id, r.environment_id, r.role_id)
-          AND (r.tenant_id, r.environment_id) = ($1, $2) AND m.principal_id = $3`,
-      [w.tenant, w.environment, w.ben.principal, key],
-    );
-  await roles(POTTER);
+  await s.role(w.ben, POTTER);
   try {
     const kept = await press();
     assert.equal(
@@ -483,7 +473,7 @@ test('who sees only their own records approves nobody’s hours and reads none o
       / h\b.*Entries|2\.00 h/u,
     );
   } finally {
-    await roles(null);
+    await s.role(w.ben, null);
     await drop();
   }
 });

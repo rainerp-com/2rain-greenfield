@@ -20,6 +20,7 @@ export const FIRING = 'custom_glaze_firings';
 const entity = (local: string) => `${NS}:entity.${local}`;
 export const field = (local: string, name: string) =>
   `${NS}:field.${local}_${name}`;
+export const SHEET = field(JOB, 'job_sheet');
 export const PHOTO = field(FIRING, 'kiln_picture');
 export const DONE = field(FIRING, 'what_came_out');
 export const RESULT = field(FIRING, 'glaze');
@@ -127,9 +128,37 @@ export const RULE_STEPS: readonly ((authored: Row) => unknown)[] = [
     approveEvery: 'week',
     approveFrom: '2025-01-06',
   }),
+  // A place for papers alone: nobody can add a picture there.
+  () => ({
+    kind: 'addDocumentField',
+    schemaVersion: 'northstar.document-field/v1',
+    type: 'files',
+    entityId: entity(JOB),
+    fieldId: SHEET,
+    label: 'Job sheet',
+    maxCount: 5,
+    required: false,
+    allowedCategoryIds: [`${NS}:category.${JOB}_sheet`],
+  }),
+  () => ({
+    kind: 'addUploadCategory',
+    schemaVersion: 'northstar.document-category/v1',
+    entityId: entity(JOB),
+    fieldId: SHEET,
+    categoryId: `${NS}:category.${JOB}_sheet`,
+    label: 'Sheet',
+    contentTypes: ['application/pdf'],
+    maxBytes: 1024 * 1024,
+    maxCount: 5,
+    required: false,
+    retentionClass: 'northstar.documents:retention.manual',
+    visibility: 'internal',
+    documentExpiryDate: null,
+  }),
   () => ({
     kind: 'declareClockAsks',
     entity: entity(JOB),
+    atEnd: [SHEET],
     breakAfter: '5.00',
     breakOff: '0.50',
   }),

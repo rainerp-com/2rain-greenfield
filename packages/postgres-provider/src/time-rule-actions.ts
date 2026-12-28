@@ -587,6 +587,12 @@ function approveHours(options: Options): StepEngine {
       const inWayWords = stopped
         .map((one) => `${one.name}, ${periodWords(one.from, one.to)}`)
         .join('; ');
+      const before = told.people.filter(
+        (one) =>
+          standing.has(one.principalId) &&
+          picked.includes(one.principalId) &&
+          !stopped.some((each) => each.principalId === one.principalId),
+      );
       const unknown =
         !picked.length ||
         picked.some(
@@ -603,7 +609,9 @@ function approveHours(options: Options): StepEngine {
               ? `Some days of this period are approved already: ${inWayWords}. Take that approval back first; then all of ${periodWords(chosen.from, chosen.to)} can be approved.`
               : running.length
                 ? `${running.map((one) => one.name).join(', ')}: a clock of this period is still running. It has to end first.`
-                : `There are no hours to approve from ${periodWords(chosen.from, chosen.to)}.`
+                : before.length
+                  ? `The hours of ${before.map((one) => one.name).join(', ')} are approved for this period already.`
+                  : `There are no hours to approve from ${periodWords(chosen.from, chosen.to)}.`
             : null;
       const table = {
         kind: 'table' as const,
@@ -615,7 +623,7 @@ function approveHours(options: Options): StepEngine {
           { label: 'To be filled in', figures: true as const },
           { label: 'Now' },
         ],
-        rows: (filled ? asked : told.people).map((one) => [
+        rows: (filled && !problem ? asked : told.people).map((one) => [
           one.name,
           String(one.entries),
           hours(one.seconds),
