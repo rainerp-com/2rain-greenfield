@@ -8,6 +8,10 @@ export interface StandsNow {
   readonly closedThrough: string | null;
   readonly booksStart: string | null;
 }
+/** Whether the company has the account of that code; undefined: not told. */
+export interface AccountStands {
+  readonly account?: 'none' | 'there' | undefined;
+}
 
 /** The refusals of a value that does not stand there. */
 export const PRIOR_REFUSED =
@@ -36,13 +40,17 @@ function day(
  */
 export function priorSentence(
   args: Readonly<Record<string, unknown>>,
-  now?: StandsNow | null,
+  now?: (Partial<StandsNow> & AccountStands) | null,
 ): string | undefined {
   if ('expectedLabel' in args || 'expectedActive' in args) {
     const code = written(args.code);
-    return written(args.expectedLabel) || written(args.expectedActive)
+    if (!written(args.expectedLabel) && !written(args.expectedActive))
+      return `This company has an account ${code} already. Choose another code for a new one. To change that account, write its current name and whether it is active now. Nothing was changed.`;
+    if (now?.account === 'none')
+      return `This company has no account ${code}. Nothing was changed.`;
+    return now?.account === 'there'
       ? `The current name, or whether it is active, is not what account ${code} has now. Open the list of accounts, write both as they stand there, then do it again. Nothing was changed.`
-      : `This company has an account ${code} already. Choose another code for a new one. To change that account, write its current name and whether it is active now. Nothing was changed.`;
+      : `No account ${code} with that current name and state was found in the books of this company. Check the code, the name and whether it is active. Nothing was changed.`;
   }
   if (!('expectedPrior' in args)) return undefined;
   const said = written(args.expectedPrior);

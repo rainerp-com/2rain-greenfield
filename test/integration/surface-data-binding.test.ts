@@ -23,7 +23,15 @@ import {
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
-import { isDateOnlyField } from '../../apps/web/src/field-value-format.js';
+import {
+  displayFieldValue,
+  isDateOnlyField,
+  valueInFile,
+} from '../../apps/web/src/field-value-format.js';
+import {
+  profileCsv,
+  readRows,
+} from '../../packages/runtime/src/import-profile/plan.js';
 import {
   isQuietFigure,
   loadSurfaceComposition,
@@ -14629,6 +14637,42 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
   assert.ok(rows.includes("BOLT-20,Bolt,EA,2,2,0,2,0,6,'-4,5,Shortage"));
   // An item with neither level reads empty, never 0.
   assert.ok(rows.includes('NUT-30,Nut,EA,100,100,0,100,0,0,100,,Healthy'));
+
+  // SMALL-CURES-1: a text that a form offers as a choice reads as its words on
+  // a page, and leaves in a file as it is kept: the import reads a text as it
+  // stands, so its words would come back as another value.
+  const reasonField = field('inventory_transaction_reason_code');
+  const document = {
+    archived: false,
+    entityId: id('entity', 'inventory_transaction'),
+    recordId: randomUUID(),
+    revision: 1,
+    values: { [reasonField]: 'COUNT_ERROR' },
+  };
+  const shownReason = (value: string) =>
+    displayFieldValue(f.view, document, reasonField, value);
+  const fileReason = (value: string) =>
+    valueInFile(f.view, document, reasonField, value);
+  assert.equal(shownReason('COUNT_ERROR'), 'Count error');
+  assert.equal(shownReason('Something else'), 'Something else');
+  for (const kept of ['COUNT_ERROR', 'OPENING', 'Something else']) {
+    const cells = [[fileReason(kept)]];
+    const back = readRows(
+      ['Reason'],
+      cells,
+      profileCsv(['Reason'], cells, 'CAD'),
+      [
+        {
+          fieldId: reasonField,
+          label: 'Reason',
+          kind: 'textFieldType',
+          required: false,
+        },
+      ],
+    );
+    assert.deepEqual(back.refused, []);
+    assert.deepEqual(back.rows, [{ row: 2, cells: [kept] }]);
+  }
 
   // The agent reads the same List through its published preset: the
   // figures argument the web sends, each view's band as `keep`.

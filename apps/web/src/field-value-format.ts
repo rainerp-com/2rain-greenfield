@@ -404,3 +404,22 @@ export function displayFieldValue(
       : displayInstant(result, 'UTC') + ' UTC';
   return result;
 }
+
+/** A value as a file of a list carries it. A choice of an enumeration leaves as
+ * its label, which a file that comes in is read by; a text that is kept by the
+ * value of a choice leaves as that value, for nothing reads its words back. */
+export function valueInFile(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+  value: ImmutableJsonValue,
+): string {
+  if (typeof value !== 'string') return JSON.stringify(value);
+  if (choiceWords(view, fieldId, value) !== undefined) return value;
+  const presented = displayFieldValue(view, record, fieldId, value);
+  return presented !== value &&
+    !Number.isFinite(Date.parse(value)) &&
+    !/^-?\d+(\.\d+)?$/u.test(value)
+    ? presented
+    : value;
+}

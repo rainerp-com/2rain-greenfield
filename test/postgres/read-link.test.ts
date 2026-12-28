@@ -25,6 +25,7 @@ import {
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { linksCounted } from '../helpers/ended-links.js';
 import { linksAgain } from '../helpers/links-again.js';
 import { at, id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
 
@@ -680,6 +681,15 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           const count = async () => (await again.read()).length;
           const all = await count();
           assert.ok(all > 0, 'the change ended no link');
+          const inDatabase = () =>
+            linksCounted(
+              f.pool,
+              [w.scope[0]!, w.scope[1]!],
+              f.principalId,
+              company,
+              id('entity.' + TYPE),
+            );
+          assert.ok((await inDatabase()) > 0);
           const right = await f.pool.query(
             `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
             w.scope,
@@ -687,14 +697,22 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           // The right is given back before the answer is judged: a red here
           // must not leave the rest of the file without it.
           let without: number | null = null;
+          let counted: number | null = null;
           try {
             without = await count().catch(() => null);
+            counted = await inDatabase();
           } finally {
             await putBack(right.rows);
           }
           assert.equal(
             without,
             null,
+            'the list opened for a person who may not send its links',
+          );
+          // The list asks the right before the database; the database too.
+          assert.equal(
+            counted,
+            0,
             'a person who may not send these links read how many there are',
           );
           assert.equal(await count(), all);

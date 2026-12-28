@@ -76,6 +76,7 @@ import {
   readRowsOf,
   tickCompanyOf,
 } from './surface-composition.js';
+import { stageStopWords } from './stage-stop.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -458,6 +459,7 @@ import {
   readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
+  valueInFile,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
   renderArrivingLots,
@@ -8823,16 +8825,7 @@ async function exportDeclaredList(
           // A band's value is a code; its declared label is what it means.
           const band = figureBandLabel(list, fieldId, value);
           if (band !== null) return band;
-          const presented = displayFieldValue(view, record, fieldId, value);
-          // Only an enumeration's label replaces its stored value in a file.
-          return typeof value === 'string' &&
-            presented !== value &&
-            !Number.isFinite(Date.parse(value)) &&
-            !/^-?\d+(\.\d+)?$/u.test(value)
-            ? presented
-            : typeof value === 'string'
-              ? value
-              : JSON.stringify(value);
+          return valueInFile(view, record, fieldId, value);
         },
         state.viewId,
         new Set(
@@ -12139,6 +12132,7 @@ async function submitSurfaceRuntimeIntentInContext(
             binding.query.sourceEntityId,
             submission.recordId,
             company ?? null,
+            error,
           )
         : null;
     if (stage)
@@ -18026,9 +18020,8 @@ function printDocumentPage(
   });
 }
 
-/** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
-/** SMALL-CURES-1: a press that the stage of its record does not allow, in
- * words: the stage by its name for who may read it. */
+/** SMALL-CURES-1: what stopped a press, read as this person: the record, or
+ * the one it belongs to where the engine says it was that one. */
 async function stageStop(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -18037,37 +18030,62 @@ async function stageStop(
   entityId: string,
   recordId: string,
   company: string | null,
+  refused: unknown,
 ): Promise<string> {
+  const fields = new Map(
+    surfaces.flatMap((page) =>
+      (page.fields ?? []).map(
+        (field) =>
+          [
+            field.fieldId,
+            { options: 'options' in field ? field.options : undefined },
+          ] as const,
+      ),
+    ),
+  );
+  const { subjectId, details } = refused as {
+    readonly subjectId?: unknown;
+    readonly details?: Readonly<Record<string, string>>;
+  };
+  const link = details?.headerEntityId && String(subjectId);
+  const read = [view, surfaces, gateways] as const;
+  const at = company ?? '';
   const record = await readShownRecord(
-    view,
-    surfaces,
-    gateways,
+    ...read,
     entityId,
     recordId,
-    company ?? '',
+    at,
+    link ? [link] : [],
   );
-  const names = new Map(
-    surfaces.flatMap(({ fields }) =>
-      (fields ?? []).map((field) => [field.fieldId, field] as const),
-    ),
+  if (!details?.headerEntityId)
+    return stageStopWords(
+      operation.label,
+      { values: record?.values, precondition: operation.precondition },
+      fields,
+    );
+  const headerId = record?.relationLabels?.[link!]?.recordId;
+  const [header, name] = headerId
+    ? await Promise.all([
+        readShownRecord(...read, details.headerEntityId, headerId, at),
+        recordDisplayName(...read, details.headerEntityId, headerId, at),
+      ])
+    : [null, null];
+  return stageStopWords(
+    operation.label,
+    {
+      values: header?.values,
+      stageFieldId: details.headerStateFieldId,
+      precondition: parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find(({ operationId }) => operationId === details.headerOperationId)
+        ?.precondition,
+    },
+    fields,
+    { name, archived: details.headerArchived === 'yes' },
   );
-  const compared = [
-    ...JSON.stringify(operation.precondition).matchAll(
-      /"targetId":"([^"]+)"/gu,
-    ),
-  ].map(([, id]) => id!);
-  const stage = [...new Set(compared)]
-    .map((id) => {
-      const field = names.get(id);
-      return field?.kind === 'enumFieldType'
-        ? field.options.find(({ optionId }) => optionId === record?.values[id])
-            ?.label
-        : undefined;
-    })
-    .find(Boolean);
-  return `“${operation.label}” cannot be done while this is ${stage ? `“${stage}”` : 'at the stage it is in now'}. Nothing was changed.`;
 }
 
+/** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
 function plainRefusalPage(
   title: string,
   sentence: string,

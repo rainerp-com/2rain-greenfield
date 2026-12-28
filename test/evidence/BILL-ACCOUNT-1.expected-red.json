@@ -5,7 +5,7 @@
     {
       "name": "ba1-goes-where-it-says",
       "claim": "A line goes to the account it says, not to the first of its kind.",
-      "file": "db/migrations/0393_line_kind_from_account.sql",
+      "file": "db/migrations/0394_line_kind_from_account.sql",
       "original": "      account := a.account_id;\n",
       "replacement": "      SELECT x.account_id INTO account FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(company,line->>'role') ORDER BY x.account_code LIMIT 1;\n",
       "test": {
@@ -52,7 +52,7 @@
     {
       "name": "ba1-no-silent-choice",
       "claim": "Where several accounts of the kind are in use, none is taken for a line that says none.",
-      "file": "db/migrations/0393_line_kind_from_account.sql",
+      "file": "db/migrations/0394_line_kind_from_account.sql",
       "original": "IF cardinality(candidates) = 1 THEN",
       "replacement": "IF cardinality(candidates) >= 1 THEN",
       "test": {
@@ -69,7 +69,7 @@
     {
       "name": "ba1-own-company-only",
       "claim": "The number is looked up in the paper's own company.",
-      "file": "db/migrations/0393_line_kind_from_account.sql",
+      "file": "db/migrations/0394_line_kind_from_account.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_code)=(t,e,company,code);\n      IF NOT FOUND THEN RAISE EXCEPTION 'openItemPost.lineAccountUnknown: % % %'",
       "replacement": "WHERE (x.tenant_id,x.environment_id,x.account_code)=(t,e,code) ORDER BY x.company_id <> company LIMIT 1;\n      IF NOT FOUND THEN RAISE EXCEPTION 'openItemPost.lineAccountUnknown: % % %'",
       "test": {
@@ -86,7 +86,7 @@
     {
       "name": "ba1-own-kind-only",
       "claim": "A line takes only an account of the kind it posts to.",
-      "file": "db/migrations/0393_line_kind_from_account.sql",
+      "file": "db/migrations/0394_line_kind_from_account.sql",
       "original": "IF a.kind_role_id IS DISTINCT FROM line->>'role' THEN",
       "replacement": "IF false THEN",
       "test": {

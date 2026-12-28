@@ -1231,29 +1231,59 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !object(args)
     )
       throw error;
-    const now =
+    const access = [
+      company,
+      request.view.release.releaseId,
+      request.view.pointer.fence,
+      request.policyVersion,
+    ];
+    // Both ask the right to read the books themselves, and are null without it.
+    const [sql, values, told]: [
+      string,
+      unknown[],
+      (now: Record<string, unknown>) => Parameters<typeof priorSentence>[1],
+    ] =
       'expectedPrior' in args
-        ? await withTrustedRequestTransaction(
-            this.service.pool,
-            request.context,
-            async (client) =>
-              (
-                await client.query<{ now: StandsNow | null }>(
-                  // A day before all books: nothing is checked through it.
-                  "SELECT platform.ledger_close_review($1,$2,$3,$4,'1900-01-01') AS now",
-                  [
-                    company,
-                    request.view.release.releaseId,
-                    request.view.pointer.fence,
-                    request.policyVersion,
-                  ],
-                )
-              ).rows[0]?.now ?? null,
-          ).catch(() => null)
-        : null;
-    const sentence = priorSentence(args, now);
-    if (sentence) return refused(sentence);
-    throw error;
+        ? [
+            // A day before all books: nothing is checked through it.
+            "SELECT platform.ledger_close_review($1,$2,$3,$4,'1900-01-01') AS now",
+            access,
+            (now) => now as unknown as StandsNow,
+          ]
+        : [
+            // The first of all accounts from this code on; of any currency,
+            // for only whether it is there is read of it.
+            "SELECT platform.ledger_report_page($1,$2,$3,$4,false,NULL,NULL,NULL,'CAD',true,'ordinary',$5,1) AS now",
+            [...access, JSON.stringify(['CAD', false, args.code, ''])],
+            ({ kind, rows }) =>
+              kind === 'page' && Array.isArray(rows)
+                ? {
+                    account: rows.some(
+                      (row) => object(row) && row.code === args.code,
+                    )
+                      ? 'there'
+                      : 'none',
+                  }
+                : null,
+          ];
+    const now = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ now: Record<string, unknown> | null }>(
+            sql,
+            values,
+          )
+        ).rows[0]?.now ?? null,
+    ).catch(() => null);
+    const sentence = priorSentence(args, now && told(now));
+    if (!sentence) throw error;
+    // The books' own refusal stays the cause: a page that has words of its own
+    // for it (the Sales tax page) still knows it by its name.
+    throw Object.assign(new Error(sentence, { cause: error }), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    });
   }
 
   async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {

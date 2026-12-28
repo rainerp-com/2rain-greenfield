@@ -318,6 +318,8 @@ function saidOf(field: Field | undefined, value: unknown): string {
   return words(value);
 }
 const MOST_SAID = 2;
+/** Of a note as long as a page, the beginning. */
+const LONGEST = 80;
 /** A record's own ID, or the name of a part of the program: never said. */
 const CODE = /^[0-9a-f]{8}-[0-9a-f-]{27}$|^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*:/iu;
 
@@ -352,7 +354,9 @@ export function choiceNames(
           .join(' · ')
       : own || 'Without a name';
     names.set(record.recordId, name);
-    alike.set(name, [...(alike.get(name) ?? []), record]);
+    const same = alike.get(name);
+    if (same) same.push(record);
+    else alike.set(name, [record]);
   }
   for (const same of alike.values()) {
     if (same.length < 2) continue;
@@ -361,7 +365,8 @@ export function choiceNames(
       const said =
         words(record.displayValues?.[fieldId]) ||
         saidOf(known.get(fieldId), record.values[fieldId]);
-      return CODE.test(said) ? '' : said;
+      if (CODE.test(said)) return '';
+      return said.length > LONGEST ? `${said.slice(0, LONGEST).trim()}…` : said;
     };
     const own = calledByNumber(
       view.projections.query.payload,

@@ -433,6 +433,7 @@ export {
   displayFieldValue,
   logicalSuffix,
   presentedField,
+  valueInFile,
 } from './field-value-format.js';
 /** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
 export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
@@ -4542,6 +4543,8 @@ export async function readShownRecord(
   entityId: string,
   recordId: string,
   company: string,
+  /** Links whose record is wanted too. */
+  relationTargets: readonly string[] = [],
 ): Promise<SemanticRecordDto | null> {
   const query = surfaces
     .filter(({ surfaceRole }) => surfaceRole === 'record')
@@ -4564,6 +4567,7 @@ export async function readShownRecord(
       arguments: {
         includeArchived: false,
         recordId,
+        ...(relationTargets.length && { relationTargets }),
         ...(scope && {
           [scope.operand.parameterId]:
             scope.cardinality === 'exactlyOne' ? company : [company],

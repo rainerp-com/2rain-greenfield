@@ -232,6 +232,29 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
           await o.text(),
           /“Books closed through now” was left empty, but the books are closed through 2025-11-30\. Write 2025-11-30 there, then do it again\. Nothing was changed\./u,
         );
+        // An account by its name now: one that is not there, one of another
+        // name, and a new one whose number is taken.
+        for (const [code, name, said] of [
+          ['9876', 'Old tin', /This company has no account 9876\. Nothing/u],
+          ['1010', 'Bonk', /is not what account 1010 has now/u],
+          ['1010', '', /This company has an account 1010 already\./u],
+        ] as const) {
+          await o.home();
+          await companyPage(shop);
+          await o.press('Put account');
+          for (const [label, value] of Object.entries({
+            'Account code': code,
+            'Kind (a core role name, such as cash)': 'cash',
+            Name: 'Tin',
+            'Active (yes or no)': 'yes',
+            'Current name (empty for a new code)': name,
+            'Currently active (yes or no; empty for a new code)': name && 'yes',
+          }))
+            await o.fill(label, value);
+          await o.press('Review Put account');
+          await o.press('Confirm Put account');
+          assert.match(await o.text(), said);
+        }
         await o.home();
       });
       shop.mark('books');
@@ -265,6 +288,13 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         await o.visit(rounds[0]!);
         assert.ok(await o.offers('Archive'));
         await move(o, 'Walk');
+        // A line of it is stopped by the stage of the round, not by its own.
+        await page.locator('a[href*="rounds_lines_detail"]').first().click();
+        await o.press('Archive');
+        assert.match(
+          await o.pressRefused('Confirm Archive'),
+          /“Archive” cannot be done while the record this belongs to, Morning, is “Walked”\. Nothing was changed\./u,
+        );
       });
       shop.mark('role');
 

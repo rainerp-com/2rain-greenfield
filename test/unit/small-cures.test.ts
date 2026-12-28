@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { mayOpenList } from '../../apps/web/src/engine-list.js';
 import { choiceNames } from '../../apps/web/src/choice-names.js';
+import { stageStopWords } from '../../apps/web/src/stage-stop.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import {
@@ -100,6 +101,127 @@ test('two that read alike say what tells them apart, in words', () => {
   );
 });
 
+test('five thousand of one name are told apart without quadratic work', () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, at) =>
+      kettle({
+        name: 'Copper',
+        day: `2026-01-${String((at % 28) + 1).padStart(2, '0')}`,
+        litres: `${String(at)}.5`,
+      }),
+    );
+  const measured = (count: number) => {
+    const records = many(count);
+    const start = process.cpuUsage();
+    const told = names(...records);
+    const { user, system } = process.cpuUsage(start);
+    assert.equal(new Set(told).size, count);
+    return (user + system) / 1000;
+  };
+  measured(500);
+  const [some, all] = [measured(1_000), measured(5_000)];
+  // Five times as many: far from the twenty-five times of a list that is
+  // copied for each record.
+  assert.ok(
+    all < Math.max(some, 20) * 15,
+    `1,000 took ${some.toFixed(0)} ms, 5,000 took ${all.toFixed(0)} ms`,
+  );
+});
+
+test('a note as long as a page is cut where it tells two apart', () => {
+  const [first] = names(
+    kettle({ name: 'Copper', owner_id: `a ${'long '.repeat(60)}` }),
+    kettle({ name: 'Copper', owner_id: 'short' }),
+  );
+  assert.ok(first!.length < 100 && first!.endsWith('…'), first);
+});
+
+test('a press that the stage does not allow names the stage that stops it', () => {
+  const stages = new Map([
+    [
+      f('stage'),
+      {
+        options: [
+          { optionId: 'hot', label: 'Hot' },
+          { optionId: 'cold', label: 'Cold' },
+        ],
+      },
+    ],
+    [
+      f('paper'),
+      {
+        options: [
+          { optionId: 'open', label: 'Open' },
+          { optionId: 'closed', label: 'Closed' },
+        ],
+      },
+    ],
+  ]);
+  const is = (local: string, optionId: string) => ({
+    kind: 'fieldComparisonPredicate',
+    schemaVersion: 'v6',
+    field: { kind: 'fieldReference', schemaVersion: 'v6', targetId: f(local) },
+    operator: 'equals',
+    value: { kind: 'textValue', schemaVersion: 'v6', value: optionId },
+  });
+  const both = {
+    kind: 'allPredicate',
+    schemaVersion: 'v6',
+    terms: [is('stage', 'cold'), is('paper', 'open')],
+  };
+  const said = (stage: string, paper: string) =>
+    stageStopWords(
+      'Pour',
+      {
+        values: { [f('stage')]: stage, [f('paper')]: paper },
+        precondition: both,
+      },
+      stages,
+    );
+  assert.equal(
+    said('hot', 'open'),
+    '“Pour” cannot be done while this is “Hot”. Nothing was changed.',
+  );
+  // The second of two compared, not the first that has a name.
+  assert.equal(
+    said('cold', 'closed'),
+    '“Pour” cannot be done while this is “Closed”. Nothing was changed.',
+  );
+  // Both stop it, or neither does: no stage is named as the one.
+  const general =
+    '“Pour” cannot be done with this as it stands now. Nothing was changed.';
+  assert.equal(said('hot', 'closed'), general);
+  assert.equal(said('cold', 'open'), general);
+  // A line that its header stops: the stage of the header.
+  const header = { name: 'Round 7', archived: false };
+  const values = { [f('stage')]: 'hot' };
+  assert.equal(
+    stageStopWords(
+      'Pour',
+      { values, stageFieldId: f('stage') },
+      stages,
+      header,
+    ),
+    '“Pour” cannot be done while the record this belongs to, Round 7, is “Hot”. Nothing was changed.',
+  );
+  assert.equal(
+    stageStopWords(
+      'Pour',
+      { values, precondition: is('stage', 'cold') },
+      stages,
+      header,
+    ),
+    '“Pour” cannot be done while the record this belongs to, Round 7, is “Hot”. Nothing was changed.',
+  );
+  assert.equal(
+    stageStopWords('Pour', { values: null }, stages, {
+      name: null,
+      archived: true,
+    }),
+    '“Pour” cannot be done: the record this belongs to is archived. Nothing was changed.',
+  );
+});
+
 test('an ID or the name of a part of the program never tells them apart', () => {
   const alike = ['1', '2'].map((n) =>
     kettle({
@@ -139,9 +261,20 @@ test('what was written as it stands now: which box, and what belongs in it', () 
     priorSentence({ ...put, expectedLabel: '', expectedActive: '' })!,
     /^This company has an account 6050 already\. Choose another code/u,
   );
+  const changed = { ...put, expectedLabel: 'Hire', expectedActive: 'yes' };
   assert.match(
-    priorSentence({ ...put, expectedLabel: 'Hire', expectedActive: 'yes' })!,
+    priorSentence(changed, { account: 'there' })!,
     /is not what account 6050 has now/u,
+  );
+  // Nothing is said of an account that is not there but that it is not there.
+  assert.equal(
+    priorSentence(changed, { account: 'none' }),
+    'This company has no account 6050. Nothing was changed.',
+  );
+  assert.match(
+    priorSentence(changed)!,
+    /^No account 6050 with that current name and state was found/u,
+    'more was told than could be read',
   );
   assert.equal(priorSentence({ runId: 'x' }), undefined);
   assert.ok(PRIOR_REFUSED.test('ledger.closePriorChanged'));

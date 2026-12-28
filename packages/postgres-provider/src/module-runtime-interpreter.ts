@@ -15357,6 +15357,11 @@ function requirePrecondition(
   precondition: Readonly<Record<string, ImmutableJsonValue>>,
   image: Readonly<Record<string, ImmutableJsonValue>>,
   imageLabel: 'candidate' | 'parent' | 'prior' | 'projected',
+  /** SMALL-CURES-1: whose it is, where it is the record a line belongs to. */
+  whose?: {
+    readonly subjectId: string;
+    readonly details: Readonly<Record<string, string>>;
+  },
 ): void {
   const evaluation = evaluateRegisteredOperationPrecondition(
     precondition,
@@ -15372,6 +15377,8 @@ function requirePrecondition(
     throw failure(
       'MODULE_OPERATION_PRECONDITION_REFUSED',
       `operation precondition does not hold on the ${imageLabel} image`,
+      whose?.subjectId,
+      whose?.details,
     );
   }
 }
@@ -17379,6 +17386,13 @@ async function requireParentStates(
       'MODULE_OPERATION_PRECONDITION_REFUSED',
       'the header is not in a state in which its lines move',
       guard.relationId,
+      // SMALL-CURES-1: whose stage it is, so that the page names that one.
+      {
+        headerEntityId: header.entityId,
+        ...(parent.archivedAt === null
+          ? { headerStateFieldId: guard.stateFieldId }
+          : { headerArchived: 'yes' }),
+      },
     );
 }
 
@@ -17441,7 +17455,13 @@ async function requireRelationTarget(
     for (const guard of parentGuards.filter(
       (candidate) => candidate.parentEntityId === target.entityId,
     )) {
-      requirePrecondition(guard.precondition, parent.values, 'parent');
+      requirePrecondition(guard.precondition, parent.values, 'parent', {
+        subjectId: relation.relationId,
+        details: {
+          headerEntityId: target.entityId,
+          headerOperationId: guard.operationId,
+        },
+      });
     }
   }
   return parent;
