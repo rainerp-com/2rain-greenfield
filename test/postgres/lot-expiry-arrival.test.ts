@@ -490,6 +490,23 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           );
           assert.equal((await w.stock(sealant))['L-17'], '10');
           assert.match((await yes()).said, /there is no yes to give/u);
+          // The database says it too, whatever a page lets through.
+          assert.match(
+            (await f.app.runtime.entry.run(
+              { headers: { cookie: MANAGER } },
+              (view) =>
+                f.app.runtime.dailyStock.allow(view, {
+                  company: f.scope,
+                  itemId: sealant,
+                  lot: 'L-17',
+                  expires: yesterday,
+                  quantity: '2',
+                  reason: 'Tested, still good',
+                  form: randomUUID(),
+                }),
+            )) ?? 'given',
+            /there is no yes to give/u,
+          );
           assert.doesNotMatch(await open({ item: sealant }), /data-lot-allow/u);
           // A good lot goes out as ever.
           await (await ship({ 'L-19': '1' })).confirm();

@@ -93,7 +93,7 @@
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "a wrong day is corrected with a reason, and the old one stays in the history",
-          "expected": "The input did not match the regular expression"
+          "expected": "stock_lot_dates_reason_check"
         },
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",
