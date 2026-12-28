@@ -98,6 +98,7 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
     'quality',
     'unit',
     'unit-walkthroughs',
+    'unit-upgrade',
     'node-suites',
     'architecture',
     'architecture-long',
