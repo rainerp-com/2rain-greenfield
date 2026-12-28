@@ -42,7 +42,7 @@ const REASONS: readonly RecordCodeRefusalReason[] = [
 ];
 
 /**
- * SCAN-1: which record a code belongs to (0393). Every answer is asked as the
+ * SCAN-1: which record a code belongs to (0394). Every answer is asked as the
  * person: a record is read through its type's own registered read, and codes
  * are put on and taken off under the type's own edit, asked of the policy here
  * and again by the database.

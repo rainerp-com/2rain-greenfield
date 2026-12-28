@@ -1268,7 +1268,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
   },
-  // LEDGER-FILE-1: an act that answers with a file.
+  // SCAN-1: the codes of a record.
   addCode: engine('addCode', ['record', 'value'], {
     notAStep: A_PERSON_READS_IT,
     button: {
@@ -1381,7 +1381,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
-  ledgerFile: engine('ledgerFile', ['figures'], {
+  // LEDGER-FILE-1: an act that answers with a file.
+  ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
     button: {
       version: 1,

@@ -334,6 +334,11 @@ test(
             await offer.locator('input[name="label"]').fill('Harvest slip');
             await live(offer.getByRole('button', { name: 'Add to this page' }));
             await list();
+            // Nobody sorted this list, so which 50 of the 120 stand on its
+            // first page is chance: the record is searched for.
+            await main.locator('input[name="q"]').first().fill(nameOf(1));
+            await main.locator('input[name="q"]').first().press('Enter');
+            await page.waitForURL(/[?&]q=Skep/u);
             await main
               .getByRole('link', { name: nameOf(1) })
               .first()

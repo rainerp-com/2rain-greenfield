@@ -22,7 +22,7 @@
     {
       "name": "scan-right-in-database",
       "claim": "The database asks for the right to change a record before it puts a code on it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN",
       "replacement": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF permission IS NULL THEN",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "scan-sister-company",
       "claim": "Adding a code to a shared record never tells that another company has it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1;",
       "replacement": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NULL OR c.company_id=company) LIMIT 1;",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "scan-move-right-there",
       "claim": "The database asks for the right to change the record a code goes to, not only the one it comes from.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "    OR NOT north_star_internal.file_import_reader(to_permission,to_entity,to_company)\n",
       "replacement": "    OR to_permission IS NULL\n",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "scan-move-company",
       "claim": "A code never goes from a record of one company to a record of another.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "    OR (company IS NOT NULL AND to_company IS NOT NULL AND company<>to_company) THEN",
       "replacement": "    OR (company IS NOT NULL AND to_company IS NOT NULL AND company<>to_company AND to_permission IS NULL) THEN",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "scan-form-of-another",
       "claim": "What a form did is told only to the person who sent it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "      AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid",
       "replacement": "      AND c.added_by IS NOT NULL",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "scan-was-elsewhere",
       "claim": "Where a code was before is never told of another company's record.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "        AND (c.company_id IS NULL OR c.company_id=company) ORDER BY c.removed_at DESC",
       "replacement": "        ORDER BY c.removed_at DESC",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "scan-make-right",
       "claim": "The database asks for the right to change a record before it makes a code for it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  -- The same form at the same moment twice makes one code.",
       "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  -- The same form at the same moment twice makes one code.",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "scan-remove-right",
       "claim": "The database asks for the right to change a record before it takes a code off it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif",
       "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "scan-standing-right",
       "claim": "Whether a code is free, and where it was, is told only to who may change the record.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  SELECT CASE WHEN k IS NULL",
       "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  SELECT CASE WHEN k IS NULL",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "scan-list-right",
       "claim": "The codes of a record are listed only for who may read it.",
-      "file": "db/migrations/0393_record_codes.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "      AND c.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n    ORDER BY",
       "replacement": "      AND c.company_id IS NOT DISTINCT FROM company AND permission IS NOT NULL\n    ORDER BY",
       "test": {
