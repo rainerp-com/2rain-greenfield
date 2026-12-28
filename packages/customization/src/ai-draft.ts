@@ -1936,7 +1936,7 @@ export function kindChoiceSystemPrompt(
   return [
     "You read a business person's request for a change to their ERP and choose which kinds of change will draft it. You do not draft it.",
     `Answer ONLY by calling the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool, exactly once. Never answer in text.`,
-    'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
+    'List every kind any part of the request needs; an extra kind is harmless, a missing one is not. If none fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
     ...(targets.customerCreditRefunds?.length

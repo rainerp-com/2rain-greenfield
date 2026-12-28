@@ -85,7 +85,7 @@ export const farDatesKind = defineChangeKind({
   drafter: {
     input: FarDatesPatch,
     guidance:
-      'Use declareFarDates when the owner says how far ahead a date on the forms of a record type may lie before it is probably a typing mistake ("warn us when somebody books more than 90 days ahead", "our contracts run for five years, do not ask about that"). Every form already warns after a year; days names another distance for one record type, and leaving days out goes back to a year. It is a warning that a person can pass, never a refusal: when a date must not be allowed at all, use addValidation. Publishing adds no permissions and changes no record.',
+      'Warns of dates far off. days says after how many days a form does. Examples: "warn us when somebody books more than 90 days ahead", "our contracts run for five years, do not ask about that". Every form already warns after a year; days names another distance for one record type, and leaving days out goes back to a year. It is a warning that a person can pass, never a refusal: when a date must not be allowed at all, use addValidation. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFarDates',

@@ -57,3 +57,4 @@ Older ones: 34 name 0393 instead of 0356 and 0392, whose text it restates; five 
 
 ## Filed
 - A company cannot switch the year off; 36,500 days does it.
+- The first prompt of the assistant has 2 bytes left of its 16,384: the next new change kind needs shorter words there first. Two sentences were shortened here; the limit was not touched.

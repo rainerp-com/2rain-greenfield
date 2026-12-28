@@ -115,7 +115,8 @@ export const BOOKING_MOMENTS_OPERATION_READER = 262;
 export const BOOKING_LATE_END_OPERATION_READER = 278;
 /** Whether a role of the design does. */
 export const hasLateEnd = (revision: unknown): boolean => {
-  const operations = (revision as { readonly operations?: unknown }).operations;
+  const operations = (revision as { readonly operations?: unknown } | null)
+    ?.operations;
   return (
     Array.isArray(operations) &&
     operations.some(
