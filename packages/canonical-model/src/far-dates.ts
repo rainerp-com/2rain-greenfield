@@ -64,10 +64,15 @@ export function farDatesProblem(
 }
 
 const DAY = 86_400_000;
-/** An hour that its zone does not have, or has twice, is no date yet: the save
- * refuses it in its own words, so it is not asked about first (BATCH-285). */
-function noHour(value: object): boolean {
-  const { civil, zone, offsetSeconds } = value as Record<string, unknown>;
+/** An hour that its zone does not have, or has twice while no offset is chosen,
+ * is no date yet: the save refuses it in its own words, so it is not asked
+ * about first (BATCH-285). A value without a zone is in the company's. */
+function noHour(value: object, companyZone: string | null): boolean {
+  const {
+    civil,
+    zone = companyZone,
+    offsetSeconds,
+  } = value as Record<string, unknown>;
   return (
     typeof civil === 'string' &&
     typeof zone === 'string' &&
@@ -80,14 +85,14 @@ function noHour(value: object): boolean {
 }
 /** The day a typed or stored date names: `2026-05-01`, `2026-05-01T09:00`, or
  * the value of a date with a time, by its own civil time. */
-function dayOf(value: unknown): string | null {
+function dayOf(value: unknown, companyZone: string | null): string | null {
   const text =
     typeof value === 'string'
       ? value
       : typeof value === 'object' &&
           value !== null &&
           'civil' in value &&
-          !noHour(value)
+          !noHour(value, companyZone)
         ? value.civil
         : null;
   const day =
@@ -112,8 +117,9 @@ export function farDateSentence(
   surfacePayload: unknown,
   entityId: string,
   today: string,
+  companyZone: string | null = null,
 ): string | null {
-  const day = dayOf(value);
+  const day = dayOf(value, companyZone);
   if (day === null) return null;
   const ahead = Math.round((Date.parse(day) - Date.parse(today)) / DAY);
   const named = farDatesIn(surfacePayload).find(

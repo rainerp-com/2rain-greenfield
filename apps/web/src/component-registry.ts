@@ -8450,10 +8450,10 @@ function operationAvailableForRecord(
   );
 }
 
-/** SMALL-CURES-1: a page that does not carry what the rule compares keeps its
- * offer; the press answers there. */
 /** The books' own word for it, in the sentences of the money forms. */
 const OWED_TO_SUPPLIERS = 'payables';
+/** SMALL-CURES-1: a page that does not carry what the rule compares keeps its
+ * offer; the press answers there. */
 const operationNotRefused = (
   operation: CompiledSurfaceOperationBinding,
   record: SemanticRecordDto,
@@ -10385,9 +10385,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             }`
       } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
     : '';
-  // And a file with a gap says so before it is sent to another program.
+  // And a file with a gap says so before it is sent to another program. It has
+  // every column of the view, also one this person hid on the page.
   const gaps = activeView?.file
-    ? columns.flatMap((column) => {
+    ? offered.flatMap((column) => {
         const empty = columnNameWithheld(column, labelsWithheld)
           ? 0
           : input.records.filter((record) => !cellText(column, record)).length;
@@ -10403,7 +10404,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     : '';
   const quoted = activeView?.file
     ? input.records.flatMap((record) =>
-        columns
+        offered
           .filter((column) => startsFormula(cellText(column, record) ?? ''))
           .map(
             (column) =>

@@ -32,6 +32,7 @@ export function farDatesSaid(
             view.projections.surface.payload,
             entityId,
             today,
+            zone,
           ) ?? [],
       ),
     ),

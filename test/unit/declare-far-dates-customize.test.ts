@@ -93,6 +93,11 @@ test('a date says how far away it is, and a near one nothing', () => {
   const zone = 'America/New_York';
   assert.equal(said({ civil: '2031-03-09T02:30', zone }), null);
   assert.match(said({ civil: '2031-03-09T03:30', zone })!, /is 2031-03-09/u);
+  // The same where the company's calendar gives the zone and the form none.
+  const inCompany = (civil: string) =>
+    farDateSentence('Ends at', { civil }, {}, EXAMPLE, '2026-12-28', zone);
+  assert.equal(inCompany('2031-03-09T02:30'), null);
+  assert.match(inCompany('2031-03-09T03:30')!, /is 2031-03-09/u);
   assert.equal(said(null), null);
   const named = { farDates: [{ entityId: EXAMPLE, days: 90 }] };
   assert.equal(said('2027-03-28T09:00', named), null);

@@ -583,10 +583,9 @@ import {
   readPlaceForm,
 } from './place-change.js';
 import {
-  BEST_FOUND,
+  missingWords,
   NAME_NOT_SHOWN,
   NOT_ALL_SHOWN,
-  unreadWords,
   withheldListNames,
 } from './withheld-names.js';
 import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
@@ -9238,12 +9237,7 @@ async function exportDeclaredList(
             ),
           ),
           partly: coverage.partly === true,
-          notAll: [
-            ...(coverage.more ? [BEST_FOUND] : []),
-            ...(coverage.unread?.length
-              ? [unreadWords(coverage.unread, source?.answersText)]
-              : []),
-          ],
+          notAll: missingWords(coverage, source?.answersText),
           workedOut: coverage.workedOut,
         },
       ),
@@ -9281,7 +9275,8 @@ async function drawnRecords(
     ...shown,
     pageSize: Math.min(100, binding.query.maximumResultCount),
   };
-  if (sourceOfList(view, list) === null) return { refused: 'unreadable' };
+  const source = sourceOfList(view, list);
+  if (source === null) return { refused: 'unreadable' };
   let withheld: WithheldFigures = {
     labels: await withheldListNames(
       view,
@@ -9332,6 +9327,7 @@ async function drawnRecords(
         says: [
           ...(workedOut ? [workedOutWords(workedOut)] : []),
           ...(partly ? [`${NOT_ALL_SHOWN}.`] : []),
+          ...missingWords(result.listCoverage!, source?.answersText),
         ],
       };
     }
