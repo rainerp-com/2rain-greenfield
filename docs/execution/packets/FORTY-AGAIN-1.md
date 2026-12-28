@@ -56,7 +56,7 @@ K clicked; K- clicked, the design not; S operations. "Closed" is what a signed-i
 ## New Year (the clock of this machine, of PostgreSQL and of the browser moved)
 - **PRODUCT, not cured, N1.** From 1 January, "General ledger detail", "Income statement" and "Balance sheet" fill "From" ("Compare with the day before") with 1 January. Who then asks for 31 December and changes only "Through" ("As at") reads "Report unavailable", no reason, and the form is gone. Seen on 2 January 2027; with both days filled the report is there; "Trial balance" is not touched. No figure is wrong. Cure: a day before "From" moves "From" to the start of that day's year, or the page says which day to change and keeps the form.
 - **Tests, cured:** `forty-again-month` and `-ten` fill both days (three places). `-ten` also took last year's rent and its undo of this year for one row: the two are now added up.
-- The sweep is still running; its list comes here.
+- **1 January 2027: 88 files that read reports, periods, years, months, ages and due days, and 49 click journeys that read a trial balance, so far:** no other red of the day. Red only what batch 283 already knows (note 74 e): `batch-271-opening`, `due-again-pages`. 2 and 31 January and 28 February still run.
 
 ## Findings, each with the smallest general cure (nothing built)
 - **A. A role of one company adds no customer and no supplier** (4, 8): the right can be ticked, the list then shows neither "New" nor "Import from a file". Cure: ROLE-SHARED-2, under way.
