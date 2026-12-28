@@ -5,7 +5,7 @@ CI tier: pull request
 Branch `packet/CASH-BASIS-1` from `packet/BATCH-286` 83bd083259. Critical: money is read. Nothing posts and nothing is written.
 **RULE ZERO, the test.** Which blocks make this? The report block (`addReportRevision`) over two more entries of `engine-sources.ts`. Can a company build the same without us? Yes: both ready reports are data that fill in its form; `when-paid-real.test.ts` builds a third on types a test made, with its own lines.
 
-## For the owner's yes: two new database functions (they only read; migration 0402, provisional)
+## The owner said yes on 28 December 2026 (commit 6c7c959917): two new database functions (they only read; migration 0402, provisional)
 1. `north_star_internal.ledger_cash_lines`: tells, for one company and a period, the income and costs of each day by when they were paid.
 2. `north_star_internal.ledger_cash_steps`: tells, paper by paper, why that differs from the profit in the books.
 EXECUTE for `north_star_module_runtime` only, PUBLIC nothing; each asks the gate of the statements again inside. The seven they share (`ledger_cash_share`, `_settled`, `_parts`, `_papers`, `_sound`, `_seen`, `_rows`) have no grant; they hand the settlements on as one row type, `ledger_cash_settlement`, which holds nothing. No new table, role, right, account or tax rule. Reader 284, provisional, for the saved choice.
@@ -90,5 +90,5 @@ After C1 to C4:
 Before, at 4353b7c76, and not run again: `source-rights-everywhere` 2, source-report-sql, cash-flow, application-grants, engine-grants-explicit; the books of eleven older tests (29 sets closed at 0.00; one names a kind of bill its design does not know: nothing is told; the one of the bank was not read); `br1-paper-type-as-zero`.
 
 ## Where this stands
-- BUILT. The cures were read and ACCEPTED at 7e301c0d0 (`claude/review-CASH-BASIS-1-code-2`); its two small points are in `when-paid-ways.test.ts`. It lands with batch 287, after the owner's yes to the two functions at the top. `packet/BATCH-286` was not BUILT yet, so it is not merged again here.
+- BUILT. The cures were read and ACCEPTED at 7e301c0d0 (`claude/review-CASH-BASIS-1-code-2`); its two small points are in `when-paid-ways.test.ts`. The owner's yes to the two functions is given; it lands with batch 287. `packet/BATCH-286` was not BUILT yet, so it is not merged again here.
 - For the lane MADE-COST-1: `stock.finished` has an answer already, so no test goes red when it gets a line on an account where costs wait. That account has to count as waiting in `whole` of `ledger_cash_parts`, or wages count twice when goods count when paid for. Add its entries to `when-paid-drawn.ts`.
