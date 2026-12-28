@@ -8,9 +8,7 @@ import type { ConversationEntry, ModelAdapter, ModelUsage } from './model.js';
 import { isRecord } from './catalog.js';
 import type { SpendMeter } from './metering.js';
 import type { AgentScreen, OperationsAgentSession } from './session.js';
-import {
-  OPERATIONS_AGENT_SYSTEM_PROMPT,
-} from './tools.js';
+import { OPERATIONS_AGENT_SYSTEM_PROMPT } from './tools.js';
 import {
   askModel,
   fitConversation,

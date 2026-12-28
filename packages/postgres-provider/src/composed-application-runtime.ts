@@ -116,6 +116,7 @@ import {
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
+  trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
@@ -159,6 +160,9 @@ import {
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
+import { AgentRunsOfPerson } from './agent-run-store.js';
+import type { WorkflowScope } from './workflow-consumer.js';
 import {
   createAiEmployeeDirectory,
   type AiEmployeeDirectory,
@@ -336,6 +340,13 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
   readonly aiEmployees: AiEmployeeDirectory;
+  /** AI-BASE-1: the kept chats of the AI; `null` outside the local demo. */
+  readonly agentRuns: {
+    readonly scope: WorkflowScope;
+    ofPerson(view: RequestRuntimeView, companyId: string): AgentRunsOfPerson;
+    limitsOf(view: RequestRuntimeView, companyId: string): AgentLimitsOfPerson;
+    receipt(operationId: string, key: string): ReturnType<typeof deedReceipt>;
+  } | null;
   companyCivilDays(
     view: RequestRuntimeView,
     company: string,
@@ -757,6 +768,32 @@ export async function createComposedApplicationRuntime(
       },
       entry,
       aiEmployees,
+      // AI-BASE-1: the local demo only. In the real sign-in nothing says yet who
+      // a run acts as when nobody is signed in, so it is closed there.
+      agentRuns: options.localDemoIdentity
+        ? Object.freeze({
+            scope: {
+              tenant_id: identities.runtime.tenantId,
+              environment_id: identities.runtime.environmentId,
+            },
+            ofPerson: (view: RequestRuntimeView, companyId: string) =>
+              new AgentRunsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            limitsOf: (view: RequestRuntimeView, companyId: string) =>
+              new AgentLimitsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            // Asked for the installation, not for a person: what was done was
+            // done, also when they have lost every right since.
+            receipt: (operationId: string, key: string) =>
+              deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          })
+        : null,
       addresses,
       recordTemplates,
       recordApprovals,

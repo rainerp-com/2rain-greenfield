@@ -35,6 +35,15 @@ export {
   type AgentRunResult,
 } from './loop.js';
 export { askModel, type AgentEvent } from './turn.js';
+export { runEnded, runStanding, type RunState } from './run-state.js';
+export { RunTalk, takeNewWords, type PanelEvent } from './run-talk.js';
+export {
+  RunWorker,
+  type HeldRun,
+  type LiveEvent,
+  type RunHost,
+  type RunStore,
+} from './run-worker.js';
 export {
   ASCII_BYTES_PER_TOKEN,
   CALL_OUTPUT_CEILING,

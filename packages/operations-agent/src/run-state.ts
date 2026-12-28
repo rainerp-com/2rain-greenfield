@@ -60,8 +60,8 @@ export interface RunStep {
   readonly key: string;
   /**
    * `underWay` until it is known how it ended. `notDone`: looked up, and it
-   * did not happen; it may be tried again under the same key. `unknown`: it
-   * cannot be found out; a person has to look.
+   * did not happen; it may be tried again under the same key, or given up
+   * (`refused`). `unknown`: it cannot be found out; a person has to look.
    */
   readonly state:
     'underWay' | 'done' | 'refused' | 'notDone' | 'unknown' | 'settled';
@@ -514,7 +514,9 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       return stepBegan(run, event, refuse);
     case 'stepEnded': {
       const step = run.steps.find((s) => s.no === event.no);
-      if (step?.state !== 'underWay') refuse('badStep');
+      // What did not happen may also be given up: what it was for is over.
+      const givenUp = step?.state === 'notDone' && event.how === 'refused';
+      if (step?.state !== 'underWay' && !givenUp) refuse('badStep');
       return withStep(run, event.no, event.how);
     }
     case 'lookedUp': {
@@ -647,6 +649,11 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
             ? 'open'
             : event.end,
         asleep: null,
+        // What did not happen before a Stop does not happen after it either,
+        // when a new word takes the run up again.
+        steps: run.steps.map((s) =>
+          s.state === 'notDone' ? { ...s, state: 'refused' } : s,
+        ),
         // Taken up again later, an old question or an old yes counts no more.
         waits: run.waits.map((w) =>
           w.state === 'open' || w.state === 'yes'

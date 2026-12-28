@@ -38,6 +38,7 @@ import {
   type AiEmployeeDirectory,
   type AiEmployeeSession,
 } from '../../../packages/postgres-provider/src/ai-employees.js';
+import type { AssistantRuns } from './assistant-runs.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
@@ -140,6 +141,12 @@ export interface AssistantEndpointOptions {
    */
   readonly aiEmployees?: AiEmployeeDirectory;
   /**
+   * AI-BASE-1: chats that are kept, with a worker that goes on in them when
+   * nobody looks (`assistant-runs.ts`). Absent (the real sign-in), and for a
+   * chat with an AI employee, a conversation lives in this process as before.
+   */
+  readonly runs?: AssistantRuns;
+  /**
    * Where a dropped AI-employee conversation reports an issuance it could not
    * end (the person's session lapsed, the database was away). Default: one
    * line on stderr. Ending stale issuances on restart is S2's (runs replace
@@ -147,6 +154,12 @@ export interface AssistantEndpointOptions {
    */
   readonly issuanceEndFailed?: (issuanceId: string, error: unknown) => void;
 }
+
+/** What a kept chat takes; the rest is about AI employees. */
+export type RunAction =
+  'ask' | 'decide' | 'undo' | 'latest' | 'history' | 'stop';
+const isRunAction = (action: string): action is RunAction =>
+  ['ask', 'decide', 'undo', 'latest', 'history', 'stop'].includes(action);
 
 /** The one call the panel makes into the customization lane. */
 export interface CustomizeDrafter {
@@ -457,7 +470,11 @@ export function createAssistantEndpoint(
         return true;
       }
       if (mine) mine.lastUsed = now();
-      if (action === 'decide') {
+      const kept =
+        options.runs && !named && !body.employee && !options.signedIn
+          ? options.runs
+          : undefined;
+      if (action === 'decide' && !kept) {
         const pending = mine?.pending;
         const bound =
           pending &&
@@ -504,6 +521,17 @@ export function createAssistantEndpoint(
           })
           .catch(() => null);
       };
+      if (kept && isRunAction(action)) {
+        await kept.handle(action, {
+          body,
+          response,
+          cookie: String(request.headers.cookie ?? ''),
+          principalId,
+          screen,
+          company: await pageCompany(),
+        });
+        return true;
+      }
       if (['undo', 'latest', 'history'].includes(action) && mine) {
         const page = typeof body.page === 'string' ? await pageCompany() : null;
         if (
@@ -944,7 +972,13 @@ export function createAssistantEndpoint(
     if (run.handoff) {
       emit({ type: 'step', label: 'Drafting the change' });
       const beforeDraft = conversation.meter.usd;
-      const drafted = await handOff(conversation, text, controller.signal);
+      const drafted = await handOff(
+        options,
+        conversation,
+        capUsd,
+        text,
+        controller.signal,
+      );
       emit({
         type: 'answer',
         ...drafted,
@@ -974,48 +1008,6 @@ export function createAssistantEndpoint(
     });
   }
 
-  /**
-   * The person's own words go to the customization lane's AI draft, charged
-   * to this conversation's cap and ended by its Stop (X13).
-   */
-  async function handOff(
-    conversation: Conversation,
-    request: string,
-    signal: AbortSignal,
-  ): Promise<{ text: string; draft?: { diff: string } }> {
-    if (!options.customize)
-      return {
-        text: options.signedIn
-          ? 'That is a change to the application, not to your records, and I cannot make it from here. Somebody who may change the application can draft it on the page of a record, where they design new fields and records.'
-          : 'That is a change to the application, not to your records. Make it on the Customize screen.',
-      };
-    if (conversation.meter.exhausted())
-      return {
-        text: `That is a change to the application, and this conversation has used its spending limit of USD ${capUsd.toFixed(2)}, so it was not drafted. Make it on the Customize screen.`,
-      };
-    try {
-      const drafted = await (
-        await options.customize()
-      ).draftFromRequest(
-        request,
-        { meter: conversation.meter, signal },
-        conversation.cookie,
-      );
-      if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
-        return {
-          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
-          draft: { diff: drafted.renderedDiff },
-        };
-      return {
-        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
-      };
-    } catch (error) {
-      return {
-        text: `That is a change to the application, and drafting it failed: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
-      };
-    }
-  }
-
   function askThePerson(
     conversation: Conversation,
     plan: PlanForApproval,
@@ -1041,26 +1033,7 @@ export function createAssistantEndpoint(
         decide(false);
         return;
       }
-      const card = {
-        type: 'plan',
-        planId: plan.planId,
-        digest,
-        // The company the yes acts in, by name (X9).
-        company: conversation.company.label,
-        reasons: plan.reasons ?? [],
-        // Exactly what the yes covers: the operation, the record it acts on
-        // (as the host read it), and every bound input, arguments included.
-        steps: plan.steps.map((step) => ({
-          text: step.operationLabel
-            ? `${step.operationLabel}: ${step.effect}`
-            : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
-          target: step.targetLabel
-            ? `${step.targetLabel} (${step.target})`
-            : step.target,
-          ...(step.review ? { review: step.review } : {}),
-          inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
-        })),
-      };
+      const card = planCard(plan, digest, conversation.company.label);
       conversation.pending = { planId: plan.planId, digest, card, decide };
       conversation.emit(card);
     });
@@ -1069,23 +1042,11 @@ export function createAssistantEndpoint(
   async function didSince(conversation: Conversation, start: number) {
     const receipts = conversation.session.changes().slice(start);
     if (!receipts.length) return { changes: [], did: null };
-    const surfaces = await conversationSurfaces(conversation);
-    const changes = receipts.map((change) => {
-      const surface = surfaces.get(change.entity);
-      return {
-        ...change,
-        ...(surface
-          ? {
-              href: recordHref(
-                surface,
-                change.recordId,
-                conversation.company.companyId,
-              ),
-            }
-          : {}),
-      };
-    });
-    return { changes, did: changes.at(-1) };
+    return linkedChanges(
+      receipts,
+      await conversationSurfaces(conversation),
+      conversation.company.companyId,
+    );
   }
   function conversationSurfaces(conversation: Conversation) {
     return options.runtime.entry
@@ -1100,34 +1061,130 @@ export function createAssistantEndpoint(
     conversation: Conversation,
     answer: string,
   ): Promise<{ href: string; label: string; wrote: boolean }[]> {
-    const touched = conversation.session
-      .touchedRecords()
-      .filter(
-        (record) =>
-          record.wrote ||
-          (record.label !== null && answer.includes(record.label)),
-      )
-      .slice(-8);
+    const touched = namedRecords(conversation.session, answer);
     if (touched.length === 0) return [];
-    const surfaces = await conversationSurfaces(conversation);
-    return touched.flatMap((record) => {
-      const surface = surfaces.get(record.entityId);
-      if (!surface) return [];
-      // A company-owned record's page names the conversation's company.
-      const href = recordHref(
-        surface,
-        record.recordId,
-        conversation.company.companyId,
-      );
-      return [
-        {
-          href,
-          label: record.label ?? local(record.entityId).replaceAll('_', ' '),
-          wrote: record.wrote,
-        },
-      ];
-    });
+    return recordLinks(
+      touched,
+      await conversationSurfaces(conversation),
+      conversation.company.companyId,
+    );
   }
+}
+
+/**
+ * The person's own words go to the customization lane's AI draft, charged
+ * to this conversation's cap and ended by its Stop (X13).
+ */
+export async function handOff(
+  options: Pick<AssistantEndpointOptions, 'customize' | 'signedIn'>,
+  { meter, cookie }: { readonly meter: SpendMeter; readonly cookie: string },
+  capUsd: number,
+  request: string,
+  signal: AbortSignal,
+): Promise<{ text: string; draft?: { diff: string } }> {
+  if (!options.customize)
+    return {
+      text: options.signedIn
+        ? 'That is a change to the application, not to your records, and I cannot make it from here. Somebody who may change the application can draft it on the page of a record, where they design new fields and records.'
+        : 'That is a change to the application, not to your records. Make it on the Customize screen.',
+    };
+  if (meter.exhausted())
+    return {
+      text: `That is a change to the application, and this conversation has used its spending limit of USD ${capUsd.toFixed(2)}, so it was not drafted. Make it on the Customize screen.`,
+    };
+  try {
+    const drafted = await (
+      await options.customize()
+    ).draftFromRequest(request, { meter, signal }, cookie);
+    if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
+      return {
+        text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
+        draft: { diff: drafted.renderedDiff },
+      };
+    return {
+      text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
+    };
+  } catch (error) {
+    return {
+      text: `That is a change to the application, and drafting it failed: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
+    };
+  }
+}
+
+/** What the person reads before their yes. */
+export function planCard(
+  plan: PlanForApproval,
+  digest: string,
+  company: string,
+): PanelEvent {
+  return {
+    type: 'plan',
+    planId: plan.planId,
+    digest,
+    // The company the yes acts in, by name (X9).
+    company,
+    reasons: plan.reasons ?? [],
+    // Exactly what the yes covers: the operation, the record it acts on
+    // (as the host read it), and every bound input, arguments included.
+    steps: plan.steps.map((step) => ({
+      text: step.operationLabel
+        ? `${step.operationLabel}: ${step.effect}`
+        : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
+      target: step.targetLabel
+        ? `${step.targetLabel} (${step.target})`
+        : step.target,
+      ...(step.review ? { review: step.review } : {}),
+      inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
+    })),
+  };
+}
+
+/** Changes with the page of each record. */
+export function linkedChanges(
+  receipts: ReturnType<OperationsAgentSession['changes']>,
+  surfaces: ReadonlyMap<string, DetailSurface>,
+  companyId: string,
+) {
+  const changes = receipts.map((change) => {
+    const surface = surfaces.get(change.entity);
+    return {
+      ...change,
+      ...(surface
+        ? { href: recordHref(surface, change.recordId, companyId) }
+        : {}),
+    };
+  });
+  return { changes, did: changes.at(-1) };
+}
+
+/** The records written, and those the answer names. */
+export const namedRecords = (session: OperationsAgentSession, answer: string) =>
+  session
+    .touchedRecords()
+    .filter(
+      (record) =>
+        record.wrote ||
+        (record.label !== null && answer.includes(record.label)),
+    )
+    .slice(-8);
+
+export function recordLinks(
+  touched: ReturnType<typeof namedRecords>,
+  surfaces: ReadonlyMap<string, DetailSurface>,
+  companyId: string,
+): { href: string; label: string; wrote: boolean }[] {
+  return touched.flatMap((record) => {
+    const surface = surfaces.get(record.entityId);
+    if (!surface) return [];
+    return [
+      {
+        // A company-owned record's page names the conversation's company.
+        href: recordHref(surface, record.recordId, companyId),
+        label: record.label ?? local(record.entityId).replaceAll('_', ' '),
+        wrote: record.wrote,
+      },
+    ];
+  });
 }
 
 function recordHref(
@@ -1142,14 +1199,14 @@ function recordHref(
   if (surface.companyParameter) params.set(surface.companyParameter, company);
   return '/?' + params.toString();
 }
-interface DetailSurface {
+export interface DetailSurface {
   readonly surfaceId: string;
   /** Its query's company parameter, when the record is company-owned. */
   readonly companyParameter: string | null;
 }
 
 /** The record page of each record type: its `<type>_detail` surface. */
-function detailSurfaces(projections: {
+export function detailSurfaces(projections: {
   surface: { payload: unknown };
   query: { payload: unknown };
 }): Map<string, DetailSurface> {

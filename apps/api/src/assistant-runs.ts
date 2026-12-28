@@ -1,0 +1,615 @@
+/**
+ * AI-BASE-1: the panel's chats, kept. What the person says, answers and stops
+ * is written into the store (`AgentRunsOfPerson`); a worker in this process
+ * reads it there and does the work. So a talk goes on when the page is closed,
+ * a message is taken while it works, and a yes may come after a restart.
+ *
+ * The local demo only: there the person of a run can be found again without a
+ * sign-in. What the real sign-in needs first is in AI-BASE-1.md.
+ */
+import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
+
+import {
+  OperationsAgentSession,
+  RunTalk,
+  RunWorker,
+  runStanding,
+  SONNET_MODEL,
+  SONNET_PRICES,
+  takeNewWords,
+  type HeldRun,
+  type LiveEvent,
+  type PanelEvent,
+  type RunHost,
+  type RunState,
+  type RunStore,
+} from '@north-star/operations-agent';
+import type { Pool } from 'pg';
+
+import { agentLimitsForWorker } from '../../../packages/postgres-provider/src/agent-limits.js';
+import {
+  AgentRunMovedOn,
+  AgentRunNotThere,
+  AgentRunWorker,
+  type AgentRunsOfPerson,
+  type StoredRun,
+} from '../../../packages/postgres-provider/src/agent-run-store.js';
+import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
+import { RunRefusal } from '../../../packages/operations-agent/src/run-state.js';
+import {
+  ASSISTANT_CONVERSATION_CAP_USD,
+  ASSISTANT_DEFAULT_PRICES,
+  detailSurfaces,
+  handOff,
+  linkedChanges,
+  namedRecords,
+  planCard,
+  recordLinks,
+  stepLabel,
+  type AssistantEndpointOptions,
+  type RunAction,
+} from './assistant-endpoint.js';
+
+export interface AssistantRunsOptions extends Pick<
+  AssistantEndpointOptions,
+  'businessCalendar' | 'model' | 'prices' | 'capUsd' | 'customize' | 'mintId'
+> {
+  readonly immediateEdits: Extract<
+    AssistantEndpointOptions['immediateEdits'],
+    readonly unknown[]
+  >;
+  readonly runtime: ComposedApplicationRuntime;
+  /** The worker's login. Whoever made the pool ends it, after `close`. */
+  readonly workerPool: Pool;
+  /** How each person of the demo is recognized; a run knows only who it is. */
+  readonly cookies: readonly string[];
+  /** For tests: another store for the worker, and its pace. */
+  readonly store?: RunStore;
+  readonly pollMilliseconds?: number;
+  readonly beatMilliseconds?: number;
+  readonly onTrouble?: (error: unknown, runId: string | null) => void;
+}
+
+export interface RunRequest {
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly response: ServerResponse;
+  readonly cookie: string;
+  readonly principalId: string;
+  readonly screen: {
+    readonly surfaceId: string;
+    readonly recordId: string | null;
+    readonly search?: string;
+  } | null;
+  readonly company: {
+    readonly companyId: string;
+    readonly label: string;
+  } | null;
+}
+
+export interface AssistantRuns {
+  handle(action: RunAction, request: RunRequest): Promise<void>;
+  /** Lets go of what is being done. It is gone on with after the next start. */
+  close(): Promise<void>;
+}
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** Nothing is done in it, and nothing waits for the person. */
+const rests = (run: RunState) =>
+  ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
+    runStanding(run).now,
+  );
+
+export function createAssistantRuns(
+  options: AssistantRunsOptions,
+): AssistantRuns {
+  const { runtime, workerPool } = options;
+  if (!runtime.agentRuns)
+    throw new Error('kept chats are open in the local demo only');
+  const { agentRuns } = runtime;
+  const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
+  const eligibility = new Map<string, Map<string, boolean>>();
+  const watching = new Map<string, Set<(event: LiveEvent) => void>>();
+  const steps = new Map<string, string>();
+  const streams = new Set<() => void>();
+  let closed = false;
+
+  const cookieOf = async (principalId: string): Promise<string> => {
+    for (const cookie of options.cookies)
+      if (
+        (await runtime.entry.run({ headers: { cookie } }, (view) =>
+          Promise.resolve(view.principalId),
+        )) === principalId
+      )
+        return cookie;
+    throw new Error('nobody in this demo is the person of this run');
+  };
+
+  const host: RunHost = {
+    limits: ({ companyId }) =>
+      agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
+    receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
+    async person({ ownerId, companyId }: HeldRun, keeper) {
+      const cookie = await cookieOf(ownerId);
+      const session = new OperationsAgentSession({
+        runtime,
+        personHeaders: { cookie },
+        companyId,
+        ...(options.businessCalendar
+          ? { businessCalendar: options.businessCalendar }
+          : {}),
+        ...(options.mintId ? { mintId: options.mintId } : {}),
+        // Never asked: with a keeper a plan is done, or waits in the store.
+        approve: () => Promise.resolve(false),
+        immediateEdits: options.immediateEdits,
+        keeper,
+        eligibility,
+      });
+      const surfaces = () =>
+        runtime.entry
+          .run({ headers: { cookie } }, (view) =>
+            Promise.resolve(detailSurfaces(view.projections)),
+          )
+          .catch(() => new Map<string, never>());
+      return {
+        session,
+        model: (request) => options.model(request, cookie),
+        prices: (model) =>
+          options.prices ??
+          (model.modelId === SONNET_MODEL
+            ? SONNET_PRICES
+            : ASSISTANT_DEFAULT_PRICES),
+        card: (plan, company) => planCard(plan.shown, plan.digest, company),
+        async outcome(answer, planIds) {
+          const receipts = session
+            .changes()
+            .filter(({ changeId }) => planIds.has(changeId.split('/')[0]!));
+          const named = namedRecords(session, answer);
+          if (receipts.length === 0 && named.length === 0)
+            return { links: [], changes: [], did: null };
+          const pages = await surfaces();
+          return {
+            links: recordLinks(named, pages, companyId),
+            ...(receipts.length > 0
+              ? linkedChanges(receipts, pages, companyId)
+              : { changes: [], did: null }),
+          };
+        },
+        handOff: async (request, meter, signal) => ({
+          ...(await handOff(
+            options,
+            { meter, cookie },
+            capUsd,
+            request,
+            signal,
+          )),
+        }),
+      };
+    },
+  };
+
+  const worker = new RunWorker({
+    store:
+      options.store ??
+      new AgentRunWorker(workerPool, agentRuns.scope, randomUUID()),
+    host,
+    ...(options.pollMilliseconds === undefined
+      ? {}
+      : { pollMilliseconds: options.pollMilliseconds }),
+    ...(options.beatMilliseconds === undefined
+      ? {}
+      : { beatMilliseconds: options.beatMilliseconds }),
+    onEvent(runId, event) {
+      const label =
+        event.kind === 'step'
+          ? event.label
+          : event.kind === 'agent'
+            ? stepLabel(event.event)
+            : null;
+      if (label) steps.set(runId, label);
+      if (event.kind === 'left') steps.delete(runId);
+      for (const tell of watching.get(runId) ?? []) tell(event);
+    },
+    onTrouble:
+      options.onTrouble ??
+      ((error, runId) => {
+        process.stderr.write(
+          `AGENT_RUN_FAILED ${runId ?? '-'} ${error instanceof Error ? error.name : 'unknown'}\n`,
+        );
+      }),
+  });
+  worker.start();
+
+  const watch = (runId: string, tell: (event: LiveEvent) => void) => {
+    const all = watching.get(runId) ?? new Set();
+    all.add(tell);
+    watching.set(runId, all);
+    return () => {
+      all.delete(tell);
+      if (all.size === 0 && watching.get(runId) === all) watching.delete(runId);
+    };
+  };
+  const tellAll = (runId: string, cards: readonly PanelEvent[]) => {
+    for (const card of cards)
+      for (const tell of watching.get(runId) ?? [])
+        tell({ kind: 'card', card });
+  };
+
+  /** The runs of who is asking now, in the company of their page. */
+  const inCompany = <T>(
+    { cookie, company }: RunRequest,
+    work: (runs: AgentRunsOfPerson) => Promise<T>,
+  ): Promise<T> =>
+    runtime.entry.run({ headers: { cookie } }, (view) =>
+      work(agentRuns.ofPerson(view, company!.companyId)),
+    );
+
+  /** What the page showed last, so that a poll reads only what is new. */
+  const talks = new Map<string, { talk: RunTalk; stored: StoredRun }>();
+  const look = async (
+    request: RunRequest,
+    runId: string,
+  ): Promise<{ talk: RunTalk; run: RunState } | null> => {
+    const key = `${request.principalId}|${request.company!.companyId}|${runId}`;
+    const known = talks.get(key);
+    const talk = known?.talk ?? new RunTalk();
+    try {
+      const stored = await inCompany(request, async (runs) => {
+        // Whether it is theirs is asked every time, whatever is known here.
+        const now = await runs.open(runId, known?.stored);
+        await takeNewWords(talk, (after, most) =>
+          runs.words(runId, after, most),
+        );
+        return now;
+      });
+      talks.delete(key);
+      while (talks.size >= 50) talks.delete(talks.keys().next().value!);
+      talks.set(key, { talk, stored });
+      return { talk, run: stored.run };
+    } catch (error) {
+      if (error instanceof AgentRunNotThere) return null;
+      throw error;
+    }
+  };
+
+  /** The card that waits for the person, and what an answer to it means. */
+  const waiting = ({ talk, run }: { talk: RunTalk; run: RunState }) => {
+    const wait = run.waits.find(
+      (one) => one.state === 'open' && ['yes', 'person'].includes(one.for.kind),
+    );
+    if (!wait) return null;
+    const planId =
+      wait.for.kind === 'yes'
+        ? [...talk.plans.values()].find((p) => p.waitId === wait.waitId)?.kept
+            .planId
+        : wait.waitId;
+    const card = talk.shown.findLast(
+      (one) => one.type === 'plan' && one.planId === planId,
+    );
+    return card ? { wait, card } : null;
+  };
+  /** A person has looked at the deeds of which nobody knew. */
+  const looked = (run: RunState) => [
+    ...run.steps
+      .filter(({ state }) => state === 'unknown')
+      .map(({ no }) => ({ event: { kind: 'settled', no } as const })),
+    ...run.waits
+      .filter((one) => one.state === 'open' && one.for.kind === 'person')
+      .map(({ waitId }) => ({
+        event: {
+          kind: 'answered',
+          waitId,
+          answer: 'answered',
+          plan: null,
+        } as const,
+        words: [
+          {
+            what: 'card',
+            body: { type: 'decided', planId: waitId, approved: true },
+          },
+        ],
+      })),
+  ];
+
+  const json = (response: ServerResponse, status: number, body?: unknown) => {
+    response.statusCode = status;
+    if (body === undefined) {
+      response.end();
+      return;
+    }
+    response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.setHeader('cache-control', 'no-store');
+    response.end(JSON.stringify(body));
+  };
+
+  async function ask(request: RunRequest): Promise<void> {
+    const { body, response, company, screen } = request;
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 4_000) return json(response, 400);
+    response.statusCode = 200;
+    response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
+    const write = (event: PanelEvent) => {
+      if (!response.destroyed && !response.writableEnded)
+        response.write(`${JSON.stringify(event)}\n`);
+    };
+    const over = (stop: string, sentence: string, spentUsd: number) => {
+      write({
+        type: 'answer',
+        text: sentence,
+        stop,
+        links: [],
+        usd: 0,
+        spentUsd,
+      });
+      response.end();
+    };
+    if (!company)
+      return over(
+        'no-company',
+        'I cannot tell which company this page is in. Open a page of the company you want me to work in, then ask again.',
+        0,
+      );
+    const said = {
+      event: { kind: 'said' } as const,
+      words: [{ what: 'said', body: { text, screen, company: company.label } }],
+    };
+    const limit = Math.round(capUsd * 1_000_000);
+    const start = async (runId: string) => {
+      const begun = await inCompany(request, (runs) =>
+        runs.begin(
+          { runId, limit, mayWrite: true, title: text.slice(0, 120) },
+          said.words,
+        ),
+      );
+      return begun;
+    };
+    const asked = String(body.conversation ?? '');
+    const before = UUID.test(asked) ? await look(request, asked) : null;
+    if (before?.run.status === 'paused') {
+      write({
+        type: 'conversation',
+        id: asked,
+        capUsd,
+        company: company.label,
+      });
+      return over(
+        'spend-cap',
+        `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`,
+        before.run.spent / 1_000_000,
+      );
+    }
+    const wanted = String(body.startId ?? '');
+    let runId = before
+      ? asked
+      : UUID.test(wanted)
+        ? wanted
+        : (randomUUID() as string);
+    // From before it is written: the worker may be faster than this answer.
+    const early: LiveEvent[] = [];
+    let hear = (event: LiveEvent) => void early.push(event);
+    let leave = watch(runId, (event) => hear(event));
+    let stored: StoredRun;
+    try {
+      if (before)
+        stored = await inCompany(request, (runs) =>
+          runs.add(runId, [...looked(before.run), said]),
+        );
+      else
+        try {
+          stored = await start(runId);
+        } catch (error) {
+          if (!(error instanceof AgentRunMovedOn)) throw error;
+          // The number is somebody's already. Theirs is not told.
+          leave();
+          runId = randomUUID();
+          leave = watch(runId, (event) => hear(event));
+          stored = await start(runId);
+        }
+    } catch (error) {
+      leave();
+      throw error;
+    }
+    write({ type: 'conversation', id: runId, capUsd, company: company.label });
+    const { seq } = stored;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        leave();
+        streams.delete(done);
+        response.off('close', done);
+        resolve();
+      };
+      streams.add(done);
+      // A page that goes away stops nothing.
+      response.on('close', done);
+      hear = (event) => {
+        if (event.kind === 'card') write(event.card);
+        else if (event.kind === 'step')
+          write({ type: 'step', label: event.label });
+        else if (event.kind === 'agent') {
+          const label = stepLabel(event.event);
+          if (label) write({ type: 'step', label });
+          if (event.event.kind === 'delta' || event.event.kind === 'text')
+            write({ type: event.event.kind, text: event.event.text });
+        } else if (event.seq >= seq && rests(event.run)) done();
+      };
+      early.forEach((event) => hear(event));
+      if (closed) done();
+      else worker.nudge(runId);
+    });
+    if (!response.writableEnded) response.end();
+  }
+
+  async function undo(request: RunRequest, runId: string): Promise<void> {
+    const { body, response } = request;
+    const now = await look(request, runId);
+    const { changeId } = body;
+    if (
+      !now ||
+      !rests(now.run) ||
+      now.run.status === 'paused' ||
+      typeof changeId !== 'string' ||
+      now.talk.lastChange()?.changeId !== changeId
+    )
+      return json(response, 409, {
+        outcome: 'refused',
+        text: 'Nothing to undo now.',
+      });
+    let seq = Number.POSITIVE_INFINITY;
+    const early: LiveEvent[] = [];
+    const answer = await new Promise<PanelEvent | null>((resolve, reject) => {
+      const done = () => finish(null);
+      const finish = (result: PanelEvent | null) => {
+        leave();
+        streams.delete(done);
+        resolve(result);
+      };
+      const hear = (event: LiveEvent) => {
+        if (event.kind === 'card') {
+          if (event.card.type === 'undo' && event.card.changeId === changeId)
+            finish(event.card);
+        } else if (event.kind === 'left') {
+          if (seq === Number.POSITIVE_INFINITY) early.push(event);
+          else if (event.seq >= seq && rests(event.run)) finish(null);
+        }
+      };
+      const leave = watch(runId, hear);
+      streams.add(done);
+      inCompany(request, (runs) =>
+        runs.add(runId, [
+          {
+            event: { kind: 'said' },
+            words: [{ what: 'undo', body: { changeId } }],
+          },
+        ]),
+      ).then(
+        (stored) => {
+          ({ seq } = stored);
+          early.forEach(hear);
+          if (closed) done();
+          else worker.nudge(runId);
+        },
+        (error: unknown) => {
+          leave();
+          streams.delete(done);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
+    json(
+      response,
+      200,
+      answer
+        ? { outcome: answer.outcome, text: answer.text }
+        : { outcome: 'refused', text: 'Not undone. Look at the record.' },
+    );
+  }
+
+  async function decide(request: RunRequest, runId: string): Promise<void> {
+    const { body, response } = request;
+    const now = await look(request, runId);
+    const open = now && waiting(now);
+    if (
+      !open ||
+      open.card.planId !== body.planId ||
+      open.card.digest !== body.digest
+    )
+      return json(response, 409);
+    const approved = body.approve === true;
+    const cards: PanelEvent[] = [
+      ...(approved && typeof body.typed === 'string'
+        ? [{ type: 'confirmation', text: body.typed.slice(0, 4_000) }]
+        : []),
+      { type: 'decided', planId: String(open.card.planId), approved },
+    ];
+    const entries =
+      open.wait.for.kind === 'yes'
+        ? [
+            {
+              event: {
+                kind: 'answered',
+                waitId: open.wait.waitId,
+                answer: approved ? 'yes' : 'no',
+                plan: open.wait.for.plan,
+              } as const,
+              words: cards.map((body) => ({ what: 'card', body })),
+            },
+          ]
+        : looked(now.run);
+    try {
+      await inCompany(request, (runs) => runs.add(runId, entries));
+    } catch (error) {
+      // Answered on another page, or dropped by a Stop, a moment ago.
+      if (error instanceof RunRefusal) return json(response, 409);
+      throw error;
+    }
+    tellAll(runId, cards);
+    worker.nudge(runId);
+    json(response, 204);
+  }
+
+  return {
+    async handle(action, request) {
+      const { body, response, company } = request;
+      if (action === 'ask') return ask(request);
+      const runId = String(body.conversation ?? '');
+      const theirs = company !== null && UUID.test(runId);
+      if (action === 'undo')
+        return theirs
+          ? undo(request, runId)
+          : json(response, 409, {
+              outcome: 'refused',
+              text: 'Nothing to undo now.',
+            });
+      if (action === 'decide')
+        return theirs ? decide(request, runId) : json(response, 409);
+      const now = theirs ? await look(request, runId) : null;
+      if (action === 'stop') {
+        if (now && !rests(now.run) && now.run.status !== 'stopping') {
+          try {
+            await inCompany(request, (runs) =>
+              runs.add(runId, [{ event: { kind: 'stopAsked' } }]),
+            );
+          } catch (error) {
+            // It came to its end in the same moment.
+            if (!(error instanceof RunRefusal)) throw error;
+          }
+          worker.nudge(runId);
+        }
+        return json(response, 204);
+      }
+      const running = now !== null && !rests(now.run);
+      if (action === 'latest') {
+        const last = now?.talk.shown.findLast(
+          ({ type }) => type === 'answer' || type === 'error',
+        );
+        return json(response, 200, {
+          running,
+          ...(now && !running
+            ? { changes: last?.changes ?? [], did: now.talk.lastChange() }
+            : {}),
+        });
+      }
+      if (!now) return json(response, 204);
+      const after =
+        typeof body.after === 'number' &&
+        Number.isSafeInteger(body.after) &&
+        body.after >= 0
+          ? body.after
+          : 0;
+      return json(response, 200, {
+        transcript: now.talk.shown.slice(after),
+        pending: waiting(now)?.card ?? null,
+        did: now.talk.lastChange(),
+        running,
+        step: running ? (steps.get(runId) ?? 'Working') : null,
+      });
+    },
+    async close() {
+      closed = true;
+      const gone = worker.close();
+      for (const end of [...streams]) end();
+      await gone;
+    },
+  };
+}
