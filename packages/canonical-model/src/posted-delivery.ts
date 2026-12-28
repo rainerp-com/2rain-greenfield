@@ -99,22 +99,21 @@ export function loneDeliveryPath(
     return null;
   const found = revision.operations.flatMap((op) => {
     const block = op.documentPosting;
-    if (
-      op.lifecycle !== 'active' ||
-      block?.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION
-    )
-      return [];
+    const priced =
+      block?.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION && block;
+    if (op.lifecycle !== 'active' || !priced) return [];
     const parent = revision.relations.find(
-      (r) => r.relationId === block.lines.relation && r.lifecycle === 'active',
+      (r) => r.relationId === priced.lines.relation && r.lifecycle === 'active',
     );
     return parent?.sourceEntity.targetId === deliveryLineEntityId &&
-      parent.targetEntity.targetId === block.header.entity
-      ? [{ operationId: op.operationId, block, parent }]
+      parent.targetEntity.targetId === priced.header.entity
+      ? [{ operationId: op.operationId, block: priced, parent }]
       : [];
   });
   const [one] = found;
   if (!one || found.length !== 1) return null;
   const { operationId, block, parent } = one;
+  const { unitCost, currency } = block.roles;
   return Object.freeze({
     operationId,
     deliveryEntityId: block.header.entity,
@@ -123,8 +122,8 @@ export function loneDeliveryPath(
     deliveryItemRelationId: block.roles.item!,
     deliveryQuantityFieldId: block.roles.quantity!,
     deliveryUnitFieldId: block.roles.unit!,
-    deliveryUnitCostFieldId: block.roles.unitCost!,
-    deliveryCurrencyFieldId: block.roles.currency!,
+    deliveryUnitCostFieldId: unitCost!,
+    deliveryCurrencyFieldId: currency!,
     receivedStateId: block.state.to,
   });
 }
