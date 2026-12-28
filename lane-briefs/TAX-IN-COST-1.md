@@ -37,3 +37,5 @@ THE READ OF THE DESIGN: REVISE at 24166b6de (28 December, 21:55Z). The full text
 - Archived job: the tax share goes to it, because the take names it already.
 - Every early check that a bill with unclaimed tax now meets and that does not concern its tax is asked only when the price differs: no bill that passes today without the tax may be refused because of it, unless the design names the case and its way out.
 Because each cure is given, there is NO second read of the design: put them into it and build. The read of the code asks for each by its test. Push CODE FINAL TAX-IN-COST-1 when the gates of what you touched are green.
+
+FOR THE JOIN WITH BILL-FIRST-1: it writes `movements` in `open_item_post_claimed` too. Both changes must stand after the join; if `movements` is lost, every bill with its goods in one press is refused.
