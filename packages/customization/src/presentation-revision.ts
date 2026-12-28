@@ -3,30 +3,59 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import {
+  BUTTON_ICONS,
+  BUTTON_PURPOSES,
   COLUMN_OVERFLOWS,
   COLUMN_WIDTHS,
   DENSITIES,
+  FIELD_SPANS,
+  LABEL_PLACES,
+  MAX_BUTTON_LOOKS,
+  MAX_BUTTON_MENUS,
   MAX_SIZING_ENTRIES,
+  MAX_STATE_RULES,
   MAX_TONE_RULES,
   TONES,
+  type ButtonLook,
+  type ButtonMenu,
+  type StateRule,
+  type ToneRule,
   type SurfacePresentationRevision,
 } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   bindToneCondition,
   compilePresentation,
+  lookValues,
+  placementKey,
   presentationOperands,
   typedByRule,
   PresentationProblem,
+  sizingKey,
+  surfacePlacements,
   type PresentationOperand,
   type PresentationSource,
 } from '../../canonical-model/src/surface-presentation.js';
+import {
+  lineSource,
+  pageParts,
+  type PageParts,
+} from '../../canonical-model/src/surface-page-look.js';
+import {
+  asksToday,
+  conditionProblem,
+  conditionReads,
+  type Condition,
+} from '../../canonical-model/src/condition.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
   ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
 import { withoutEdges } from '../../canonical-model/src/linear-text.js';
-import { SurfacePresentationRevisionSchema } from '../../canonical-model/src/schemas.js';
+import {
+  ConditionSchema,
+  SurfacePresentationRevisionSchema,
+} from '../../canonical-model/src/schemas.js';
 
 /** UI-CUSTOM-1: the persisted member, the revision plus its kind. */
 export const PresentationRevisionPatchSchema =
@@ -40,7 +69,7 @@ export type PresentationRevisionPatch = z.infer<
 type Row = Record<string, unknown>;
 const v = 'v6' as const;
 
-/** What a company may present on one list: every value its rows already read. */
+/** What a company may present on one list or record page: every value it reads. */
 export interface PresentationTarget {
   readonly surfaceId: string;
   readonly label: string;
@@ -62,6 +91,10 @@ export interface PresentationTarget {
     readonly viewId: string;
     readonly label: string;
   }[];
+  /** SCREENS-UPGRADE-1: a record page's own parts; none on a list. */
+  readonly page?: PageParts;
+  /** The values the lines of each of its tables read, by table ID. */
+  readonly lines?: Readonly<Record<string, readonly PresentationOperand[]>>;
 }
 
 export function presentationTargets(
@@ -75,10 +108,13 @@ export function presentationTargets(
           views: { viewId: string; label: string }[];
         }
       | undefined;
+    const page =
+      surface.surfaceRole === 'record' && surface.archetype === 'record'
+        ? pageParts(def, surface)
+        : undefined;
     if (
-      surface.archetype !== 'list' ||
-      !list ||
-      surface.lifecycle === 'retired'
+      surface.lifecycle === 'retired' ||
+      (page ? !page.fields.length : surface.archetype !== 'list' || !list)
     )
       return [];
     const current =
@@ -100,14 +136,23 @@ export function presentationTargets(
         current,
         inert,
         operands: presentationOperands(def, surface, engines),
-        columns: list.columns.map((c) => ({
+        columns: (list?.columns ?? []).map((c) => ({
           fieldId: c.field,
           label: c.label,
         })),
-        views: list.views.map((view) => ({
+        views: (list?.views ?? []).map((view) => ({
           viewId: view.viewId,
           label: view.label,
         })),
+        ...(page && {
+          page,
+          lines: Object.fromEntries(
+            page.tables.map((table) => [
+              table.id,
+              presentationOperands(def, lineSource(surface, table.id)!),
+            ]),
+          ),
+        }),
       },
     ];
   });
@@ -122,6 +167,19 @@ const COMPARISONS = [
   'greaterThan',
   'greaterThanOrEqual',
 ] as const;
+/** A colour's condition as it was asked for before there was one language: one
+ * comparison. It is still read; what is offered now is `when`. */
+const comparison = {
+  fieldId: id.optional(),
+  operator: z.enum(COMPARISONS).optional(),
+  compareTo: z
+    .union([
+      z.strictObject({ fieldId: id }),
+      z.strictObject({ value: z.string().min(1).max(240) }),
+    ])
+    .optional(),
+};
+const partId = z.string().min(1).max(512).meta({ description: 'ID' });
 
 /**
  * What the drafter emits: choices by listed IDs. It is turned into the member
@@ -134,14 +192,21 @@ export const PresentationDraftSchema = z.strictObject({
   tones: z
     .array(
       z.strictObject({
-        target: z.enum(['cell', 'row']),
-        cellFieldId: id.optional(),
-        fieldId: id,
-        operator: z.enum(COMPARISONS),
-        compareTo: z.union([
-          z.strictObject({ fieldId: id }),
-          z.strictObject({ value: z.string().min(1).max(240) }),
+        /** cell and row are of a list; the others are of a record page. */
+        target: z.enum([
+          'cell',
+          'row',
+          'field',
+          'section',
+          'button',
+          'line',
+          'lineCell',
         ]),
+        cellFieldId: id.optional(),
+        /** The field, section, button or line table that is coloured. */
+        part: partId.optional(),
+        when: ConditionSchema.optional(),
+        ...comparison,
         tone: z.enum(TONES),
         reason: z.string().trim().min(1).max(80),
       }),
@@ -154,11 +219,94 @@ export const PresentationDraftSchema = z.strictObject({
         fieldId: id,
         width: z.enum(COLUMN_WIDTHS),
         overflow: z.enum(COLUMN_OVERFLOWS).optional(),
+        /** The column is a percentage and shows as a bar. */
+        bar: z.literal('percent').optional(),
       }),
     )
     .max(MAX_SIZING_ENTRIES)
     .optional(),
   density: z.enum(DENSITIES).optional(),
+  /** A record page's field names; standard follows the application. */
+  labels: z.enum([...LABEL_PLACES, 'standard']).optional(),
+  /** A record page's own: how wide each field is; standard takes its size away. */
+  fields: z
+    .array(
+      z.strictObject({
+        fieldId: id,
+        width: z.enum([...FIELD_SPANS, 'standard']),
+      }),
+    )
+    .max(MAX_SIZING_ENTRIES)
+    .optional(),
+  lineTables: z
+    .array(
+      z.strictObject({
+        table: partId,
+        /** The columns that come first, in this order. */
+        order: z.array(id).max(40).optional(),
+        hidden: z.array(id).max(40).optional(),
+        widths: z
+          .array(
+            z.strictObject({
+              fieldId: id,
+              width: z.enum(COLUMN_WIDTHS),
+              overflow: z.enum(COLUMN_OVERFLOWS).optional(),
+            }),
+          )
+          .max(40)
+          .optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
+  /** One button's whole look; one with nothing but its ID is standard again. */
+  buttons: z
+    .array(
+      z.strictObject({
+        button: id,
+        purpose: z.enum(BUTTON_PURPOSES).optional(),
+        icon: z.enum(BUTTON_ICONS).optional(),
+        at: z.enum(['bar', 'menu', 'rows', 'section', 'field']).optional(),
+        /** The section or field it stands beside. */
+        beside: partId.optional(),
+        /** With at menu: the name of a drop-down; without it, the "…" menu. */
+        menu: z.string().trim().min(1).max(40).optional(),
+        /** With at rows: always in sight, or in the row's "…" menu. */
+        row: z.enum(['button', 'menu']).optional(),
+        /** With at field: pressing the field's value opens the pop-up. */
+        opens: z.boolean().optional(),
+        /** Also in the "…" menu of the record's edit form. */
+        onForm: z.boolean().optional(),
+      }),
+    )
+    .max(MAX_BUTTON_LOOKS)
+    .optional(),
+  /** Named drop-downs. One that no button is in any more goes by itself. */
+  menus: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(40),
+        purpose: z.enum(BUTTON_PURPOSES).optional(),
+        icon: z.enum(BUTTON_ICONS).optional(),
+        at: z.enum(['bar', 'section', 'field']).optional(),
+        beside: partId.optional(),
+      }),
+    )
+    .max(MAX_BUTTON_MENUS)
+    .optional(),
+  /** What is hidden or greyed out while a condition holds. */
+  rules: z
+    .array(
+      z.strictObject({
+        effect: z.enum(['hide', 'disable']),
+        target: z.enum(['field', 'section', 'button', 'lineTable']),
+        part: partId,
+        when: ConditionSchema,
+        reason: z.string().trim().min(1).max(80),
+      }),
+    )
+    .max(MAX_STATE_RULES)
+    .optional(),
   /**
    * The current rules and sizing are kept by default; a drafted rule with the
    * same reason replaces its namesake. `remove` names reasons to drop, and
@@ -166,6 +314,8 @@ export const PresentationDraftSchema = z.strictObject({
    */
   remove: z.array(z.string().trim().min(1).max(80)).max(24).optional(),
   replaceCurrent: z.boolean().optional(),
+  /** The sizes drafted here are all of them; the rules stay. */
+  replaceSizing: z.boolean().optional(),
   retire: z.boolean().optional(),
 });
 export type PresentationDraft = z.infer<typeof PresentationDraftSchema>;
@@ -216,6 +366,103 @@ function literal(operand: PresentationOperand, raw: string): ValidationScalar {
   }
 }
 
+const comparedColumns = (
+  left: PresentationOperand,
+  right: PresentationOperand,
+) =>
+  new Error(
+    `Compare ${(left.engine ? left : right).label} with a value you type, not with another column.`,
+  );
+
+/**
+ * A condition in the one language, as a page's rule holds it: judged by the
+ * language's own check, and every literal in the type of what it stands beside.
+ */
+function lookCondition(
+  when: Condition,
+  among: readonly PresentationOperand[],
+  { label: rowLabel }: Pick<PresentationTarget, 'label'>,
+): ValidationPredicate {
+  const known = new Map(among.map((one) => [one.fieldId, one]));
+  if (asksToday(when))
+    throw new Error(
+      'What a page looks like cannot go by today. Compare with a fixed day.',
+    );
+  /** `each` gives the literal beside a value, on whichever side it stands. */
+  const walk = (
+    one: Condition,
+    each: (
+      scalar: ValidationScalar,
+      beside: PresentationOperand | undefined,
+    ) => ValidationScalar,
+  ): Condition => {
+    switch (one.kind) {
+      case 'required':
+        return one;
+      case 'not':
+        return { ...one, term: walk(one.term, each) };
+      case 'all':
+      case 'any':
+        return { ...one, terms: one.terms.map((term) => walk(term, each)) };
+      default: {
+        const { left, right } = one;
+        const beside =
+          left.kind === 'field' && left.select === 'value'
+            ? known.get(left.fieldId)
+            : undefined;
+        const other =
+          right.kind === 'field' ? known.get(right.fieldId) : undefined;
+        if (beside && other && (beside.engine || other.engine))
+          throw comparedColumns(beside, other);
+        return right.kind === 'literal'
+          ? { ...one, right: { ...right, scalar: each(right.scalar, beside) } }
+          : one;
+      }
+    }
+  };
+  // A choice may be named by its label, a whole number written as one.
+  const said = walk(when, (scalar, beside) =>
+    beside?.options && scalar.kind === 'text'
+      ? literal(beside, scalar.value)
+      : scalar.kind === 'integer'
+        ? {
+            kind: 'decimal',
+            value: scalar.value,
+            precision: 38,
+            scale: 18,
+            currency: null,
+            unit: null,
+          }
+        : scalar,
+  );
+  const problem = conditionProblem(said, lookValues(among), {
+    rowLabel,
+    ofCompany: false,
+  });
+  if (problem) throw new Error(problem);
+  return walk(said, (scalar, beside) =>
+    beside ? literal(beside, String(scalar.value)) : scalar,
+  ) as ValidationPredicate;
+}
+
+/** One of a page's fields, sections or buttons as a place of the member. */
+const placeOf = (kind: 'field' | 'section' | 'button', part: string) =>
+  kind === 'field'
+    ? ({ schemaVersion: v, kind: 'field', fieldId: part } as const)
+    : kind === 'section'
+      ? ({ schemaVersion: v, kind: 'formSection', sectionId: part } as const)
+      : ({ schemaVersion: v, kind: 'button', buttonId: part } as const);
+
+/** What stands, each in its place, with a redrafted one replaced; then the new. */
+const byRule = <T>(
+  now: readonly T[],
+  next: readonly T[],
+  key: (one: T) => string,
+): T[] => [
+  ...now.map((one) => next.find((two) => key(two) === key(one)) ?? one),
+  ...next.filter((two) => !now.some((one) => key(one) === key(two))),
+];
+
 /** Turn drafted choices into the member on this base, checked as it compiles. */
 export function presentationMember(
   targets: readonly PresentationTarget[],
@@ -223,7 +470,22 @@ export function presentationMember(
 ): PresentationRevisionPatch {
   const draft = PresentationDraftSchema.parse(input);
   const target = targets.find((t) => t.surfaceId === draft.surface);
-  if (!target) throw new Error('Choose a listed list surface.');
+  if (!target) throw new Error('Choose a listed list or record page.');
+  if (
+    target.page
+      ? draft.columns?.length || draft.density
+      : draft.labels ||
+        draft.fields?.length ||
+        draft.lineTables?.length ||
+        draft.buttons?.length ||
+        draft.menus?.length ||
+        draft.rules?.length
+  )
+    throw new Error(
+      target.page
+        ? 'A record page has fields, line tables and buttons to size, not list columns.'
+        : 'A list has columns and rows to present; field names, fields, line tables, buttons and rules are of a record page.',
+    );
   const namespace = target.surfaceId.split(':')[0]!;
   const active =
     draft.replaceCurrent || target.current?.status !== 'active'
@@ -236,16 +498,17 @@ export function presentationMember(
   const current = active && {
     ...active,
     toneRules: active.toneRules.filter((rule) => binds(rule.ruleId)),
-    sizing: active.sizing.filter((entry) =>
-      binds(entry.kind === 'listColumn' ? entry.fieldId : entry.kind),
-    ),
+    sizing: active.sizing.filter((entry) => binds(sizingKey(entry))),
+    buttons: (active.buttons ?? []).filter((one) => binds(one.buttonId)),
+    menus: (active.menus ?? []).filter((one) => binds(one.menuId)),
+    states: (active.states ?? []).filter((rule) => binds(rule.ruleId)),
     viewDensity: active.viewDensity.filter((view) => binds(view.viewId)),
   };
-  const operand = (fieldId: string) => {
-    const found = target.operands.find((o) => o.fieldId === fieldId);
+  const operand = (fieldId: string, among = target.operands) => {
+    const found = among.find((o) => o.fieldId === fieldId);
     if (!found)
       throw new Error(
-        `The list does not read ${fieldId}; choose a listed value.`,
+        `The ${target.page ? 'page' : 'list'} does not read ${fieldId}; choose a listed value.`,
       );
     return found;
   };
@@ -255,62 +518,245 @@ export function presentationMember(
     fieldId,
     select: 'value',
   });
-  const used = new Set<string>();
-  const toneRules = (draft.tones ?? []).map((tone) => {
-    const left = operand(tone.fieldId);
+  const conditionOf = (
+    asked: Pick<
+      NonNullable<PresentationDraft['tones']>[number],
+      'when' | 'fieldId' | 'operator' | 'compareTo'
+    >,
+    among: readonly PresentationOperand[],
+  ): ValidationPredicate => {
+    if (asked.when) return lookCondition(asked.when, among, target);
+    if (!asked.fieldId || !asked.operator || !asked.compareTo)
+      throw new Error('Say when it holds.');
+    const left = operand(asked.fieldId, among);
     // What an engine works out has its type from its engine, which a stored
     // design does not ask: the value beside it says it.
-    if (
-      'fieldId' in tone.compareTo &&
-      (left.engine || operand(tone.compareTo.fieldId).engine)
-    )
-      throw new Error(
-        `Compare ${(left.engine ? left : operand(tone.compareTo.fieldId)).label} with a value you type, not with another column.`,
-      );
-    const right: ValidationOperand =
-      'fieldId' in tone.compareTo
-        ? field(operand(tone.compareTo.fieldId).fieldId)
-        : {
-            schemaVersion: v,
-            kind: 'literal',
-            scalar: literal(left, tone.compareTo.value),
-          };
-    const when: ValidationPredicate = {
-      schemaVersion: v,
-      kind: 'comparison',
-      operator: tone.operator,
-      left: field(left.fieldId),
-      right,
-    };
-    // The ID derives from the reason, so redrafting "Low stock" replaces it.
-    let ruleId = `${namespace}:tone.custom_${slug(tone.reason)}`;
-    for (let n = 2; used.has(ruleId); n += 1)
-      ruleId = `${namespace}:tone.custom_${slug(tone.reason)}_${String(n)}`;
-    used.add(ruleId);
-    const cell = tone.cellFieldId ?? tone.fieldId;
-    if (
-      tone.target === 'cell' &&
-      !target.columns.some((c) => c.fieldId === cell)
-    )
-      throw new Error('Colour a cell of a column the list shows.');
+    if ('fieldId' in asked.compareTo) {
+      const right = operand(asked.compareTo.fieldId, among);
+      if (left.engine || right.engine) throw comparedColumns(left, right);
+    }
     return {
       schemaVersion: v,
-      ruleId,
+      kind: 'comparison',
+      operator: asked.operator,
+      left: field(left.fieldId),
+      right:
+        'fieldId' in asked.compareTo
+          ? field(operand(asked.compareTo.fieldId, among).fieldId)
+          : {
+              schemaVersion: v,
+              kind: 'literal',
+              scalar: literal(left, asked.compareTo.value),
+            },
+    };
+  };
+  const used = new Set<string>();
+  // The ID derives from the reason, so redrafting "Low stock" replaces it.
+  const ruleIdOf = (kind: 'tone' | 'page_rule', reason: string) => {
+    const first = `${namespace}:${kind}.custom_${slug(reason)}`;
+    let ruleId = first;
+    for (let n = 2; used.has(ruleId); n += 1) ruleId = `${first}_${String(n)}`;
+    used.add(ruleId);
+    return ruleId;
+  };
+  const partOf = (
+    kind: 'field' | 'section' | 'button' | 'line' | 'lineTable' | 'lineCell',
+    part: string | undefined,
+  ) => {
+    const listed = target.page?.[
+      kind === 'field'
+        ? 'fields'
+        : kind === 'section'
+          ? 'sections'
+          : kind === 'button'
+            ? 'buttons'
+            : 'tables'
+    ].find((one) => one.id === part);
+    if (!listed)
+      throw new Error(
+        `Choose one of this page's own ${kind === 'field' ? 'fields' : kind === 'section' ? 'sections' : kind === 'button' ? 'buttons' : 'line tables'}.`,
+      );
+    return listed.id;
+  };
+  const toneRules = (draft.tones ?? []).map((tone) => {
+    const ofList = tone.target === 'cell' || tone.target === 'row';
+    if (ofList === !!target.page)
+      throw new Error(
+        target.page
+          ? 'On a record page, colour a field, a section, a button, a line or a cell of a line.'
+          : 'On a list, colour a cell or a whole row.',
+      );
+    const part = ofList ? undefined : partOf(tone.target as 'field', tone.part);
+    const among =
+      tone.target === 'line' || tone.target === 'lineCell'
+        ? (target.lines?.[part!] ?? [])
+        : target.operands;
+    const when = conditionOf(tone, among);
+    const [read] = conditionReads(when as Condition);
+    const cell =
+      tone.cellFieldId ?? (read?.kind === 'field' ? read.fieldId : '');
+    const columns =
+      tone.target === 'lineCell'
+        ? target.page!.tables.find((one) => one.id === part)!.columns
+        : target.columns.map((column) => ({ id: column.fieldId }));
+    if (
+      (tone.target === 'cell' || tone.target === 'lineCell') &&
+      !columns.some((column) => column.id === cell)
+    )
+      throw new Error(
+        `Colour a cell of a column the ${ofList ? 'list' : 'line table'} shows.`,
+      );
+    return {
+      schemaVersion: v,
+      ruleId: ruleIdOf('tone', tone.reason),
       target:
         tone.target === 'row'
           ? ({ schemaVersion: v, kind: 'listRow' } as const)
-          : ({ schemaVersion: v, kind: 'listCell', fieldId: cell } as const),
+          : tone.target === 'cell'
+            ? ({ schemaVersion: v, kind: 'listCell', fieldId: cell } as const)
+            : tone.target === 'line'
+              ? ({ schemaVersion: v, kind: 'lineRow', tableId: part! } as const)
+              : tone.target === 'lineCell'
+                ? ({
+                    schemaVersion: v,
+                    kind: 'lineCell',
+                    tableId: part!,
+                    fieldId: cell,
+                  } as const)
+                : placeOf(tone.target, part!),
       when,
       tone: tone.tone,
       reason: { schemaVersion: v, text: tone.reason },
     };
   });
+  const states: StateRule[] = (draft.rules ?? []).map((rule) => ({
+    schemaVersion: v,
+    ruleId: ruleIdOf('page_rule', rule.reason),
+    target:
+      rule.target === 'lineTable'
+        ? {
+            schemaVersion: v,
+            kind: 'lineTable',
+            tableId: partOf('lineTable', rule.part),
+          }
+        : placeOf(rule.target, partOf(rule.target, rule.part)),
+    when: conditionOf(rule, target.operands),
+    effect: rule.effect,
+    reason: { schemaVersion: v, text: rule.reason },
+  }));
+  const besides = (asked: {
+    at?: string | undefined;
+    beside?: string | undefined;
+  }) => {
+    if (!asked.beside)
+      throw new Error('Say which section or field it stands beside.');
+    return asked.at === 'section'
+      ? ({ at: 'section', sectionId: partOf('section', asked.beside) } as const)
+      : ({ at: 'field', fieldId: partOf('field', asked.beside) } as const);
+  };
+  const menus: ButtonMenu[] = (draft.menus ?? []).map((asked) => ({
+    schemaVersion: v,
+    menuId: slug(asked.name),
+    label: { schemaVersion: v, text: asked.name },
+    ...(asked.purpose && { purpose: asked.purpose }),
+    ...(asked.icon && { icon: asked.icon }),
+    ...(asked.at && asked.at !== 'bar' && { place: besides(asked) }),
+  }));
+  if (new Set(menus.map((one) => one.menuId)).size !== menus.length)
+    throw new Error('Give each drop-down a name of its own.');
+  const standing = byRule(
+    draft.replaceSizing ? [] : (current?.menus ?? []),
+    menus,
+    (one) => one.menuId,
+  );
+  const menuOf = (name: string) => {
+    const found = standing.find((one) => one.menuId === slug(name));
+    if (!found)
+      throw new Error(`There is no drop-down named ${name}; add it to menus.`);
+    return found.menuId;
+  };
+  const buttons: ButtonLook[] = (draft.buttons ?? []).map((asked) => {
+    const buttonId = partOf('button', asked.button);
+    return {
+      schemaVersion: v,
+      buttonId,
+      ...(asked.purpose && { purpose: asked.purpose }),
+      ...(asked.icon && { icon: asked.icon }),
+      ...(asked.at && {
+        place:
+          asked.at === 'section' || asked.at === 'field'
+            ? {
+                ...besides(asked),
+                ...(asked.at === 'field' &&
+                  asked.opens && { opens: true as const }),
+              }
+            : asked.at === 'menu'
+              ? {
+                  at: 'menu',
+                  ...(asked.menu && { menuId: menuOf(asked.menu) }),
+                }
+              : asked.at === 'rows'
+                ? { at: 'rows', ...(asked.row && { as: asked.row }) }
+                : { at: 'bar' },
+      }),
+      ...(asked.onForm && { onForm: true as const }),
+    };
+  });
   const sizing = [
-    ...(current?.sizing ?? []).filter(
-      (entry) =>
-        entry.kind !== 'listColumn' ||
-        !draft.columns?.some((c) => c.fieldId === entry.fieldId),
-    ),
+    ...(draft.replaceSizing ? [] : (current?.sizing ?? [])).filter((entry) => {
+      switch (entry.kind) {
+        case 'listColumn':
+          return !draft.columns?.some((c) => c.fieldId === entry.fieldId);
+        case 'formField':
+          return !draft.fields?.some((f) => f.fieldId === entry.fieldId);
+        // A drafted line table states its whole arrangement.
+        case 'lineColumn':
+        case 'lineTable':
+          return !draft.lineTables?.some((t) => t.table === entry.tableId);
+        default:
+          return true;
+      }
+    }),
+    ...(draft.fields ?? []).flatMap((one) => {
+      const fieldId = partOf('field', one.fieldId);
+      // Standard is how wide a field is that states nothing.
+      return one.width === 'standard'
+        ? []
+        : [
+            {
+              schemaVersion: v,
+              kind: 'formField' as const,
+              fieldId,
+              span: one.width,
+            },
+          ];
+    }),
+    ...(draft.lineTables ?? []).flatMap((one) => {
+      const tableId = partOf('lineTable', one.table);
+      const order = one.order ?? [];
+      const hidden = one.hidden ?? [];
+      return [
+        ...(order.length || hidden.length
+          ? [
+              {
+                schemaVersion: v,
+                kind: 'lineTable' as const,
+                tableId,
+                order,
+                hidden,
+              },
+            ]
+          : []),
+        ...(one.widths ?? []).map((column) => ({
+          schemaVersion: v,
+          kind: 'lineColumn' as const,
+          tableId,
+          fieldId: column.fieldId,
+          width: column.width,
+          overflow: column.overflow ?? ('wrap' as const),
+        })),
+      ];
+    }),
     ...(draft.columns ?? []).map((column) => {
       if (!target.columns.some((c) => c.fieldId === column.fieldId))
         throw new Error('Size a column the list shows.');
@@ -320,18 +766,37 @@ export function presentationMember(
         fieldId: column.fieldId,
         width: column.width,
         overflow: column.overflow ?? 'wrap',
+        ...(column.bar && { bar: column.bar }),
       };
     }),
   ];
   // The rules this draft keeps, after `remove`: a drafted rule is appended
   // unless one of these has its ID, so a removed rule that is redrafted (to
   // relist the bands in a new order) comes back instead of being dropped.
-  const kept = (current?.toneRules ?? []).filter(
-    (rule) =>
-      !(draft.remove ?? []).some(
-        (reason) => reason.toLowerCase() === rule.reason.text.toLowerCase(),
-      ),
+  const stays = (rule: { readonly reason: { readonly text: string } }) =>
+    !(draft.remove ?? []).some(
+      (reason) => reason.toLowerCase() === rule.reason.text.toLowerCase(),
+    );
+  const kept = (current?.toneRules ?? []).filter(stays);
+  const nextStates = byRule(
+    (current?.states ?? []).filter(stays),
+    states,
+    (rule) => rule.ruleId,
   );
+  const nextButtons = byRule(
+    current?.buttons ?? [],
+    buttons,
+    (one) => one.buttonId,
+  ).filter((one) => one.purpose || one.icon || one.place || one.onForm);
+  const inUse = (menu: ButtonMenu) =>
+    nextButtons.some(
+      (one) => one.place?.at === 'menu' && one.place.menuId === menu.menuId,
+    );
+  const unused = menus.find((menu) => !inUse(menu));
+  if (unused)
+    throw new Error(`Put at least one button in ${unused.label.text}.`);
+  const nextMenus = standing.filter(inUse);
+  const labels = draft.labels ?? current?.labels;
   const patch: PresentationRevisionPatch = {
     kind: 'addPresentationRevision',
     schemaVersion: v,
@@ -342,17 +807,14 @@ export function presentationMember(
     status: draft.retire ? 'retired' : 'active',
     // Earlier rules win, so an edited rule keeps its place and only a new
     // rule ID is appended: redrafting one threshold never reorders the bands.
-    toneRules: [
-      ...kept.map(
-        (rule) => toneRules.find((next) => next.ruleId === rule.ruleId) ?? rule,
-      ),
-      ...toneRules.filter(
-        (next) => !kept.some((rule) => rule.ruleId === next.ruleId),
-      ),
-    ],
+    toneRules: byRule<ToneRule>(kept, toneRules, (rule) => rule.ruleId),
     sizing,
     density: draft.density ?? current?.density ?? null,
     viewDensity: current?.viewDensity ?? [],
+    ...(labels && labels !== 'standard' ? { labels } : {}),
+    ...(nextButtons.length ? { buttons: nextButtons } : {}),
+    ...(nextMenus.length ? { menus: nextMenus } : {}),
+    ...(nextStates.length ? { states: nextStates } : {}),
   };
   if (draft.retire) {
     if (target.current?.status !== 'active')
@@ -365,8 +827,14 @@ export function presentationMember(
       status: 'retired',
     };
   }
-  for (const rule of patch.toneRules)
-    bindToneCondition(target.operands, rule.ruleId, rule.when);
+  for (const rule of [...patch.toneRules, ...(patch.states ?? [])])
+    bindToneCondition(
+      'tableId' in rule.target && rule.target.kind !== 'lineTable'
+        ? (target.lines?.[rule.target.tableId] ?? [])
+        : target.operands,
+      rule.ruleId,
+      rule.when,
+    );
   return PresentationRevisionPatchSchema.parse(patch);
 }
 
@@ -410,10 +878,22 @@ export function presentationReplayProblem(
   const surface = def.surfaces.find((s) => s.surfaceId === patch.surface);
   if (!surface) return { subject: patch.surface, message: 'retired list' };
   const operands = presentationOperands(def, surface);
+  const ofLines = (tableId: string) => {
+    const source = lineSource(surface, tableId);
+    return source ? presentationOperands(def, source) : [];
+  };
+  const places = new Set(
+    surfacePlacements(def, surface).map((place) => placementKey(place)),
+  );
   try {
-    for (const rule of patch.toneRules)
+    for (const rule of [...patch.toneRules, ...(patch.states ?? [])])
       bindToneCondition(
-        [...operands, ...typedByRule(surface, rule.when)],
+        [
+          ...(rule.target.kind === 'lineRow' || rule.target.kind === 'lineCell'
+            ? ofLines(rule.target.tableId)
+            : operands),
+          ...typedByRule(surface, rule.when),
+        ],
         rule.ruleId,
         rule.when,
       );
@@ -422,17 +902,64 @@ export function presentationReplayProblem(
       return { subject: error.subject, message: error.message };
     throw error;
   }
+  const parts = pageParts(def, surface);
   const columns = new Set(
     (
       (surface.list as { columns?: { field: string }[] } | undefined)
         ?.columns ?? []
     ).map((c) => c.field),
   );
-  for (const entry of patch.sizing)
+  for (const entry of patch.sizing) {
     if (entry.kind === 'listColumn' && !columns.has(entry.fieldId))
       return { subject: entry.fieldId, message: 'removed column' };
-  for (const rule of patch.toneRules)
-    if (rule.target.kind === 'listCell' && !columns.has(rule.target.fieldId))
-      return { subject: rule.target.fieldId, message: 'removed column' };
+    if (
+      entry.kind === 'formField' &&
+      !parts.fields.some((one) => one.id === entry.fieldId)
+    )
+      return { subject: entry.fieldId, message: 'removed field' };
+    if (entry.kind !== 'lineColumn' && entry.kind !== 'lineTable') continue;
+    const table = parts.tables.find((one) => one.id === entry.tableId);
+    if (!table)
+      return { subject: entry.tableId, message: 'removed line table' };
+    const gone = (
+      entry.kind === 'lineColumn'
+        ? [entry.fieldId]
+        : [...entry.order, ...entry.hidden]
+    ).find((one) => !table.columns.some((column) => column.id === one));
+    if (gone) return { subject: gone, message: 'removed column' };
+  }
+  for (const rule of [...patch.toneRules, ...(patch.states ?? [])])
+    if (
+      rule.target.kind !== 'listRow' &&
+      !places.has(placementKey(rule.target))
+    )
+      return {
+        subject:
+          'fieldId' in rule.target
+            ? rule.target.fieldId
+            : 'buttonId' in rule.target
+              ? rule.target.buttonId
+              : 'sectionId' in rule.target
+                ? rule.target.sectionId
+                : 'tableId' in rule.target
+                  ? rule.target.tableId
+                  : rule.ruleId,
+        message: 'removed part',
+      };
+  for (const look of patch.buttons ?? [])
+    if (!parts.buttons.some((one) => one.id === look.buttonId))
+      return { subject: look.buttonId, message: 'removed button' };
+  for (const { place } of [...(patch.buttons ?? []), ...(patch.menus ?? [])]) {
+    if (
+      place?.at === 'field' &&
+      !parts.fields.some((one) => one.id === place.fieldId)
+    )
+      return { subject: place.fieldId, message: 'removed field' };
+    if (
+      place?.at === 'section' &&
+      !parts.sections.some((one) => one.id === place.sectionId)
+    )
+      return { subject: place.sectionId, message: 'removed section' };
+  }
   return null;
 }

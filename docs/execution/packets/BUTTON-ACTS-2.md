@@ -30,7 +30,7 @@ By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its 
 | One engine half for paper by email (TICK-ACT-1's `sendReminder`) | used: `emailPaper` is the same half (`send-paper.ts`) |
 | `brings` at the descriptor of a change | used: links that may change, invoices (Mark as sent, taken back), papers by email, customer links, clocks and line fills bring their buttons from the draft on; a change recorded earlier writes none, to the byte |
 | Ticked rows (TICK-ACT-1), rows of a source (SMART-LIST-1) | left: `fillLines` shows rows and ticks none; lots are no source of rows |
-| `OWN_RIGHT_ACTION_SURFACE_READER` of SOURCES-MORE-1 (276) | they meet: here it is 280, because layout parts have 276 already; the join (BATCH-286) keeps ONE, 282 |
+| `OWN_RIGHT_ACTION_SURFACE_READER` of SOURCES-MORE-1 (276) | they meet: here it is 280, because layout parts have 276 already; the join (BATCH-286) keeps ONE, 288 |
 
 ## What changes for a person
 - A button stands where the company put it (More, Custom actions at first), in its own words. Where nobody placed one there is none: "Actions without a button" in Customize lists them. The date of a lot, the yes to an expired lot and Merge duplicate come with no change, so they are placed by hand.

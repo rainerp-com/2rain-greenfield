@@ -1,3 +1,4 @@
+import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import {
   engineFigurePlan,
   engineTotals,
@@ -21759,20 +21760,103 @@ async function readRelatedTimeline(
   const size = Math.min(20, resourceQuery.maximumResultCount);
   const jobsLimit = Math.min(100, req.definition.maximumResultCount);
   const relation = relationTargetPlans(storage, owner, [source.relationId])[0]!;
+  // SCREENS-UPGRADE-1: the records the shown bars wait for, read under the
+  // same company scope and the same read of the type; one that is archived is
+  // said to be, and one that is not readable stays unnamed.
+  const waits =
+    source.afterRelationId && !req.awaitedWithheld
+      ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
+      : null;
+  const readAwaited = async (rows: readonly Record<string, unknown>[]) => {
+    const ids = [
+      ...new Set(
+        rows.flatMap((r) =>
+          typeof r[waits!.column] === 'string'
+            ? [r[waits!.column] as string]
+            : [],
+        ),
+      ),
+    ];
+    const found = new Map<
+      string,
+      Exclude<
+        Extract<WindowSegment, { kind: 'interval' }>['after'],
+        'hidden' | undefined
+      >
+    >();
+    if (!ids.length) return found;
+    const params: unknown[] = [],
+      terms = archivePredicate(owner, true);
+    appendLegalEntityReadScopePredicate(owner, scope, params, terms);
+    appendQueryFilterPredicates(
+      owner,
+      req.filterPlans,
+      params,
+      terms,
+      undefined,
+      req.parameterValues,
+    );
+    terms.push(
+      quoted(owner.recordIdentity.column) +
+        '=ANY(' +
+        parameter(params, ids) +
+        '::uuid[])',
+    );
+    for (const raw of (await client.query(selectSql(owner, terms, ''), params))
+      .rows) {
+      const dto = toDto(
+        owner,
+        rawRecord(owner, raw),
+        req.definition.selections,
+      );
+      const end = dto.values[source.interval.end.fieldId];
+      found.set(dto.recordId, {
+        ...(raw[owner.archive.archivedAtColumn] !== null && {
+          archived: true as const,
+        }),
+        recordId: dto.recordId,
+        label: String(dto.values[timeline.body.title.fieldId] ?? dto.recordId),
+        end: typeof end === 'string' ? end : null,
+      });
+    }
+    return found;
+  };
   const load = async (after: string | null) => {
     const values: unknown[] = [],
       predicates = archivePredicate(resource, false);
     appendLegalEntityReadScopePredicate(resource, scope, values, predicates);
     const pk = quoted(resource.recordIdentity.column);
+    const table = `north_star_module.${quoted(resource.physicalTableName)}`;
+    // The rows stand as in their own list; the record ID ends every tie.
+    const order = [
+      ...(req.resourceOrder ?? []).flatMap(({ fieldId, descending }) => {
+        const column = resource.columns.find(
+          (c) => c.canonicalFieldId === fieldId,
+        );
+        return column
+          ? [
+              `${listSortExpression(column, 'listed')} ${descending ? 'DESC' : 'ASC'} NULLS LAST`,
+            ]
+          : [];
+      }),
+      `listed.${pk} ASC`,
+    ].join(', ');
+    const placed = `(SELECT listed.${pk} AS nsm_row, row_number() OVER (ORDER BY ${order}) AS nsm_place FROM ${table} listed WHERE ${predicates.join(' AND ') || 'true'})`;
     if (ask.resource)
       predicates.push(pk + '=' + parameter(values, ask.resource.recordId));
-    if (after) predicates.push(pk + '>' + parameter(values, after));
+    if (after)
+      predicates.push(
+        `nsm_place > (SELECT before.nsm_place FROM ${placed} before WHERE before.nsm_row = ${parameter(values, after)})`,
+      );
     const resources = (
       await client.query(
         selectSql(
           resource,
           predicates,
-          'ORDER BY ' + pk + ' LIMIT ' + parameter(values, size + 1),
+          `ORDER BY nsm_place LIMIT ${parameter(values, size + 1)}`,
+          [],
+          [],
+          `${table} JOIN ${placed} placed ON placed.nsm_row = ${pk}`,
         ),
         values,
       )
@@ -21834,11 +21918,13 @@ async function readRelatedTimeline(
           owner,
           terms,
           'ORDER BY ' + quoted(owner.recordIdentity.column) + ' LIMIT 513',
-          [relation.column],
+          [relation.column, ...(waits ? [waits.column] : [])],
         ),
         params,
       )
     ).rows;
+    const awaited = waits ? await readAwaited(candidates) : null;
+    const rowAt = new Map(rows.map((r, at) => [r.recordId, at]));
     const entries = candidates
       .slice(0, 512)
       .flatMap((raw) => {
@@ -21850,10 +21936,11 @@ async function readRelatedTimeline(
           entry = calendarEntry(dto, source.interval, window);
         if (!entry.selected || !entry.start || !entry.end) return [];
         const facts = Object.fromEntries(
-          [timeline.body.title, ...timeline.body.facts].map((f) => [
-            f.fieldId,
-            String(dto.values[f.fieldId] ?? ''),
-          ]),
+          [
+            timeline.body.title,
+            ...timeline.body.facts,
+            ...(source.progress ? [source.progress] : []),
+          ].map((f) => [f.fieldId, String(dto.values[f.fieldId] ?? '')]),
         );
         return [
           {
@@ -21867,13 +21954,20 @@ async function readRelatedTimeline(
               start: entry.start,
               end: entry.end,
               facts,
+              ...(waits && typeof raw[waits.column] === 'string'
+                ? {
+                    after:
+                      awaited!.get(raw[waits.column] as string) ??
+                      ('hidden' as const),
+                  }
+                : {}),
             },
           },
         ];
       })
       .sort(
         (a, b) =>
-          a.segment.recordId.localeCompare(b.segment.recordId) ||
+          rowAt.get(a.segment.recordId)! - rowAt.get(b.segment.recordId)! ||
           a.at - b.at ||
           a.segment.ownerId.localeCompare(b.segment.ownerId),
       );
@@ -21893,7 +21987,10 @@ async function readRelatedTimeline(
   const from = previous?.offset ?? 0,
     entries = data.entries.slice(from, from + jobsLimit);
   const cut = data.entries[from + jobsLimit];
-  page.rows = data.rows.map((r) => ({
+  const cutAt = data.rows.findIndex(
+    (r) => r.recordId === cut?.segment.recordId,
+  );
+  page.rows = data.rows.map((r, at) => ({
     recordId: r.recordId,
     entityId: r.entityId,
     revision: r.revision,
@@ -21904,8 +22001,8 @@ async function readRelatedTimeline(
       .map((e) => e.segment),
     incompleteFrom: data.partial
       ? page.start
-      : cut && r.recordId >= cut.segment.recordId
-        ? r.recordId === cut.segment.recordId
+      : cut && at >= cutAt
+        ? at === cutAt
           ? new Date(cut.at).toISOString()
           : page.start
         : null,
@@ -22483,6 +22580,22 @@ async function readBoardPage(
       columnFor(f.fieldId) + '::text = ' + parameter(values, f.value),
     );
   }
+  // A civil date, and a date and time, read as every other read of the type
+  // reads them: the driver would make a date midnight in the server's zone.
+  // The last of two columns of one name is the one the row keeps.
+  const dated = entity.columns.flatMap((column) => {
+    const reference = 'ranked.' + quoted(column.physicalName);
+    const text = dateTimeColumnExpression(
+      entity,
+      column.physicalName,
+      reference,
+    );
+    return text
+      ? [`, ${text} AS ${quoted(column.physicalName)}`]
+      : column.fieldContract.fieldKind === 'dateFieldType'
+        ? [', ' + rawFieldSelection(column, reference)]
+        : [];
+  });
   // The row ceiling bounds ranking. The statement deadline also bounds finding
   // sparse authorized rows on an existing table without a covering index.
   await client.query('SAVEPOINT board_page_read');
@@ -22499,7 +22612,7 @@ async function readBoardPage(
       SELECT inspected.*,row_number() OVER (PARTITION BY ${stageColumn} ORDER BY ${id}) AS board_rank
         FROM inspected WHERE ${predicates.join(' AND ')}
     ), coverage AS (SELECT EXISTS(SELECT 1 FROM candidates OFFSET 512) AS board_partial)
-    SELECT ranked.*, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
+    SELECT ranked.*${dated.join('')}, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
     ORDER BY ranked.${id}`,
       values,
     );

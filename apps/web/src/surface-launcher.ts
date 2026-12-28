@@ -1,4 +1,5 @@
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
+import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type { StarterInvitation } from './starter-screen.js';
@@ -122,6 +123,8 @@ export type FirstPageShown =
       readonly key: string;
       readonly label: string;
       readonly href: string;
+      /** A report's own chart, where it has one that could be read. */
+      readonly chart?: ReportChart;
     };
 
 export async function launcherMetrics(

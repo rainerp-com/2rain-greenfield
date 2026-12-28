@@ -219,42 +219,6 @@
       ]
     },
     {
-      "name": "presentation-edit-in-place",
-      "claim": "D2: an edited rule is replaced where it stands, so earlier rules keep winning.",
-      "file": "packages/customization/src/presentation-revision.ts",
-      "original": "        (rule) => toneRules.find((next) => next.ruleId === rule.ruleId) ?? rule,",
-      "replacement": "        (rule) => rule,",
-      "test": {
-        "files": ["test/unit/surface-presentation.test.ts"],
-        "namePattern": "an edited rule keeps its place"
-      },
-      "kills": [
-        {
-          "file": "test/unit/surface-presentation.test.ts",
-          "name": "an edited rule keeps its place, so earlier rules still win, and the approval diff shows each rule in order with its condition",
-          "expected": "Expected values to be strictly equal"
-        }
-      ]
-    },
-    {
-      "name": "presentation-diff-condition",
-      "claim": "D2: the approval diff shows each rule with its order and its condition.",
-      "file": "packages/customization/src/render.ts",
-      "original": " when ${describeCondition(rule.when, label)}. An earlier rule that holds wins.`,",
-      "replacement": " when its condition holds.`,",
-      "test": {
-        "files": ["test/unit/surface-presentation.test.ts"],
-        "namePattern": "an edited rule keeps its place"
-      },
-      "kills": [
-        {
-          "file": "test/unit/surface-presentation.test.ts",
-          "name": "an edited rule keeps its place, so earlier rules still win, and the approval diff shows each rule in order with its condition",
-          "expected": "The input did not match the regular expression"
-        }
-      ]
-    },
-    {
       "name": "presentation-yes-no-only",
       "claim": "D3: a yes/no literal is true, yes, false or no; anything else is refused by name.",
       "file": "packages/customization/src/presentation-revision.ts",
@@ -377,24 +341,6 @@
           "file": "test/unit/customization-upgrade.test.ts",
           "name": "a superseded presentation revision is replayed by identity only, so a value only it read never refuses an upgrade",
           "expected": "replayConflict"
-        }
-      ]
-    },
-    {
-      "name": "presentation-redraft-after-remove",
-      "claim": "F1: a drafted rule is appended unless a rule the draft keeps (after remove) has its ID, so a removed and redrafted rule comes back.",
-      "file": "packages/customization/src/presentation-revision.ts",
-      "original": "        (next) => !kept.some((rule) => rule.ruleId === next.ruleId),\n",
-      "replacement": "        (next) =>\n          !(current?.toneRules ?? []).some((rule) => rule.ruleId === next.ruleId),\n",
-      "test": {
-        "files": ["test/unit/surface-presentation.test.ts"],
-        "namePattern": "removed and redrafted in one draft"
-      },
-      "kills": [
-        {
-          "file": "test/unit/surface-presentation.test.ts",
-          "name": "a rule removed and redrafted in one draft comes back, so a narrower band can be listed before a wider one",
-          "expected": "Reorder soon"
         }
       ]
     },

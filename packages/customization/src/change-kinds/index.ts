@@ -11,6 +11,7 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { farDatesKind } from './declare-far-dates.js';
+import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
 import { clockAsksKind } from './declare-clock-asks.js';
 import { clockStartKind } from './declare-clock-start.js';
@@ -52,6 +53,7 @@ export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { farDatesKind } from './declare-far-dates.js';
+export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
 export { clockAsksKind } from './declare-clock-asks.js';
 export { clockStartKind } from './declare-clock-start.js';
@@ -129,6 +131,7 @@ export const CHANGE_KINDS = Object.freeze([
   firstPageKind,
   heldMoneyKind,
   stepDeadlineKind,
+  companyLookKind,
   dueTermsKind,
   followerKind,
   linkLaterKind,

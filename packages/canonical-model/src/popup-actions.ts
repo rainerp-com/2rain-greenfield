@@ -31,7 +31,7 @@ export const ENGINE_ACTION_SURFACE_READER = 272;
 /** BUTTON-ACTS-2, SOURCES-MORE-1: one whose engine asks the whole right itself,
  * so it may rest on no operation, or more buttons in one place than three; a
  * lower runtime refuses the release. */
-export const OWN_RIGHT_ACTION_SURFACE_READER = 282;
+export const OWN_RIGHT_ACTION_SURFACE_READER = 288;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 export const MOST_IN_A_PLACE = 16;

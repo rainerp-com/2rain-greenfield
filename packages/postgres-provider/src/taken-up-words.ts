@@ -18,10 +18,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { billingPlansIn } from './billing-quote.js';
 import { takenUpSince } from './called-off-times.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 export async function takenUpWords(
@@ -80,7 +77,7 @@ export async function takenUpWords(
   for (const rule of open) {
     const { rowCount } = await withModuleRuntimeRole(client, () =>
       client.query(
-        `SELECT FROM ${fulfillmentTable(rule.entity)}
+        `SELECT FROM ${recordTable(rule.entity)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${rule.of}=$3::uuid AND archived_at IS NULL
             AND (${rule.end} IS NULL OR ${rule.end} > now()) LIMIT 1`,
         [view.tenantId, view.environmentId, recordId],

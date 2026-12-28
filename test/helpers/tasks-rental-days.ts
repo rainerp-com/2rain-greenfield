@@ -1115,7 +1115,7 @@ async function reportRead(r: Rental, name: string) {
   const html = await nora.page(url);
   const table = /class="grouped-report-table[\s\S]*?<\/table>/u.exec(html)?.[0];
   assert.ok(table, words(html).slice(-900));
-  const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+  const cells = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]
     .slice(1)
     .map(([, row]) =>
       [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
@@ -1136,12 +1136,12 @@ export async function machineIncome(r: Rental) {
     // The yard place, 160.00, has an invoice of its own kind and is not in it.
     assert.deepEqual(cells, [
       ['l-1', 'CAD', '540.00', '0.00'],
-      ['l-2', 'CAD', '1230.00', '0.00'],
-      ['All groups', 'CAD', '1770.00', '0.00'],
+      ['l-2', 'CAD', '1,230.00', '0.00'],
+      ['All groups', 'CAD', '1,770.00', '0.00'],
     ]);
     assert.match(
       words(/data-report-chart[\s\S]*?<\/figure>/u.exec(html)?.[0] ?? ''),
-      /Paid · CAD l-2 1230\.00 l-1 540\.00/u,
+      /Paid · CAD l-2 1,230\.00 l-1 540\.00/u,
     );
     // REPORT-OPENS-1: a figure opens the invoices behind it.
     const opened = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(table)?.[1];
@@ -1168,14 +1168,14 @@ export async function machineIncome(r: Rental) {
   assert.deepEqual(
     booked.cells.toSorted(([a], [b]) => (a! < b! ? -1 : 1)),
     [
-      ['All groups', 'CAD', '1770.00'],
+      ['All groups', 'CAD', '1,770.00'],
       ['L-1', 'CAD', '540.00'],
-      ['L-2', 'CAD', '1230.00'],
+      ['L-2', 'CAD', '1,230.00'],
     ],
   );
   assert.match(
     words(/data-report-chart[\s\S]*?<\/figure>/u.exec(booked.html)?.[0] ?? ''),
-    /L-2 1230\.00 L-1 540\.00/u,
+    /L-2 1,230\.00 L-1 540\.00/u,
   );
   const figure = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(
     booked.table,

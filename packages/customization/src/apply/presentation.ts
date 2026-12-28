@@ -26,8 +26,14 @@ export function addPresentationRevision(
   );
   const fail = (message: string) =>
     refusal('CUSTOMIZE_PRESENTATION_CONFLICT', message);
-  if (!surface || surface.archetype !== 'list' || !surface.list)
-    return fail('Choose a list to present.');
+  if (
+    !surface ||
+    !(
+      (surface.archetype === 'list' && surface.list) ||
+      (surface.archetype === 'record' && surface.surfaceRole === 'record')
+    )
+  )
+    return fail('Choose a list or a record page to present.');
   const { kind, ...revision } = patch;
   const prior = surface.presentation as
     { revisionId: string; status: string } | undefined;

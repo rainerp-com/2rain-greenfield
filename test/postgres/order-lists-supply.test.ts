@@ -20,8 +20,9 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
 const WITHHELD = '<span class="muted">—</span>';
+// It stands before the figure, so the column's figures end on one line.
 const SHORT_MARK =
-  ' <span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span>';
+  '<span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span> ';
 
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
 
@@ -305,7 +306,7 @@ test(
         const shown = text(row.short);
         assert.equal(
           list.cell(row.recordId, 'short'),
-          row.short > 0n ? `${shown}${SHORT_MARK}` : shown,
+          row.short > 0n ? `${SHORT_MARK}${shown}` : shown,
           row.recordId,
         );
         assert.equal(
@@ -419,7 +420,7 @@ test(
       );
       assert.equal(
         (await page(salesUrl(fixture))).cell(short.recordId, 'short'),
-        `9${SHORT_MARK}`,
+        `${SHORT_MARK}9`,
       );
     });
   },

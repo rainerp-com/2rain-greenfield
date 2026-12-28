@@ -529,7 +529,10 @@ test(
             'the button with its reason filled in asks for nothing and takes the other entry out: 126.00 is left',
             async () => {
               await open(first);
-              await rowOf(String(short.entryId))
+              // Two buttons fit in the row; the third stands in its "…".
+              const row = rowOf(String(short.entryId));
+              await row.locator('summary[aria-label^="More for"]').click();
+              await row
                 .getByRole('button', { name: /^Kiln was cold/u })
                 .click();
               await page.waitForLoadState('load');

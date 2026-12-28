@@ -2,6 +2,8 @@ import {
   canonicalize,
   layoutDigest,
   hidesFillFromFile,
+  declaresShowWhen,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   holdsParts,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
@@ -48,6 +50,7 @@ export function layoutBindingsProblem(
     (hidesFillFromFile(declaring)
       ? floor < LAYOUT_FILL_SURFACE_READER
       : floor === LAYOUT_FILL_SURFACE_READER) ||
+    (declaresShowWhen(declaring) && floor < LAYOUT_SHOW_WHEN_SURFACE_READER) ||
     (holdsParts(declaring)
       ? floor < LAYOUT_PARTS_SURFACE_READER
       : floor === LAYOUT_PARTS_SURFACE_READER) ||

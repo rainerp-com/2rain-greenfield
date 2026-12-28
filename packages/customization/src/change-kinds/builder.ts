@@ -58,6 +58,7 @@ export function changeKindFormInput(
   const fields = descriptor.builder.fields ?? [];
   const values: Record<string, unknown> = {};
   for (const field of fields) {
+    if (field.when && form[field.when.field] !== field.when.value) continue;
     if (field.control === 'checkboxes') {
       values[field.name] = (field.options?.(offer) ?? [])
         .filter((o) => form[`${field.name}:${o.value}`] === 'yes')

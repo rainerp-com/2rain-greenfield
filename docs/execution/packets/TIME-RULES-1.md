@@ -50,7 +50,7 @@ A clock, its corrections (by name, with a reason), a day beside the job, hours i
 ## For the join
 - **SOURCES-MORE-1** lists time over all records (`time-source.ts`, `0381`): its rows want `time_told` (break, answers, to be filled in, approved), and its days must take `break_seconds` off. Until then "to be filled in" stands in the Time list of each record.
 - **BUTTON-ACTS-2** raises three buttons in a place to 16. Until then a type that asks everything has Correct, Remove and Fill in beside a time; "Count the break" waits under "Actions without a button".
-- Readers 281 (actions) and 280 (pages) and migration 0397 as joined in BATCH-286.
+- Readers 281 (actions) and 286 (pages) and migration 0397 as joined in BATCH-286.
 
 ## Filed
 - An action that also clocks its person out is refused as a whole where that clock asks something: clock out first.

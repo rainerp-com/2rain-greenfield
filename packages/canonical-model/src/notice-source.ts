@@ -26,7 +26,7 @@ const P = 'northstar.notices';
 export const NOTICE_PROVIDER = P;
 export const NOTICE_SOURCE = `${P}:source.mine`;
 /** An older reader would show the view and tell nobody. */
-export const NOTICE_SURFACE_READER = 278;
+export const NOTICE_SURFACE_READER = 284;
 export const NOTICE_LIMIT = 2_000;
 /** The longest words a view tells. */
 export const NOTICE_WORDS = 160;

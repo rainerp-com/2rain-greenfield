@@ -615,7 +615,7 @@ test('both sandbox requests discard serving credentials and cannot open the conn
 test('the parent kills an unfinished workflow draft at its verification deadline', async () => {
   const { fork } = await import('node:child_process');
   let exitSignal: Promise<NodeJS.Signals | null> | undefined;
-  let limit;
+  const limits: number[] = [];
   await assert.rejects(
     verifyWorkflowBundle(
       view,
@@ -635,7 +635,7 @@ test('the parent kills an unfinished workflow draft at its verification deadline
           return child;
         },
         startTimer(milliseconds, expire) {
-          limit = milliseconds;
+          limits.push(milliseconds);
           queueMicrotask(expire);
           return () => undefined;
         },
@@ -647,7 +647,8 @@ test('the parent kills an unfinished workflow draft at its verification deadline
     },
   );
   assert.equal(await exitSignal, 'SIGKILL');
-  assert.equal(limit, 30_000);
+  // The whole limit, and the third of it in which the process must come up.
+  assert.deepEqual(limits, [30_000, 10_000]);
 });
 
 test('workflow review traces the exact site even when both branches call the same method', async () => {

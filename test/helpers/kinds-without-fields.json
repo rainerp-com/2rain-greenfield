@@ -33,6 +33,7 @@
   "declareFarDates",
   "declareClockStages",
   "declareClockStart",
+  "declareCompanyLook",
   "declareCostPlan",
   "declareCustomerLink",
   "declareDayClock",

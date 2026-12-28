@@ -104,6 +104,7 @@ import {
 import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
+import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -4421,6 +4422,8 @@ const v6NormalizedShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
+  companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
@@ -4622,6 +4625,8 @@ const v6AuthoredShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
+  companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,

@@ -2,7 +2,11 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { isQueueRun } from './ci-selection.mjs';
 
-export function passesGate(eventName, ref, { select, promote, reachability }) {
+export function passesGate(
+  eventName,
+  ref,
+  { select, promote, reachability, security },
+) {
   const { tier, promote: selectedPromotion } = select?.outputs ?? {};
   const queue = isQueueRun(eventName, ref);
   // CI-SMALL-CHANGES-1: a draft that needs full has not run it.
@@ -13,6 +17,20 @@ export function passesGate(eventName, ref, { select, promote, reachability }) {
     (queue && tier !== 'full')
   )
     return false;
+
+  // CI-ONCE-2: main holds the commit that passed in the run it names; only the
+  // security scans ran again. The roll-up that asks for them did not run.
+  if (select.outputs.landed)
+    return (
+      select.outputs.landed === 'true' &&
+      ['push', 'schedule'].includes(eventName) &&
+      ref === 'refs/heads/main' &&
+      selectedPromotion === 'true' &&
+      /^[1-9]\d*$/u.test(select.outputs.proven ?? '') &&
+      security?.result === 'success' &&
+      promote?.result === 'skipped' &&
+      reachability?.result === 'skipped'
+    );
 
   // CI-ONCE-1: exactly these files passed on this main in the run it names, so
   // nothing ran here (proven-reuse.mjs). Only the queue's own event may say so.

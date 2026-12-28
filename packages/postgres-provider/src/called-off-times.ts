@@ -16,10 +16,7 @@ import {
 import { stageBook } from './billed-stands.js';
 import { pageBatchedRead, rowRead } from './charge-page.js';
 import { cancelledStagesIn } from './first-stage.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -231,7 +228,7 @@ async function stagesOf(
     }>(
       `SELECT record_id::text AS id, ${stage ? `${stage}::text` : 'NULL'} AS stage,
               ARRAY[${links.map((link) => `${identifier(link)}::text`).join(',')}]::text[] AS links
-         FROM ${fulfillmentTable(entity)}
+         FROM ${recordTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])`,
       [view.tenantId, view.environmentId, [...records]],
     ),
