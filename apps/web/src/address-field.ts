@@ -1,11 +1,43 @@
 import { addressEditor, selectedPlace } from './address-context.js';
 import { AddressWriteSchema, addressJson } from '@north-star/canonical-model';
 
+const PARTS = [
+  'lines',
+  'city',
+  'region',
+  'postalCode',
+  'country',
+  'latitude',
+  'longitude',
+];
+/** Whether a part of the address beside its one line is still filled in. */
+export const addressHasParts = (
+  name: string,
+  submission: Readonly<Record<string, string | undefined>>,
+): boolean => PARTS.some((part) => submission[`${name}.${part}`]?.trim());
+
+/** What was typed where it is no address, so that the form can show it again
+ * beside its refusal; it is never saved. */
+export const addressTyped = (
+  name: string,
+  submission: Readonly<Record<string, string | undefined>>,
+) => ({
+  typed: Object.fromEntries(
+    ['text', ...PARTS].map((part) => [
+      part,
+      submission[part === 'text' ? name : `${name}.${part}`] ?? '',
+    ]),
+  ),
+});
+export const isAddressTyped = (
+  value: unknown,
+): value is { readonly typed: Readonly<Record<string, string>> } =>
+  typeof value === 'object' && value !== null && 'typed' in value;
+
 export function addressFromForm(
   name: string,
   submission: Readonly<Record<string, string | undefined>>,
 ) {
-  const text = submission[name] ?? '';
   const components = Object.fromEntries(
     ['city', 'region', 'postalCode', 'country'].flatMap((key) => {
       const value = submission[name + '.' + key]?.trim();
@@ -16,6 +48,21 @@ export function addressFromForm(
     ?.split(/\r?\n/u)
     .map((s) => s.trim())
     .filter(Boolean);
+  // Its one line is made of its parts when only they are left.
+  const text =
+    submission[name]?.trim() ||
+    [
+      ...(lines ?? []),
+      components.city,
+      [components.region, components.postalCode].filter(Boolean).join(' '),
+      components.country,
+    ]
+      .filter(Boolean)
+      .join(', ') ||
+    [submission[name + '.latitude'], submission[name + '.longitude']]
+      .map((s) => s?.trim())
+      .filter(Boolean)
+      .join(', ');
   const latitude = submission[name + '.latitude']?.trim(),
     longitude = submission[name + '.longitude']?.trim();
   const ctx = addressEditor.getStore();

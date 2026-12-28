@@ -100,7 +100,7 @@ test('the compiled sandbox launcher resolves its fork and loader from the worksp
   )) as typeof SandboxModule;
   for (const kind of ['verifyWorkflowDraft', 'compile'] as const) {
     const marker = new Error('observed launch');
-    assert.throws(
+    await assert.rejects(
       () =>
         compiled.runSandboxRequest(
           kind,

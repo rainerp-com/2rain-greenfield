@@ -1,3 +1,4 @@
+import { ownListOrder } from '../../canonical-model/src/resource-timeline.js';
 import type {
   EngineSourceIndex,
   ProvidedFigure,
@@ -588,6 +589,11 @@ export interface SemanticQueryExecutionRequest {
    * request, with every check that read has. Only for a `plannedWork` view. */
   readonly readDiary?: (ask: DiaryAsk) => Promise<DiaryAnswer | null>;
   readonly windowAuthority?: { owner: boolean; detail: boolean };
+  /** SCREENS-JOIN-1: the order the rows of a timeline stand in: their own
+   * list's, without a field that is kept back from this person. */
+  readonly resourceOrder?: ReturnType<typeof ownListOrder>;
+  /** SCREENS-JOIN-1: what a bar waits for is not for this person to know. */
+  readonly awaitedWithheld?: true;
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
     legalEntityIds: readonly string[];
@@ -2821,6 +2827,49 @@ export class SemanticQueryGateway {
           throw new SemanticQueryPolicyDeniedError(queryId, view);
       }
     }
+    let awaitedWithheld = false;
+    let resourceOrder: SemanticQueryExecutionRequest['resourceOrder'];
+    const rowsOf = timeline?.body.sources[0];
+    if (timelineAsk && rowsOf?.kind === 'relatedInterval') {
+      const { payload } = view.projections.surface;
+      const own = ownListOrder(
+        isRecord(payload) ? payload.surfaces : [],
+        rowsOf.resourceListQueryId,
+      );
+      // A list without an order of its own: by the name the rows show.
+      const order = own.length
+        ? own
+        : [{ fieldId: rowsOf.resourceTitle.fieldId, descending: false }];
+      const readable = await this.#dependentAsRead(
+        view,
+        rowsOf.resourceListQueryId,
+        order.map(({ fieldId }) => fieldId),
+        timelineAsk.company,
+      );
+      if (rowsOf.afterRelationId) {
+        // Asked by itself: without it the bars stand, and say no more.
+        const waits = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          definition.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId: definition.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              fieldIds: [],
+              relationIds: [rowsOf.afterRelationId],
+              legalEntityId: timelineAsk.company,
+            },
+          },
+        );
+        if (waits.decision !== 'ALLOW') awaitedWithheld = true;
+      }
+      resourceOrder = order.filter(({ fieldId }) =>
+        readable?.selections.some((one) => one.fieldId === fieldId),
+      );
+    }
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
       const allowed = async (key: string, fields: string[]) => {
@@ -2912,6 +2961,8 @@ export class SemanticQueryGateway {
           parameterValues,
           ...(mapGroupRead ? { mapGroupRead } : {}),
           ...(windowAuthority ? { windowAuthority } : {}),
+          ...(resourceOrder ? { resourceOrder } : {}),
+          ...(awaitedWithheld ? { awaitedWithheld: true as const } : {}),
           ...(timeline?.body.sources[0]?.kind === 'plannedWork'
             ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
             : {}),

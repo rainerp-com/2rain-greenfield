@@ -124,6 +124,7 @@ import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
+import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -212,6 +213,7 @@ import {
 import {
   BOOKING_TIMELINE_READER,
   RESOURCE_TIMELINE_READER,
+  TIMELINE_DETAIL_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,
   WORK_PLAN_TOGETHER_READER,
@@ -299,7 +301,10 @@ import {
 } from './declared-report-v2.js';
 import { DECLARED_REPORT_READER } from './declared-report.js';
 import { REPORT_PIVOT_SURFACE_READER } from './report-pivot.js';
-import { REPORT_CHART_SURFACE_READER } from './report-chart.js';
+import {
+  REPORT_CHART_GRID_SURFACE_READER,
+  REPORT_CHART_SURFACE_READER,
+} from './report-chart.js';
 import { REPORT_PAPERS_SURFACE_READER } from './report-papers.js';
 import { SOURCE_REPORT_SURFACE_READER } from './source-report-body.js';
 import {
@@ -353,6 +358,7 @@ import {
   TRANSITION_GUARD_OPERATION_READER,
 } from './formula-validation-bindings.js';
 import {
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SURFACE_READER,
@@ -429,7 +435,11 @@ import {
   RECORD_IMPORT_QUERY_READER,
 } from './record-import.js';
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
-import { PRESENTATION_READER } from './surface-presentation-schema.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+  PRESENTATION_READER,
+} from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
 import { STATED_TOTAL_OPERATION_READER } from './stated-total.js';
 import { CALENDAR_READER } from './calendar-view.js';
@@ -592,6 +602,12 @@ export const SURFACE_READER_RUNGS = rungTable({
   LIST_FILTER_SURFACE_READER,
   SHOWN_TOTAL_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
+  TIMELINE_DETAIL_SURFACE_READER,
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+  REPORT_CHART_GRID_SURFACE_READER,
+  COMPANY_LOOK_SURFACE_READER,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,
   WORK_PLAN_TOGETHER_READER,

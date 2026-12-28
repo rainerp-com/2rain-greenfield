@@ -31,6 +31,24 @@ export function measureAlignment(): string[] {
     range.selectNodeContents(element);
     return range.getBoundingClientRect();
   };
+  /** Where an element's own words end, without what only a reader hears and
+   * without a rule's word beside the figure. */
+  const wordsEnd = (element: Element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const ends: number[] = [];
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      if (
+        !text.textContent?.trim() ||
+        text.parentElement?.closest('.sr-only, .status-pill')
+      )
+        continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      ends.push(range.getBoundingClientRect().right);
+    }
+    return Math.max(...ends);
+  };
   /** Controls that overlap vertically are on one line: same top and bottom. */
   const sameLine = (where: string, controls: Element[]) => {
     const shown = controls.filter(visible);
@@ -80,9 +98,9 @@ export function measureAlignment(): string[] {
             !!cell && visible(cell) && (cell.textContent ?? '').trim() !== '',
         );
       for (const cell of cells) {
-        if (!near(ink(cell).right, ink(th).right))
+        if (!near(wordsEnd(cell), wordsEnd(th)))
           failures.push(
-            `numeric column "${th.textContent?.trim()}": header ends at ${ink(th).right.toFixed(1)}, figure "${cell.textContent?.trim()}" at ${ink(cell).right.toFixed(1)}`,
+            `numeric column "${th.textContent?.trim()}": header ends at ${wordsEnd(th).toFixed(1)}, figure "${cell.textContent?.trim()}" at ${wordsEnd(cell).toFixed(1)}`,
           );
         if (!getComputedStyle(cell).fontVariantNumeric.includes('tabular-nums'))
           failures.push(
@@ -198,5 +216,86 @@ export function measureAlignment(): string[] {
     failures.push(
       `cards start their headings at different insets: ${[...insets].map(([inset, where]) => `${inset} (${where})`).join(', ')}`,
     );
+
+  // 6. Small words take no line of their own: a title's state is level with
+  // the title's last line; Clear, a unit and a rule's word with their field.
+  const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
+  for (const pill of document.querySelectorAll(
+    'main .surface-heading--slot .status-pill',
+  )) {
+    const title = pill.closest('.surface-heading--slot')!.querySelector('h1');
+    if (!title || !visible(pill) || !visible(title)) continue;
+    const lines = document.createRange();
+    lines.selectNodeContents(title);
+    const last = [...lines.getClientRects()].at(-1)!;
+    const box = pill.getBoundingClientRect();
+    // On a narrow screen the state may wrap below a long title.
+    if (box.top < last.bottom && Math.abs(middle(box) - middle(last)) > 4)
+      failures.push(
+        `state "${pill.textContent?.trim()}" is ${(middle(box) - middle(last)).toFixed(1)}px off its title's line`,
+      );
+  }
+  for (const [small, of] of [
+    ['.form-empty-intent > summary', 'label > span, .form-field__label'],
+    ['.field-unit', 'input'],
+  ] as const)
+    for (const word of document.querySelectorAll(`main .form-field ${small}`)) {
+      const about = word.closest('.form-field')!.querySelector(of);
+      if (!about || !visible(word) || !visible(about)) continue;
+      const off =
+        middle(word.getBoundingClientRect()) -
+        middle(about.getBoundingClientRect());
+      for (const control of word
+        .closest('.form-field')!
+        .querySelectorAll('input:not([type=hidden]), select, textarea')) {
+        const box = control.getBoundingClientRect();
+        // A phone's tap area may reach past the word itself.
+        const text = ink(word);
+        if (
+          visible(control) &&
+          Math.min(text.right, box.right) - Math.max(text.left, box.left) > 1 &&
+          Math.min(text.bottom, box.bottom) - Math.max(text.top, box.top) > 1
+        )
+          failures.push(`${describe(word)} stands on ${describe(control)}`);
+      }
+      if (Math.abs(off) > 4)
+        failures.push(
+          `${describe(word)} is ${off.toFixed(1)}px off the line of ${describe(about)}`,
+        );
+    }
+
+  // 7. A field with nothing in it waits until all fields are asked for.
+  for (const field of document.querySelectorAll('main [data-field-quiet]')) {
+    const all = field
+      .closest(
+        '.composition-facts, [data-composition-fields], [data-show-fields-scope]',
+      )
+      ?.querySelector('details.show-all-fields');
+    if (all && !all.hasAttribute('open') && visible(field))
+      failures.push(`empty field ${describe(field)} shows before it is asked`);
+  }
+
+  // 8. The joined parts of a record's sheet close it: a top edge on the first
+  // and round corners at both ends.
+  const parts = [
+    ...document.querySelectorAll(
+      'main :is(.composition-facts, .composition-collection:not([data-composition-rail]), [data-composition-fields])',
+    ),
+  ].filter(visible);
+  const corner = getComputedStyle(document.documentElement)
+    .getPropertyValue('--r-lg')
+    .trim();
+  if (parts.length > 0 && corner !== '0px') {
+    const first = getComputedStyle(parts[0]!);
+    const last = getComputedStyle(parts.at(-1)!);
+    if (
+      first.borderTopWidth === '0px' ||
+      first.borderTopLeftRadius === '0px' ||
+      last.borderBottomLeftRadius === '0px'
+    )
+      failures.push(
+        `the sheet from ${describe(parts[0]!)} to ${describe(parts.at(-1)!)} is open at an end`,
+      );
+  }
   return failures;
 }
