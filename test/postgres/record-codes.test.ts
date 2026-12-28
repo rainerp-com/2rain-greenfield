@@ -303,17 +303,6 @@ test('a code names one record, for whoever may open it', async (t) => {
         move(blue, 'manager', randomUUID()),
         refused('gone'),
       );
-      // Asked again, the form says what it did, to nobody else.
-      const did = (actor: Actor) =>
-        w.as(actor, (view) => codes.did(view, form));
-      assert.deepEqual(
-        (await did('manager')).map(({ recordId, added }) => [recordId, added]),
-        [
-          [green.recordId, false],
-          [low.recordId, true],
-        ],
-      );
-      assert.deepEqual(await did('buyer'), []);
       // Where a code was before is told of this company and shared records only.
       const [off] = (await w.as('manager', (view) =>
         codes.codesOf(view, second, theirs),
@@ -353,6 +342,17 @@ test('a code names one record, for whoever may open it', async (t) => {
       );
       assert.equal(unheard!.standing, 'free');
       assert.equal(unheard!.was_record, null);
+      // Asked again, the form says what it did, to nobody else.
+      const did = (actor: Actor) =>
+        w.as(actor, (view) => codes.did(view, form));
+      assert.deepEqual(
+        (await did('manager')).map(({ recordId, added }) => [recordId, added]),
+        [
+          [green.recordId, false],
+          [low.recordId, true],
+        ],
+      );
+      assert.deepEqual(await did('buyer'), []);
     });
 
     await t.test('a code gives nobody a right', async () => {
