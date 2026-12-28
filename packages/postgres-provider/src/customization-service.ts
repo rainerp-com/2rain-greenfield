@@ -2965,6 +2965,11 @@ export class PostgresCustomizationService {
       issued.principalId !== actor.principalId
     )
       return undefined;
+    // BILL-CONTROL-1: a supplier's money only where it was opened by name. Asked
+    // before the snapshot: the session check notes the time, so it writes.
+    const supplierMoney = (await this.staffOpenedKinds(actor)).has(
+      'supplierMoney',
+    );
     // Keep the picker in this private read scope too. A gateway backed by
     // another pool must not reuse the caller's older eligibility snapshot.
     return withReadSnapshot(this.connection.runtimePool, async () => {
@@ -3025,10 +3030,6 @@ export class PostgresCustomizationService {
         queries,
         view,
         authored,
-      );
-      // BILL-CONTROL-1: a supplier's money only where it was opened by name.
-      const supplierMoney = (await this.staffOpenedKinds(actor)).has(
-        'supplierMoney',
       );
       return { readable, suppliers, receiptReadable, supplierMoney, base };
     });
