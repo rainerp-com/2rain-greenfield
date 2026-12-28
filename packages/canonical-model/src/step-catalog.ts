@@ -27,6 +27,7 @@ import {
   EMAIL_WORDS_MAXIMUM,
 } from './document-email-schema.js';
 import type { LinkedStepRefusal } from './linked-step.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
@@ -64,7 +65,9 @@ export type StepEngineKind =
   | 'orderItems'
   | 'draftNeeds'
   | 'settle'
-  | 'ledgerFile';
+  | 'ledgerFile'
+  | 'turnBack'
+  | 'moveMoney';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -515,8 +518,62 @@ const NOT_NAMED_HERE =
 /** One sentence for a missing right, another company and no such company. */
 const NO_LEDGER_HERE =
   'You cannot take this ledger along. You need the right to the reports of the books in that company. No file was made.';
+const NO_MONEY_HERE =
+  'You cannot book this here. You need the right to write and post journals in that company. Nothing was booked.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
+/** What writes a journal, marks it ready and posts it, where a design has all of
+ * it: the operations an act that posts one rests on. */
+function writesJournal(index: DesignIndex): readonly string[] | null {
+  const [post] = postsJournal(index);
+  const binding = post?.documentPosting as Row | undefined;
+  if (!binding) return null;
+  const entityId = String((binding.header as Row).entity);
+  const state = binding.state as Row;
+  const line = index
+    .part('relations')
+    .find(({ relationId }) => relationId === (binding.lines as Row).relation)
+    ?.sourceEntity as Row | undefined;
+  const ready = index
+    .part('stateMachines')
+    .flatMap(({ entity, initialState, transitions }) =>
+      (entity as Row | undefined)?.targetId === entityId
+        ? (transitions as readonly Row[]).filter(
+            (move) =>
+              (move.fromState as Row).targetId ===
+                (initialState as Row).targetId &&
+              (move.toState as Row).targetId === state.from,
+          )
+        : [],
+    )
+    .map(({ transitionId }) => transitionId);
+  const move = index
+    .part('operations')
+    .find(
+      ({ lifecycle, effect }) =>
+        lifecycle !== 'retired' &&
+        ready.includes(
+          ((effect as Row | undefined)?.transition as Row | undefined)
+            ?.targetId,
+        ),
+    );
+  const all = [
+    index.operationsOf(entityId, 'createRecordEffect')[0],
+    index.operationsOf(String(line?.targetId), 'createRecordEffect')[0],
+    move,
+    post,
+  ];
+  return all.every((one) => one !== undefined)
+    ? all.map(({ operationId }) => String(operationId))
+    : null;
+}
+/** Every type of a design whose documents are journals of the ledger. */
+const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
+  part('operations').filter(
+    ({ lifecycle, documentPosting }) =>
+      lifecycle !== 'retired' &&
+      (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
+  );
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
@@ -1300,6 +1357,174 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The company and the days are compared. The lines are those of the moment of the press, and the file says how many they are and when they were read.',
       },
       keys: 'form',
+    },
+  }),
+  // BOOKS-GAPS-1: the opposite of a posted journal, on a day a person names.
+  turnBack: {
+    ...engine('turnBack', ['record', 'figures'], {
+      notAStep: 'a person reads the opposite entry and names its day',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Turn back this journal',
+        does: 'It posts the exact opposite of a posted journal, once, on a day the person names. Both entries stay in the books and name each other.',
+        asks: [
+          {
+            id: 'day',
+            label: 'On which day',
+            type: 'day',
+            required: true,
+            starts: 'now',
+          },
+        ],
+        offered: {
+          byDesign: (index) =>
+            postsJournal(index).map(({ operationId, documentPosting }) => ({
+              entityId: String(
+                ((documentPosting as Row).header as Row | undefined)?.entity,
+              ),
+              operationIds: [String(operationId)],
+            })),
+        },
+        reads: [
+          'the posted entry, its day and every line of it',
+          'today at the company and the day its books are closed through',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'You need the right to post journals here. Nothing was posted.',
+          notPosted:
+            'This journal is not in the books yet. Change it or remove it instead.',
+          already:
+            'This journal was turned back already. That happens once. Nothing was posted now.',
+          named:
+            'This journal names a day of its own to be reversed on, and it is turned back on that day.',
+          closed: 'The books are closed for that day. Nothing was posted.',
+          day: 'Name a day from the day of the journal up to today.',
+          changed:
+            'The journal changed since you read this. Read it again. Nothing was posted.',
+        },
+        again: 'A second press finds it turned back already and posts nothing.',
+        undo: 'Write the journal again: an entry is never taken out of the books.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'posts',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
+    },
+  },
+  // BOOKS-GAPS-1: money that went from one own account to another. It is an
+  // ordinary journal of two lines, so all that knows a journal knows it.
+  moveMoney: engine('moveMoney', ['record', 'figures'], {
+    notAStep: 'a person names both accounts, the amount and the day',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Move money between own accounts',
+      does: 'It books that money went from one cash or bank account of a company to another, as one posted journal. No bank is told.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From account',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'to',
+          label: 'To account',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'amount',
+          label: 'Amount',
+          type: 'amount',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'currency',
+          label: 'Currency',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 3,
+        },
+        {
+          id: 'day',
+          label: 'Day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'words',
+          label: 'Words',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 200,
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const operationIds = writesJournal(index);
+          return operationIds
+            ? index
+                .part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: [
+        'the cash and bank accounts of the company and the currencies each one holds',
+        'today at the company and the day its books are closed through',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_MONEY_HERE,
+        notFound: NO_MONEY_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was booked.',
+        same: 'Choose two different accounts.',
+        account:
+          'One of these is no cash or bank account in use here. Choose both from the list.',
+        currency:
+          'Both accounts have to hold the currency of the amount. Nothing was booked.',
+        amount: 'This is no amount in that currency.',
+        closed: 'The books are closed for that day. Nothing was booked.',
+        day: 'Name a day up to today, not before the books start.',
+      },
+      again:
+        'The same form sent twice books it once. A new form books it again.',
+      undo: 'Turn its journal back.',
+      compared: 'underLocks',
+      keys: 'derived',
     },
   }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.

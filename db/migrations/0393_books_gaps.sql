@@ -1,0 +1,213 @@
+-- BOOKS-GAPS-1, point 1. A person turns a posted journal back on a day they name.
+--
+-- 0278 posts the reversal a journal named itself ("Reverse on"). Any other posted journal
+-- had no way back but a second one typed by hand, which nothing tied to the first. Here
+-- the person names the day, reads the exact opposite and confirms it, once.
+--   * No new right: the journal's own Post, the ledger's `journal_post`, the same
+--     single-use attested grant that Post and 0278 consume.
+--   * No new way to write: the one writer mirrors the stored lines. Nothing the person
+--     sends names an account or an amount; the day is theirs and is in the digest.
+--   * Once: the row of `ledger_scheduled_reversals` (one for each entry, 0154) is made and
+--     posted in this transaction; `ledger_entries_reversal_key` stays the last guard.
+--   * A journal that named a day of its own keeps to it: that is 0278's press.
+-- Two functions of 0278 are left as they are; the lines are read by the one below.
+
+-- The posted journal behind a draft, and one digest of what turning it back would post.
+CREATE FUNCTION north_star_internal.ledger_turn_back_plan(company uuid, entity text, draft_id uuid, on_day date,
+  OUT original uuid, OUT entry_number bigint, OUT currency text, OUT posted_on date, OUT digest text) RETURNS record
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  SELECT x.entry_id, x.entry_number, x.currency_code, x.accounting_date INTO original, entry_number, currency, posted_on
+    FROM platform.ledger_entries x
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_kind, x.source_type_id, x.record_id) =
+          (t, e, company, 'manual', entity, draft_id);
+  IF original IS NULL OR on_day IS NULL THEN RETURN; END IF;
+  SELECT encode(sha256(convert_to(jsonb_build_array('turnBack', company, draft_id, original, to_char(on_day, 'YYYY-MM-DD'),
+      currency, jsonb_agg(jsonb_build_array(l.line_number, l.account_id, CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,
+        l.amount, l.dimension_set_id) ORDER BY l.line_number))::text, 'UTF8')), 'hex')
+    INTO digest FROM platform.ledger_lines l
+    WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company, original); END $$;
+
+-- What the person reads. NULL: this record is no posted journal of the company. The right
+-- is that of the journal's Post (0154, 0278); who asks has read the journal and its lines
+-- before (journal-turn-back.ts), and here once more where the release names those reads.
+-- A cost member that this person may not read, or that is archived since, says "Not shown".
+CREATE FUNCTION platform.ledger_turn_back_review(released uuid, operation text, company uuid, draft_id uuid, on_day date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  b record; p record; books platform.ledger_companies; named platform.ledger_scheduled_reversals; catalog jsonb; costs jsonb; dimensions jsonb;
+  storage jsonb; source jsonb; kinds text[]; kind text; leg record; member jsonb; target_sql text; label text; labels jsonb;
+  amount_text text; rows jsonb := '[]'; minor smallint; stored bigint; told jsonb; BEGIN
+  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
+      WHERE (ptr.tenant_id, ptr.environment_id, ptr.release_id) = (t, e, released))
+    OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation
+        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))
+    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  catalog := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog');
+  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  costs := catalog->'ledgerCostObjects'; dimensions := catalog->'ledgerDimensions';
+  FOR source IN SELECT v FROM (SELECT jsonb_array_elements(coalesce(costs->'sources', '[]')) AS v
+      UNION ALL SELECT jsonb_array_elements(coalesce(dimensions->'sources', '[]'))) s WHERE v->>'operationId' = operation LOOP
+    IF NOT north_star_internal.ledger_may(company, source#>>'{headerRead,permissionId}', source#>>'{headerRead,resourceId}')
+      OR NOT north_star_internal.ledger_may(company, source#>>'{lineRead,permissionId}', source#>>'{lineRead,resourceId}')
+      THEN RAISE EXCEPTION 'ledger.unavailable'; END IF; END LOOP;
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND legal_entity_id = $3'
+      ' AND %I = $4 AND %I IS NULL', b.header#>>'{optimisticRevision,column}', b.header->>'physicalTableName',
+      b.header#>>'{recordIdentity,column}', b.header#>>'{archive,archivedAtColumn}')
+    INTO stored USING t, e, company, draft_id;
+  IF stored IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO p FROM north_star_internal.ledger_turn_back_plan(company, b.header->>'entityId', draft_id, on_day);
+  IF p.original IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO STRICT books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
+  told := jsonb_build_object('entryNumber', p.entry_number, 'postedOn', to_char(p.posted_on, 'YYYY-MM-DD'));
+  SELECT r.* INTO named FROM platform.ledger_scheduled_reversals r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id) = (t, e, company, p.original);
+  IF FOUND THEN
+    RETURN told || jsonb_build_object('state', CASE named.state WHEN 'posted' THEN 'posted' ELSE 'named' END,
+      'reverseOn', to_char(named.reverse_on, 'YYYY-MM-DD'))
+      || CASE WHEN named.state = 'posted' THEN north_star_internal.ledger_reversal_posted_by(company, p.original, draft_id) ELSE '{}' END; END IF;
+  SELECT c.minor_unit INTO STRICT minor FROM platform.ledger_currencies c WHERE c.currency_code = p.currency;
+  SELECT coalesce(array_agg(DISTINCT m->>'dimensionId' ORDER BY m->>'dimensionId'), '{}') INTO kinds
+    FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s
+      ON (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+    CROSS JOIN jsonb_array_elements(s.members) m
+    WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company, p.original);
+  FOR leg IN SELECT l.side, l.amount, a.account_code, a.label AS account_label, r.role_class, coalesce(s.members, '[]') AS members
+      FROM platform.ledger_lines l
+      JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+      JOIN platform.ledger_core_roles r ON r.role_id = l.role_id
+      LEFT JOIN platform.ledger_dimension_sets s
+        ON (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company, p.original)
+      ORDER BY l.line_number LOOP
+    labels := '[]';
+    FOREACH kind IN ARRAY kinds LOOP
+      SELECT m INTO member FROM jsonb_array_elements(leg.members) m WHERE m->>'dimensionId' = kind;
+      IF member IS NULL THEN label := CASE WHEN leg.role_class IN ('income','expense') THEN 'Unassigned' ELSE '' END;
+      ELSE
+        label := NULL;
+        target_sql := CASE WHEN kind = 'costObject'
+          THEN north_star_internal.ledger_cost_target_sql(costs, storage, company, member->>'entityId')
+          ELSE north_star_internal.ledger_dimension_target_sql(dimensions, storage, company, kind, member->>'entityId') END;
+        IF target_sql IS NOT NULL THEN EXECUTE target_sql INTO label USING t, e, company, (member->>'recordId')::uuid; END IF;
+        label := coalesce(label, 'Not shown'); END IF;
+      labels := labels || to_jsonb(label); END LOOP;
+    amount_text := round(leg.amount::numeric / power(10::numeric, minor), minor)::text;
+    rows := rows || jsonb_build_array(jsonb_build_array(leg.account_code || ' ' || leg.account_label,
+      CASE leg.side WHEN 'C' THEN amount_text ELSE '' END, CASE leg.side WHEN 'D' THEN amount_text ELSE '' END) || labels); END LOOP;
+  RETURN told || jsonb_build_object('state', 'open', 'revision', stored, 'currency', p.currency, 'kinds', to_jsonb(kinds),
+    'rows', rows, 'digest', p.digest, 'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD'),
+    'today', to_char(north_star_internal.ledger_business_day(company, north_star_internal.ledger_reversal_clock()), 'YYYY-MM-DD')); END $$;
+
+-- What the journal's page says once it was turned back; NULL for everything else, also
+-- for a person who may not post journals here (the same is asked by 0278's review).
+CREATE FUNCTION platform.ledger_turned_back(released uuid, operation text, company uuid, draft_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.ledger_reversal_posted_by(company, x.entry_id, draft_id)
+      || jsonb_build_object('state', 'posted', 'entryNumber', x.entry_number, 'reverseOn', to_char(r.reverse_on, 'YYYY-MM-DD'))
+    FROM platform.ledger_entries x JOIN platform.ledger_scheduled_reversals r
+      ON (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id) = (x.tenant_id, x.environment_id, x.company_id, x.entry_id)
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_kind, x.record_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), company, 'manual', draft_id)
+      AND x.source_type_id = (SELECT b.header->>'entityId' FROM north_star_internal.ledger_document_binding(released, operation) b)
+      AND r.state = 'posted'
+      AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+$$;
+
+-- The confirmed press. Locks as the journal's Post and 0278 take them: the grant, the
+-- pointer, the policy, the journal, the company, then the writer's own.
+CREATE FUNCTION platform.ledger_apply_turn_back(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
+  draft_id uuid; on_day date; invocation uuid; locked text; b record; company uuid; stored bigint; p record;
+  held platform.ledger_scheduled_reversals; entry uuid; entry_no bigint; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
+     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR jsonb_typeof(input->'arguments') IS DISTINCT FROM 'object' OR (input->'arguments') - 'reversalDigest' - 'reverseOn' <> '{}'
+     OR coalesce(input#>>'{arguments,reversalDigest}', '') !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  on_day := north_star_internal.ledger_civil_date(input#>>'{arguments,reverseOn}');
+  IF on_day IS NULL THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  draft_id := (input->>'recordId')::uuid;
+  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.general_ledger',
+    released, expected_fence, operation, request_key, input, channel);
+  PERFORM FROM platform.active_release_pointers x
+    WHERE (x.tenant_id, x.environment_id, x.release_id, x.fence) = (tenant, environment, released, expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  locked := platform.lock_current_policy_epoch(tenant, environment);
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
+  EXECUTE format('SELECT legal_entity_id, %I FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2'
+      ' AND %I = $3 AND %I IS NULL FOR NO KEY UPDATE', b.header#>>'{optimisticRevision,column}', b.header->>'physicalTableName',
+      b.header#>>'{recordIdentity,column}', b.header#>>'{archive,archivedAtColumn}')
+    INTO company, stored USING tenant, environment, draft_id;
+  IF company IS NULL
+     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+     OR north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;
+  SELECT * INTO p FROM north_star_internal.ledger_turn_back_plan(company, b.header->>'entityId', draft_id, on_day);
+  IF p.original IS NULL THEN RAISE EXCEPTION 'ledger.reversalUnscheduled'; END IF;
+  SELECT r.* INTO held FROM platform.ledger_scheduled_reversals r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id) = (tenant, environment, company, p.original) FOR UPDATE;
+  IF held.state = 'posted' THEN RAISE EXCEPTION 'ledger.reversalPosted'; END IF;
+  IF held.state IS NOT NULL THEN RAISE EXCEPTION 'ledger.reversalNamed: %', to_char(held.reverse_on, 'YYYY-MM-DD'); END IF;
+  IF p.digest IS DISTINCT FROM input#>>'{arguments,reversalDigest}' THEN RAISE EXCEPTION 'ledger.previewChanged'; END IF;
+  IF on_day < p.posted_on THEN RAISE EXCEPTION 'ledger.reversalBeforeEntry: %', to_char(p.posted_on, 'YYYY-MM-DD'); END IF;
+  IF on_day > north_star_internal.ledger_business_day(company, north_star_internal.ledger_reversal_clock()) THEN
+    RAISE EXCEPTION 'ledger.reversalNotDue'; END IF;
+  INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id, currency_code, reverse_on, state)
+    VALUES (tenant, environment, company, p.original, p.currency, on_day, 'due');
+  entry := north_star_internal.ledger_write_entry(released, company, 'reversal',
+    jsonb_build_object('civil', to_char(on_day, 'YYYY-MM-DD')), p.currency, NULL,
+    jsonb_build_object('reversesEntryId', p.original), p.original);
+  UPDATE platform.ledger_scheduled_reversals SET state = 'posted', reversal_entry_id = entry
+    WHERE (tenant_id, environment_id, company_id, original_entry_id) = (tenant, environment, company, p.original);
+  SELECT x.entry_number INTO entry_no FROM platform.ledger_entries x
+    WHERE (x.tenant_id, x.environment_id, x.entry_id) = (tenant, environment, entry);
+  RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked,
+    'revision', stored, 'changes', jsonb_build_array(
+      jsonb_build_object('fact', 'reversalEntryNumber', 'old', NULL, 'new', entry_no::text))); END $$;
+
+REVOKE ALL ON FUNCTION north_star_internal.ledger_turn_back_plan(uuid,text,uuid,date),
+  platform.ledger_turn_back_review(uuid,text,uuid,uuid,date), platform.ledger_turned_back(uuid,text,uuid,uuid),
+  platform.ledger_apply_turn_back(uuid,uuid,bigint,text,uuid,text,text,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_turn_back_review(uuid,text,uuid,uuid,date), platform.ledger_turned_back(uuid,text,uuid,uuid),
+  platform.ledger_apply_turn_back(uuid,uuid,bigint,text,uuid,text,text,jsonb) TO north_star_runtime;
+
+-- Point 2. The own cash and bank accounts money can go between, for who may post a
+-- journal there (they can name each of them in one already). It tells no balance: only in
+-- which currencies an account was used, so that two currencies are refused in words.
+CREATE FUNCTION platform.ledger_own_money(released uuid, operation text, company uuid, currency text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  b record; books platform.ledger_companies; BEGIN
+  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
+      WHERE (ptr.tenant_id, ptr.environment_id, ptr.release_id) = (t, e, released))
+    OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation
+        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))
+    THEN RETURN NULL; END IF;
+  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
+  IF books.books_start IS NULL THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD'),
+    'today', to_char(north_star_internal.ledger_business_day(company, statement_timestamp()), 'YYYY-MM-DD'),
+    'places', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = currency),
+    'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'holds',
+          (SELECT coalesce(jsonb_agg(DISTINCT x.currency_code), '[]') FROM platform.ledger_balances x
+            WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, a.account_id)))
+        ORDER BY a.account_code), '[]')
+      FROM platform.ledger_accounts a
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash') AND a.active
+        AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
+          AND a.account_id IN (d.due_from_account_id, d.due_to_account_id)))); END $$;
+REVOKE ALL ON FUNCTION platform.ledger_own_money(uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_own_money(uuid,text,uuid,text) TO north_star_runtime;

@@ -91,9 +91,16 @@ export const BOOKS_COLUMNS = {
   party: `${NS}party`,
   job: `${NS}job`,
   takesBack: `${NS}takes_back`,
+  undoneAt: `${NS}undone_at`,
   thisYear: `${NS}this_fiscal_year`,
 } as const;
 export const OTHER_RECORD = 'other';
+/** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
+const UNDONE_AT = {
+  journal: 'On the journal: turn it back there',
+  paper: 'On the record it came from: void or undo it there',
+  nowhere: 'With a new journal',
+} as const;
 
 const choice = (of: Readonly<Record<string, string>>): EngineValue => ({
   kind: 'choice',
@@ -297,6 +304,11 @@ export const booksSources = (
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',
           value: { kind: 'yesNo' },
+        },
+        {
+          columnId: BOOKS_COLUMNS.undoneAt,
+          label: 'Where it is taken back',
+          value: choice(UNDONE_AT),
         },
       ],
       parts,

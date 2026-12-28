@@ -29,6 +29,9 @@ import {
  */
 export const REVERSAL_DIGEST = 'reversalDigest';
 export const APPLY_REVERSAL = 'platform.ledger_apply_reversal_post';
+/** BOOKS-GAPS-1: a journal that named no day, on one the person names (0393). */
+export const TURNED_BACK_ON = 'reverseOn';
+export const APPLY_TURN_BACK = 'platform.ledger_apply_turn_back';
 
 /** The system's last try that was refused, in the ledger's own words. */
 interface Tried {
@@ -73,6 +76,21 @@ const readReversal = async (client: PoolClient, at: At) =>
       [at.releaseId, at.operationId, at.company, at.recordId],
     )
   ).rows[0]!.review;
+
+/** Who turned a journal back, when and by which entry; null where nobody did,
+ * or for a person who may not post journals here. */
+const turnedBack = async (
+  client: PoolClient,
+  { releaseId, operationId, company, recordId }: At,
+): Promise<PostedReversal | null> => {
+  const { told } = (
+    await client.query<{ told: PostedReversal | { state: 'open' } | null }>(
+      'SELECT platform.ledger_turned_back($1,$2,$3,$4) AS told',
+      [releaseId, operationId, company, recordId],
+    )
+  ).rows[0]!;
+  return told?.state === 'posted' ? told : null;
+};
 
 export const reversalReview = (
   pool: Pool,
@@ -222,7 +240,6 @@ export function journalReversalsRead(pool: Pool) {
       ).find(
         (operation) =>
           operation.lifecycle === 'active' &&
-          declaresJournalCostObject(operation) &&
           (
             operation as {
               documentPosting?: { header?: { entity?: string } };
@@ -230,13 +247,17 @@ export function journalReversalsRead(pool: Pool) {
           ).documentPosting?.header?.entity === record.entityId,
       );
       if (!post) return null;
+      const at: At = {
+        releaseId: view.release.releaseId,
+        operationId: post.operationId,
+        company,
+        recordId: record.recordId,
+      };
       return read(view, async (client) => {
-        const found = await readReversal(client, {
-          releaseId: view.release.releaseId,
-          operationId: post.operationId,
-          company,
-          recordId: record.recordId,
-        });
+        // BOOKS-GAPS-1: without a cost column its Post takes no day of its own,
+        // so all there can be is that a person turned it back.
+        if (!declaresJournalCostObject(post)) return turnedBack(client, at);
+        const found = await readReversal(client, at);
         if (found?.state !== 'open') return found;
         return {
           state: 'open' as const,

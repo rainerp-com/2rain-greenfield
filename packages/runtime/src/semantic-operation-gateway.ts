@@ -1,3 +1,4 @@
+import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
@@ -9188,6 +9189,13 @@ function assertClosedOperationArguments(
   // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
   // and the costs stated for goods found. Its executor checks every entry.
   if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
+  // BOOKS-GAPS-1: the Post of a journal also turns a posted one back, on a day
+  // the person read. Its executor knows those two keys and refuses any other.
+  if (
+    'documentPosting' in definition &&
+    definition.documentPosting?.engine === JOURNAL_ENGINE
+  )
+    admitted.add('arguments');
   // EVERY-LINKED-1: a Bill button may be told up to which percent each line is
   // billed. Its executor refuses the key where lines are not billed in shares.
   if (

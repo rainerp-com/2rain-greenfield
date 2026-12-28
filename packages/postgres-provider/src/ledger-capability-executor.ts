@@ -47,15 +47,21 @@ import type {
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
+import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { PoolClient } from 'pg';
 import {
   APPLY_REVERSAL,
+  APPLY_TURN_BACK,
   REVERSAL_DIGEST,
   reversalPressRefused,
   reversalReview,
   reversesByItself,
   reviewedReversal,
+  TURNED_BACK_ON,
 } from './journal-reversals.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
@@ -832,6 +838,12 @@ function dimensionColumn(
         id.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase());
 }
 
+/** The same columns for a page that has the kinds of the lines it read. */
+export const ledgerDimensionColumns = (
+  view: Parameters<typeof resultKinds>[0],
+  kinds: readonly string[],
+): string[] => kinds.map((id) => dimensionColumn(id, resultKinds(view)));
+
 /** SIGNIN-CARE-1: a confirmed review of the reversal, not of the journal. */
 function confirmsReversal(definition: object, args: unknown): boolean {
   return (
@@ -840,6 +852,9 @@ function confirmsReversal(definition: object, args: unknown): boolean {
     REVERSAL_DIGEST in args
   );
 }
+/** BOOKS-GAPS-1: the same on a day the person named, for any journal. */
+const turnsBack = (action: LedgerAction, args: unknown): boolean =>
+  action === DOCUMENT_POST && object(args) && TURNED_BACK_ON in args;
 
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -1128,13 +1143,15 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
-    const argumentKeys = declaresJournalCostObject(request.definition)
-      ? [
-          confirmsReversal(request.definition, args)
-            ? REVERSAL_DIGEST
-            : 'postingDigest',
-        ]
-      : this.action.argumentKeys;
+    const argumentKeys = turnsBack(this.action, args)
+      ? [REVERSAL_DIGEST, TURNED_BACK_ON]
+      : declaresJournalCostObject(request.definition)
+        ? [
+            confirmsReversal(request.definition, args)
+              ? REVERSAL_DIGEST
+              : 'postingDigest',
+          ]
+        : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -1192,7 +1209,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     request: Preparation,
     record: string,
   ): Promise<string> {
-    const company = await withTrustedRequestTransaction(
+    const company = await withRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -1263,11 +1280,15 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
-    const apply = confirmsReversal(request.definition, request.input.arguments)
-      ? APPLY_REVERSAL
-      : this.action.apply;
+    const apply = turnsBack(this.action, request.input.arguments)
+      ? APPLY_TURN_BACK
+      : confirmsReversal(request.definition, request.input.arguments)
+        ? APPLY_REVERSAL
+        : this.action.apply;
+    // BOOKS-GAPS-1: as one of several steps it holds for that transaction alone.
+    const attempt = recordWriterAttempt(this.service.pool, request.context);
     await this.service.approvalPool.query(
-      'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      `SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -1281,6 +1302,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         request.idempotencyKey,
         JSON.stringify(ledgerInput),
         request.channel,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     const trust = await new PostgresTrustService(
