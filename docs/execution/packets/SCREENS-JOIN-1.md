@@ -7,7 +7,7 @@ Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packe
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `14abdf95c`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts. At 18:45Z it is not: run 52342550661 ended at 17:56Z with one red, "Customization browser runner" (a going live waited longer than its 180 s at `customize-journey-screens:143`), and nobody has repeated it; the same journey is green on this tree.
+Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`, the orchestrator's two cures (a check process that never comes up is started once more; CI-ONCE-2) at `5d69050ce`. `origin/main` 9e079f1bc, with batch 283, is merged by the orchestrator. For the lane: nothing is left to merge; push nothing until the full run of the pull request has ended.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
