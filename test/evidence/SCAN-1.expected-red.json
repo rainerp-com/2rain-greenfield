@@ -288,8 +288,8 @@
       "name": "scan-part-company",
       "claim": "The database never names a batch of another company.",
       "file": "db/migrations/0394_record_codes.sql",
-      "original": "      AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company)\n$$;",
-      "replacement": "      AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NOT NULL)\n$$;",
+      "original": "north_star_internal.trusted_environment_id(),north_star_internal.record_code_key(code))\n      AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company)",
+      "replacement": "north_star_internal.trusted_environment_id(),north_star_internal.record_code_key(code))\n      AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NOT NULL)",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
