@@ -160,7 +160,7 @@ test(
         );
         return { status: answer.status, html };
       };
-      const address = (asked: Row) =>
+      const address = (asked: Readonly<Record<string, string>>) =>
         `/?${new URLSearchParams({ [scope]: f.scope, ...asked }).toString()}`;
       const OURS = {
         'sec-fetch-dest': 'iframe',
