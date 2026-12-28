@@ -73,9 +73,12 @@ export function clockAskFields(
   entityId: string,
 ): readonly ClockAskField[] {
   const filled = new Set([
-    ...['derivedDecimals', 'rollups', 'derivedTotals', 'resolvedValues'].flatMap(
-      (key) => rows(definition, key).map((one) => String(one.fieldId)),
-    ),
+    ...[
+      'derivedDecimals',
+      'rollups',
+      'derivedTotals',
+      'resolvedValues',
+    ].flatMap((key) => rows(definition, key).map((one) => String(one.fieldId))),
     ...rows(definition, 'stateMachines').map((machine) => {
       const state = machine.stateField as Json | undefined;
       return String(state?.fieldId ?? state?.targetId);
@@ -114,6 +117,153 @@ export function clockAskFields(
   return [...own, ...files];
 }
 
+/** The clock of a release as it is read: each question in the words the field
+ * has now, with its choices. */
+export function compiledClockAsks<T extends object>(
+  definition: unknown,
+  clock: T,
+): T {
+  const { asks, entityId } = clock as { asks?: ClockAsks; entityId?: string };
+  if (!asks?.atEnd) return clock;
+  const fields = clockAskFields(definition, String(entityId));
+  return {
+    ...clock,
+    asks: {
+      ...asks,
+      atEnd: asks.atEnd.map(({ fieldId, kind }) => {
+        const options = rows(definition, 'fields')
+          .filter((field) => field.fieldId === fieldId)
+          .flatMap((field) => rows(field.fieldType, 'options'))
+          .filter(active)
+          .map((one) => ({
+            id: String(one.optionId),
+            label: String(one.label),
+          }));
+        return {
+          fieldId,
+          kind,
+          label: fields.find(({ id }) => id === fieldId)?.label ?? fieldId,
+          ...(kind === 'choice' && { options }),
+        };
+      }),
+    },
+  };
+}
+
+/**
+ * The Clock out of a page with what this release asks: each question is an
+ * input of that Task, worked out when a release is compiled and stored in no
+ * design, so a field with another name or one more choice is asked as it is.
+ */
+export function withClockAsks<C>(definition: unknown, composition: C): C {
+  const actions = rows(composition, 'actions');
+  let changed = false;
+  const next = actions.map((action) => {
+    const steps = rows(action, 'steps');
+    const operation = rows(definition, 'operations').find(
+      (one) =>
+        one.operationId === target(steps[0]?.operation) &&
+        (one.timeClock as Json | undefined)?.operation === 'clockOut',
+    );
+    const step = steps[0];
+    if (
+      !operation ||
+      steps.length !== 1 ||
+      rows(step, 'bindings').some(
+        ({ path }) => (path as readonly string[])[1] === 'act',
+      )
+    )
+      return action;
+    const entityId = String((operation.timeClock as Json).entityId);
+    const asks = clockAsksOf(definition, entityId);
+    if (!asks) return action;
+    const own = String(action.actionId).replace(':action.', ':input.');
+    const { atEnd = [] } = compiledClockAsks(definition, {
+      asks,
+      entityId,
+    }).asks;
+    const wanted = [
+      ...atEnd.flatMap(({ fieldId, kind, label, options }, at) =>
+        kind === 'photo'
+          ? []
+          : [
+              {
+                about: fieldId,
+                inputId: `${own}_asks_${String(at + 1)}`,
+                label: label!,
+                required: true,
+                presentation:
+                  kind === 'text'
+                    ? { kind: 'multiline' }
+                    : {
+                        kind: 'choice',
+                        options: options!.map((one) => ({
+                          value: one.id,
+                          label: one.label,
+                        })),
+                      },
+              },
+            ],
+      ),
+      ...(asks.late
+        ? [
+            {
+              about: LATE_ASK,
+              inputId: `${own}_asks_late`,
+              label: `${asks.late.words} (if your day began after ${asks.late.after})`,
+              required: false,
+              presentation: { kind: 'multiline' },
+            },
+          ]
+        : []),
+      ...(asks.over
+        ? [
+            {
+              about: OVER_ASK,
+              inputId: `${own}_asks_over`,
+              label: `${asks.over.words} (if the hours pass the plan)`,
+              required: false,
+              presentation: { kind: 'multiline' },
+            },
+          ]
+        : []),
+    ];
+    const photos = atEnd.filter(({ kind }) => kind === 'photo');
+    if (!wanted.length && !photos.length) return action;
+    changed = true;
+    const inputs = rows(action, 'inputs');
+    const from = Math.max(0, ...inputs.map((one) => Number(one.orderKey)));
+    return {
+      ...action,
+      ...(photos.length && {
+        description:
+          `${String(action.description ?? '')} First add a picture to this record under ${photos.map(({ label }) => `“${label!}”`).join(' and ')}.`.trim(),
+      }),
+      inputs: [
+        ...inputs,
+        ...wanted.map(({ about: _about, ...input }, at) => ({
+          ...input,
+          orderKey: from + at + 1,
+          type: 'text',
+        })),
+      ],
+      steps: [
+        {
+          ...step,
+          bindings: [
+            ...rows(step, 'bindings'),
+            ...wanted.map(({ about, inputId }) => ({
+              path: ['arguments', 'answers', about],
+              value: { source: 'input', inputId },
+            })),
+          ],
+        },
+      ],
+    };
+  });
+  return changed ? ({ ...composition, actions: next } as C) : composition;
+}
+
 const PLANNED = new Set(['exactDecimalFieldType', 'integerFieldType']);
 /** The numbers of a type that can be the hours planned for it. */
 export const plannedHoursFields = (
@@ -128,7 +278,10 @@ export const plannedHoursFields = (
         PLANNED.has(String((field.fieldType as Json | undefined)?.kind)) &&
         !String(field.fieldId).endsWith('_line_number'),
     )
-    .map((field) => ({ id: String(field.fieldId), label: String(field.label) }));
+    .map((field) => ({
+      id: String(field.fieldId),
+      label: String(field.label),
+    }));
 
 /** Hours as a person writes them, "0.5" or "5.00", in seconds; else null. */
 export function hoursToSeconds(typed: string): number | null {
@@ -160,8 +313,7 @@ export function breakSecondsOf(
   const elapsed = to - from;
   const pressed = breaks.reduce(
     (sum, one) =>
-      sum +
-      Math.max(0, Math.min(one.to ?? to, to) - Math.max(one.from, from)),
+      sum + Math.max(0, Math.min(one.to ?? to, to) - Math.max(one.from, from)),
     0,
   );
   const rule = asks?.breaks?.rule;
@@ -184,8 +336,7 @@ export function timePeriodOf(
   if (every === 'month') {
     const begins = Number(from.slice(8));
     const at = new Date(timeOf(day));
-    const month =
-      at.getUTCMonth() - (at.getUTCDate() < begins ? 1 : 0);
+    const month = at.getUTCMonth() - (at.getUTCDate() < begins ? 1 : 0);
     return {
       from: dayOf(Date.UTC(at.getUTCFullYear(), month, begins)),
       to: dayOf(Date.UTC(at.getUTCFullYear(), month + 1, begins) - DAY),
@@ -237,11 +388,16 @@ export function clockAsksProblem(definition: unknown): TimeClockProblem | null {
     if (!data || !('asks' in data) || !data.asks) continue;
     if (data.operation !== 'clockIn') return fail(CLOCK_ASKS_SENTENCES.place);
     const { atEnd, breaks, over, approve } = data.asks;
+    // What the compiler writes is never an author's.
+    if (atEnd?.some((one) => one.label !== undefined || one.options))
+      return fail(CLOCK_ASKS_SENTENCES.field);
     const fields = clockAskFields(definition, data.entityId);
     if (
       atEnd?.some(
         (one) =>
-          !fields.some(({ id, kind }) => id === one.fieldId && kind === one.kind),
+          !fields.some(
+            ({ id, kind }) => id === one.fieldId && kind === one.kind,
+          ),
       ) ||
       new Set(atEnd?.map((one) => one.fieldId)).size !== (atEnd?.length ?? 0)
     )

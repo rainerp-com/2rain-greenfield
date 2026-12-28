@@ -108,6 +108,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
+import { timeRuleEngines } from './time-rule-actions.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -1014,6 +1015,7 @@ export function composeServingGateways(
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    ...timeRuleEngines({ ...acting, pool: runtimePool, queryGateway }),
     giveNumbersEngine({
       ...acting,
       pool: runtimePool,

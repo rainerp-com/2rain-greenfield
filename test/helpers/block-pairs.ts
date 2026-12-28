@@ -147,6 +147,7 @@ export const BLOCKS = {
       'setTimeClockRules',
       'declareClockStages',
       'declareClockStart',
+      'declareClockAsks',
       'declareTimeCorrections',
       'declareDayClock',
       'addWorkLog',

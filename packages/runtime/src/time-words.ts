@@ -7,6 +7,13 @@
  * names the person the server resolved.
  */
 import { compiledStateField } from '../../canonical-model/src/cancel-effects.js';
+import type { ClockAsks } from '../../canonical-model/src/time-clock.js';
+import {
+  breakSecondsOf,
+  clockAsksOf,
+  LATE_ASK,
+  OVER_ASK,
+} from '../../canonical-model/src/clock-asks.js';
 import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import { dayStartOf } from '../../canonical-model/src/clock-starts.js';
 import { endedAs } from '../../canonical-model/src/record-fact.js';
@@ -24,6 +31,8 @@ export interface TimeClockOpenEntryView {
   /** CLOCK-FIX-1: the clock of the person's whole day, not of a job. */
   readonly day?: boolean;
   readonly startedAt: string;
+  /** TIME-RULES-1: since when this person is on a break. */
+  readonly onBreakSince?: string;
   readonly zone: string | null;
   readonly stale: boolean;
   readonly title: string | null;
@@ -42,6 +51,7 @@ export function entityWords(entityId: string): string {
 export interface TimeEntryRowView {
   readonly entryId: string;
   readonly revision?: number;
+  readonly principalId?: string;
   readonly state: 'open' | 'closed';
   readonly personName: string;
   readonly workDay: string;
@@ -52,7 +62,52 @@ export interface TimeEntryRowView {
   /** What the person typed at clock out (plain text); null when nothing. */
   readonly note: string | null;
   readonly marks: readonly string[];
+  /** TIME-RULES-1: how much of it was a break; not in `seconds`. */
+  readonly breakSeconds?: number;
+  readonly breaks?: readonly { readonly from: number; readonly to?: number }[];
+  readonly onBreakSince?: string;
+  /** Somebody who may correct time counted its break again. */
+  readonly breakBack?: boolean;
+  /** What was answered, and what is still to be filled in, by what was asked. */
+  readonly said?: Readonly<Record<string, string>>;
+  readonly owed?: readonly string[];
+  readonly approved?: { readonly by: string; readonly at: string };
 }
+
+/** What a page says of time reads only the operations of its release. */
+export const designOf = (view: RequestRuntimeView) => ({
+  operations: parsePinnedOperationCatalog(view.projections.operation.payload),
+});
+const askOf = (design: unknown, entityId: string, about: string) =>
+  clockAsksOf(design, entityId)?.atEnd?.find((one) => one.fieldId === about);
+/** What was asked, in the company's words. */
+export function askedWords(
+  design: unknown,
+  entityId: string,
+  about: string,
+): string {
+  const asks = clockAsksOf(design, entityId);
+  return about === LATE_ASK
+    ? (asks?.late?.words ?? 'Started later')
+    : about === OVER_ASK
+      ? (asks?.over?.words ?? 'More hours than planned')
+      : (askOf(design, entityId, about)?.label ??
+        entityWords(about.replace(':field.', ':entity.')));
+}
+/** An answer as a person reads it. */
+export const answerWords = (
+  design: unknown,
+  entityId: string,
+  about: string,
+  value: string,
+): string =>
+  askOf(design, entityId, about)?.options?.find(({ id }) => id === value)
+    ?.label ?? value;
+/** The kind of a question asked at the end, and its choices. */
+export const askKind = (design: unknown, entityId: string, about: string) => {
+  const ask = askOf(design, entityId, about);
+  return { kind: ask?.kind ?? ('text' as const), options: ask?.options ?? [] };
+};
 
 /** "08:02" in the zone that dated the entry (UTC when none is known). */
 export function wallTime(instant: string, zone: string | null): string {
@@ -109,6 +164,16 @@ export interface TimeClockSentenceContext {
   readonly stageStop?: string | null;
   /** LABOUR-COST-2: the refused operation is Add a pay rate. */
   readonly payRate?: boolean;
+  /** TIME-RULES-1: what is asked before this clock ends, in its words. */
+  readonly asked?: readonly string[];
+  /** Who approved the hours, and when. */
+  readonly approved?:
+    | {
+        readonly by: string;
+        readonly at: string;
+        readonly zone?: string | null;
+      }
+    | undefined;
 }
 
 /** One plain sentence per refusal code; unknown codes say what to do. */
@@ -198,6 +263,41 @@ export function timeClockSentence(
       return 'The day of that person begins or ends with this entry, so it would move too, and you may not correct days. Ask somebody who may correct both.';
     case 'timeClock.dayHasJobs':
       return 'That person has time on a job that would then lie outside the day. Correct that entry first.';
+    // TIME-RULES-1: what the company asks of clocked time.
+    case 'timeClock.toFillIn':
+      return `The clock of ${name} runs on. Before it ends, fill in${context.asked?.length ? `: ${context.asked.join(', ')}` : ' what this record asks'}.`;
+    case 'timeClock.photoMissing':
+      return `The clock of ${name} runs on. Before it ends, add a picture to this record${context.asked?.length ? ` under ${context.asked.join(' and ')}` : ''}.`;
+    case 'timeClock.jobToFillIn':
+      return `${name} still ${context.name ? 'has' : 'have'} a clock running on a job that asks something before it ends. Clock out on that job first; both clocks run on.`;
+    case 'timeClock.onBreak':
+      return `${name} ${context.name ? 'is' : 'are'} on a break already.`;
+    case 'timeClock.notOnBreak':
+      return `${name} ${context.name ? 'is' : 'are'} on no break.`;
+    case 'timeClock.noBreaks':
+      return `People do not start a break themselves on this ${type}.`;
+    case 'timeClock.noBreakTaken':
+      return 'No break is taken off this time.';
+    case 'timeClock.nothingToFillIn':
+      return 'Nothing is to be filled in here any more.';
+    case 'timeClock.fillEmpty':
+      return 'Nothing was filled in. Answer one of the questions; a picture has to stand on the record first.';
+    case 'timeClock.hoursApproved':
+      return context.approved
+        ? `${context.approved.by} approved the hours of that period on ${wallDay(context.approved.at, context.approved.zone ?? null)} at ${wallTime(context.approved.at, context.approved.zone ?? null)}, so no hour in it is added, changed or removed. Whoever may correct time can take the approval back, with a reason.`
+        : 'The hours of that period are approved, so no hour in it is added, changed or removed. Whoever may correct time can take the approval back, with a reason.';
+    case 'timeClock.alreadyApproved':
+      return 'Hours of one of these people are approved for some of these days already. Take that approval back first.';
+    case 'timeClock.approvalGone':
+      return 'That approval was taken back already.';
+    case 'timeClock.clockRuns':
+      return 'One of these people still has a clock of this period running. It has to end first.';
+    case 'timeClock.periodRuns':
+      return 'That period is not over yet. Hours are approved once it is.';
+    case 'timeClock.hoursChanged':
+      return 'The hours changed since you looked. Read them again; nothing was approved.';
+    case 'timeClock.noApproval':
+      return `Hours on this ${type} are not approved for a period. Choose that in Customize first.`;
     case 'timeClock.humanOnly':
       return context.payRate
         ? 'Only a person can add a pay rate.'
@@ -238,7 +338,9 @@ export interface CorrectedEntryView {
   readonly personName: string;
   readonly revisions: readonly {
     readonly revision: number;
-    readonly cause: 'clockIn' | 'clockOut' | 'correct' | 'add' | 'void';
+    readonly cause: keyof typeof TIME_VERSION_WORDS;
+    readonly breakSeconds?: number;
+    readonly breakBack?: boolean;
     readonly startedAt: string;
     readonly endedAt: string | null;
     readonly seconds: number | null;
@@ -286,6 +388,8 @@ export const TIME_VERSION_WORDS = {
   correct: 'Corrected',
   add: 'Added',
   void: 'Removed',
+  breakStart: 'Break began',
+  breakEnd: 'Break ended',
 } as const;
 
 export interface TimeCorrectionForm {
@@ -382,6 +486,8 @@ export function correctionWords(
   row: TimeEntryRowView,
   form: TimeCorrectionForm,
   about: CorrectedRecordWords,
+  /** TIME-RULES-1: the company's break is taken off the corrected time too. */
+  asks: ClockAsks | null = null,
 ): {
   readonly was: string;
   readonly now: string;
@@ -397,12 +503,20 @@ export function correctionWords(
   if (form.act === 'correct') {
     const from = at(form.startedAt, row.startedAt);
     const to = at(form.endedAt, row.endedAt);
-    now = timeSpanWords(
-      from,
-      to,
-      row.zone,
-      Math.round((Date.parse(to) - Date.parse(from)) / 1000),
-    );
+    const [begins, ends] = [from, to].map((at) =>
+      Math.round(Date.parse(at) / 1000),
+    ) as [number, number];
+    const seconds = ends - begins;
+    const off = row.breakBack
+      ? 0
+      : breakSecondsOf(
+          asks,
+          (row.breaks ?? []).map((one) => ({ ...one, to: one.to ?? null })),
+          begins,
+          ends,
+        );
+    now = timeSpanWords(from, to, row.zone, seconds - off);
+    if (off) now += `, without a break of ${duration(off)}`;
   }
   return { was, now, notes: correctionNotes(about, form.act) };
 }

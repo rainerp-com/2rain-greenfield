@@ -80,6 +80,13 @@ const clockAsks = z.strictObject({
       z.strictObject({
         fieldId: id,
         kind: z.enum(['text', 'choice', 'photo']),
+        /** Written by the compiler, never by an author: how the field is
+         * called in this release, and its choices. */
+        label: z.string().min(1).max(200).optional(),
+        options: z
+          .array(z.strictObject({ id, label: z.string().min(1).max(200) }))
+          .max(500)
+          .optional(),
       }),
     )
     .min(1)
@@ -112,6 +119,8 @@ const clockAsks = z.strictObject({
       from: z.iso.date(),
     })
     .optional(),
+  /** Hours were approved here before; an approval can still be taken back. */
+  wasApproved: z.literal(true).optional(),
 });
 export type ClockAsks = z.infer<typeof clockAsks>;
 const clockBinding = z.strictObject({
@@ -231,6 +240,8 @@ export const TIME_CLOCK_VALUE_FIELDS = [
   'myOpenSince',
   'myOpenElsewhere',
   'myOpenElsewhereStale',
+  /** TIME-RULES-1: since when the viewer is on a break here. */
+  'myBreakSince',
 ] as const;
 export type TimeClockValueField = (typeof TIME_CLOCK_VALUE_FIELDS)[number];
 /** The one label token a Task may carry: the viewer's own name. */
@@ -363,6 +374,16 @@ registerEngineFactProvider({
   provider: 'northstar.time',
   declarations: timeClockEngineFacts,
 });
+
+/** TIME-RULES-1: surface family; an older renderer does not know the break. */
+export const CLOCK_BREAK_SURFACE_READER = 290;
+/** Whether a Task asks whether the viewer is on a break. */
+export const readsClockBreak = (composition: unknown): boolean =>
+  rows(composition, 'actions').some((action) =>
+    rows(action, 'conditions').some(
+      ({ value }) => record(value) && value.field === 'myBreakSince',
+    ),
+  );
 
 /** Whether a composition value or Task label reads the viewer's clock. */
 export function readsTimeClock(composition: unknown): boolean {

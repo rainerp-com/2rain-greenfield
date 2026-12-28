@@ -132,6 +132,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
+  'declareClockAsks',
   'declareDayClock',
   'declareDocumentEmail',
   'declareDocumentGeneration',

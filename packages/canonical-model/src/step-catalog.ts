@@ -54,6 +54,10 @@ export type StepEngineKind =
   | 'moveLine'
   | 'correctTime'
   | 'removeTime'
+  | 'fillInTime'
+  | 'putBreakBack'
+  | 'approveHours'
+  | 'takeHoursBack'
   | 'giveNumbers'
   | 'moveToCompany'
   | 'takeMoveBack'
@@ -432,6 +436,45 @@ const TIME_REFUSALS = {
   notAllowed: 'This time is not here for you to correct.',
   changed: 'This entry was changed. Check it and try again.',
   refused: 'Time could not be recorded. Try again.',
+} as const;
+/** TIME-RULES-1: the types whose clock asks something of this sort
+ * (`clock-asks.ts`), and the operation of their clock the act rests on. */
+const whereAsked =
+  (operation: 'clockOut' | 'correct', asks: (chosen: Row) => boolean) =>
+  ({ part }: DesignIndex): readonly StepOffer[] => {
+    const clocks = part('operations').flatMap((one) => {
+      const clock = one.timeClock as Row | undefined;
+      return one.lifecycle !== 'retired' && clock
+        ? [{ clock, operationId: String(one.operationId) }]
+        : [];
+    });
+    return clocks.flatMap(({ clock }) => {
+      const rests = clocks.find(
+        (one) =>
+          one.clock.operation === operation &&
+          one.clock.blockId === clock.blockId,
+      );
+      return clock.operation === 'clockIn' &&
+        rests &&
+        clock.asks &&
+        asks(clock.asks as Row)
+        ? [
+            {
+              entityId: String(clock.entityId),
+              operationIds: [rests.operationId],
+            },
+          ]
+        : [];
+    });
+  };
+const HOURS_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'These hours are not here for you to approve.',
+  notAllowed:
+    'You may not approve hours here. Whoever may correct this time approves it.',
+  changed:
+    'The hours changed since you looked. Read them again; nothing was approved.',
+  refused: 'This could not be recorded. Try again.',
 } as const;
 const TIME_COMPARED = {
   before:
@@ -857,6 +900,158 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'A second press finds the entry removed and changes nothing.',
       undo: 'Add the time again. The removed entry stays readable.',
       compared: TIME_COMPARED,
+      keys: 'form',
+    },
+  }),
+  fillInTime: engine('fillInTime', ['record', 'person', 'value'], {
+    notAStep:
+      'only the person whose time it is, or who may correct it, says it',
+    button: {
+      version: 1,
+      on: { row: TIME_ENTRIES_SOURCE },
+      label: 'Fill in',
+      does: 'It answers what is still to be filled in on one time entry: what was done, or a reason. The hours do not change.',
+      asks: [
+        {
+          id: 'about',
+          label: 'What is to be filled in',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'words',
+          label: 'In words',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 500,
+        },
+        {
+          id: 'picked',
+          label: 'Or one of its choices',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'about',
+        },
+      ],
+      offered: {
+        byDesign: whereAsked('clockOut', (asks) =>
+          Boolean(asks.atEnd ?? asks.late ?? asks.over),
+        ),
+      },
+      reads: ['whose time it is', 'the time', 'what is asked and the answer'],
+      refusals: TIME_REFUSALS,
+      again: 'A second press finds it filled in and changes nothing.',
+      undo: 'What was said stays. Say more in the note of the record.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  putBreakBack: engine('putBreakBack', ['record', 'person', 'hours'], {
+    notAStep: BY_NAME,
+    button: {
+      version: 1,
+      on: { row: TIME_ENTRIES_SOURCE },
+      label: 'Count the break',
+      does: 'It counts the break of one time entry as worked time again, with a reason. The hours, the labour cost and the next bill follow at once.',
+      asks: [REASON],
+      offered: {
+        byDesign: whereAsked('correct', (asks) => Boolean(asks.breaks)),
+      },
+      reads: [
+        'whose time it is',
+        'the hours without the break and what they become',
+        'what follows for hours, cost and invoices',
+      ],
+      refusals: {
+        ...TIME_REFUSALS,
+        running:
+          'This clock is still running. Its break is taken off once it ends.',
+        noBreak: 'No break is taken off this time.',
+      },
+      again: 'A second press finds the break counted and changes nothing.',
+      undo: 'Remove the time and add it again: then the break is taken off anew.',
+      compared: TIME_COMPARED,
+      keys: 'form',
+    },
+  }),
+  approveHours: engine('approveHours', ['person', 'hours'], {
+    notAStep: BY_NAME,
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Approve hours',
+      does: 'It approves the hours of one person or of several for one period. After that nobody can add, change or remove any of them until the approval is taken back.',
+      asks: [
+        {
+          id: 'period',
+          label: 'Period',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'people',
+          label: 'Only of these people (none chosen: of everybody)',
+          type: 'lines',
+          most: 50,
+          asks: [
+            {
+              id: 'person',
+              label: 'Person',
+              type: 'choice',
+              required: true,
+              starts: 'empty',
+            },
+          ],
+        },
+      ],
+      offered: {
+        byDesign: whereAsked('correct', (asks) => Boolean(asks.approve)),
+      },
+      reads: [
+        'the hours of each person in the period',
+        'what of them is still to be filled in',
+        'who is left out, and why',
+      ],
+      refusals: HOURS_REFUSALS,
+      again:
+        'A second press finds the hours approved and approves nothing twice.',
+      undo: { entry: 'takeHoursBack' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  takeHoursBack: engine('takeHoursBack', ['person', 'hours'], {
+    notAStep: BY_NAME,
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Take an approval of hours back',
+      does: 'It opens the approved hours of one person for one period again, with a reason. Who approved them and why it was taken back stays readable.',
+      asks: [
+        {
+          id: 'approval',
+          label: 'Which approval',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        REASON,
+      ],
+      offered: {
+        byDesign: whereAsked('correct', (asks) =>
+          Boolean(asks.approve ?? asks.wasApproved),
+        ),
+      },
+      reads: ['whose hours and which period', 'who approved them and when'],
+      refusals: HOURS_REFUSALS,
+      again:
+        'A second press finds the approval taken back and changes nothing.',
+      undo: { entry: 'approveHours' },
+      compared: 'underLocks',
       keys: 'form',
     },
   }),

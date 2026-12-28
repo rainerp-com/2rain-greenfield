@@ -78,9 +78,14 @@ const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-function refused(reason = 'timeClock.endpointUnavailable'): never {
+function refused(
+  reason = 'timeClock.endpointUnavailable',
+  /** TIME-RULES-1: who approved the hours, and when. */
+  said?: unknown,
+): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    ...(said !== undefined && { said }),
   });
 }
 
@@ -93,10 +98,14 @@ export interface TimeClockDecision {
   readonly seconds: number | null;
   readonly workDay: string;
   readonly personName: string | null;
+  /** TIME-RULES-1: a break that began or ended, or what was filled in. */
+  readonly act?: string;
+  readonly at?: string;
 }
 
 type WriterResult = TimeClockDecision & {
   readonly refused?: string;
+  readonly said?: unknown;
   readonly changeDocumentId: string;
   readonly domainEventId: string;
   readonly invocationId: string;
@@ -115,6 +124,8 @@ export function timeClockDecision(
     seconds: result.seconds,
     workDay: result.workDay,
     personName: result.personName,
+    ...(result.act && { act: result.act }),
+    ...(result.at && { at: result.at }),
   };
 }
 
@@ -397,7 +408,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
         ).rows[0]!.result;
       },
     );
-    if (result.refused) return refused(result.refused);
+    if (result.refused) return refused(result.refused, result.said);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {
@@ -465,6 +476,14 @@ export interface TimeEntryRow {
   /** TIME-NOTES-1: what the person typed at clock out; null when nothing. */
   readonly note: string | null;
   readonly marks: readonly string[];
+  /** TIME-RULES-1 (`time_told`): each only where there is something to tell. */
+  readonly breakSeconds?: number;
+  readonly breaks?: readonly { readonly from: number; readonly to?: number }[];
+  readonly onBreakSince?: string;
+  readonly breakBack?: boolean;
+  readonly said?: Readonly<Record<string, string>>;
+  readonly owed?: readonly string[];
+  readonly approved?: { readonly by: string; readonly at: string };
 }
 
 /**
@@ -553,6 +572,8 @@ export interface TimeClockOpenEntry {
   readonly day?: boolean;
   readonly companyId: string | null;
   readonly startedAt: string;
+  /** TIME-RULES-1: since when this person is on a break. */
+  readonly onBreakSince?: string;
   /** The zone of the company calendar that dated the entry. */
   readonly zone: string | null;
   readonly stale: boolean;
@@ -604,6 +625,7 @@ interface OwnEntry {
   readonly day: boolean;
   readonly startedAt: string;
   readonly endedAt: string | null;
+  readonly breakSeconds?: number;
 }
 
 /**
@@ -634,12 +656,13 @@ export function daysOf(
       const end = Math.min(to, Date.parse(job.endedAt ?? now));
       if (end <= start) continue;
       if (!read.has(job.entryId)) known = false;
-      onJobs += end - start;
+      // TIME-RULES-1: a break is time on no job.
+      onJobs += Math.max(0, end - start - (job.breakSeconds ?? 0) * 1000);
       covered = end;
     }
     return {
       ...day,
-      daySeconds: Math.floor((to - from) / 1000),
+      daySeconds: Math.floor((to - from) / 1000) - (day.breakSeconds ?? 0),
       jobSeconds: known ? Math.floor(onJobs / 1000) : null,
     };
   });
@@ -674,7 +697,16 @@ export interface CorrectedEntry {
   readonly personName: string;
   readonly revisions: readonly {
     readonly revision: number;
-    readonly cause: 'clockIn' | 'clockOut' | 'correct' | 'add' | 'void';
+    readonly cause:
+      | 'clockIn'
+      | 'clockOut'
+      | 'correct'
+      | 'add'
+      | 'void'
+      | 'breakStart'
+      | 'breakEnd';
+    readonly breakSeconds?: number;
+    readonly breakBack?: boolean;
     readonly startedAt: string;
     readonly endedAt: string | null;
     readonly seconds: number | null;

@@ -369,6 +369,7 @@
     "declare-buying-orders.ts": "stood on 27 December 2026",
     "declare-change-history.ts": "stood on 27 December 2026",
     "declare-clock-stages.ts": "stood on 27 December 2026",
+    "declare-clock-asks.ts": "TIME-RULES-1, 28 December 2026: the block of what the clock of any record type asks, takes off and closes",
     "declare-clock-start.ts": "stood on 27 December 2026",
     "declare-cost-plan.ts": "stood on 27 December 2026",
     "declare-day-clock.ts": "stood on 27 December 2026",

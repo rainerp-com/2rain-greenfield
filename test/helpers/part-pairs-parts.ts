@@ -1260,6 +1260,21 @@ part(
   },
   { needs: ['time.day'] },
 );
+part(
+  'time.asks',
+  'The clock asks, takes a break off and wants a reason',
+  'declareClockAsks',
+  {
+    kind: 'declareClockAsks',
+    entity: entity('custom_work_days'),
+    atEnd: [field('custom_work_days_name')],
+    breakPressed: 'yes',
+    breakAfter: '5.00',
+    breakOff: '0.50',
+    lateAfter: '07:00',
+  },
+  { needs: ['time.day'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(
