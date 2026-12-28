@@ -1396,6 +1396,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ...BUTTON_REFUSALS,
           notAllowed:
             'You need the right to post journals here. Nothing was posted.',
+          refused: 'The books refused it. Nothing was posted.',
           notPosted:
             'This journal is not in the books yet. Change it or remove it instead.',
           already:
@@ -1513,6 +1514,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         notFound: NO_MONEY_HERE,
         changed:
           'Something changed since you read this. Read it again. Nothing was booked.',
+        refused: 'The books refused it. Nothing was posted.',
         same: 'Choose two different accounts.',
         account:
           'One of these is no cash or bank account in use here. Choose both from the list.',
@@ -1566,6 +1568,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ...BUTTON_REFUSALS,
           notAllowed:
             'You cannot write this off. You need the rights to make, issue and use such a credit note, and the right to post journals here. Nothing was written off.',
+          refused: 'The books refused it. Nothing was posted.',
           notOpen: 'Nothing is left to pay of this invoice.',
           taxed:
             'There is sales tax on this invoice. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here. Nothing was written off.',

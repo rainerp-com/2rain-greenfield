@@ -215,8 +215,10 @@ GRANT EXECUTE ON FUNCTION platform.ledger_own_money(uuid,text,uuid,text) TO nort
 -- Point 3. Why a credit note that writes off what a customer owes is not issued or used;
 -- NULL: it may be. 'right': it is a cost nobody billed, so it takes the ledger's journal
 -- post beside the credit note's own right. 'taxed': sales tax stands on the invoice, or it
--- was carried in from another system by a type that has tax now, and nobody can say.
-CREATE FUNCTION platform.open_item_write_off_refusal(company uuid, entity text, records uuid[]) RETURNS text
+-- was carried in from another system and its type has sales tax: as the design says today
+-- (`declares_tax`, from the executor), or since a paper of the type was issued with it. An
+-- invoice that was carried in keeps no tax of its own (0155), so nobody can say.
+CREATE FUNCTION platform.open_item_write_off_refusal(company uuid, entity text, records uuid[], declares_tax boolean) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
     WHEN NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN 'right'
@@ -225,13 +227,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
               (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
                north_star_internal.tax_live_assessment(company, entity, one.id)) AND a.tax_total <> 0)
           OR (north_star_internal.tax_live_assessment(company, entity, one.id) IS NULL
-            AND EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id, a.environment_id, a.document_entity_id, a.company_id) =
-              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, company))
+            AND (declares_tax IS NOT FALSE
+              OR EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id, a.environment_id, a.document_entity_id) =
+                (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity)))
             AND EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_kind, x.source_type_id, x.record_id) =
               (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, 'opening', entity, one.id)))) THEN 'taxed' END
 $$;
-REVOKE ALL ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[],boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[],boolean) TO north_star_runtime;
 
 -- Point 4. What stands open before a month is closed, as relations for the block that
 -- lists any source (as 0378, 0387). Each asks its own gate once more; neither writes.
@@ -240,15 +243,19 @@ GRANT EXECUTE ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[])
 -- reconciled without a match, or in the books since the last completed statement (with
 -- what that one carried over). An account no statement was ever completed for has every
 -- line of the books here. The right is that of matching them.
-CREATE FUNCTION north_star_internal.bank_source_not_matched(company uuid, released uuid, pinned_fence bigint)
+CREATE FUNCTION north_star_internal.bank_source_not_matched(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, account text, stands text, day date, words text, amount numeric, currency text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   today date; BEGIN
-  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))
-     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank')
-    THEN RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  -- As the review of a match asks it (0378): the engine's right, or the tick of who prepares the month there.
+  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile')
+     AND NOT (north_star_internal.role_press_held('prepareMonth', company) AND EXISTS (SELECT FROM platform.active_release_pointers p
+       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text; RETURN; END IF;
   IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)
       AND c.books_start IS NOT NULL) THEN RETURN; END IF;
   today := north_star_internal.ledger_business_day(company, statement_timestamp());
@@ -282,7 +289,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND a.account_id IN (d.due_from_account_id, d.due_to_account_id))
         AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
           = (t, e, company, l.entry_id, l.line_number) AND m.live)
-        AND NOT north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today); END $$;
+        -- Asked only of the few that can net each other: a voided deposit, a line that was taken back.
+        AND NOT (l.entry_id IN (SELECT n.entry_id FROM platform.bank_deposits d CROSS JOIN LATERAL (VALUES (d.entry_id), (d.void_entry_id)) n(entry_id)
+              WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (t, e, company, 'voided') AND n.entry_id IS NOT NULL
+            UNION ALL SELECT n.entry_id FROM platform.bank_line_posts p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.reversal_entry_id)) n(entry_id)
+              WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND NOT p.live AND n.entry_id IS NOT NULL)
+          AND north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today)); END $$;
 
 -- What stock is worth by its movements and by the books: the ledger's own reconciliation.
 CREATE FUNCTION north_star_internal.stock_source_beside_books(company uuid, released uuid, pinned_fence bigint, epoch text)
@@ -296,7 +308,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); BEGIN
       round(s.asset_minor / 10::numeric ^ u.minor_unit, u.minor_unit), round(s.held_minor / 10::numeric ^ u.minor_unit, u.minor_unit),
       round(s.difference / 10::numeric ^ u.minor_unit, u.minor_unit)
     FROM north_star_internal.stock_books_reconcile(company) s JOIN platform.ledger_currencies u ON u.currency_code = s.currency_code; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint),
+REVOKE ALL ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint,boolean),
   north_star_internal.stock_source_beside_books(uuid,uuid,bigint,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint),
+GRANT EXECUTE ON FUNCTION north_star_internal.bank_source_not_matched(uuid,uuid,bigint,boolean),
   north_star_internal.stock_source_beside_books(uuid,uuid,bigint,text) TO north_star_module_runtime;

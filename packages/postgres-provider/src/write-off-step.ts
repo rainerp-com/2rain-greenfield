@@ -36,6 +36,7 @@ import { storageOf } from './charge-so-far.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { booksRefused } from './books-refused.js';
 import {
   refuseWriteOff,
   WRITE_OFF_REFUSALS,
@@ -93,6 +94,8 @@ const whyNot = (error: unknown): StepRefused => {
   if (error instanceof TickRowsLeft) return refused('changed');
   const message = error instanceof Error ? error.message : '';
   if (message === WRITE_OFF_REFUSALS.taxed) return refused('taxed');
+  if (message === WRITE_OFF_REFUSALS.carries)
+    return refused('taxed', WRITE_OFF_REFUSALS.carries);
   if (message === WRITE_OFF_REFUSALS.right) return refused('notAllowed');
   if (message.startsWith('ledger.closedBooks')) return refused('closed');
   if (/^(?:openItemPost\.forwardDate|ledger\.beforeBooksStart)/u.test(message))
@@ -109,6 +112,8 @@ const whyNot = (error: unknown): StepRefused => {
     )
   )
     return refused('changed');
+  const books = booksRefused(error);
+  if (books) return refused('refused', books);
   throw error;
 };
 
@@ -209,7 +214,7 @@ export function writeOffEngine(options: {
     )
       return false;
     return withTrustedRequestRead(pool, inScope(view), (client) =>
-      refuseWriteOff(client, company),
+      refuseWriteOff(client, view, company, credit.entityId),
     ).then(
       () => true,
       (error: unknown) => {
@@ -454,12 +459,12 @@ export function writeOffEngine(options: {
       const { row, today } = await standing(view, shape, thing);
       if (!row) return refused('notOpen');
       const accounts = await accountsOf(view, shape, company);
-      const left = moneyOf(row, shape.credit.scale);
+      const left = leftOf(row, shape.credit.scale);
       if (!filled) {
         // Said at once, and not after a person has filled in the form.
         try {
           await withTrustedRequestRead(pool, inScope(view), (client) =>
-            refuseWriteOff(client, company, {
+            refuseWriteOff(client, view, company, shape.credit.entityId, {
               entityId: shape.invoice.entityId,
               recordIds: [row.recordId],
             }),
@@ -575,10 +580,18 @@ export function writeOffEngine(options: {
     },
   } satisfies StepEngine);
 }
-/** With its cents, as people read it. */
-function moneyOf({ balance }: OpenRow, scale: number): string {
+/** With as many decimals as its currency has, as people read it. */
+export function leftOf(
+  { balance, currency }: Pick<OpenRow, 'balance' | 'currency'>,
+  scale: number,
+): string {
   const [whole = '0', part = ''] = decimal(units(balance, scale), scale).split(
     '.',
   );
-  return `${whole}.${part.padEnd(2, '0')}`;
+  const places = new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency,
+  }).resolvedOptions().maximumFractionDigits!;
+  const cents = part.padEnd(places, '0');
+  return cents ? `${whole}.${cents}` : whole;
 }

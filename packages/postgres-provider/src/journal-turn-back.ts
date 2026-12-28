@@ -19,6 +19,7 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { queryOf } from './line-stock-position-read.js';
@@ -91,6 +92,8 @@ const lastWord = (error: unknown): StepRefused => {
   )
     return refused('changed');
   if (message === 'ledger.unavailable') return refused('notAllowed');
+  const books = booksRefused(error);
+  if (books) return refused('refused', books);
   throw error;
 };
 

@@ -21,6 +21,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { ledgerOwnerType } from './ledger-file-read.js';
 import { postOf } from './journal-turn-back.js';
@@ -373,6 +374,8 @@ export function moneyMoveEngine(options: {
             )
               return refused('changed');
             if (message === 'ledger.unavailable') return refused('notAllowed');
+            const books = booksRefused(error);
+            if (books) return refused('refused', books);
             throw error;
           }
           return doneAs(journal, company, requestKey);

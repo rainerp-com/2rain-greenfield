@@ -13,6 +13,7 @@ import {
   postingRoleLabel,
   postingRoles,
   writtenOffRoles,
+  WRITE_OFF_WITHOUT_TAX,
   postingPin,
   postingRuleId,
   targetPostingShape,
@@ -277,13 +278,25 @@ export function declareOpenItemPosting(
   const goods = list(authored, 'openItems').some(
     (i) => i.entityId === patch.entity && i.returned !== undefined,
   );
+  // BOOKS-GAPS-1: what is never paid is a cost, and alone too: a credit that
+  // may be either would be judged as neither.
+  const writtenOff = writtenOffRoles(shape).includes(defaultRoleId);
   const roles = goods
     ? [PRICE_DIFFERENCE_ROLE]
     : held
       ? [HELD_MONEY_ROLE]
       : creditUse
         ? [...postingRoles(shape), CASH]
-        : [...postingRoles(shape), ...writtenOffRoles(shape)];
+        : writtenOff
+          ? writtenOffRoles(shape)
+          : postingRoles(shape);
+  if (
+    writtenOff &&
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (tax) => tax.entityId === entity,
+    )
+  )
+    return reject(WRITE_OFF_WITHOUT_TAX);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

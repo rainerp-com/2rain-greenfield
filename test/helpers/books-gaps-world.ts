@@ -139,6 +139,8 @@ export function booksGaps(w: MonthlyBooksWorld) {
     actor: string,
     company: string | null,
     left: readonly string[] = [],
+    /** Ticks of the role that no other role here has, by their mark. */
+    ticks: readonly string[] = [],
   ) => {
     const principal = await w.app.runtime.entry.run(
       { headers: { cookie: `northstar-demo-actor=${actor}` } },
@@ -171,7 +173,13 @@ export function booksGaps(w: MonthlyBooksWorld) {
       [
         ...scope,
         role,
-        JSON.stringify(all.filter(({ p }) => !left.includes(p))),
+        JSON.stringify([
+          ...all.filter(({ p }) => !left.includes(p)),
+          ...ticks.map((mark) => ({
+            p: `northstar.roles:permission.${mark}`,
+            r: `northstar.roles:scope.${mark}`,
+          })),
+        ]),
       ],
     );
     await w.pool.query(

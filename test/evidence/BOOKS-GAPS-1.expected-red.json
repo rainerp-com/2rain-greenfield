@@ -162,6 +162,40 @@
           "expected": "CAD -175.00"
         }
       ]
+    },
+    {
+      "name": "bg1-write-off-that-carries-tax",
+      "claim": "A credit note that writes off gives no sales tax back: one whose type has tax is neither issued nor used (money; silent harm: the tax return is lower by a decision nobody took).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "  if (declaresTax(view, creditId)) return refused(WRITE_OFF_REFUSALS.carries);\n",
+      "replacement": "  if (declaresTax(view, creditId) && !creditId) return refused(WRITE_OFF_REFUSALS.carries);\n",
+      "test": {
+        "files": ["test/unit/write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/write-off.test.ts",
+          "name": "issued or used, one whose type has sales tax is refused, whatever the invoice",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bg1-carried-in-with-tax-written-off",
+      "claim": "An invoice brought in from another system, of a type that has sales tax, is not written off, also before any paper was issued here (money; silent harm: the tax inside it goes to cost without a word).",
+      "file": "db/migrations/0394_books_gaps.sql",
+      "original": "            AND (declares_tax IS NOT FALSE\n",
+      "replacement": "            AND (declares_tax IS NULL\n",
+      "test": {
+        "files": ["test/postgres/books-gaps-write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "carried in before any paper was issued here: refused, for nobody can say its tax",
+          "expected": "a carried-in invoice may be written off"
+        }
+      ]
     }
   ]
 }

@@ -66,7 +66,12 @@ test(
     };
     await withMonthlyBooks(
       'books-gaps-write-off',
-      [...chain, off.button, taxed],
+      [
+        ...chain,
+        off.button,
+        taxed,
+        { kind: 'declareOpenItemCarryIn', entity: type(MOORING) },
+      ],
       async (w) => {
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
@@ -178,6 +183,63 @@ test(
               return answer;
             },
           );
+
+        // A company of its own, so that the figures below stay as they are.
+        const quay = await f.company('QUAY', 'New Quay');
+        await t.test(
+          'carried in before any paper was issued here: refused, for nobody can say its tax',
+          async () => {
+            const opening = randomUUID();
+            const theirs = await account('6950', 'Never paid', quay);
+            await w.asOwner(
+              'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+              [
+                quay,
+                opening,
+                '3900',
+                'northstar.ledger:role.opening_balance',
+                'Opening balances',
+              ],
+            );
+            const old = randomUUID();
+            const own = (local: string) => `${NS}:field.${MOORING}_${local}`;
+            await g.done(`${MOORING}_create`, {
+              recordId: old,
+              legalEntityId: quay,
+              values: {
+                [own('name')]: 'From the old system',
+                [own('currency')]: 'CAD',
+                [own('document_date')]: '2015-03-02',
+              },
+              relations: { [`${NS}:relation.${MOORING}_customer`]: member },
+            });
+            await g.done(`${MOORING}_action_carry_in`, {
+              recordId: old,
+              expectedRevision: 1,
+              arguments: {
+                mode: 'create',
+                number: 'OLD-0001',
+                outstanding: '110',
+              },
+            });
+            const { rows } = await w.pool.query<{ n: number }>(
+              'SELECT count(*)::int AS n FROM platform.document_tax_assessments',
+            );
+            assert.equal(rows[0]!.n, 0, 'a paper was issued with tax already');
+            const form = await at(old, { company: quay }).open();
+            assert.match(
+              form.text,
+              /for your accountant to decide/u,
+              `a carried-in invoice may be written off: ${form.text.slice(0, 400)}`,
+            );
+            const review = await at(old, { company: quay }).review({
+              ...asked,
+              account: theirs,
+            });
+            assert.match(review.text, /for your accountant to decide/u);
+            assert.doesNotMatch(review.text, /What is posted/u);
+          },
+        );
 
         const berth = await bill('100');
         await paid('40', berth);

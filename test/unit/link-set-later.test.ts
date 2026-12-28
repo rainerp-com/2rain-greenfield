@@ -245,6 +245,12 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
+    // digest of the very lines that were read.
+    'packages/postgres-provider/src/journal-turn-back.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction.
+    'packages/postgres-provider/src/money-move-step.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
@@ -255,5 +261,8 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     'packages/postgres-provider/src/tick-run.ts',
+    // BOOKS-GAPS-1: the one yes to a write-off covers the Issue and the use of
+    // its credit note; the press is compared with what was read before it stands.
+    'packages/postgres-provider/src/write-off-step.ts',
   ]);
 });

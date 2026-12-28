@@ -387,6 +387,24 @@ test(
               'a missing right is told as nothing',
             );
             assert.match(part, /Paint/u);
+            // The list of the bank follows the bank's own right to the end, and
+            // the tick of who prepares the month: rows, or words, never an error.
+            const RECONCILE = 'northstar.ledger:permission.bank_reconcile';
+            await g.holds('buyer', COMPANY, [RECONCILE]);
+            await assert.rejects(
+              listed('buyer'),
+              { name: 'SemanticQueryPolicyDeniedError' },
+              'a missing right of the bank is an error of the server',
+            );
+            await g.holds('buyer', null, [RECONCILE]);
+            const without = await page(COMPANY, 'buyer');
+            assert.match(without.part, /Not shown to you/u);
+            assert.doesNotMatch(without.part, /1,000\.00/u);
+            await g.holds('buyer', COMPANY, [RECONCILE], ['prepares_month']);
+            assert.deepEqual(
+              (await listed('buyer')).rows.map(({ text }) => text),
+              (await listed('manager')).rows.map(({ text }) => text),
+            );
             // Every right, but in the other company alone.
             await g.holds('buyer', other);
             await assert.rejects(listed('buyer'), (error: unknown) => {

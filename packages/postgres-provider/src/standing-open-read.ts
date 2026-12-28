@@ -143,10 +143,17 @@ registerEngineSourceReader({
 
 registerEngineSourceReader({
   provider: BANK_PROVIDER,
-  source: (at) =>
-    Promise.resolve<EngineRelation>({
+  source: async (at): Promise<EngineRelation> => {
+    // The bank's own right, or the tick of who prepares the month, is said to be
+    // missing in words, and is no error.
+    const { rows } = await at.client.query(
+      'SELECT FROM north_star_internal.bank_source_not_matched($1, $2, $3, true)',
+      gate(at).slice(0, 3),
+    );
+    if (!rows.length) return { kind: 'refused' };
+    return {
       kind: 'statement',
-      text: `SELECT b.*, $4::text AS company FROM north_star_internal.bank_source_not_matched($1, $2, $3) b`,
+      text: `SELECT b.*, $4::text AS company FROM north_star_internal.bank_source_not_matched($1, $2, $3, false) b`,
       values: [
         ...gate(at).slice(0, 3),
         `${companyOf(at)} ${at.companies[0]!.company}`,
@@ -160,7 +167,8 @@ registerEngineSourceReader({
         currency: BANK_LEFT.currency,
         company: BANK_LEFT.company,
       },
-    }),
+    };
+  },
 });
 
 const CURE = {

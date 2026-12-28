@@ -8,24 +8,43 @@ import type { DesignIndex, StepOffer } from './step-catalog.js';
  * Customize and names the account of; nothing else marks it. A credit that takes
  * back income, and money received, are none.
  */
-const costsOnly = (roles: unknown): boolean =>
-  Array.isArray(roles) &&
-  roles.length > 0 &&
-  roles.every((role) => role === WRITTEN_OFF_ROLE);
+/** It goes there alone (`declareOpenItemPosting`); were there more beside it,
+ * the stricter rules would still hold. */
+const costs = (roles: unknown): boolean =>
+  Array.isArray(roles) && roles.includes(WRITTEN_OFF_ROLE);
 
 /** Whether a credit role a company picks writes off what a customer owes. */
 export const writesOffRole = (
   direction: 'receivable' | 'payable',
   role: string | undefined,
-): boolean => direction === 'receivable' && costsOnly([role]);
+): boolean => direction === 'receivable' && costs([role]);
 
 export const isWriteOff = (item: OpenItemTypeBinding): boolean =>
   item.direction === 'receivable' &&
   item.side === 'credit' &&
   item.credits === undefined &&
-  costsOnly(item.posting?.counterRole.allowedRoleIds);
+  costs(item.posting?.counterRole.allowedRoleIds);
 
 type Row = Readonly<Record<string, unknown>>;
+/** The same of a type in a design, before it is compiled. */
+export const writesOffIn = (definition: unknown, entityId: string): boolean => {
+  const rows = (key: string) =>
+    ((definition as Row)[key] ?? []) as readonly Row[];
+  return (
+    rows('openItems').some(
+      (item) =>
+        item.entityId === entityId &&
+        item.direction === 'receivable' &&
+        item.side === 'credit' &&
+        item.credits === undefined,
+    ) &&
+    rows('openItemPostings').some(
+      (rule) =>
+        rule.openItemEntityId === entityId &&
+        costs((rule.counterRole as Row | undefined)?.allowedRoleIds),
+    )
+  );
+};
 const refer = (of: unknown): string =>
   String((of as Row | undefined)?.targetId);
 
@@ -70,7 +89,8 @@ export function writeOffOffers(index: DesignIndex): readonly StepOffer[] {
       item.side !== 'credit' ||
       item.credits !== undefined ||
       billed?.side !== 'debit' ||
-      !costsOnly(roles) ||
+      !costs(roles) ||
+      part('documentTaxes').some(({ entityId }) => entityId === credit) ||
       !line
     )
       continue;

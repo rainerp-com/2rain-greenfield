@@ -151,12 +151,7 @@ function unpostedTypes(definition: unknown): readonly Unposted[] {
     const entityId = String(entity.entityId);
     const found = dated.get(entityId);
     const listQueryId = found && ofOneCompany(definition, entityId);
-    if (
-      !found ||
-      // The reading half finds the list by its name alone.
-      listQueryId !== `${entityId.replace(':entity.', ':query.')}_list`
-    )
-      return [];
+    if (!found || !listQueryId) return [];
     const name =
       found.name ?? `${entityId.replace(':entity.', ':field.')}_name`;
     return [
@@ -171,6 +166,27 @@ function unpostedTypes(definition: unknown): readonly Unposted[] {
   });
 }
 
+/** Which types the list covers and which not, so that an empty one says no more
+ * than it can. */
+function coveredWords(definition: unknown, types: readonly Unposted[]): string {
+  const names = (labels: readonly string[]) =>
+    labels.map((label) => `“${label}”`).join(', ');
+  const covered = new Set(types.map(({ entityId }) => entityId));
+  const posting = new Set(
+    rows(definition, 'openItemPostings').map((one) =>
+      String(one.openItemEntityId),
+    ),
+  );
+  const left = rows(definition, 'entities').flatMap((one) =>
+    active(one) &&
+    posting.has(String(one.entityId)) &&
+    !covered.has(String(one.entityId))
+      ? [String(one.label ?? one.entityId)]
+      : [],
+  );
+  return `It covers the drafts of ${names(types.map(({ label }) => label))}.${left.length ? ` It does not cover ${names(left)}, which have no list of one company or no day.` : ''} Documents that move stock are not here: what of them waits to be booked stands in “What stock is worth, beside the books”.`;
+}
+
 registerEngineSourceProvider({
   provider: UNPOSTED_PROVIDER,
   sources: (definition): readonly EngineSourceDeclaration[] => {
@@ -182,6 +198,7 @@ registerEngineSourceProvider({
         sourceId: UNPOSTED_SOURCE,
         label: 'Papers that are not in the books yet',
         row: 'One draft that posts to the books once a person issues or posts it.',
+        explains: coveredWords(definition, types),
         columns: [
           {
             columnId: UNPOSTED.record,
