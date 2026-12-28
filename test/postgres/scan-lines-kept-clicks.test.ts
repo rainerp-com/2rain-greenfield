@@ -296,7 +296,10 @@ test(
               await nowhere();
               // The server counts it, and nobody hears of it.
               await page.route(
-                (url) => url.href.includes(`${CRATES}_form`),
+                // Not the question what was scanned, which says its page.
+                (url) =>
+                  url.href.includes(`${CRATES}_form`) &&
+                  !url.searchParams.has('scanned'),
                 async (route) => {
                   if (route.request().method() !== 'POST')
                     return route.fallback();
