@@ -106,7 +106,7 @@
       "name": "role-shared-restriction-holds-gateway",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "claim": "A tick lifts no restriction of the role: an action that is kept from it stays closed.",
-      "original": "                (!excluded ||\n                  (row.role_key !== null && !excluded.includes(row.role_key))),\n",
+      "original": "                !(\n                  excluded &&\n                  (row.role_key === null || excluded.includes(row.role_key))\n                ),\n",
       "replacement": "                true,\n",
       "test": {
         "files": ["test/postgres/role-shared-form.test.ts"],
