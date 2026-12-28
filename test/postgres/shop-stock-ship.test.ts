@@ -470,8 +470,12 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
       await t.test(
         'who may cancel orders but not receive changes no date, and a plain edit is no right to',
         async () => {
-          const before = await day(-2);
-          // It has this day from above: the same again changes nothing.
+          const { rows: dated } = await f.pool.query<{ day: string }>(
+            "SELECT expires_on::text AS day FROM platform.stock_lot_dates WHERE item_id=$1 AND lot='X' ORDER BY change_no DESC LIMIT 1",
+            [paint],
+          );
+          const before = dated[0]!.day;
+          // The day it has: the same again changes nothing.
           assert.match(
             words(
               (
