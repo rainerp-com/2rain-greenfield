@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 119 s)
+// postgres-suite: postgres-627 (estimate 119 s)
 /**
  * MADE-UNIT-1: the undo of a finish archives the record it made, and is
  * refused by name while something stands on that record: booked, out, named by

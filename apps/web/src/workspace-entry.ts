@@ -15,6 +15,7 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
+import { mayOpenList, sourceOfList } from './engine-list.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 const preferences = new Map<string, string>();
@@ -181,6 +182,12 @@ export async function resolveWorkspaceEntry(
     // person has access to, so that list is what a launcher offers.
     if (surface.launcher !== undefined) {
       offer();
+      continue;
+    }
+    // SMART-LIST-1: rows an engine gives go by the engine's own rights.
+    if (sourceOfList(view, surface.list)) {
+      if (await mayOpenList(view, gateway, surface, record.recordId)) offer();
+      else refused.push(record.recordId);
       continue;
     }
     try {

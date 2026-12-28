@@ -7,8 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { linkedStepRunsSection } from '../../apps/web/src/surface-runtime.js';
-import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { linkedStepsHtml } from '../helpers/record-part-pages.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { slotCorrectionsMember } from '../../packages/customization/src/booking-slot-corrections.js';
@@ -71,17 +70,10 @@ test('a hand-over pressed by another record’s action is taken back: both pages
     assert.equal((await last(visit)).state, 'inUse');
     const page = (entityId: string, recordId: string) =>
       world.runtime.entry.run(manager, (view) =>
-        linkedStepRunsSection(
-          view,
-          readCompiledSurfaceManifest(view).surfaces,
-          entityId,
-          recordId,
-          COMPANY,
-          {
-            queryGateway: world.runtime.queryGateway,
-            operationGateway: world.runtime.operationGateway,
-          } as never,
-        ),
+        linkedStepsHtml(view, entityId, recordId, COMPANY, {
+          queryGateway: world.runtime.queryGateway,
+          operationGateway: world.runtime.operationGateway,
+        } as never),
       );
     assert.match(await page(visitId, visit), /Handed over by .*D-1\./u);
     assert.doesNotMatch(await page(deliveryId, delivery), /taken back/u);

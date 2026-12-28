@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { knownHtml } from '../helpers/record-part-pages.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
@@ -865,7 +866,7 @@ test("TIME-NOTES-1: My time lists the viewer's own entries across record types a
     const link = /<a href="([^"]+)">RO-MINE<\/a>/u.exec(page);
     assert.ok(link, 'My time does not link the record');
     const record = await served.open(ben, link[1]!.replaceAll('&amp;', '&'));
-    const list = record.split('data-time-entries>')[1]!.split('</section>')[0]!;
+    const list = knownHtml(record, 'northstar.time:source.entries')!;
     assert.match(list, /Ben Okafor.*Ben fixed &lt;it&gt;/su);
     assert.match(list, /Ana Ruiz.*Not Ben but Ana/su);
   } finally {

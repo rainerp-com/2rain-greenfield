@@ -23,6 +23,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { orderedText } from '../helpers/record-part-pages.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ASSEMBLY,
@@ -98,12 +99,9 @@ test(
             });
             assert.equal(response.status, 200);
             const html = await response.text();
-            const at = html.indexOf('data-record-ordered=');
-            assert.ok(at > 0, 'the page says nothing of what is ordered');
-            return html
-              .slice(at, html.indexOf('</div>', at))
-              .replace(/<[^>]+>/gu, ' ')
-              .replace(/\s+/gu, ' ');
+            const said = orderedText(html);
+            assert.ok(said, 'the page says nothing of what is ordered');
+            return said;
           };
           const figures = async (type: string, recordId: string) =>
             /CAD (\S+) (\S+) (\S+)/u

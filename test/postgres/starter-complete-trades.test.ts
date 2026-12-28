@@ -247,15 +247,20 @@ test('a repair shop works on every step under its own names', async (t) => {
           await o.press('Edit');
           await o.fill('Reorder point', '20');
           await o.press('Save');
-          await o.sidebar('Buying worklist');
-          await o.press('Order from this list');
-          await page.getByLabel('Order Seal kit', { exact: true }).check();
-          await o.press('Read the orders');
+          await o.sidebar('What to order');
+          await page.getByRole('checkbox', { name: /Seal kit$/u }).check();
+          await o.press('Order');
+          assert.match(await o.text(), /Last CAD 2\.50 on /u);
+          await o.press('Read what will happen');
           const read = await o.text();
           assert.match(read, /Supplier A/u);
           assert.match(read, /Last CAD 2\.50 on /u);
-          await o.press('Confirm: make the drafts');
-          assert.equal(await o.heading(), 'Drafts made');
+          await o.press(
+            await page
+              .getByRole('button', { name: /^Confirm: Order, CAD/u })
+              .innerText(),
+          );
+          assert.match(await o.text(), /Done: 1 row/u);
         },
       );
 

@@ -62,6 +62,23 @@ test('an unexpected activation failure stores a fixed sentence and logs a redact
   );
 });
 
+// ROLLBACK-DRIFT-2 slice 5: a table held for minutes (a backup, a stuck
+// session) never ends an approved go-live. Waiting is not counted, whatever
+// the number of passes, and the owner reads why.
+test('a busy table is waiting, never a failure of the go-live', () => {
+  const busy = describeRefusal(
+    new CustomizationServiceRefusal(
+      'CUSTOMIZE_ACTIVATION_DATABASE_BUSY',
+      'Waiting for the database.',
+    ),
+  );
+  assert.equal(busy.status, 'WAITING');
+  assert.match(
+    busy.owner,
+    /^Waiting for the database, tried again by itself\./u,
+  );
+});
+
 test('the worker log detail is bounded and linear on long input', () => {
   const long =
     "'".repeat(1) + 'a'.repeat(200_000) + ' password=' + 'x'.repeat(50_000);

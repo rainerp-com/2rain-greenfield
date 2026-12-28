@@ -14,6 +14,7 @@ import {
   trustedContextForRequestRuntimeView,
   verifyLegalEntityReadScope,
   type CurrentPolicyGateway,
+  type ImmutableJsonValue,
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
@@ -64,6 +65,9 @@ interface ScalarRehearsal {
   ) => void;
   /** IMPORT-FILE-1: the links of a row, as the ordinary create takes them. */
   readonly links?: (row: number) => Readonly<Record<string, string>>;
+  /** IMPORT-BOOKS-1: what a row takes beside its cells: the currency a person
+   * said once for all of them. */
+  readonly more?: Readonly<Record<string, ImmutableJsonValue>>;
   /** IMPORT-FILE-1: what is made with the row (a customer's role); if it
    * fails, the row is refused and leaves nothing. */
   readonly beside?: (row: number, recordId: string) => Promise<void>;
@@ -201,7 +205,7 @@ export async function evaluateScalarRecordRows(
       );
       const input = {
         recordId,
-        values,
+        values: { ...values, ...job.more },
         ...(job.links && { relations: job.links(row) }),
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };

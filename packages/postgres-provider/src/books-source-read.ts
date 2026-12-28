@@ -1,0 +1,211 @@
+/**
+ * BOOKS-REPORT-1: the ledger's own half of what it lists (0378): the lines it
+ * posted and what its accounts hold, as relations. The database asks the gate
+ * of the statements again. It writes nothing, and it knows no report.
+ */
+import {
+  ACCOUNT_KINDS,
+  BOOKS_BALANCES_SOURCE,
+  BOOKS_COLUMNS as C,
+  BOOKS_LINES_SOURCE,
+  BOOKS_PROVIDER,
+  OTHER_RECORD,
+} from '../../canonical-model/src/books-sources.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registerEngineSourceReader,
+  type EngineReadAt,
+  type EngineRelation,
+} from './engine-source-reads.js';
+import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
+import { groupOf, type GroupedAccount } from './ledger-groups.js';
+import { recordNameSql } from './record-name-sql.js';
+
+const CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
+/** The group of every kind in every class, and of a kind the chart gets later. */
+const GROUPS = Object.fromEntries(
+  CLASSES.flatMap((one: GroupedAccount['class']) =>
+    [...Object.keys(ACCOUNT_KINDS), ''].map((kind) => [
+      `${one}/${kind}`,
+      groupOf({ class: one, group: `northstar.ledger:role.${kind}` }),
+    ]),
+  ),
+);
+const gate = ({ companies, view }: EngineReadAt) => [
+  companies[0]!.company,
+  view.release.releaseId,
+  view.pointer.fence,
+  view.entryPolicyVersion,
+];
+const daysOf = async (at: EngineReadAt) =>
+  (
+    await at.client.query<{ start: string; closed: string | null }>(
+      'SELECT books_start::text AS start,closed_through::text AS closed FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+      gate(at),
+    )
+  ).rows[0];
+
+/** The type of the paper an entry came from, and its customer or supplier. */
+function partyJoins(at: EngineReadAt) {
+  const links = new Map(
+    parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
+      (op) => {
+        const item = (
+          op as {
+            openItem?: {
+              item?: { entityId?: string; counterpartyRelationId?: string };
+            };
+          }
+        ).openItem?.item;
+        return item?.entityId && item.counterpartyRelationId
+          ? [[item.entityId, item.counterpartyRelationId] as const]
+          : [];
+      },
+    ),
+  );
+  const joins: string[] = [];
+  const cases: string[] = [];
+  const values: string[] = [];
+  let n = 0;
+  for (const [typeId, relationId] of links) {
+    const paper = at.storage.entities.find((e) => e.entityId === typeId);
+    const relation = at.storage.relations.find(
+      (r) => r.relationId === relationId,
+    );
+    if (!paper || !relation) continue;
+    n += 1;
+    const party = recordNameSql(
+      at.view,
+      at.storage,
+      relation.targetEntityId,
+      `p${String(n)}`,
+    );
+    if (!party) continue;
+    const doc = `d${String(n)}`;
+    values.push(typeId);
+    const own = `b.from_type=$OWN${String(values.length)}$`;
+    joins.push(
+      `LEFT JOIN north_star_module.${q(paper.physicalTableName)} ${doc}
+         ON ${own} AND ${doc}.tenant_id=north_star_internal.trusted_tenant_id()
+        AND ${doc}.environment_id=north_star_internal.trusted_environment_id()
+        AND ${doc}.${q(paper.recordIdentity.column)}=b.from_record${paper.legalEntity ? ` AND ${doc}.${q(paper.legalEntity.column)}=$1::uuid` : ''}`,
+      party.on(`${doc}.${q(relation.relationColumn.physicalName)}`, '$1'),
+    );
+    cases.push(
+      `WHEN ${own} AND ${doc}.${q(relation.relationColumn.physicalName)} IS NOT NULL THEN ${party.sql}`,
+    );
+  }
+  return { joins, cases, values };
+}
+function jobJoins(at: EngineReadAt) {
+  const types =
+    (
+      at.view.projections.query.payload as {
+        ledgerCostObjects?: { types?: readonly { entityId: string }[] };
+      }
+    ).ledgerCostObjects?.types ?? [];
+  const joins: string[] = [];
+  const cases: string[] = [];
+  const values: string[] = [];
+  for (const [i, { entityId }] of types.entries()) {
+    const job = recordNameSql(at.view, at.storage, entityId, `j${String(i)}`);
+    if (!job) continue;
+    values.push(entityId);
+    const own = `b.job_type=$OWN${String(values.length)}$`;
+    joins.push(job.on(`CASE WHEN ${own} THEN b.job_record END`, '$1'));
+    cases.push(`WHEN ${own} THEN ${job.sql}`);
+  }
+  // Told only to who may read every type of job there is; one that is hidden
+  // then is of a type the ledger names to nobody.
+  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN 'Another job'`);
+  return { joins, cases, values };
+}
+
+registerEngineSourceReader({
+  provider: BOOKS_PROVIDER,
+  async source(at, sourceId): Promise<EngineRelation> {
+    const days = await daysOf(at);
+    if (!days) return { kind: 'refused' };
+    const said = [
+      `Books start ${days.start}, closed through ${days.closed ?? 'no day yet'}.`,
+    ];
+    const values: unknown[] = gate(at);
+    const bind = (value: unknown) => `$${String(values.push(value))}`;
+    // The block asks for the columns it uses; without that, for all.
+    const wanted = (columnId: string) =>
+      !at.declared || at.declared.columns.some((c) => c.columnId === columnId);
+    const group = `coalesce(${bind(JSON.stringify(GROUPS))}::jsonb->>(b.class||'/'||b.kind),$${String(values.length)}::jsonb->>(b.class||'/'))`;
+    const account = {
+      code: C.code,
+      account: C.account,
+      kind: C.kind,
+      currency: C.currency,
+      debit: C.debit,
+      credit: C.credit,
+      net: C.net,
+      account_group: C.group,
+    };
+    if (sourceId === BOOKS_BALANCES_SOURCE) {
+      if (at.day === undefined) throw new Error('Balances stand at a day');
+      return {
+        kind: 'statement',
+        text: `SELECT b.*,${group} AS account_group
+          FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,${bind(at.day)}::date) b`,
+        values,
+        columns: { ...account, this_year: C.thisYear },
+        said,
+      };
+    }
+    if (sourceId !== BOOKS_LINES_SOURCE || !at.period)
+      throw new Error(`The ledger does not list ${sourceId}`);
+    const named = (
+      columnId: string,
+      found: () => ReturnType<typeof jobJoins>,
+    ) => {
+      if (!wanted(columnId)) return { joins: [], sql: 'NULL::text' };
+      const { joins, cases, values: own } = found();
+      const places = own.map((value) => bind(value));
+      const placed = (text: string) =>
+        text.replace(
+          /\$OWN(\d+)\$/gu,
+          (_, n: string) => places[Number(n) - 1]!,
+        );
+      return {
+        joins: joins.map(placed),
+        // Who is told this column may read every type that has one, so a
+        // hidden type that is left has none.
+        sql: cases.length
+          ? placed(`CASE ${cases.join(' ')} END`)
+          : 'NULL::text',
+      };
+    };
+    const party = named(C.party, () => partyJoins(at));
+    const job = named(C.job, () => jobJoins(at));
+    const papers = at.declared?.columns.find(
+      (c) => c.columnId === C.from,
+    )?.value;
+    const known =
+      papers?.kind === 'choice' ? papers.options.map((o) => o.optionId) : [];
+    return {
+      kind: 'statement',
+      text: `SELECT b.*,${group} AS account_group,
+          -- A hidden type that is left is none of those the column names.
+          CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
+          ${party.sql} AS party,${job.sql} AS job
+        FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
+        ${[...party.joins, ...job.joins].join(' ')}`,
+      values,
+      columns: {
+        ...account,
+        day: C.day,
+        entry: C.entry,
+        how: C.how,
+        takes_back: C.takesBack,
+        came_from: C.from,
+        party: C.party,
+        job: C.job,
+      },
+      said,
+    };
+  },
+});

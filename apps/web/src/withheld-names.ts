@@ -1,5 +1,6 @@
 import {
   linkedListQueryId,
+  linkedReadsOf,
   type SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -13,6 +14,7 @@ import {
  * Never the record's ID, and never a dash: a dash says there is no link.
  */
 export const NAME_NOT_SHOWN = 'not shown to you';
+export { NOT_ALL_SHOWN } from '../../../packages/canonical-model/src/engine-sources.js';
 
 /** SMALL-GAPS-271: how a linked record type that may not be read whole stands
  * among the withheld names: its names may be shown, what it holds may not. */
@@ -92,13 +94,16 @@ export async function withheldListNames(
   // The gateway refuses such a view, also over one field hidden from the role,
   // so its tab, its card and its part of a first page are left out by name.
   const linked = new Map<string, Set<string>>();
-  for (const { relation, field } of list.views.flatMap(
-    (saved) => saved.linked ?? [],
-  )) {
-    const queryId = linkedListQueryId(list.columns, relation);
+  // SMART-LIST-1: and one whose condition reads any other value of it.
+  for (const { queryId, fieldId } of list.views.flatMap((saved) => [
+    ...(saved.linked ?? []).map(({ relation, field }) => ({
+      queryId: linkedListQueryId(list.columns, relation),
+      fieldId: field as string,
+    })),
+    ...(saved.conditions ? linkedReadsOf(saved.conditions) : []),
+  ]))
     if (queryId !== null)
-      linked.set(queryId, (linked.get(queryId) ?? new Set()).add(field));
-  }
+      linked.set(queryId, (linked.get(queryId) ?? new Set()).add(fieldId));
   for (const [queryId, fields] of linked) {
     if (withheld.has(queryId)) continue;
     if (await nameWithheld(view, gateway, queryId, companies, 'label')) {

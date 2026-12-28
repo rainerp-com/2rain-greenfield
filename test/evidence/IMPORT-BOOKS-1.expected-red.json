@@ -1,0 +1,249 @@
+{
+  "version": 1,
+  "packet": "IMPORT-BOOKS-1",
+  "entries": [
+    {
+      "name": "ib-other-company",
+      "claim": "A row is known only by the records of its own company. The mutant finds the same key in every company; what the person may not see there is still not told, but their own row is refused.",
+      "file": "packages/postgres-provider/src/row-matches.ts",
+      "original": "`r.${quoted(entity.legalEntity.column)} = $1::uuid`",
+      "replacement": "`$1::text IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "the same berth of another company is another",
+          "expected": "This row cannot be brought in"
+        }
+      ]
+    },
+    {
+      "name": "ib-edit-right",
+      "claim": "A row replaces only under the person’s own right to edit. The mutant plans the change for somebody who may only add; the edit itself then stops the whole check.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "      else if (!t.edit)\n",
+      "replacement": "      else if (!t.edit && !row)\n",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "who may add but not edit replaces nothing",
+          "expected": "422 !== 200"
+        }
+      ]
+    },
+    {
+      "name": "ib-changed-since",
+      "claim": "What is replaced is what the person read. The mutant writes over an amount somebody changed after the check.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "                )\n                  throw new ConfirmedCheckChanged();",
+      "replacement": "                )\n                  void ConfirmedCheckChanged;",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "a value changed since the check is not replaced",
+          "expected": "200 !== 409"
+        },
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "who may add but not edit replaces nothing",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "ib-two-fit",
+      "claim": "Where two records fit a row, nobody is chosen for the person. The mutant takes the first.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "      if (seen.length > 1) {",
+      "replacement": "      if (seen.length > 99) {",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "where two records fit, none is chosen",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ib-key-is-there",
+      "claim": "A row whose key is there is known as added before. The mutant does not look by the key; the record the row became still stops a second year of fees, but calls it changed by somebody.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "      if (!matches.length) {",
+      "replacement": "      if (matches.length < 99) {",
+      "test": {
+        "files": ["test/postgres/import-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows.test.ts",
+          "name": "rows pasted, typed and compared with their total, on a type nobody knows",
+          "expected": "This row was brought in before"
+        }
+      ]
+    },
+    {
+      "name": "ib-heading-dates",
+      "claim": "A first row with two dates is a row. The mutant takes it for headings and leaves its amount out in silence.",
+      "file": "packages/runtime/src/import-profile/pasted-table.ts",
+      "original": "    (months &&\n",
+      "replacement": "    (Boolean(first) &&\n",
+      "test": {
+        "files": ["test/unit/pasted-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "a first row with two dates is a row, and no heading",
+          "expected": "Expected"
+        }
+      ]
+    },
+    {
+      "name": "ib-posts-by-key",
+      "claim": "A page whose rows are posted says what makes two rows the same. The mutant lets one be saved without, and the same list posts twice.",
+      "file": "packages/canonical-model/src/file-import.ts",
+      "original": "    if (!one.same || key.length !== one.same.columns.length)",
+      "replacement": "    if (one.same && key.length !== one.same.columns.length)",
+      "test": {
+        "files": ["test/unit/file-import-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-design.test.ts",
+          "name": "a type that posts is offered only with a step that posts",
+          "expected": "must be of type string"
+        }
+      ]
+    },
+    {
+      "name": "ib-stops-at-a-refusal",
+      "claim": "After a row that is refused at the press, no later row is booked. The mutant goes on.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        stopped = { row: seatOf(csv, one.row), ...answer };\n        break;",
+      "replacement": "        stopped = { row: seatOf(csv, one.row), ...answer };",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "stopped halfway: what is in, what is not",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ib-undo-right",
+      "claim": "An import whose rows were posted is taken back only by who may undo that step. The mutant does not ask, and says so only row by row.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "          ? await mayUndo(view, input, t.owned, undo)",
+      "replacement": "          ? undo !== null",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "a list taken back is voided, not archived",
+          "expected": "undone without the right"
+        }
+      ]
+    },
+    {
+      "name": "ib-idle-without-key",
+      "claim": "A published page whose rows are posted runs only while it says what makes two rows the same, whatever the catalogue asks later. The mutant runs one without, and the same list posts twice.",
+      "file": "packages/canonical-model/src/file-import.ts",
+      "original": "    (!step.posts ||\n",
+      "replacement": "    (step.posts ||\n",
+      "test": {
+        "files": ["test/unit/rows-pages-replay.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rows-pages-replay.test.ts",
+          "name": "a page that no longer says all its step needs is idle, and says so where it is changed",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "ib-row-became",
+      "claim": "A row is remembered by the record it became, whatever that record is called now. The mutant takes the next free ID, and the same list comes in twice.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        else if (now === 'stands') {",
+      "replacement": "        else if (now === 'stands' && !row) {",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "a row whose record got another name is not made twice",
+          "expected": "the same row came in twice"
+        }
+      ]
+    },
+    {
+      "name": "ib-said-currency",
+      "claim": "The currency said for all rows is compared with the record that is there. The mutant drops 300.00 USD because 300.00 CAD is there.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        else if (now !== value) {",
+      "replacement": "        else if (now !== value && !row) {",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "the same amounts in another currency are said, not dropped",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ib-hidden-before",
+      "claim": "What stood on a record is told only as far as the role of who takes the import back sees it. The mutant tells a hidden fee.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "!record.withheldFieldIds?.includes(f) && f in record.values",
+      "replacement": "f !== ''",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "taking a list back shows no value the role does not see",
+          "expected": "a hidden value was told"
+        }
+      ]
+    },
+    {
+      "name": "ib-total-without-column",
+      "claim": "A total that was typed is compared, or nothing is saved. The mutant saves rows whose column of amounts was left out.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "  if (uncounted.length)\n",
+      "replacement": "  if (uncounted.length > 99)\n",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "a typed total without its column saves nothing",
+          "expected": "saved without its total"
+        }
+      ]
+    }
+  ]
+}

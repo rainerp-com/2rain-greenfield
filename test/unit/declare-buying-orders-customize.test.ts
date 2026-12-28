@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { goneWords, noPriceWords } from '../../apps/web/src/order-from-list.js';
+import { noPriceWords } from '../../packages/postgres-provider/src/buying-figures.js';
 import {
   buyingOrdersOf,
   inOwnUnit,
@@ -102,11 +102,9 @@ test('a quantity in another unit is counted exactly, or not at all', () => {
   );
 });
 
-test('what the page says of an item that is gone, and of a price that is not there', () => {
-  assert.match(goneWords(false), /not short any more/u);
-  // Behind the rows it looks at, the page does not know whether it is short.
-  assert.doesNotMatch(goneWords(true), /not short any more/u);
-  assert.match(goneWords(true), /may still have to be ordered/u);
+// An item that is gone: `buying-orders-counting` on PostgreSQL. The list reads
+// every row or none, so there are no rows behind it any more.
+test('what is said of a price that is not there', () => {
   const known = {
     supplierId: 'a',
     last: null,

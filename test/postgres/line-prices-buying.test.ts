@@ -16,7 +16,7 @@ import {
   BUYING,
   SUPPLIER_PRICED,
 } from '../helpers/buying-orders.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { withBuyingList, buyingPages } from '../helpers/buying-orders-pages.js';
 import {
   PRICE_RULES,
   PRICE_SETUP,
@@ -50,8 +50,7 @@ test(
       'line-prices-buying',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          base,
-          undefined,
+          ...withBuyingList(base),
           'line-prices-buying',
           connection,
           pool,
@@ -122,70 +121,60 @@ test(
             async () => {
               const page = await p.open();
               assert.equal(page.status, 200, page.text.slice(-900));
-              const review = await p.review(page, { [bolt]: x, [seal]: y });
-              assert.equal(review.status, 200, review.text.slice(-900));
-              const wanted = Number(review.fields[`line_${bolt}_quantity`]);
+              const asked = await p.ask(page, [bolt, seal]);
+              assert.equal(asked.status, 200, asked.text.slice(-900));
+              const wanted = Number(asked.fields[`quantity_${bolt}`]);
               assert.ok(wanted > 0 && wanted < 120, String(wanted));
-              assert.equal(review.fields[`order_${y}_currency`], 'CAD');
-              assert.match(review.text, /Price of this supplier/u);
+              // Nobody bought either before: the page asks from whom, and then
+              // says what that supplier asks for so many.
+              assert.equal(asked.fields[`supplier_${bolt}`], '');
+              const from = {
+                [`supplier_${bolt}`]: x,
+                [`supplier_${seal}`]: y,
+                place: w.main,
+              };
+              const first = await p.read(asked, from);
+              assert.equal(first.status, 200, first.text.slice(-900));
+              assert.match(
+                first.text,
+                wanted >= 100
+                  ? /\d EA 2\.20 Price of this supplier/u
+                  : /\d EA 2\.50 Price of this supplier/u,
+              );
               // For 120 the supplier asks 2.20: read before anything is made.
               const more = {
-                [`line_${bolt}_quantity`]: '120',
-                [`line_${seal}_quantity`]: '50',
-                [`order_${x}_place`]: w.main,
-                [`order_${y}_place`]: w.main,
+                ...from,
+                [`quantity_${bolt}`]: '120',
+                [`quantity_${seal}`]: '50',
               };
-              const started = review.fields[`line_${bolt}_price`];
-              assert.equal(started, wanted >= 100 ? '2.2' : '2.5');
               const count = await p.count();
               // Another currency on the order: the price in dollars of here goes.
-              const [currency, price] = [
-                `order_${x}_currency`,
-                `line_${bolt}_price`,
-              ];
-              for (const step of ['make', 'again']) {
-                const other = await p.confirm(
-                  review,
-                  { ...more, [currency]: 'USD' },
-                  undefined,
-                  step,
-                );
-                assert.equal(other.fields[price], '', step);
-                assert.match(other.text, /No price of this supplier in USD/u);
-                assert.equal(
-                  await p.count(),
-                  count,
-                  'made in another currency',
-                );
-                // Back again, and it is found anew.
-                const back = await p.confirm(
-                  other,
-                  { ...more, [currency]: 'CAD' },
-                  undefined,
-                  'again',
-                );
-                assert.equal(back.fields[price], '2.2');
-              }
+              const [currency, price] = [`currency_${bolt}`, `price_${bolt}`];
+              const other = await p.read(asked, { ...more, [currency]: 'USD' });
+              assert.equal(other.status, 422, other.text.slice(-900));
+              assert.match(other.text, /Sample BOLT: type the price of one/u);
+              assert.match(other.text, /No price of this supplier in USD/u);
+              // Back again, and it is found anew.
+              const back = await p.read(other, { ...more, [currency]: 'CAD' });
+              assert.equal(back.status, 200, back.text.slice(-900));
+              assert.match(back.text, /120 EA 2\.20 [^|]*?264\.00/u);
               // What a person typed over it stays, whatever the currency.
-              const typed = await p.confirm(
-                review,
-                { ...more, [currency]: 'USD', [price]: '2.35' },
-                undefined,
-                'again',
+              const typed = await p.read(asked, {
+                ...more,
+                [currency]: 'USD',
+                [price]: '2.35',
+              });
+              assert.equal(typed.status, 200, typed.text.slice(-900));
+              assert.match(
+                typed.text,
+                /120 EA 2\.35 Typed by you [^|]*?282\.00/u,
               );
-              assert.equal(typed.fields[price], '2.35');
-              const told = await p.confirm(review, more);
-              assert.equal(told.fields[`line_${bolt}_price`], '2.2');
-              if (started !== '2.2') {
-                assert.equal(told.status, 422);
-                assert.match(
-                  told.text,
-                  /for 120 the price of one is 2\.20, not 2\.50/u,
-                );
-                assert.equal(await p.count(), count, 'made before it was read');
-                const made = await p.confirm(told, more);
-                assert.equal(made.status, 200, made.text.slice(-900));
-              }
+              assert.equal(await p.count(), count, 'made before a yes');
+              const told = await p.read(asked, more);
+              assert.equal(told.status, 200, told.text.slice(-900));
+              assert.match(told.text, /120 EA 2\.20 [^|]*?264\.00/u);
+              const made = await p.confirm(told);
+              assert.equal(made.status, 200, made.text.slice(-900));
               const last = (await p.stored(bolt)).find(
                 (one) =>
                   one.quantity === '120' && one.name!.startsWith('Supplier A'),

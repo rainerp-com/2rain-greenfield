@@ -19,6 +19,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { mayOpenList } from './engine-list.js';
 import { plainQuery } from './shared-names-page.js';
 import {
   workspaceList,
@@ -198,8 +199,7 @@ export async function closedLists(
     if (!definition) continue;
     try {
       const opens = async (company: string | null) =>
-        (await gateway.previewEligibility(view, queryId, company)) ===
-        'eligible';
+        mayOpenList(view, gateway, surface, company);
       if (definition.legalEntityScope) {
         // Once for all lists, also when the answer is that nobody can say.
         if (companies === undefined)

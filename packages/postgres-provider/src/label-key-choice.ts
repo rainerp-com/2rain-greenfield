@@ -9,30 +9,33 @@ import type pg from 'pg';
 
 import {
   PROJECTION_FAMILY_IDS,
+  physicalNameFor,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import {
   chooseLabelKeys,
   labelKeyTables,
+  lineTableIdsOf,
   type CustomizationPatch,
+  type ExpectedColumn,
   type LabelKeyOutcome,
 } from '@north-star/customization';
 
-import { catalogType } from './module-storage-materializer.js';
+import {
+  catalogType,
+  expectedColumnsOf,
+} from './module-storage-materializer.js';
 import { projectionBinding } from './serving-gateways.js';
 
 interface CompiledRelease {
   readonly compiled: Parameters<typeof projectionBinding>[0];
 }
 
-function storageEntities(
-  release: CompiledRelease,
-): StorageTargetPayloadV1['entities'] {
-  return (
-    projectionBinding(release.compiled, PROJECTION_FAMILY_IDS.storageTarget)
-      .payload as unknown as StorageTargetPayloadV1
-  ).entities;
-}
+const storageTarget = (release: CompiledRelease): StorageTargetPayloadV1 =>
+  projectionBinding(release.compiled, PROJECTION_FAMILY_IDS.storageTarget)
+    .payload as unknown as StorageTargetPayloadV1;
+const storageEntities = (release: CompiledRelease) =>
+  storageTarget(release).entities;
 
 /** Review F1: the compiled plan's column types in the catalog's spelling,
  *  through the materializer's own normaliser (never a second table). */
@@ -57,6 +60,9 @@ export type LabelKeyChoice<Refusal> =
  * change with a record type under a numbered key whose table exists, so that
  * table is compared with what that number compiles to (review F2); it is
  * called only when such a table exists, at most once per number tried.
+ * `earlierNames` gives the names record types had in this company's own
+ * releases that were live (ROLLBACK-DRIFT-2); it is asked only for lines whose
+ * table exists.
  */
 export async function chooseLabelKeysFromCatalog<Refusal>(
   pool: pg.Pool,
@@ -67,6 +73,9 @@ export async function chooseLabelKeysFromCatalog<Refusal>(
   compileUnder: (
     keyed: CustomizationPatch,
   ) => Promise<CompiledRelease | { readonly refusal: Refusal }>,
+  earlierNames: (
+    entityIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly string[]>> = async () => new Map(),
 ): Promise<LabelKeyChoice<Refusal>> {
   const namespace = normalized.package.namespace;
   const entities = catalogEntities(storageEntities(candidate));
@@ -76,10 +85,14 @@ export async function chooseLabelKeysFromCatalog<Refusal>(
     table_name: string;
     column_name: string;
     postgresql_type: string;
+    required: boolean;
+    used: boolean;
   }>(
     `SELECT relation.relname AS table_name,
             attribute.attname AS column_name,
-            format_type(attribute.atttypid, attribute.atttypmod) AS postgresql_type
+            format_type(attribute.atttypid, attribute.atttypmod) AS postgresql_type,
+            attribute.attnotnull AS required,
+            pg_relation_size(relation.oid) > 0 AS used
        FROM pg_catalog.pg_class AS relation
        JOIN pg_catalog.pg_namespace AS namespace
          ON namespace.oid = relation.relnamespace
@@ -92,15 +105,39 @@ export async function chooseLabelKeysFromCatalog<Refusal>(
     [tables],
   );
   const physical = new Map<string, Map<string, string>>();
+  const required = new Map<string, Set<string>>();
+  const used = new Set<string>();
   for (const row of rows) {
     const columns = physical.get(row.table_name) ?? new Map<string, string>();
     columns.set(row.column_name, row.postgresql_type);
     physical.set(row.table_name, columns);
+    if (row.required)
+      required.set(
+        row.table_name,
+        (required.get(row.table_name) ?? new Set()).add(row.column_name),
+      );
+    if (row.used) used.add(row.table_name);
   }
   const definition = normalized as unknown as {
     readonly entities?: readonly { readonly entityId: string }[];
     readonly fields?: readonly { readonly fieldId: string }[];
+    readonly relations?: readonly {
+      readonly ownership: string;
+      readonly sourceEntity: { readonly targetId: string };
+      readonly targetEntity: { readonly targetId: string };
+    }[];
   };
+  const lineIds = lineTableIdsOf(change).filter((id) =>
+    physical.has(physicalNameFor('table', id)),
+  );
+  const liveIds = new Set(storageEntities(live).map((e) => e.entityId));
+  const expected = new Map<string, readonly ExpectedColumn[]>(
+    lineIds
+      .map(
+        (id) => [id, expectedColumnsOf(storageTarget(candidate), id)] as const,
+      )
+      .filter(([, columns]) => columns.length > 0),
+  );
   const numbered = new Map<
     string,
     StorageTargetPayloadV1['entities'][number]
@@ -116,6 +153,23 @@ export async function chooseLabelKeysFromCatalog<Refusal>(
     ]),
     physical,
     numbered,
+    ...(lineIds.length > 0 && {
+      lines: {
+        headers: new Set(
+          (definition.relations ?? [])
+            .filter(
+              (relation) =>
+                relation.ownership === 'parentScopedChild' &&
+                liveIds.has(relation.sourceEntity.targetId as never),
+            )
+            .map((relation) => relation.targetEntity.targetId),
+        ),
+        expected,
+        required,
+        used,
+        earlier: await earlierNames(lineIds),
+      },
+    }),
   };
   for (;;) {
     const outcome = chooseLabelKeys(input);
@@ -131,5 +185,9 @@ export async function chooseLabelKeysFromCatalog<Refusal>(
         `the change compiled under ${outcome.entityId} has no such record type`,
       );
     numbered.set(entity.entityId, entity);
+    expected.set(
+      entity.entityId,
+      expectedColumnsOf(storageTarget(compiled), entity.entityId),
+    );
   }
 }

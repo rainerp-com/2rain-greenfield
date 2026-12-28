@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { PREPARED_DRAFTS_SOURCE } from '../../packages/canonical-model/src/prepared-source.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../../packages/customization/src/report-revision.js';
 import { mayChange } from './link-later-change.js';
 import { ZONE, entity, field, relation, type Json } from './proof-names.js';
+import { readyList } from './source-lists.js';
 import {
   link,
   recordType,
@@ -396,6 +398,13 @@ const earned: readonly Step[] = [
   { name: REPORT, draft: (authored) => reportOn(catalogDefinition(authored)) },
 ];
 
+/** Task 31: what was prepared by itself waits in a list the company adds: its
+ * own “Ready to check”, over every invoice type it prepares. */
+export const READY = 'Ready to check';
+const ready: readonly Step[] = [
+  { name: READY, draft: readyList(PREPARED_DRAFTS_SOURCE) },
+];
+
 export const RENTAL_STEPS: readonly Step[] = [
   ...bills,
   ...hires,
@@ -405,6 +414,7 @@ export const RENTAL_STEPS: readonly Step[] = [
   ...yard,
   ...email,
   ...earned,
+  ...ready,
 ];
 
 /** Theo runs the hire desk: he quotes, books, bills and takes money. He does

@@ -436,6 +436,13 @@ test(
           await w.clockOut(w.ben, FIRINGS, first, String(short.entryId), 1);
           await w.clock('2031-05-06T15:00:00Z');
 
+          /** The row of an entry of the part “Time”, known by the buttons in it. */
+          const rowOf = (entryId: string) =>
+            page.locator('tr', {
+              has: page.locator(
+                `form.step-button input[name="stepRow"][value="${entryId}"]`,
+              ),
+            });
           await t.test(
             'who designed the buttons is not shown them: the right is given by name',
             async () => {
@@ -445,7 +452,9 @@ test(
                 /Ben Okafor 2031-05-06 08:00 12:00 4\.00 h/u,
               );
               assert.equal(
-                await page.locator('[data-time-entry] button').count(),
+                await page
+                  .locator('form.step-button input[name="stepRow"]')
+                  .count(),
                 0,
               );
             },
@@ -462,9 +471,7 @@ test(
                 /153\.00/u,
                 '144.00 and a quarter of an hour',
               );
-              const row = page.locator(
-                `[data-time-entry="${String(entryId)}"]`,
-              );
+              const row = rowOf(String(entryId));
               await row
                 .getByRole('button', { name: /^Put hours right/u })
                 .click();
@@ -522,8 +529,7 @@ test(
             'the button with its reason filled in asks for nothing and takes the other entry out: 126.00 is left',
             async () => {
               await open(first);
-              await page
-                .locator(`[data-time-entry="${String(short.entryId)}"]`)
+              await rowOf(String(short.entryId))
                 .getByRole('button', { name: /^Kiln was cold/u })
                 .click();
               await page.waitForLoadState('load');

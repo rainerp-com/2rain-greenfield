@@ -1,0 +1,11 @@
+{
+  "packet": "TICK-ACT-1",
+  "rationale": {
+    "unobserved": "A button of a page (popupActions) gained the target `tickedRows`: one action on the rows a person ticked in a list, all together or each by itself, what it asks once or in each row, and the figure it adds up. The shipped application has no such button. ticked-button-customize (unit) drafts, compiles, refuses and idles it; ticked-rows, ticked-rows-clicks and payment-run (PostgreSQL) press it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].popupActions[].target.asks[].per",
+    "authoredLanguage:$.surfaces[].popupActions[].target.figureFieldId.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].target.together"
+  ]
+}

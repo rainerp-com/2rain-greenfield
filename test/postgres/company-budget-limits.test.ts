@@ -11,7 +11,7 @@ import test from 'node:test';
 import {
   budgetRelease,
   budgetType,
-  isBudget,
+  newBudget,
 } from '../helpers/company-budget-fixture.js';
 import { withBudgetWorld } from '../helpers/company-budget-world.js';
 import { manyRows, tableOf } from '../helpers/many-rows.js';
@@ -151,9 +151,15 @@ test('a budget at its limits', { timeout: 900_000 }, async (t) => {
         async () => {
           const give = await w.rolesFor('buyer');
           const { baseUrl } = w.f.app;
+          // Its page is the block “Records from a file” (IMPORT-BOOKS-1),
+          // which answers as if there were none.
+          const page = new URLSearchParams({
+            importFile: 'northstar.app:surface.custom_budget_row_list',
+            importCompany: w.f.scope,
+          });
           const ask = async (text?: string) =>
             (
-              await fetch(`${baseUrl}/?budgetRows=paste&company=${w.f.scope}`, {
+              await fetch(`${baseUrl}/?${page.toString()}`, {
                 redirect: 'manual',
                 headers: {
                   cookie: 'northstar-demo-actor=buyer',
@@ -162,9 +168,8 @@ test('a budget at its limits', { timeout: 900_000 }, async (t) => {
                 ...(text && {
                   method: 'POST',
                   body: new URLSearchParams({
-                    budgetKey: 'k',
-                    budgetStep: 'check',
-                    budgetText: text,
+                    importAction: 'paste',
+                    pasted: text,
                   }),
                 }),
               })
@@ -178,14 +183,14 @@ test('a budget at its limits', { timeout: 900_000 }, async (t) => {
             await give({ company: w.f.scope, without: [without] });
             assert.equal(
               await ask(),
-              403,
+              404,
               `the page opened without ${without}`,
             );
-            assert.equal(await ask('6000\t2030-01\t1.00'), 403);
+            assert.equal(await ask('6000\t2030-01\t1.00'), 404);
           }
         },
       );
     },
-    budgetRelease([optional, isBudget]),
+    budgetRelease([optional, newBudget]),
   );
 });

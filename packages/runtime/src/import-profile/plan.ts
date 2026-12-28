@@ -8,6 +8,7 @@ import {
   add,
   equal,
   ISO_4217_CODES,
+  minusTwice,
   parseAmount,
   SYMBOLS,
   toDecimalString,
@@ -16,6 +17,7 @@ import {
   type NumberStyle,
 } from './exact-decimal.js';
 import type { FileTable } from './file-table.js';
+import { monthOf } from './month.js';
 import {
   fold,
   isoDateOf,
@@ -43,6 +45,8 @@ export interface ImportField {
   readonly currency?: string | null;
   /** The field that names each record's own currency. */
   readonly currencyFieldId?: string;
+  /** IMPORT-BOOKS-1: a date that stands for its whole month. */
+  readonly month?: true;
 }
 
 /** The field types an ordinary signed-in Builder adds from a name and a type. */
@@ -58,8 +62,9 @@ export type ColumnProposal =
   | {
       readonly kind: 'field';
       readonly fieldId: string;
-      /** What matched it: the field's name, or its form's words. */
-      readonly by: 'name' | 'formName';
+      /** What matched it: the field's name, its form's words, or the place it
+       * has among the columns a company named (for a person to read first). */
+      readonly by: 'name' | 'formName' | 'place';
     }
   | {
       readonly kind: 'newField';
@@ -193,6 +198,7 @@ export interface CellRefusal {
   readonly row: number;
   readonly header: string | null;
   readonly reason: string;
+  readonly cause?: unknown;
 }
 export interface FileTotal {
   readonly fieldId: string;
@@ -235,6 +241,17 @@ const DOLLARS: Readonly<Record<string, string>> = {
   A$: 'AUD',
   NZ$: 'NZD',
 };
+
+/** Currencies written with a plain "$". */
+const DOLLAR_CODES: ReadonlySet<string> = new Set([
+  'CAD',
+  'USD',
+  'AUD',
+  'NZD',
+  'MXN',
+  'HKD',
+  'SGD',
+]);
 
 /**
  * The one reader of "which currencies does this text name", for cells,
@@ -314,6 +331,7 @@ function currencyStops(
   header: string,
   stated: string | null,
   choices: readonly (ImportField | null)[],
+  filled: ReadonlySet<string>,
 ): string[] {
   const column = `the amounts of "${shown(header)}"`;
   if (!stated) return [`Say in which currency ${column} are.`];
@@ -324,6 +342,7 @@ function currencyStops(
     );
   if (
     field.currency === null &&
+    !filled.has(field.currencyFieldId ?? '') &&
     !choices.some(
       (choice) =>
         field.currencyFieldId !== undefined &&
@@ -371,6 +390,11 @@ function currencyReasons(
   }
   for (const code of currenciesNamed(cells[column]!))
     if (code !== stated) differs(code);
+  // "$" names no one currency, but it is no sign of the euro.
+  if (/(?:^|[^\p{L}])\$/u.test(cells[column]!) && !DOLLAR_CODES.has(stated))
+    reasons.push(
+      `"${shown(cells[column]!.trim())}" has a sign that does not belong to ${stated}. Amounts are never converted.`,
+    );
   return reasons;
 }
 
@@ -404,13 +428,16 @@ export function readRows(
   choices: readonly (ImportField | null)[],
   /** Per column: the currency the person said its amounts are in. */
   stated: readonly (string | null)[] = [],
+  /** IMPORT-BOOKS-1: the currency fields that take what the person said, when
+   * no column names the currency of each row. */
+  filled: ReadonlySet<string> = new Set(),
 ): ReadRows {
   const refused: CellRefusal[] = [];
   const amountColumns = [...choices.keys()].filter((i) =>
     asksCurrency(choices[i]),
   );
   const stops = amountColumns.flatMap((i) =>
-    currencyStops(choices[i]!, headers[i]!, stated[i] ?? null, choices),
+    currencyStops(choices[i]!, headers[i]!, stated[i] ?? null, choices, filled),
   );
   const leftOut: { row: number; kind: string }[] = [];
   const excluded = new Map(profile.excludedRows.map((e) => [e.row, e.kind]));
@@ -516,6 +543,10 @@ function readCell(
         reason:
           'It is not clear whether the comma or the point marks the decimals in this column. Write the numbers without separators, for example 1250.00.',
       };
+    if (!amount && minusTwice(value) && /\d/u.test(value))
+      return {
+        reason: `"${shown(value)}" has two signs for less than nothing, and may be meant either way. Write one: -100.00 or (100.00).`,
+      };
     if (!amount) return { reason: `"${shown(value)}" is not a number.` };
     // The currency an amount names was compared with the person's word.
     if (amount.currency && field.currency === undefined)
@@ -532,6 +563,16 @@ function readCell(
           ? 'false'
           : { reason: `"${shown(value)}" is not Yes or No.` };
     case 'dateFieldType':
+      if (field.month) {
+        const month = monthOf(value);
+        return month && 'month' in month
+          ? `${month.month}-01`
+          : {
+              reason: month
+                ? `${month.unsure}.`
+                : `"${shown(value)}" is no month. Write it as 2027-04.`,
+            };
+      }
       return (
         isoDateOf(value, data?.dateOrder ?? null) ?? {
           reason:
@@ -571,6 +612,33 @@ function amountOf(text: string, style: NumberStyle | 'ambiguous' | null) {
 
 const shown = (value: string) =>
   value.length > 40 ? value.slice(0, 40) + '…' : value;
+
+/** IMPORT-BOOKS-1: a number a person typed beside the rows, or why not. */
+export function typedNumber(
+  text: string,
+  style: NumberStyle | null,
+): ExactDecimal | 'ambiguous' | null {
+  const read = amountOf(text.trim(), style);
+  return read === 'ambiguous' ? read : (read?.value ?? null);
+}
+const styleOf = (column: ColumnProfile | undefined) =>
+  column && !column.secret ? column.numberStyle : null;
+/** Whether a column that was chosen for a number can be read two ways. */
+export const readsTwoWays = (
+  source: readonly (readonly string[])[],
+  profile: TableProfile,
+  choices: readonly (ImportField | null)[],
+): boolean =>
+  choices.some(
+    (field, column) =>
+      field &&
+      NUMERIC_KINDS.has(field.kind) &&
+      source.some(
+        (cells) =>
+          amountOf(cells[column]!, styleOf(profile.columns[column])) ===
+          'ambiguous',
+      ),
+  );
 
 /** One number column's cells, exactly, by the file's own row. */
 export interface FileAmounts {

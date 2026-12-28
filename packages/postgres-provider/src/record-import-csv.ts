@@ -16,6 +16,8 @@ export const CSV_LIMITS: CsvLimits = Object.freeze({
   cellBytes: 16 * 1024,
 });
 
+const MOST_CSV_RECORDS = 300;
+
 /** Record zero is the header. Both data record numbers and columns begin at one. */
 export class RecordImportInputError extends Error {
   constructor(
@@ -44,7 +46,9 @@ export async function readImportCsv(
   const limits = { ...CSV_LIMITS };
   for (const key of Object.keys(limits) as (keyof CsvLimits)[]) {
     const value = smallerLimits[key] ?? limits[key];
-    if (!Number.isSafeInteger(value) || value < 1 || value > limits[key])
+    // IMPORT-BOOKS-1: rows with a key of their own may be more than a job's.
+    const most = key === 'records' ? MOST_CSV_RECORDS : limits[key];
+    if (!Number.isSafeInteger(value) || value < 1 || value > most)
       throw new RangeError('Invalid import limit for ' + key);
     limits[key] = value;
   }

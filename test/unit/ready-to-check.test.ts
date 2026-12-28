@@ -10,11 +10,10 @@ import {
   madeByWords,
   notYet,
   periodWords,
-  preparedWords,
-  totalsOf,
-  totalWords,
   whyNow,
-} from '../../apps/web/src/ready-to-check.js';
+} from '../../packages/postgres-provider/src/prepared-bills-words.js';
+import { tickTotals } from '../../apps/web/src/tick-actions.js';
+import { preparedWords } from '../../packages/postgres-provider/src/prepare-due-action.js';
 import { MOST_PERIODS } from '../../packages/canonical-model/src/billing.js';
 import {
   invoicePerPeriod,
@@ -57,16 +56,22 @@ const draft = (
 });
 
 test('two currencies are two totals, never one sum', () => {
-  const charges = [
-    charge(),
-    charge({ currency: 'USD', cents: '100001' }),
-    charge({ cents: '5' }),
-  ];
-  assert.deepEqual(totalsOf(charges), [
-    ['CAD', 25005n],
-    ['USD', 100001n],
-  ]);
-  assert.equal(totalWords(charges), 'CAD 250.05 and USD 1,000.01');
+  const amount = (unit: string, value: string) => ({
+    unit,
+    value,
+    money: true,
+  });
+  assert.deepEqual(
+    tickTotals([
+      amount('CAD', '250.00'),
+      amount('USD', '1000.01'),
+      amount('CAD', '0.05'),
+    ]).map(({ unit, value }) => [unit, Number(value)]),
+    [
+      ['CAD', 250.05],
+      ['USD', 1000.01],
+    ],
+  );
 });
 
 test('a draft says which period, why now, by whom and for which rule', () => {
@@ -113,16 +118,13 @@ test('the result of preparing never says that nothing was due when something was
   );
   assert.equal(
     preparedWords(0, 2),
-    'Nothing was prepared. 2 records could not be prepared, and why stands below.',
+    'Nothing was prepared. 2 records could not be prepared.',
   );
   assert.equal(
     preparedWords(3, 1),
-    'Drafts were prepared for 3 records. Check them below. 1 record could not be prepared, and why stands below.',
+    'Drafts were prepared for 3 records. 1 record could not be prepared.',
   );
-  assert.equal(
-    preparedWords(1, 0),
-    'Drafts were prepared for 1 record. Check them below.',
-  );
+  assert.equal(preparedWords(1, 0), 'Drafts were prepared for 1 record.');
 });
 
 test('a charge billed at the start of its period waits for the day the books take it, and says it', () => {
