@@ -184,17 +184,17 @@ test('two jobs: each page tells of its own day alone, as row and as figure', asy
   const never = await job('No date');
   assert.deepEqual(await told(w.ana, JOB, november), {
     says: [],
-    rows: [['Open (Jobs)', '2026-11-30', '10 days']],
+    rows: [['Open', '2026-11-30', '10 days']],
     figures: [['2026-11-30', '10 days']],
   });
   assert.deepEqual(await told(w.ana, JOB, wednesday), {
     says: [],
-    rows: [['Open (Jobs)', '2026-12-09', '1 day']],
+    rows: [['Open', '2026-12-09', '1 day']],
     figures: [['2026-12-09', '1 day']],
   });
   assert.deepEqual(await told(w.ana, JOB, never), {
     says: [],
-    rows: [['Open (Jobs)', '—', '—']],
+    rows: [['Open', '—', '—']],
     figures: [['—', '—']],
   });
   // Its stage is over: no row, and nothing in the figures.

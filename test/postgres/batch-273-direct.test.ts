@@ -11,7 +11,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { takesFromStock, takesOf } from '../helpers/daily-stock-world.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { buyingPages, withBuyingList } from '../helpers/buying-orders-pages.js';
 import {
   CUSTOMER_BILL,
   DIRECT,
@@ -248,8 +248,11 @@ test(
           },
         });
         const w = await partForRecordService(
-          changed(holding, orderingChange(holding)),
-          PLANNING_DAYS,
+          ...withBuyingList(
+            changed(holding, orderingChange(holding)),
+            PLANNING_DAYS,
+            'plan',
+          ),
           'batch-273-plan',
           connection,
           pool,
@@ -323,7 +326,9 @@ test(
           const after = await p.open();
           assert.doesNotMatch(after.text, /PART · .* 3 EA/u);
           assert.equal(await w.heldFor(one.line), 0);
-          assert.match(after.text, /Nothing is missing for the open orders/u);
+          // Nothing is missing for the open orders: the row says 0, without a box.
+          assert.equal((await figures()).at(-1), '0 EA');
+          assert.doesNotMatch(after.html, /name="tick_/u);
         } finally {
           await w.close();
         }
