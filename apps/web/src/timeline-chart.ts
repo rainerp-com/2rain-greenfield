@@ -180,7 +180,7 @@ export function barWarnings(
 ): string[] {
   const words: string[] = [];
   const { after } = bar.entry;
-  if (after && after !== 'hidden' && after.end) {
+  if (after && after !== 'hidden' && !after.archived && after.end) {
     const early =
       bar.entry.allDay && source.interval.endConvention === 'inclusiveCivil'
         ? bar.entry.start <= after.end

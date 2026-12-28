@@ -1013,6 +1013,8 @@ interface SurfaceValidationRefusal {
     readonly suggestedOptions?: Readonly<
       Record<string, SurfaceRelationPickerOption>
     >;
+    /** A refused edit: the revision it was typed on, and the list it is from. */
+    readonly posted?: { readonly revision: string; readonly list?: string };
   };
 }
 
@@ -7397,6 +7399,7 @@ function renderSections(context: SurfaceComponentContext): string {
   }
   const { operation, relationContent } = admission;
   const recordId = record?.recordId ?? randomUUID();
+  const posted = record ? postedEdit(context) : undefined;
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
     : feedbackHtml(context.feedback);
@@ -7411,7 +7414,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -8391,6 +8394,12 @@ function editableNow(
   );
 }
 
+/** The edit that was refused, as it was posted. */
+const postedEdit = (context: SurfaceComponentContext) =>
+  context.feedback && 'validation' in context.feedback
+    ? context.feedback.validation.posted
+    : undefined;
+
 function renderFormActions(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
@@ -8399,11 +8408,14 @@ function renderFormActions(
 ): string {
   const detail = record ? relatedSurface(context, 'record') : undefined;
   const list = relatedSurface(context, 'list');
-  const cancel = detail
-    ? surfaceHref(detail, record!.recordId, record!.archived, context)
-    : list
-      ? surfaceHref(list, undefined, false, context)
-      : undefined;
+  const from = record ? postedEdit(context)?.list : undefined;
+  const cancel = from
+    ? `/?${from}#row-${record!.recordId}`
+    : detail
+      ? surfaceHref(detail, record!.recordId, record!.archived, context)
+      : list
+        ? surfaceHref(list, undefined, false, context)
+        : undefined;
   // They leave for the record's page; the browser asks before typed values go.
   const asked =
     context.data?.status === 'READY' ? context.data.formButtons : undefined;
@@ -11564,7 +11576,7 @@ function reportFigures(
   const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
     point.value === null
       ? 'No value'
-      : point.value + (point.unit ? ` ${point.unit}` : '');
+      : groupedAmount(point.value) + (point.unit ? ` ${point.unit}` : '');
   // SCREENS-UPGRADE-1: a mark leads to its own row, where that row is on this
   // page; pointed at or reached by key it says what it is.
   const mark = (point: ChartPoint, html: string) => {
@@ -11616,7 +11628,7 @@ function reportFigures(
           `<tr><th scope="row">${h(row.label)}</th>${row.cells
             .map((cell) =>
               cell
-                ? `<td data-heat="${String(step(cell.value))}"${Number(cell.value ?? 0) < 0 ? ' data-below' : ''} title="${h(`${cell.label}: ${figureOf(cell)}`)}">${mark(cell, h(cell.value ?? '—'))}</td>`
+                ? `<td data-heat="${String(step(cell.value))}"${Number(cell.value ?? 0) < 0 ? ' data-below' : ''} title="${h(`${cell.label}: ${figureOf(cell)}`)}">${mark(cell, h(cell.value === null ? '—' : groupedAmount(cell.value)))}</td>`
                 : '<td><span class="sr-only">Nothing</span></td>',
             )
             .join('')}</tr>`,
@@ -11832,7 +11844,7 @@ export function groupedReportHtml(
             : figureLink(
                 url,
                 { partition: r.partition, keys: total ? [] : r.keys },
-                c.value,
+                groupedAmount(c.value),
               )) +
           (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
           (c.exact
@@ -12310,7 +12322,9 @@ function renderPivotTable(
       escapeHtml(label) +
       '">' +
       // Tagged absence (an empty min, max or average) is never zero.
-      (c.value === null ? 'No value' : figureLink(url, figure, c.value)) +
+      (c.value === null
+        ? 'No value'
+        : figureLink(url, figure, groupedAmount(c.value))) +
       (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
       coverage +
       '</td>'

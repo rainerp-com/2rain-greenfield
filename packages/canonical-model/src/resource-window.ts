@@ -87,7 +87,13 @@ export type WindowSegment =
       /** SCREENS-UPGRADE-1: the record it waits for; without a label, one this
        * person may not read. */
       after?:
-        { recordId: string; label: string; end: string | null } | 'hidden';
+        | {
+            recordId: string;
+            label: string;
+            end: string | null;
+            archived?: true;
+          }
+        | 'hidden';
     };
 export interface ResourceWindowPage {
   endCursor?: string;

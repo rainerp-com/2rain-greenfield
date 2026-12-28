@@ -270,10 +270,11 @@ export function labelsMark(
 const looks = new WeakMap<object, Map<string, PageLook>>();
 /** One look per record and page of a request: its slots share what they drew. */
 export function pageLook(
-  surface: CompiledSurfaceDefinition,
+  surface: CompiledSurfaceDefinition | undefined,
   record: SemanticRecordDto | null | undefined,
 ): PageLook | null {
-  if (surface.surfaceRole !== 'record' || !activeRevision(surface)) return null;
+  if (surface?.surfaceRole !== 'record' || !activeRevision(surface))
+    return null;
   if (!record) return new PageLook(surface, null);
   const known = looks.get(record) ?? new Map<string, PageLook>();
   looks.set(record, known);

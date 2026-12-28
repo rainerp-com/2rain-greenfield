@@ -1,3 +1,4 @@
+import { ownListOrder } from '../../canonical-model/src/resource-timeline.js';
 import type {
   EngineSourceIndex,
   ProvidedFigure,
@@ -588,6 +589,9 @@ export interface SemanticQueryExecutionRequest {
    * request, with every check that read has. Only for a `plannedWork` view. */
   readonly readDiary?: (ask: DiaryAsk) => Promise<DiaryAnswer | null>;
   readonly windowAuthority?: { owner: boolean; detail: boolean };
+  /** SCREENS-JOIN-1: the order the rows of a timeline stand in: their own
+   * list's, without a field that is kept back from this person. */
+  readonly resourceOrder?: ReturnType<typeof ownListOrder>;
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
     legalEntityIds: readonly string[];
@@ -2784,7 +2788,10 @@ export class SemanticQueryGateway {
                 intervalSource.afterRelationId,
                 intervalSource.withRelationId,
               ].filter((relationId) => relationId !== undefined)
-            : [intervalSource.relationId],
+            : [
+                intervalSource.relationId,
+                intervalSource.afterRelationId,
+              ].filter((relationId) => relationId !== undefined),
         ],
       ] as const) {
         const dep = await this.#dependentAsRead(
@@ -2820,6 +2827,28 @@ export class SemanticQueryGateway {
         if (permission.decision !== 'ALLOW')
           throw new SemanticQueryPolicyDeniedError(queryId, view);
       }
+    }
+    let resourceOrder: SemanticQueryExecutionRequest['resourceOrder'];
+    const rowsOf = timeline?.body.sources[0];
+    if (timelineAsk && rowsOf?.kind === 'relatedInterval') {
+      const { payload } = view.projections.surface;
+      const own = ownListOrder(
+        isRecord(payload) ? payload.surfaces : [],
+        rowsOf.resourceListQueryId,
+      );
+      // A list without an order of its own: by the name the rows show.
+      const order = own.length
+        ? own
+        : [{ fieldId: rowsOf.resourceTitle.fieldId, descending: false }];
+      const readable = await this.#dependentAsRead(
+        view,
+        rowsOf.resourceListQueryId,
+        order.map(({ fieldId }) => fieldId),
+        timelineAsk.company,
+      );
+      resourceOrder = order.filter(({ fieldId }) =>
+        readable?.selections.some((one) => one.fieldId === fieldId),
+      );
     }
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
@@ -2912,6 +2941,7 @@ export class SemanticQueryGateway {
           parameterValues,
           ...(mapGroupRead ? { mapGroupRead } : {}),
           ...(windowAuthority ? { windowAuthority } : {}),
+          ...(resourceOrder ? { resourceOrder } : {}),
           ...(timeline?.body.sources[0]?.kind === 'plannedWork'
             ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
             : {}),

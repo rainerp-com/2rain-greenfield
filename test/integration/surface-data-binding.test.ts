@@ -1194,8 +1194,16 @@ test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves
         {
           target: 'field',
           part: 'northstar.app:field.item_description',
-          fieldId: 'northstar.app:field.item_name',
-          operator: 'filled',
+          when: {
+            schemaVersion: 'v6',
+            kind: 'required',
+            operand: {
+              schemaVersion: 'v6',
+              kind: 'field',
+              fieldId: 'northstar.app:field.item_name',
+              select: 'value',
+            },
+          },
           effect: 'disable',
           reason: 'Agreed with the maker',
         },

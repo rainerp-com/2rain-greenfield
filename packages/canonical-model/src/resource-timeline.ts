@@ -206,3 +206,36 @@ export function timelineProblem(
   }
   return null;
 }
+
+/** The order a type's own list has, by the fields its columns read; a column
+ * worked out or named by a link gives none. */
+export function ownListOrder(
+  surfaces: unknown,
+  queryId: string,
+): readonly { readonly fieldId: string; readonly descending: boolean }[] {
+  const list = (
+    (Array.isArray(surfaces) ? surfaces : []) as {
+      archetype?: string;
+      lifecycle?: string;
+      dataSource?: { targetId?: string };
+      list?: {
+        source?: unknown;
+        columns: { columnId: string; field: string }[];
+        defaultSort: { columnId: string; direction: string }[];
+      };
+    }[]
+  ).find(
+    (one) =>
+      one.archetype === 'list' &&
+      one.lifecycle !== 'retired' &&
+      one.list &&
+      !one.list.source &&
+      one.dataSource?.targetId === queryId,
+  )?.list;
+  return (list?.defaultSort ?? []).flatMap(({ columnId, direction }) => {
+    const column = list!.columns.find((one) => one.columnId === columnId);
+    return column
+      ? [{ fieldId: column.field, descending: direction === 'descending' }]
+      : [];
+  });
+}

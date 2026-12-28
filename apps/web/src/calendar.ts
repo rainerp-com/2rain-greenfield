@@ -493,7 +493,7 @@ async function resourceRowSlots(
           `<div class="gantt-detail"><strong aria-hidden="true">${h(label)}</strong><span>${h(dates)}</span>` +
           (done === null ? '' : `<span>${String(done)} % done</span>`) +
           (after
-            ? `<span>Waits for ${after === 'hidden' ? 'a record you may not open' : h(after.label) + (after.end ? '' : ', which has no finish')}</span>`
+            ? `<span>Waits for ${after === 'hidden' ? 'a record you may not open' : h(after.label) + (after.archived ? ', which is archived' : after.end ? '' : ', which has no finish')}</span>`
             : '') +
           facts.join('') +
           (move

@@ -451,7 +451,7 @@ import {
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
 import type { AddressGateway } from '../../../packages/runtime/src/address-gateway.js';
-import { addressFromForm } from './address-field.js';
+import { addressFromForm, addressHasParts } from './address-field.js';
 import {
   boardContext,
   boardSlots,
@@ -775,7 +775,12 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
-import { labelsMark, loadRowButtons, type RowButton } from './page-look.js';
+import {
+  labelsMark,
+  loadRowButtons,
+  type RowButton,
+  pageLook,
+} from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
@@ -2966,9 +2971,13 @@ async function renderSurfaceRuntimeWithDataInContext(
             registered,
             source,
             url,
-            workspaceContext?.options.find(
-              (option) => option.recordId === reportCompany,
-            )?.label ?? '',
+            await companyCalled(
+              view,
+              gateways.queryGateway,
+              selection.surfaces,
+              reportCompany,
+              workspaceContext,
+            ),
             answer,
             canExport,
             ({ typeId, recordId }) =>
@@ -2997,9 +3006,13 @@ async function renderSurfaceRuntimeWithDataInContext(
         reportHtml: groupedReportHtml(
           registered,
           url,
-          workspaceContext?.options.find(
-            (option) => option.recordId === reportCompany,
-          )?.label ?? `Company ${reportCompany}`,
+          (await companyCalled(
+            view,
+            gateways.queryGateway,
+            selection.surfaces,
+            reportCompany,
+            workspaceContext,
+          )) || `Company ${reportCompany}`,
           answer,
           canExport,
           note,
@@ -3850,7 +3863,32 @@ async function renderSurfaceRuntimeWithDataInContext(
           url.searchParams,
           formFieldLabels(view, selection.selected, selection.surfaces, 'edit'),
         );
-        if (proposed) data = { ...data, proposedDates: proposed };
+        // What is greyed out on this record is never sent changed: then the
+        // bar proposes nothing, and says so.
+        const page = findRelatedSurface(
+          view,
+          selection.selected,
+          selection.surfaces,
+          'record',
+        );
+        const look = pageLook(page, data.records[0]);
+        const kept =
+          proposed &&
+          Object.keys(proposed.values).some(
+            (fieldId) => look?.greyedOut(fieldId) !== undefined,
+          );
+        if (proposed)
+          data = {
+            ...data,
+            proposedDates: kept
+              ? {
+                  ...proposed,
+                  values: {},
+                  words:
+                    'A date of this record is greyed out, so the dates are unchanged.',
+                }
+              : proposed,
+          };
       }
       if (
         data.status === 'READY' &&
@@ -11553,13 +11591,14 @@ async function submitSurfaceRuntimeIntentInContext(
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) {
-    const page = await renderSurfaceRuntimeWithData(
+    return refusedForm(
       view,
       requestUrl,
       gateways,
-      { validation: blankRequired },
+      intent,
+      submission,
+      blankRequired,
     );
-    return { ...page, statusCode: 422 };
   }
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
@@ -11575,13 +11614,14 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : null;
   if (suggested) {
-    const page = await renderSurfaceRuntimeWithData(
+    return refusedForm(
       view,
       requestUrl,
       gateways,
-      { validation: suggested },
+      intent,
+      submission,
+      suggested,
     );
-    return { ...page, statusCode: 422 };
   }
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
@@ -11954,13 +11994,7 @@ async function submitSurfaceRuntimeIntentInContext(
     }
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
-      const page = await renderSurfaceRuntimeWithData(
-        view,
-        requestUrl,
-        gateways,
-        { validation: entry },
-      );
-      return { ...page, statusCode: 422 };
+      return refusedForm(view, requestUrl, gateways, intent, submission, entry);
     }
     const rule = validationRefusalForOperation(
       view,
@@ -11974,31 +12008,21 @@ async function submitSurfaceRuntimeIntentInContext(
         typeof proposedValues === 'object' &&
         !Array.isArray(proposedValues)
       ) {
-        const page = await renderSurfaceRuntimeWithData(
-          view,
-          requestUrl,
-          gateways,
-          {
-            validation: {
-              fieldIds: rule.fieldAnchors,
-              message: rule.message,
-              proposedValues: proposedValues as Readonly<
-                Record<string, unknown>
-              >,
-              ...(input.relations &&
-              typeof input.relations === 'object' &&
-              !Array.isArray(input.relations)
-                ? {
-                    proposedRelations: input.relations as Readonly<
-                      Record<string, unknown>
-                    >,
-                  }
-                : {}),
-              ...leftEmptyShown(input),
-            },
-          },
-        );
-        return { ...page, statusCode: 422 };
+        return refusedForm(view, requestUrl, gateways, intent, submission, {
+          fieldIds: rule.fieldAnchors,
+          message: rule.message,
+          proposedValues: proposedValues as Readonly<Record<string, unknown>>,
+          ...(input.relations &&
+          typeof input.relations === 'object' &&
+          !Array.isArray(input.relations)
+            ? {
+                proposedRelations: input.relations as Readonly<
+                  Record<string, unknown>
+                >,
+              }
+            : {}),
+          ...leftEmptyShown(input),
+        });
       }
     }
     // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
@@ -12215,7 +12239,7 @@ async function submitSurfaceRuntimeIntentInContext(
 
   // SCREENS-UPGRADE-1: a row typed into in a List goes back to that List.
   const backToList =
-    intent === 'update' && submission[ROW_FIELDS] !== undefined
+    intent === 'update' && submission[ROW_LIST] !== undefined
       ? listReturn(
           selection.surfaces,
           submission[ROW_LIST],
@@ -13309,6 +13333,35 @@ async function landingCompanyContext(
   });
 }
 
+/** What people call a company, for the head of a report: its name, where the
+ * application says which field that is, else the word its picker shows. */
+async function companyCalled(
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryGateway: SemanticQueryGateway,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  companyId: string | undefined,
+  context: WorkspaceContextBar | null,
+): Promise<string> {
+  const entry = surfaces.find(
+    (surface) => surface.lifecycle === 'active' && surface.workspace?.entry,
+  )?.workspace?.entry;
+  const named = entry
+    ? (
+        await workspaceList(
+          view,
+          queryGateway,
+          entry.companyQueryId,
+          null,
+        ).catch(() => [])
+      ).find((one) => one.recordId === companyId)?.values[
+        entry.companyNameFieldId
+      ]
+    : null;
+  return typeof named === 'string' && named.trim()
+    ? named
+    : (context?.options.find((one) => one.recordId === companyId)?.label ?? '');
+}
+
 async function loadWorkspaceContextBar(
   view: RuntimeViewContract.RequestRuntimeView,
   selection: SelectedSurface,
@@ -14046,6 +14099,23 @@ function fieldInput(
       enumChoiceFromWords(surface, fieldId, submission[`value:${fieldId}`]),
       submission[`${FORM_EMPTY_INTENT_PREFIX}${fieldId}`],
     );
+    // An address goes only when all of it was emptied: the parts that are
+    // still filled in win over its one line.
+    if (
+      field?.kind === 'addressFieldType' &&
+      submission[`value:${fieldId}`] === '' &&
+      addressHasParts(`value:${fieldId}`, submission)
+    ) {
+      try {
+        entries.push([
+          fieldId,
+          addressFromForm(`value:${fieldId}`, submission),
+        ]);
+      } catch {
+        invalidFormSubmission();
+      }
+      continue;
+    }
     if (mutation.kind === 'nothing') continue;
     if (dateTime.has(fieldId) && mutation.kind === 'set') {
       const entered = dateTimeFromForm(`value:${fieldId}`, submission);
@@ -14060,10 +14130,14 @@ function fieldInput(
             ? { ...entered.value, companyId: company }
             : entered.value,
         ]);
-      }
+      } else if (mutation.value === '') entries.push([fieldId, '']);
       continue;
     }
-    if (field?.kind === 'addressFieldType' && mutation.kind === 'set') {
+    if (
+      field?.kind === 'addressFieldType' &&
+      mutation.kind === 'set' &&
+      mutation.value !== ''
+    ) {
       try {
         entries.push([
           fieldId,
@@ -14155,7 +14229,13 @@ function formFieldMutation(
     if (emptyIntent === 'nothing') {
       return { kind: 'nothing' };
     }
-    if (field.kind === 'textFieldType') {
+    // The form names what is blank (`blankRequiredTextRefusal`) before
+    // anything is saved; an action's own fields are refused as before.
+    if (
+      field.kind === 'textFieldType' ||
+      intent === 'create' ||
+      intent === 'update'
+    ) {
       return { kind: 'set', value: '' };
     }
     invalidFormSubmission();
@@ -14341,7 +14421,45 @@ const leftEmptyShown = (
     ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
     : {};
 
-/** The required text fields a save states as blank, refused by name. */
+/**
+ * SCREENS-JOIN-1: the one way a refused form is drawn again. A refused edit
+ * comes back as the edit of that record: its address names the record, it
+ * keeps the revision that was posted, never the stored one, so a change that
+ * somebody else made meanwhile is said and not overwritten, and a row typed
+ * into in a list keeps its way back there.
+ */
+async function refusedForm(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateways: SurfaceRuntimeGateways,
+  intent: SurfaceOperationIntent,
+  submission: SurfaceRuntimeSubmission,
+  validation: FormFieldRefusal,
+): Promise<SurfaceRuntimeResponse> {
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const { recordId, expectedRevision } = submission;
+  const edited = intent === 'update' && recordId && expectedRevision;
+  if (edited) url.searchParams.set('record', recordId);
+  const page = await renderSurfaceRuntimeWithData(
+    view,
+    `${url.pathname}${url.search}`,
+    gateways,
+    {
+      validation: {
+        ...validation,
+        ...(edited && {
+          posted: {
+            revision: expectedRevision,
+            ...(submission[ROW_LIST] && { list: submission[ROW_LIST] }),
+          },
+        }),
+      },
+    },
+  );
+  return { ...page, statusCode: 422 };
+}
+
+/** The required fields a save states as blank, refused by name. */
 function blankRequiredTextRefusal(
   operation: CompiledSurfaceDataBinding['operations'][number],
   input: SurfaceOperationInput,
@@ -14352,7 +14470,6 @@ function blankRequiredTextRefusal(
     .filter(
       (field) =>
         field.required &&
-        field.kind === 'textFieldType' &&
         typeof values?.[field.fieldId] === 'string' &&
         (values[field.fieldId] as string).trim() === '',
     )

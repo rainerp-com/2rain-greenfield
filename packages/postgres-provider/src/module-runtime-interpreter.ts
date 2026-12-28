@@ -1,3 +1,4 @@
+import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import {
   engineFigurePlan,
   engineTotals,
@@ -21487,8 +21488,8 @@ async function readRelatedTimeline(
   const jobsLimit = Math.min(100, req.definition.maximumResultCount);
   const relation = relationTargetPlans(storage, owner, [source.relationId])[0]!;
   // SCREENS-UPGRADE-1: the records the shown bars wait for, read under the
-  // same company scope and the same read of the type; one that is archived or
-  // not readable stays unnamed.
+  // same company scope and the same read of the type; one that is archived is
+  // said to be, and one that is not readable stays unnamed.
   const waits = source.afterRelationId
     ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
     : null;
@@ -21504,11 +21505,14 @@ async function readRelatedTimeline(
     ];
     const found = new Map<
       string,
-      { recordId: string; label: string; end: string | null }
+      Exclude<
+        Extract<WindowSegment, { kind: 'interval' }>['after'],
+        'hidden' | undefined
+      >
     >();
     if (!ids.length) return found;
     const params: unknown[] = [],
-      terms = archivePredicate(owner, false);
+      terms = archivePredicate(owner, true);
     appendLegalEntityReadScopePredicate(owner, scope, params, terms);
     appendQueryFilterPredicates(
       owner,
@@ -21533,6 +21537,9 @@ async function readRelatedTimeline(
       );
       const end = dto.values[source.interval.end.fieldId];
       found.set(dto.recordId, {
+        ...(raw[owner.archive.archivedAtColumn] !== null && {
+          archived: true as const,
+        }),
         recordId: dto.recordId,
         label: String(dto.values[timeline.body.title.fieldId] ?? dto.recordId),
         end: typeof end === 'string' ? end : null,
@@ -21545,15 +21552,37 @@ async function readRelatedTimeline(
       predicates = archivePredicate(resource, false);
     appendLegalEntityReadScopePredicate(resource, scope, values, predicates);
     const pk = quoted(resource.recordIdentity.column);
+    const table = `north_star_module.${quoted(resource.physicalTableName)}`;
+    // The rows stand as in their own list; the record ID ends every tie.
+    const order = [
+      ...(req.resourceOrder ?? []).flatMap(({ fieldId, descending }) => {
+        const column = resource.columns.find(
+          (c) => c.canonicalFieldId === fieldId,
+        );
+        return column
+          ? [
+              `${listSortExpression(column, 'listed')} ${descending ? 'DESC' : 'ASC'} NULLS LAST`,
+            ]
+          : [];
+      }),
+      `listed.${pk} ASC`,
+    ].join(', ');
+    const placed = `(SELECT listed.${pk} AS nsm_row, row_number() OVER (ORDER BY ${order}) AS nsm_place FROM ${table} listed WHERE ${predicates.join(' AND ') || 'true'})`;
     if (ask.resource)
       predicates.push(pk + '=' + parameter(values, ask.resource.recordId));
-    if (after) predicates.push(pk + '>' + parameter(values, after));
+    if (after)
+      predicates.push(
+        `nsm_place > (SELECT before.nsm_place FROM ${placed} before WHERE before.nsm_row = ${parameter(values, after)})`,
+      );
     const resources = (
       await client.query(
         selectSql(
           resource,
           predicates,
-          'ORDER BY ' + pk + ' LIMIT ' + parameter(values, size + 1),
+          `ORDER BY nsm_place LIMIT ${parameter(values, size + 1)}`,
+          [],
+          [],
+          `${table} JOIN ${placed} placed ON placed.nsm_row = ${pk}`,
         ),
         values,
       )
@@ -21621,6 +21650,7 @@ async function readRelatedTimeline(
       )
     ).rows;
     const awaited = waits ? await readAwaited(candidates) : null;
+    const rowAt = new Map(rows.map((r, at) => [r.recordId, at]));
     const entries = candidates
       .slice(0, 512)
       .flatMap((raw) => {
@@ -21663,7 +21693,7 @@ async function readRelatedTimeline(
       })
       .sort(
         (a, b) =>
-          a.segment.recordId.localeCompare(b.segment.recordId) ||
+          rowAt.get(a.segment.recordId)! - rowAt.get(b.segment.recordId)! ||
           a.at - b.at ||
           a.segment.ownerId.localeCompare(b.segment.ownerId),
       );
@@ -21683,7 +21713,10 @@ async function readRelatedTimeline(
   const from = previous?.offset ?? 0,
     entries = data.entries.slice(from, from + jobsLimit);
   const cut = data.entries[from + jobsLimit];
-  page.rows = data.rows.map((r) => ({
+  const cutAt = data.rows.findIndex(
+    (r) => r.recordId === cut?.segment.recordId,
+  );
+  page.rows = data.rows.map((r, at) => ({
     recordId: r.recordId,
     entityId: r.entityId,
     revision: r.revision,
@@ -21694,8 +21727,8 @@ async function readRelatedTimeline(
       .map((e) => e.segment),
     incompleteFrom: data.partial
       ? page.start
-      : cut && r.recordId >= cut.segment.recordId
-        ? r.recordId === cut.segment.recordId
+      : cut && at >= cutAt
+        ? at === cutAt
           ? new Date(cut.at).toISOString()
           : page.start
         : null,
