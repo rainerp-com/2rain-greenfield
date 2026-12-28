@@ -109,7 +109,7 @@ void test('every ready-made report holds together and survives its form', () => 
         assert.equal(choices.chosen, undefined, id);
         assert.match(sourceReportProblem(choices, sourceOf)!, /^Say first: /u);
         assert.throws(() => again(choices), /^Error: Say first: /u);
-        const said = {
+        const said: SourceReportChoices = {
           ...choices,
           chosen: [
             {

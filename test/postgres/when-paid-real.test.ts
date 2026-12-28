@@ -301,7 +301,11 @@ test(
           const f = await ledgerFileWorld(w);
           const quay = await f.company('QUAY', 'New Quay');
           const page = await read(PAID_REPORT, quay);
-          assert.deepEqual(page.rows, []);
+          assert.deepEqual(
+            page.rows,
+            [],
+            'another company’s money is told here',
+          );
           assert.match(page.text, /There is nothing to list for this/u);
           await w.asOwner(
             `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)`,

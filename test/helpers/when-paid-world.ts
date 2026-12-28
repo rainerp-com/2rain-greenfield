@@ -202,8 +202,9 @@ export async function writeBooks(
       [
         ...scope,
         JSON.stringify(
-          entries.map(({ lines: _, ...one }, i) => ({
+          entries.map((one, i) => ({
             ...one,
+            lines: undefined,
             number: first + i + 1,
             ...(['posting', 'recognition'].includes(one.kind)
               ? {

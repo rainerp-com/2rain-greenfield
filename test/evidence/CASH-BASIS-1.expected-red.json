@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "CASH-BASIS-1",
+  "entries": [
+    {
+      "name": "cb1-another-company",
+      "claim": "A report by when it was paid tells the money of its own company alone. The mutant reads the entries of every company.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "= (scope.t, scope.e, company)\n      WHERE x.accounting_date BETWEEN since_day AND through_day\n",
+      "replacement": "= (scope.t, scope.e, x.company_id)\n      WHERE x.accounting_date BETWEEN since_day AND through_day\n",
+      "test": {
+        "files": ["test/postgres/when-paid-real.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-real.test.ts",
+          "name": "another company’s money is not here",
+          "expected": "another company’s money is told here"
+        }
+      ]
+    },
+    {
+      "name": "cb1-split-to-the-cent",
+      "claim": "A part that is paid is split over the lines of its paper by one rule, to the cent. The mutant cuts the cents off.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "div(2 * abs(upto * settled) + total, 2 * total)",
+      "replacement": "div(abs(upto * settled), total)",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three lines paid in three parts, one undone and paid again: to the cent",
+          "expected": "a part that was paid is not split to the cent"
+        }
+      ]
+    },
+    {
+      "name": "cb1-goods-twice",
+      "claim": "Goods that count when they are paid for do not count again when they are sold. The mutant lets the cost of what was sold stand beside the bill.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "WHEN n.stock AND (asked = 'paid' OR n.reason",
+      "replacement": "WHEN n.stock AND (n.reason",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "goods bought in December and paid in January, a sale paid half and half",
+          "expected": "goods counted when sold and again when paid for"
+        }
+      ]
+    },
+    {
+      "name": "cb1-undone-on-another-day",
+      "claim": "A payment that is undone turns its rows on the day it was undone, so that a month that is over stays. The mutant turns them on the day it was made.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "(true, s.undone, s.undone_at, -s.amount)",
+      "replacement": "(true, s.day, s.undone_at, -s.amount)",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "money that is matched later waits under its own name, and a finished month never changes",
+          "expected": "an undone payment turned the day it was made"
+        }
+      ]
+    },
+    {
+      "name": "cb1-left-over-hidden",
+      "claim": "What the steps from the profit in the books to the profit when paid leave open is said with its amount. The mutant leaves it out.",
+      "file": "db/migrations/0402_when_paid.sql",
+      "original": "FROM (SELECT r.* FROM every r WHERE r.amount <> 0) r",
+      "replacement": "FROM (SELECT r.* FROM every r WHERE r.amount <> 0 AND r.reason <> 'not_explained') r",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "what nobody can explain stands there with its amount",
+          "expected": "what is left is not said"
+        }
+      ]
+    }
+  ]
+}

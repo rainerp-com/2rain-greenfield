@@ -177,6 +177,11 @@ export async function figures(
       b.use(receipt(b, '2027-01-08', 30000), sale, 3000000, noon('2027-01-08'));
       b.use(payout(b, '2027-01-15', 40000), goods, 4000000, noon('2027-01-15'));
       await b.write();
+      assert.deepEqual(
+        await b.paid('2026-12-01', '2026-12-31'),
+        { 'income 4000': 30000 },
+        'goods counted when sold and again when paid for',
+      );
       const december = await b.month('2026-12');
       assert.deepEqual(december.rows, { 'income 4000': 30000 });
       assert.deepEqual(december.why, {
@@ -255,7 +260,11 @@ export async function figures(
         } = await b.paid('2027-02-01', day);
         return [a, c, d, waits];
       };
-      assert.deepEqual(await at('2027-02-02'), [11.11, 11.11, 11.11, 0]);
+      assert.deepEqual(
+        await at('2027-02-02'),
+        [11.11, 11.11, 11.11, 0],
+        'a part that was paid is not split to the cent',
+      );
       assert.deepEqual(await at('2027-02-03'), [22.22, 22.22, 22.22, 0]);
       assert.deepEqual(await at('2027-02-04'), [11.11, 11.11, 11.11, 33.33]);
       assert.deepEqual(await at('2027-02-05'), [22.22, 22.22, 22.23, 33.33]);
@@ -326,10 +335,12 @@ export async function figures(
         before,
         'a finished month changed',
       );
-      assert.deepEqual((await b.month('2027-01')).rows, {
-        'income 4000': 100,
-        'unmatched 1100': -100,
-      });
+      assert.deepEqual(
+        await b.paid('2027-01-01', '2027-01-31'),
+        { 'income 4000': 100, 'unmatched 1100': -100 },
+        'an undone payment turned the day it was made',
+      );
+      await b.month('2027-01');
       assert.deepEqual(
         (await b.month('2027-02')).rows,
         { 'income 4000': -100, 'unmatched 1100': 100 },
@@ -672,6 +683,29 @@ export async function figures(
       assert.deepEqual(rows, { 'goods 5000': 40, 'moved 6000': 50 });
       assert.deepEqual(why, { books: 90, moved: -50 });
       assert.deepEqual((await b.month('2027-02')).rows, {});
+    },
+  );
+
+  await t.test(
+    'what nobody can explain stands there with its amount',
+    async () => {
+      const b = await fresh();
+      // Months that ran, and no plan that says for what.
+      b.entry('2027-02-28', lines(['6000', -25], ['1400', 25]), {
+        kind: 'recognition',
+        reason: 'recognition.run',
+      });
+      // Owed by a customer, and no paper that says so.
+      b.entry('2027-02-10', lines(['1100', -10], ['4000', 10]));
+      await b.write();
+      assert.deepEqual(
+        await b.proof('2027-02-01', '2027-02-28'),
+        { books: -15, not_explained: 25, tie_owed: 10 },
+        'what is left is not said',
+      );
+      assert.deepEqual(await b.paid('2027-02-01', '2027-02-28'), {
+        'hand 4000': 10,
+      });
     },
   );
 
