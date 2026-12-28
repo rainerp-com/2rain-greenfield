@@ -37,10 +37,15 @@ Yes, all of it in Customize, on any record type it makes. (1) the rule of an act
 5. Create any record with a date ten years ahead: it says so, and saves after the second press. In Customize, "Dates far away", set 90 days for that type and try 120.
 
 ## Controls (`test/evidence/GOING-OUT-1.expected-red.json`)
-CONTROLS
+Six, each run red and restored in the sandbox: `going-out-asked-at-the-hand-over`, `going-out-credit-is-no-payment`, `going-out-own-company-bills`, `going-out-figures-only-to-readers`, `going-out-late-takes-its-new-days`, `going-out-rule-closed-in-sign-in`.
+Older ones: 34 name 0393 instead of 0356 and 0392, whose text it restates; five follow a line that moved (`credit-limit-through-unseen`, `hc1-dates-price-of-old-dates`, `hire-right-who-had-it`, `su-billed-unit-never-left-out`, `supplier-return-draft-unstated-untold`). None is deleted; these 39 were checked for their text, not run again. `validate`: 8,544 name live text.
 
 ## Gates
-GATES
+- **New, on PostgreSQL:** `going-out-paid` 10 (two at once, a payment taken back between page and yes, a step of another record), `going-out-stock` 4 (slip, credit of 100.00 on 600.00, another company's bill), `going-out-late` 5 (promised to somebody else, two at once, the date fails so nothing goes, the price), `going-out-far-dates` 3. Unit: `bills-paid-customize` 4, `declare-far-dates-customize` 3.
+- **Older PostgreSQL files beside it, all green:** NEIGHBOURS
+- Typecheck of both parts, eslint and prettier on touched files, boundaries, app and demo release check (same bytes), `regen-shared --check`: clean. Compiler 20 of 21 files, integration 30 of 30, architecture: see below. Unit: UNITS
+- Database snapshot: exactly the three functions of 0393 changed. `check:schema` itself fails here, as before this packet: this sandbox sorts two overloads the other way; the committed order is kept.
+- **Not possible in this sandbox, one by one:** `repository-hygiene` "matrix lock and legacy-process waits"; `dependency-boundaries` three "matrix ... container" tests (no Docker); `test-lock-observability` "refuses to run when it cannot record its lease" and "the wrapper refuses when it cannot record its own lease" (this sandbox is root); `performance-budget` two "cold full compile" (PERF); `check:language-coverage` stops at the missing receipt of a CI run, after it accepted the new parts.
 
 ## Not verified
 - Not asked: an exchange of what is out, a file of bookings that is imported, and a hand-over that a step of ANOTHER record's button does past the booked end (stays refused, as before).
@@ -48,7 +53,7 @@ GATES
 - A booking made before the choice of part 2 keeps the days its role had.
 - Records that follow the dates (RECORD-FOLLOWS) beside a late hand-over that moves stock. A unit that is one of a kit or a set cannot go out late.
 - Part 3 is not said of days asked on the confirmation page itself (expiry of lots that come in) nor in the questions of a button of an engine (step buttons), nor on the ready-made pages of the books. A save that also changes records that follow asks twice: the date, then those.
-- No real browser was opened; the pages were read and posted over HTTP or through their renderer. No CI has run.
+- The new rule and the late hand-over were read and posted over HTTP or through the page's renderer; only the far date was seen in a real browser (three older click tests). No CI has run.
 
 ## Filed
 - A company cannot switch the year off; 36,500 days does it.
