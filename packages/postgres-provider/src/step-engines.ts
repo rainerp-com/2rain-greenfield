@@ -52,6 +52,11 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  scannedText,
+  scannedThing,
+  type ScannedThing,
+} from '../../runtime/src/record-codes.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -245,7 +250,8 @@ export interface StepNothing {
 export interface StepOpens {
   readonly kind: 'opens';
   readonly record: StepRecord;
-  readonly count?: { readonly field: string; readonly recordId: string };
+  /** SCAN-1: one more of this on that box of its lines. */
+  readonly count?: { readonly field: string } & ScannedThing;
 }
 
 /** The half an engine registers for its entry. */
@@ -282,7 +288,7 @@ export interface StepEngine {
     view: RequestRuntimeView,
     thing: StepThing,
     ask: string,
-    record: { readonly entityId: string; readonly recordId: string },
+    record: { readonly entityId: string } & ScannedThing,
   ): Promise<boolean>;
   /** Several things put together in one act (one payment of three bills), read
    * and run as one. They are known by their records and their company. */
@@ -467,7 +473,7 @@ export interface StepButtonGateway {
   scanned(
     view: RequestRuntimeView,
     at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
-    record: { readonly entityId: string; readonly recordId: string },
+    record: { readonly entityId: string } & ScannedThing,
   ): Promise<readonly StepScanStart[]>;
   /** The buttons of a page this person may press, in the design's order. */
   offered(
@@ -519,7 +525,7 @@ const realDay = (value: string) =>
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 /** Why an answer is none of its type, in words; null where it is one. */
 export function wrongAnswer(
-  { type, required, maximumLength }: StepAsk,
+  { type, required, maximumLength, scanned }: StepAsk,
   label: string,
   value: string,
 ): string | null {
@@ -543,7 +549,10 @@ export function wrongAnswer(
         : `Say yes or no to “${label}”.`;
     case 'record':
     case 'company':
-      return UUID.test(value) ? null : `Choose “${label}” from the list.`;
+      // A scan may name one batch or unit of a record.
+      return UUID.test(value) || (scanned && scannedThing(value))
+        ? null
+        : `Choose “${label}” from the list.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -1252,7 +1261,8 @@ export function createStepButtonGateway(options: {
           false,
         );
         if (!ask || !thing) continue;
-        const answers = { [ask.id]: record.recordId };
+        // The number of a batch or unit goes along: it is that very one.
+        const answers = { [ask.id]: scannedText(record) };
         if (
           (await engine.takes(view, thing, ask.id, record)) &&
           (await mayPress(view, button, thing, answers))

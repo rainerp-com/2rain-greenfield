@@ -28,39 +28,42 @@ export interface OwnButton {
   readonly scanned?: string;
 }
 
+/** The change that puts one button on a page of this design. */
+export function buttonOn(
+  authored: unknown,
+  { page, act, label, scanned }: OwnButton,
+): CustomizationPatch {
+  const options = allPopupOptions(
+    normalizeApplicationPackage(
+      authored as never,
+    ) as unknown as LayoutDefinition,
+  );
+  const option = options.find(
+    (one: PopupOption) => one.surface === page && one.engine?.kind === act,
+  );
+  if (!option) throw new Error(`${page} has no act ${act}`);
+  return popupCommand(options, {
+    option: popupOptionId(option),
+    label,
+    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    ...(scanned && {
+      scan: {
+        on: 'page',
+        fills: option.fields.find(({ id }) => id.endsWith(scanned))!.id,
+      },
+    }),
+  }) as unknown as CustomizationPatch;
+}
+
 export function withButtons(
   design: readonly CustomizationPatch[],
   buttons: readonly OwnButton[],
 ): CustomizationPatch[] {
   const chain = [...design];
-  for (const { page, act, label, scanned } of buttons) {
+  for (const button of buttons) {
     const applied = applyCustomizationPatches(base, chain);
     if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
-    const options = allPopupOptions(
-      normalizeApplicationPackage(
-        applied.authored,
-      ) as unknown as LayoutDefinition,
-    );
-    const option = options.find(
-      (one: PopupOption) => one.surface === page && one.engine?.kind === act,
-    );
-    if (!option) throw new Error(`${page} has no act ${act}`);
-    chain.push(
-      popupCommand(options, {
-        option: popupOptionId(option),
-        label,
-        inputs: option.fields.map(({ id }) => ({
-          binding: id,
-          source: 'entry',
-        })),
-        ...(scanned && {
-          scan: {
-            on: 'page',
-            fills: option.fields.find(({ id }) => id.endsWith(scanned))!.id,
-          },
-        }),
-      }) as unknown as CustomizationPatch,
-    );
+    chain.push(buttonOn(applied.authored, button));
   }
   return chain;
 }

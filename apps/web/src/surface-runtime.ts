@@ -366,7 +366,10 @@ import {
   type ScanChoice,
   type ScanStarted,
 } from './scan-starts.js';
-import type { RecordCodesGateway } from '../../../packages/runtime/src/record-codes.js';
+import {
+  scannedText,
+  type RecordCodesGateway,
+} from '../../../packages/runtime/src/record-codes.js';
 import {
   renderFileImportPage,
   TYPED_ROWS,
@@ -12587,7 +12590,8 @@ async function submitStepButton(
         : page,
       url,
     );
-    if (count) to.searchParams.set(COUNT, `${count.field}:${count.recordId}`);
+    if (count)
+      to.searchParams.set(COUNT, `${count.field}:${scannedText(count)}`);
     return { html: '', statusCode: 303, location: to.pathname + to.search };
   }
   if (answer.kind === 'done' && answer.file)

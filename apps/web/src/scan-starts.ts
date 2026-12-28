@@ -27,6 +27,8 @@ export interface ScanChoice {
   readonly recordId: string;
   readonly href: string;
   readonly label: string;
+  /** The batch or unit of the record the code named. */
+  readonly trackingNumber?: string;
 }
 export interface ScanStarted {
   readonly label: string;
@@ -93,7 +95,7 @@ export async function startsHere(
         company: page.company,
         recordId: page.recordId,
       },
-      { entityId: one.entityId, recordId: one.recordId },
+      one,
     )
   ).map(({ actionId, label, answers }) => ({
     label,

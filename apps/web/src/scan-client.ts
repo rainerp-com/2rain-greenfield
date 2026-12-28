@@ -238,7 +238,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     const form = editor();
     const sent = new FormData(form);
     const at = new Map([...form.elements].filter((one) => one.name).map((one) => [one.name, one.value]));
-    sent.set('draftAction', 'scan:' + line + ':' + record.recordId);
+    sent.set('draftAction', 'scan:' + line + ':' + record.recordId + (record.number ? ':' + encodeURIComponent(record.number) : ''));
     const token = csrf();
     if (current) current.sent = true;
     const response = await fetch(form.action, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(token ? { 'x-erp-csrf': token } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams([...sent].filter(([, value]) => typeof value === 'string')) });
@@ -280,7 +280,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
       box.dispatchEvent(new Event('change', { bubbles: true }));
     };
     set(record.recordId);
-    say(nameOf(box) + ': ' + option.textContent + '.', [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
+    say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : ''), [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
   };
 
   const run = async ({ target, text, before, kept, camera }) => {
@@ -290,7 +290,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
     if (!response.ok || !list) throw new Error('no answer');
-    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
+    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
     const focused = placeOf(target);
     const plain = writes(target) && !focused;
     const partly = list.hasAttribute('data-name-only');
@@ -332,7 +332,9 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     quiet();
     if (place.line) return countLine(place.line, record);
     if (place.box.matches('select')) return fillSelect(place.box, record);
-    return fillField(place.box, record);
+    await fillField(place.box, record);
+    // This box takes the record: which one of it was scanned goes nowhere.
+    if (record.number) say(place.label + ' is filled. The number ' + record.number + ' is kept nowhere by that box.');
   };
   // One after the other: each scan has one result, and none is lost while the
   // one before is answered. A scan that failed says so; it is never sent again.

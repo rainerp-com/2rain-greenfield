@@ -181,6 +181,25 @@ export interface RecordCodesGateway {
   did(view: RequestRuntimeView, form: string): Promise<readonly CodeDone[]>;
 }
 
+/** What a scan named, as one text: a record, or one batch or unit of it. */
+export const scannedText = ({ recordId, trackingNumber }: ScannedThing) =>
+  `${recordId}${trackingNumber ? `:${encodeURIComponent(trackingNumber)}` : ''}`;
+export type ScannedThing = Pick<CodedRecord, 'recordId' | 'trackingNumber'>;
+export function scannedThing(text: string): ScannedThing | null {
+  const found =
+    /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?::(.+))?$/u.exec(text);
+  if (!found) return null;
+  try {
+    const number = decodeURIComponent(found[2] ?? '').trim();
+    return {
+      recordId: found[1]!,
+      ...(number && { trackingNumber: number }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The code a paper prints of a record: the newest one made here, else the
  * newest one it came with; never that of another batch or unit than the one it
  * is of. Null: it has none. */

@@ -51,6 +51,7 @@ import {
   readOrderFor,
 } from './ordered-for.js';
 import { COUNT } from './scan-starts.js';
+import { scannedThing } from '../../../packages/runtime/src/record-codes.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -173,6 +174,9 @@ type DraftRow = {
   /** NUMBERS-MANY-1: the numbers this one row stands for, one to a line; it
    * becomes a line for each when the document is saved. */
   numbers?: string;
+  /** SCAN-1: the units counted here by a scan, where the line has no box that
+   * keeps a number: each is counted once. */
+  scannedUnits?: string[];
 };
 type SaveStep = {
   label: string;
@@ -231,7 +235,13 @@ type Buffer = {
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
   /** SCAN-1: what the last scan did to one line, until something else happens. */
-  scanned?: { rowId: string; added: boolean; before: Values; after: Values };
+  scanned?: {
+    rowId: string;
+    added: boolean;
+    before: Values;
+    after: Values;
+    unit?: string;
+  };
   /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
@@ -240,7 +250,8 @@ const buffers = new Map<string, Buffer>();
 const MAXIMUM_NUMBERED_LINES = 200;
 const LIST_NUMBERS = 'numbers:';
 const TAKE_NUMBERS_OFF = 'numbersOff:';
-/** SCAN-1: a scanned record goes in the lines: `scan:<box>:<record>`. */
+/** SCAN-1: a scanned record goes in the lines: `scan:<box>:<record>`, and
+ * `:<number>` where the code was one of a batch or unit of it. */
 const SCANNED = 'scan:';
 const UNDO_SCAN = 'undoScan';
 const MOST_LINES = 40;
@@ -2600,13 +2611,42 @@ async function editorResponse(
         })),
     );
   };
+  /** The box of a line that keeps the number of a batch or unit of what this
+   * box names, as an act of the design reads the two; null: it has none. */
+  const numberBox = (fieldId: string): string | null => {
+    const own = new Set(designedLines().map((one) => one.fieldId as string));
+    if (numbered?.item === fieldId) return numbered.number;
+    for (const operation of parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )) {
+      const roles =
+        operation.lifecycle === 'active' && 'documentPosting' in operation
+          ? (
+              operation.documentPosting as
+                | { readonly roles?: Readonly<Record<string, string>> }
+                | undefined
+            )?.roles
+          : undefined;
+      if (
+        roles?.item === fieldId &&
+        roles.trackingNumber &&
+        own.has(roles.trackingNumber)
+      )
+        return roles.trackingNumber;
+    }
+    return null;
+  };
   /**
    * SCAN-1: one more of a record on the open line that has it, else a new line
    * with 1. A line that stands for one unit by its number is never counted to
-   * 2. Nothing is saved: it is the draft, as if the person had typed it.
+   * 2, and a unit scanned by its own code is on the document once; a batch is
+   * counted on. Nothing is saved: it is the draft, as if the person had typed it.
    */
   const countScanned = async (asked: string) => {
-    const [, fieldId, recordId] = /^(.+):([0-9a-f-]{36})$/u.exec(asked) ?? [];
+    const at = /^(.+?):([0-9a-f]{8}-[0-9a-f-]{27}(?::.*)?)$/u.exec(asked);
+    const fieldId = at?.[1];
+    const { recordId, trackingNumber: scannedNumber = null } =
+      scannedThing(at?.[2] ?? '') ?? {};
     const field = lineInputFields.find(
       (one) => one.fieldId === fieldId && one.reference?.getQueryId,
     );
@@ -2631,6 +2671,13 @@ async function editorResponse(
           ? 'fixed'
           : null;
     const open = buffer.lines.filter((line) => !line.removed);
+    const place = scannedNumber === null ? null : numberBox(field.fieldId);
+    // Only a batch is more than one thing.
+    const one =
+      scannedNumber !== null &&
+      (await gateways.stockNumbers?.modes(view as never, [recordId]))?.get(
+        recordId,
+      ) !== 'batch';
     // A line that keeps back what it is of could be the very one.
     if (open.some((line) => unseenIn(line, field.fieldId))) {
       buffer.notice = scanNote(
@@ -2641,9 +2688,52 @@ async function editorResponse(
     const mine = open.filter(
       (line) => linkedTo(line, field.fieldId) === recordId,
     );
+    if (
+      place &&
+      (!definition.lineFields.some(({ fieldId: id }) => id === place) ||
+        readOnly(place, false) !== undefined ||
+        mine.some((line) => unseenIn(line, place)))
+    ) {
+      buffer.notice = scanNote(
+        'A box of the line that this needs is not open to you, so what was scanned was not counted. No line was changed. Add the line by hand, or ask somebody who may fill it.',
+      );
+      return;
+    }
+    const sameNumber = (value: unknown) =>
+      typeof value === 'string' &&
+      canonicalStockTrackingNumber(value) ===
+        canonicalStockTrackingNumber(scannedNumber ?? '');
+    /** The numbers a line has: in its box, in its list, or from scans. */
+    const numbersOn = (line: DraftRow) => [
+      ...(place ? [line.values[place]] : []),
+      ...(line.numbers === undefined ? [] : namedNumbers(line.numbers)),
+      ...(line.scannedUnits ?? []),
+    ];
+    const its = scannedNumber
+      ? mine.find((line) => numbersOn(line).some(sameNumber))
+      : undefined;
+    if (its && (one || its.numbers !== undefined)) {
+      buffer.notice = scanNote(
+        `${scannedNumber!} is on this list already, on line ${String(buffer.lines.indexOf(its) + 1)}. It was not counted again.`,
+      );
+      return;
+    }
+    // Where a line keeps the number, another one is another line. The code of
+    // the item itself goes on a line that names no number, if there is one.
+    const theirs = place
+      ? its
+        ? [its]
+        : []
+      : numbered
+        ? mine.filter(
+            (line) =>
+              line.numbers === undefined && !line.values[numbered.number],
+          )
+        : [];
+    const among = place || theirs.length ? theirs : mine;
     const has =
-      mine.findLast((line) => box === null || !closed(line, box)) ??
-      mine.at(-1);
+      among.findLast((line) => box === null || !closed(line, box)) ??
+      among.at(-1);
     const fresh = has ? null : await newRow(definition.lineFields);
     // An empty line that waits for its first choice is used before a new one.
     const waiting =
@@ -2667,11 +2757,14 @@ async function editorResponse(
       statusCode = 422;
       return;
     }
-    const name = referenceText(field, record).label;
+    const name = [referenceText(field, record).label, scannedNumber]
+      .filter(Boolean)
+      .join(', ');
     const before = { ...line.values };
     const number = () => String(buffer.lines.indexOf(line) + 1);
     if (has) {
       const unit =
+        !place &&
         numbered &&
         (line.numbers !== undefined || line.values[numbered.number]);
       const shut = box && !unit ? closed(line, box) : null;
@@ -2708,20 +2801,23 @@ async function editorResponse(
       nextGeneration(key);
       if (!waiting) buffer.lines.push(line);
       await applyDerived(line, field.fieldId, record);
+      if (place) line.values[place] = scannedNumber;
       if (box && !closed(line, box) && String(line.values[box] ?? '') === '') {
         const priced = { ...line.values };
         line.values[box] = '1';
         await followQuantities(new Map([[line.id, priced]]));
       }
     }
+    if (one && !place) (line.scannedUnits ??= []).push(scannedNumber!);
     buffer.scanned = {
       rowId: line.id,
       added: !has && !waiting,
       before,
       after: { ...line.values },
+      ...(one && !place && { unit: scannedNumber! }),
     };
     buffer.notice = scanNote(
-      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.`,
+      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.${scannedNumber && !place ? ` The lines have no box for the number ${scannedNumber}, so it is kept nowhere.` : ''}`,
       UNDO_SCAN,
     );
   };
@@ -2748,6 +2844,10 @@ async function editorResponse(
     if (did.added) buffer.lines = buffer.lines.filter((one) => one !== line);
     else {
       line.values = { ...did.before };
+      if (did.unit)
+        line.scannedUnits = (line.scannedUnits ?? []).filter(
+          (number) => number !== did.unit,
+        );
       for (const { fieldId } of lineInputFields)
         if (did.before[fieldId] !== did.after[fieldId])
           nextGeneration(referenceKey(line.id, fieldId));

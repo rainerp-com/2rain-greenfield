@@ -18,7 +18,11 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { recordsNamed } from '../../runtime/src/named-records.js';
-import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import {
+  scannedText,
+  scannedThing,
+  type RecordCodesGateway,
+} from '../../runtime/src/record-codes.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -342,9 +346,16 @@ export function countLineEngine(
       const boxes = lineBoxes(view, own.entityId);
       const types = [...new Set(boxes.map(({ takes }) => takes))];
       /** The type of what was chosen, as this person may open it. */
+      const thing = scannedThing(what);
       const chosen = async () => {
-        for (const type of what ? types : []) {
-          const found = await called(queries, view, company, type, what);
+        for (const type of thing ? types : []) {
+          const found = await called(
+            queries,
+            view,
+            company,
+            type,
+            thing!.recordId,
+          );
           if (found) return found;
         }
         return null;
@@ -359,7 +370,7 @@ export function countLineEngine(
           return {
             kind: 'opens',
             record: own,
-            count: { field: field.field, recordId: it.recordId },
+            count: { field: field.field, ...thing! },
           };
       }
       const looked = search.what?.trim();
@@ -367,13 +378,19 @@ export function countLineEngine(
       const offer = (id: string, label: string) => {
         if (!offered.some((one) => one.id === id)) offered.push({ id, label });
       };
-      if (it) offer(it.recordId, it.label);
+      /** One batch or unit is offered as itself, by its number. */
+      const numbered = (label: string, number?: string | null) =>
+        [label, number].filter(Boolean).join(', ');
+      if (it) offer(what, numbered(it.label, thing!.trackingNumber));
       if (looked)
         for (const one of (
           await recordsNamed({ view, company, queries, codes }, looked)
         ).records)
           if (types.includes(one.entityId))
-            offer(one.recordId, one.label ?? 'without a name');
+            offer(
+              scannedText(one),
+              numbered(one.label ?? 'without a name', one.trackingNumber),
+            );
       for (const type of types)
         for (const one of await recordChoices(
           queries,
