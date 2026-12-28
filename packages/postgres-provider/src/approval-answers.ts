@@ -83,6 +83,10 @@ interface Options {
   readonly landing: Landing;
 }
 
+/** Said of a request whose earlier yes no longer counts. */
+const APPROVAL_REPLACED_SENTENCE =
+  'This was approved before, and that approval no longer counts. Your yes replaces it.';
+
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -298,14 +302,24 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
     return null;
   };
   /** The request as its record tells it to this person now. */
-  const requestOf = async (view: RequestRuntimeView, thing: StepThing) => {
+  const requestOf = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<(RecordApprovalRequest & { readonly again?: true }) | null> => {
     if (!thing.rowId || !thing.company) return null;
     const record = await recordOf(view, thing);
     if (!record) return null;
     const found = (
       await approvals.history(view, { ...record, companyId: thing.company })
     ).find(({ approvalId }) => approvalId === thing.rowId);
-    return found && found.companyId === thing.company ? found : null;
+    if (!found || found.companyId !== thing.company) return null;
+    if (found.status !== 'APPROVED' || found.lapsed) return found;
+    // The history of a record says why a yes no longer counts only where an
+    // approver is named; what waits holds every one that has to be given again.
+    const again = (await approvals.worklist(view)).find(
+      ({ approvalId }) => approvalId === thing.rowId,
+    );
+    return again ? { ...again, again: true } : found;
   };
 
   const cardOf = approvalCard(options);
@@ -339,11 +353,14 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
       const request = await requestOf(view, thing);
       // Nobody answers a request they may not read; the list says how many wait.
       if (!request || request.valuesHidden) return refused('notFound');
-      if (!waits(request)) return refused('alreadyDecided');
-      if (!approvalFormOffered(request)) {
-        if (request.requestedBy !== view.principalId)
-          return refused('notFound');
+      if (!request.again && !waits(request)) return refused('alreadyDecided');
+      if (
+        request.again ? !request.viewerMayDecide : !approvalFormOffered(request)
+      ) {
         const who = approvalDeciderSentence(request);
+        // A row can be there only to say that nobody can decide it as it is.
+        if (request.requestedBy !== view.principalId)
+          return refused('notFound', who ?? undefined);
         return refused(
           'selfRefused',
           [APPROVAL_OUTCOMES.selfRefused, who].filter(Boolean).join(' '),
@@ -358,7 +375,12 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
             [barred.sentence, barred.change].filter(Boolean).join(' '),
           );
       } else if (request.status !== 'PENDING') return refused('replaced');
-      const parts = await cardOf(view, request);
+      const parts: readonly StepPart[] = [
+        ...(await cardOf(view, request)),
+        ...(request.status === 'APPROVED'
+          ? [{ kind: 'withheld' as const, says: APPROVAL_REPLACED_SENTENCE }]
+          : []),
+      ];
       if (!filled) return { kind: 'ask', parts, starts: {}, problem: null };
       const more =
         request.amountStep && request.amountStep.step < request.amountStep.of;
@@ -420,7 +442,8 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
       const stands =
         decision === 'APPROVED'
           ? ['APPROVED', 'CONSUMED'].includes(request?.status ?? '') &&
-            !request!.lapsed
+            !request!.lapsed &&
+            !request!.again
           : request?.status === 'DECLINED';
       return request && stands && request.decidedBy === view.principalId
         ? done(decision, request)

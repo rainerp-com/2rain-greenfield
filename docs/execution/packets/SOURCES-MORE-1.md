@@ -4,8 +4,7 @@ Status: BUILDING
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, on more entries of `engine-sources.ts`; yes, a company makes,
-names, filters, rearranges and takes off each of these lists in Customize without us. No page is made here.
-Base: packet/SMART-LIST-1, accepted at `7573d72eb`, merged.
+names, filters, rearranges and takes off each of these lists in Customize without us. Base: packet/SMART-LIST-1, TICK-ACT-1.
 
 ## Ruled by the orchestrator (`d13c6ec6cc`)
 1. **Who may decide but may not open the record**: it is no row. The list says "2 more requests wait on records you may not open.", asked of the same
@@ -29,19 +28,17 @@ Figures: **Hours clocked**, **Sent**, **Waits for approval, as far as you may kn
 `reaches`: a source that grows for good goes back so many days; the list stores its number (`days`), Customize asks for it, and the page, the
 file, a card and the assistant say it. Without a day of its own a paper is never left out. `rowVersion`: a row's version reaches the page.
 
-The design read (REVISE at `37c04e979`) is answered: windows of 92 and 400 days, one builder of bindings for worklist and lists, own records inside the statement and before a
-day is summed, "on no job" empty where some time is not told, a test that holds a company's rows against the histories of its records, person by person.
-
 ## Slice 2: answered from a list
 Entries `approveRequest`, `sendBackRequest` (approvals) and `approvePlan`, `sendBackPlan` (automations), beside the rows of the source; the two of
 approvals also over ticked rows, each by itself. New in the shared blocks: an entry may rest on no operation (its engine alone says who may, `whoMay` says it
 in words, rung 276), it stands beside the rows of a list over its source, and a ticked row carries the row of its source.
 The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act: what was asked, record, line, amount and amount now, every value,
-linked steps with figures, warnings and stops, "comes in as", who else gives a step. What may not be read offers only Send back, with the reason in words.
+linked steps with figures, warnings and stops, "comes in as", who else gives a step. What of it may not be read leaves only Send back, with the reason in words.
 The yes covers the request (status, step, lapse) and every word of the card; the record's image, the right and the step are the engine's own comparison under its
 lock, and all its refusals are kept. A change is made by the yes that approves it: the entry says so. `did` is this person's own answer to this request.
 A plan sends its cursor, fence and digest as shown. The workflow engine keeps no reason, so none is asked; a plan may be to make a record that is not there yet, so it is not ticked.
 As today, a change of the application ends the requests made before it: they can only be sent back, and the act says so.
+
 ## Slice 3: the pages are gone
 | Was made by hand | Now |
 |---|---|

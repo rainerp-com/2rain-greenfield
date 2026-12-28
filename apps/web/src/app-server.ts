@@ -1871,6 +1871,7 @@ async function handleRequest(
           );
           return renderListAddress(view, APPROVAL_SOURCES.waiting, {
             title: 'Approvals',
+            none: 'No requests are waiting for your decision.',
             untold: untoldWords(
               APPROVALS_UNTOLD,
               waiting.filter(
@@ -1878,9 +1879,13 @@ async function handleRequest(
               ).length,
             ),
             waits: waiting
-              .filter((one) => !one.valuesHidden && approvalFormOffered(one))
+              .filter(
+                (one) =>
+                  !one.valuesHidden &&
+                  (approvalFormOffered(one) || one.viewerMayDecide),
+              )
               .map((one) => ({
-                label: `${approvalLabel(operations, one)}, asked by ${one.requestedByName ?? 'somebody'}`,
+                label: `${approvalLabel(operations, one)}, asked by ${one.requestedByName ?? 'somebody'}${approvalFormOffered(one) ? '' : ' (an earlier yes no longer counts; it is given again from the list)'}`,
                 entityId: one.recordType,
                 recordId: one.recordId,
                 company: one.companyId,

@@ -493,6 +493,19 @@ export function ownerClicks(
       await navigation(() => link.click());
     },
 
+    /** SOURCES-MORE-1: the one request that waits for this person, opened on
+     * its record; the company has no list over the approvals. */
+    async openWaiting() {
+      await api.account('Record approvals');
+      note('open what waits');
+      await settled();
+      const link = await one(
+        main.locator('[data-waits] a'),
+        'request that waits',
+      );
+      await navigation(() => link.click());
+    },
+
     /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
     async offers(name: string) {
       await settled();

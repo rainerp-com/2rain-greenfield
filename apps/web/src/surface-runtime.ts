@@ -19975,9 +19975,12 @@ export function renderListAddress(
     title,
     company = [],
     waits = [],
+    none = '',
     untold = null,
   }: {
     readonly title: string;
+    /** Said where nothing waits. */
+    readonly none?: string;
     /** The company the address names, which the list opens in too. */
     readonly company?: readonly string[];
     /** What the list would say of rows this person may not see. */
@@ -20014,7 +20017,7 @@ export function renderListAddress(
       selection.surfaces,
       selection.navigation,
       null,
-      `<h1>${escapeHtml(title)}</h1><section class="panel" data-no-list-yet><p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>${rows.length ? `<p>These wait for you. Open one to read and answer it:</p><ul data-waits>${rows.join('')}</ul>` : ''}${untold ? `<p data-list-untold>${escapeHtml(untold)}</p>` : ''}</section>`,
+      `<h1>${escapeHtml(title)}</h1><section class="panel" data-no-list-yet><p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>${rows.length ? `<p>These wait for you. Open one to read and answer it:</p><ul data-waits>${rows.join('')}</ul>` : none && !untold ? `<p>${escapeHtml(none)}</p>` : ''}${untold ? `<p data-list-untold>${escapeHtml(untold)}</p>` : ''}</section>`,
       null,
       false,
       null,
