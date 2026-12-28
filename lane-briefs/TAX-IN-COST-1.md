@@ -1,0 +1,27 @@
+RULE ZERO COMES FIRST: GENERAL BLOCKS ONLY, NEVER A HAND-MADE PAGE. `git show origin/claude/lane-briefs:lane-briefs/RULE-ZERO.md`. It wins over this brief.
+YOUR ID: TAX-IN-COST-1
+TAX THAT A COMPANY CANNOT CLAIM BACK IS PART OF WHAT THE GOODS COST; tax it claims back never blocks anything.
+THE OWNER SAID YES, 28 December 2026, after the published standards were read (IAS 2.11 and 16.16(a); ASPE 3031 the same in substance). Critical: money, stock, tax.
+
+BASE: branch packet/TAX-IN-COST-1 from origin/packet/BATCH-286 at 3a11c645a. Merge packet/BATCH-286 again when its record says BUILT, later origin/main; never rebase. Migration number provisional (0430); whoever joins you renumbers by the scripts.
+READ FIRST: in lane-briefs RULE-ZERO.md, OWNER-RULES-1225.md, CI-RULES-1227.md, "INSTALLS" and "POSTGRES IN THE SANDBOX" of FIELD-MEANING-1.md. In the tree AGENTS.md, docs/architecture/posting-kernel-guarantees.md, ADR-0093 (section 3 and its amendments), docs/design-notes/BILL-CLAIM.md, the records of BILL-PRICE-1, SUPPLIER-TAX, STOCK-COST (0261, 0330), BILL-ACCOUNT-1.
+
+THE EXAMPLES THAT MUST COME OUT
+A. 10 parts at 12.00 came in at 120.00. The bill: 120.00, tax A 6.00 claimed back, tax B 8.40 not. A part costs 12.84. Books of the bill: costs owed without a bill 120.00, stock 8.40, tax to claim back 6.00 / payable 134.40.
+B. The same with 4 of the 10 gone before the bill: 5.04 to stock, 3.36 to what was sold, on the record each was taken for, by the road a price difference already takes.
+C. Tax B half claimed (a share the company set): 4.20 in the goods, 4.20 claimed.
+D. A carrier's bill of 50.00 with 2.50 claimed: 50.00 goes into the goods. With 2.50 not claimed: 52.50.
+E. A bill with tax that names a job whose goods are then finished: claimed tax changes nothing; unclaimed tax is in the made goods.
+F. Price and tax together: bill at 13.00 for goods that came at 12.00, with unclaimed tax on 13.00. A part billed. Two lines with different taxes. A tax printed on the paper that differs by a cent from the worked-out one. Rounding: the lines' shares add up to the tax of the bill to the cent.
+G. A credit of the supplier, goods sent back, a void: the exact mirror; the unclaimed tax leaves with the goods it belongs to. A closed month. Another currency as far as the goods' own road allows it.
+
+WHERE IT IS REFUSED TODAY: `billClaim.taxNotClaimed` (0348_bill_price.sql:322-326), `stockCost.taxed` (0330_goods_marks.sql, stock_cost_plan: refuses any tax, also one claimed in full), `stockFinish.taxed` (0348_bill_price.sql:805-811: the same). Expense bills already do it right: 50.00 with 5.00 claimed and 2.00 not costs 52.00.
+
+BUILD: one rule in the shared engine: unclaimed tax of a line is part of that line's cost and takes the road the line's cost takes (stock, own equipment, a job, an expense). No second method beside the price difference. No tick to choose it, because it is not a choice; whoever could issue the bill without tax can issue it with tax. If the road of the price difference asks a right today that a person who enters bills may lack, do not pass round it silently: say in the design what happens, so that no bill is locked out and no cost is shown to who may not read it.
+The three sentences that say "a question for your accountant" go. The review of the bill names it: "8.40 of tax is not claimed back and is part of what the goods cost."
+The amendment to ADR-0093 is part of this lane: at most 12 lines, dated 2026-12-28, "the owner said yes", what is settled and what is not.
+NOT YOURS: any rate, which tax is claimed or by what share (the company enters it), the tax report's boxes, tax the company works out itself on goods bought without it, tax in a bad debt, tax inside money received in advance, tax between own companies.
+NEIGHBOURS: MADE-COST-1 states `stock_finish_plan` again and BILL-FIRST-1 the comparison of a bill and `open_item_post_claimed`, on branches of their own. Keep your changes in those functions few and apart, name each function you state again at the top of the record, and add nothing to a signature. Never merge their branches.
+
+RIGHTS: no new role, right or grant. If a database function needs a grant, stop at the design and list it with one plain sentence: the owner says yes first.
+WAY OF WORKING: a design of at most 100 lines first (docs/execution/packets/TAX-IN-COST-1.md, Status: DESIGN): the entries of A to G line by line, rounding, locks and their order, undo, who may, every sentence people read. Push it with a first line "DESIGN READY TAX-IN-COST-1" and write the red tests of A to G while it is read. Then build, with controls only for money, stock, rights and company separation. "CODE FINAL TAX-IN-COST-1" when the gates of what you touched are green.
