@@ -513,6 +513,51 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
         const again = await w.page(PRIYA, at('party_list'));
         assert.doesNotMatch(again.html, /surface\.party_form/u);
       });
+
+      await t.test(
+        'with the tick for sending papers: where they go is no field of a correction',
+        async () => {
+          // ROLE-SEND-1 beside this tick. The design of this release names no
+          // address for its emails; one that does is stood in for.
+          await w.pool.query(
+            'ALTER FUNCTION platform.document_app(uuid,uuid,uuid) RENAME TO document_app_was',
+          );
+          await w.pool.query(
+            `CREATE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE AS
+               $$ SELECT platform.document_app_was(t,e,release_key)||'{"documentEmails":[{"addressFieldId":"northstar.app:field.party_contact_summary"}]}'::jsonb $$`,
+          );
+          await w.giveRole(north, RIGHTS, [
+            ...TICKS,
+            'makePapers',
+            'sendPapers',
+          ]);
+          const summary = value('party_contact_summary');
+          const added = await save('party_form', {
+            [value('party_number')]: 'C-504',
+            [value('party_name')]: 'Mailed Contact',
+            [summary]: 'pat@example.test',
+          });
+          assert.equal(added.statusCode, 200, added.text.slice(-600));
+          const edit = await w.page(PRIYA, at('party_form', added.id));
+          assert.ok(edit.html.includes(`name="${value('party_name')}"`));
+          assert.ok(!edit.html.includes(`name="${summary}"`));
+          const done = await save(
+            'party_form',
+            {
+              [value('party_name')]: 'Mailed Contact Two',
+              [summary]: 'elsewhere@example.test',
+            },
+            added.id,
+          );
+          assert.equal(done.statusCode, 200, done.text.slice(-600));
+          const { values } = await stored('party', added.id);
+          assert.equal(values[field('party_name')], 'Mailed Contact Two');
+          assert.equal(
+            values[field('party_contact_summary')],
+            'pat@example.test',
+          );
+        },
+      );
     },
     { design: sharedDesign, list: sharedDesignList },
   );
