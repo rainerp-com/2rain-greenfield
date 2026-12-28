@@ -144,6 +144,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareJournalCostObject',
   'declareKeptLinks',
   'declareKeptWhile',
+  // MADE-COST-1: what goes into the books of what is made.
+  'declareCostLines',
   'declareLabourCost',
   'declareLineFill',
   'declareLinkLater',

@@ -79,5 +79,6 @@
   "saveStaffRole",
   "saveWorkflow",
   "setTimeClockRules",
-  "unNarrowPermission"
+  "unNarrowPermission",
+  "declareCostLines"
 ]

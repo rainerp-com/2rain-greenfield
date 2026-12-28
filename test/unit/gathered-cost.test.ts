@@ -17,8 +17,11 @@ import {
   costTold,
   stockFinishSentence,
 } from '../../packages/canonical-model/src/stock-finish.js';
-import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
-import { costLinesOffers } from '../../packages/customization/src/change-kinds/declare-cost-lines.js';
+import * as customization from '../../packages/customization/src/index.js';
+import {
+  costLinesKind,
+  costLinesOffers,
+} from '../../packages/customization/src/change-kinds/declare-cost-lines.js';
 import { placedButton } from '../helpers/engine-press.js';
 import { finishDesign, IDS } from '../helpers/finish-designs.js';
 import {
@@ -34,7 +37,7 @@ const before = clockedJobs();
 const after = madeCostDesign();
 const rows = (design: Json, key: string) => design[key] as Json[];
 const applied = (design: Json, patch: unknown) =>
-  applyCustomizationPatches(design, [patch as never]) as {
+  customization.applyCustomizationPatches(design, [patch as never]) as {
     status: string;
     message?: string;
     authored: Json;
@@ -199,4 +202,57 @@ test('every refusal of the ledger has its words, and what is left out is named',
     /CAD 120\.00 of 2026-06-02 is not in this figure/u,
   ])
     assert.match(all, one);
+});
+
+test('declareCostLines: the builder form and the AI drafter propose the same member', async () => {
+  const targets = customization.customizationTargets(
+    normalizeApplicationPackage(before) as never,
+  );
+  const offers = customization.changeKindOffers(costLinesKind, targets);
+  const offer = offers.find(
+    (one) => (one as { entityId: string }).entityId === entity(JOB),
+  );
+  assert.ok(offer, 'the builder offers Jobs');
+  const input = customization.changeKindFormInput(costLinesKind, offer, {
+    hours: 'yes',
+    perHour: 'Overhead',
+    percent: 'Small material',
+    'percentOf:parts': 'yes',
+    [`fields:${SETUP}`]: 'yes',
+  });
+  assert.deepEqual(input, COST_LINES);
+  const [built] = customization.changeKindMembers(
+    costLinesKind,
+    input,
+    targets,
+  );
+  const answers = [
+    {
+      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareCostLines'] },
+    },
+    { name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
+  ];
+  let asked = 0;
+  const model: customization.DraftingModel = {
+    modelId: 'declare-cost-lines',
+    next() {
+      const answer = answers[asked++];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer ? [{ id: `c${String(asked)}`, ...answer }] : [],
+      });
+    },
+  };
+  const result = await customization.draftPatchFromRequest(
+    model,
+    'Our own hours, overhead, small material and setup belong in what we make',
+    targets,
+    { maximumRepairs: 0 },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 400),
+  );
+  assert.deepEqual(result.patch, built);
 });
