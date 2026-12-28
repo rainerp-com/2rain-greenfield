@@ -27,6 +27,7 @@ import {
   EMAIL_WORDS_MAXIMUM,
 } from './document-email-schema.js';
 import type { LinkedStepRefusal } from './linked-step.js';
+import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
@@ -62,7 +63,8 @@ export type StepEngineKind =
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
-  | 'settle';
+  | 'settle'
+  | 'ledgerFile';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -258,7 +260,8 @@ export interface StepAskLines {
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,
- * whoever put the button there. */
+ * whoever put the button there. An act that only reads names the query whose
+ * right it takes, and its engine asks that right itself (`readsOnly`). */
 export type StepOffer = {
   readonly operationIds: readonly string[];
 } & (
@@ -329,6 +332,9 @@ export interface StepButton {
   /** It can stand on the page of any record type. A company puts it where it
    * wants it; no page is short of it, so Customize does not propose it. */
   readonly anywhere?: true;
+  /** It writes nothing: it rests on a query, whose right its engine asks at the
+   * offer, at the review and at the yes. */
+  readonly readsOnly?: true;
 }
 
 const CHANGED = [
@@ -506,6 +512,9 @@ const NO_BILL_THERE =
   'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
 const NOT_NAMED_HERE =
   'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
+/** One sentence for a missing right, another company and no such company. */
+const NO_LEDGER_HERE =
+  'You cannot take this ledger along. You need the right to the reports of the books in that company. No file was made.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -1215,6 +1224,84 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
   },
+  // LEDGER-FILE-1: an act that answers with a file.
+  ledgerFile: engine('ledgerFile', ['figures'], {
+    notAStep: 'its answer is a file, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Whole ledger as a file',
+      does: 'It makes one file of all accounts of a company between two days: what each stood at, every line and where it ended. Nothing in the books changes.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'through',
+          label: 'Through',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      readsOnly: true,
+      offered: {
+        byDesign: ({ part }) => {
+          const books = part('queries').find(
+            ({ lifecycle, readModel }) =>
+              lifecycle !== 'retired' &&
+              (readModel as Row | undefined)?.binding ===
+                JOURNAL_INQUIRY_BINDING &&
+              'trialBalance' in
+                (((readModel as Row).resultFields as Row | undefined) ?? {}),
+          );
+          return books
+            ? part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [String(books.queryId)],
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: ['which company and days it is, and how many lines there are'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_LEDGER_HERE,
+        notFound: NO_LEDGER_HERE,
+        changed:
+          'The days of the books changed since you read this. Read it again. No file was made.',
+        days: 'Choose a first day that is not after the last day, both in one financial year.',
+        tooMany: 'This period has more lines than one file holds.',
+        busy: 'Another ledger file is being made just now. Try again in a minute.',
+        slow: 'The file took too long to make. Choose a shorter period, or try again later.',
+        failed:
+          'The file could not be made just now. Try again; if it keeps happening, ask for help.',
+      },
+      again: 'A second press reads the books again and makes a new file.',
+      undo: 'There is nothing to undo.',
+      compared: {
+        before:
+          'The company and the days are compared. The lines are those of the moment of the press, and the file says how many they are and when they were read.',
+      },
+      keys: 'form',
+    },
+  }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',

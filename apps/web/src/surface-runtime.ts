@@ -528,6 +528,7 @@ import {
   declaredLinkedFilters,
   declaredViewerFilters,
   declaredViewFilters,
+  csvSheet,
   declaredListCsv,
   exportFileName,
   figureBandLabel,
@@ -12257,6 +12258,17 @@ async function submitStepButton(
           asked.yes.requestKey ? asked.yes : undefined,
         );
   if (!answer) return missing();
+  if (answer.kind === 'done' && answer.file)
+    return Object.freeze({
+      // A spreadsheet reads the names right only with the mark in front.
+      download: Object.freeze({
+        body: `\uFEFF${csvSheet(answer.file.rows)}`,
+        contentType: 'text/csv; charset=utf-8' as const,
+        fileName: answer.file.name,
+      }),
+      html: '',
+      statusCode: 200,
+    });
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,

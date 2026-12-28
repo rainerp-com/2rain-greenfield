@@ -6,7 +6,7 @@ import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
-import { ledgerFileRead, type LedgerFiles } from './ledger-file-read.js';
+import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import { workPlanDates } from './work-plan-dates.js';
@@ -701,6 +701,7 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       ownCompanyBills,
       engines,
+      ledgerFiles,
       stepButtons,
       figuresOfRecord,
       rowsOfRecord,
@@ -830,7 +831,7 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      ledgerFiles: ledgerFileRead(runtimePool, queryGateway),
+      ledgerFiles,
       // TICK-ACT-1: it finds an engine by the entry's kind, as a button does.
       tickRun: tickRun(
         runtimePool,

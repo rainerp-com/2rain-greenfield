@@ -367,7 +367,11 @@ for (const entry of entries)
       ...engine,
       may: () => Promise.resolve(false),
     });
-    for (const gateway of [denied, elsewhere]) {
+    // No operation carries the right of an act that only reads: its engine alone
+    // says no (`ledger-file-button` takes that right away in the database).
+    for (const gateway of entry.button.readsOnly
+      ? [elsewhere]
+      : [denied, elsewhere]) {
       const at = {
         surfaceId: option.surface,
         company: COMPANY,
@@ -1686,6 +1690,28 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.readsOnly) {
+      // It writes nothing: it rests on a live query, whose right it takes, and
+      // its engine reaches for nothing that writes.
+      const { operationIds } = option.target as { operationIds: string[] };
+      assert.deepEqual(
+        operationIds.map((id) =>
+          (authored.queries as Row[]).some(
+            ({ queryId, lifecycle }) =>
+              queryId === id && lifecycle !== 'retired',
+          ),
+        ),
+        [true],
+        entry.kind,
+      );
+      assert.deepEqual(stepEffects(entry), [], entry.kind);
+      assert.doesNotMatch(
+        engines[0]!,
+        /operationGateway|mediation|INSERT|UPDATE|DELETE/u,
+        `${entry.kind} writes`,
+      );
+      continue;
+    }
     assert.ok(rests.length, entry.kind);
     for (const operation of rests) {
       if (operation.documentPosting || operation.openItem)

@@ -4799,5 +4799,21 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareOwnCompanyBills": {
+    "change": {
+      "kind": "declareOwnCompanyBills",
+      "invoice": "northstar.app:entity.custom_customer_invoices",
+      "bill": "northstar.app:entity.custom_office_bill",
+      "cells": [
+        "northstar.app:field.custom_customer_invoices_lines_item northstar.app:field.custom_office_bill_lines_item"
+      ],
+      "show": true
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

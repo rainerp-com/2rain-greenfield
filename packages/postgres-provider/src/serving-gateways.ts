@@ -104,6 +104,8 @@ import {
   stepEngines,
 } from './step-engines.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { ledgerFileEngine } from './ledger-file-action.js';
+import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -985,6 +987,7 @@ export function composeServingGateways(
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
+  const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
@@ -1037,6 +1040,7 @@ export function composeServingGateways(
       queryGateway,
     }),
     issueEngine({ ...acting, pool: runtimePool }),
+    ledgerFileEngine({ files: ledgerFiles, queryGateway }),
     moveEngine({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
@@ -1062,6 +1066,7 @@ export function composeServingGateways(
     linkChanges,
     ownCompanyBills,
     engines,
+    ledgerFiles,
     stepButtons,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,

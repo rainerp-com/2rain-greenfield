@@ -177,6 +177,12 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** The act answers with a file, which the browser saves: a sheet, row by row.
+   * It is whole, or the act was refused. */
+  readonly file?: {
+    readonly name: string;
+    readonly rows: readonly (readonly string[])[];
+  };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
  * one transaction takes them all first, in one order: keys by their text, then
@@ -654,7 +660,9 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    const { company } = entry.button;
+    const { company, readsOnly } = entry.button;
+    // No operation carries the right to read: its engine asks it.
+    if (readsOnly) return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
       ? [thing.company]
