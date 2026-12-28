@@ -1013,6 +1013,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addMadeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  'screen addBookedTime': { kind: 'addDerivedValue', status: { member: true } },
   // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
   // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
   'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
@@ -1619,6 +1620,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',
+  // INTERCO-BILL-1: the same form; parity is asserted in
+  // declare-own-company-bills-customize.test.ts.
+  'declareOwnCompanyBills',
   // SMALL-GAPS-271: the same form; parity is asserted in
   // declare-ordered-cost-customize.test.ts and case OC01.
   'declareOrderedCost',
@@ -1648,6 +1652,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',
+  // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-file-import-customize.test.ts.
+  'declareFileImport',
   // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
   // asserted in declare-budget-customize.test.ts.
   'declareBudget',
@@ -1666,6 +1673,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
+  'declareClockStart',
   // And in time-corrections.test.ts.
   'declareTimeCorrections',
   // And in day-clock.test.ts.

@@ -94,6 +94,7 @@ interface GuideDefinition {
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;
     readonly roleKey: string;
+    readonly own?: true | undefined;
   }[];
   readonly permissions: readonly Json[];
   readonly queries?: readonly Json[];
@@ -335,7 +336,9 @@ export function operationNarrowedFor(
   if (!operation || operation.lifecycle !== 'active') return true;
   return (definition.operationRoleNarrowings ?? []).some(
     (narrowing) =>
-      narrowing.operationId === operationId && narrowing.roleKey === roleKey,
+      narrowing.own !== true &&
+      narrowing.operationId === operationId &&
+      narrowing.roleKey === roleKey,
   );
 }
 

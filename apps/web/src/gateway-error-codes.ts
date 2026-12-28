@@ -166,6 +166,11 @@ function errorName(error: unknown): string {
  */
 export function queryMessageCode(error: unknown): QueryDiagnosticCode {
   const name = errorName(error);
+  // SMART-LIST-1: rows an engine gives, too many or of a design just changed.
+  if (name === 'SourceListRefusal')
+    return (error as { code?: unknown }).code === 'SOURCE_LIST_TOO_MANY'
+      ? 'LIST_TOO_MUCH'
+      : 'QUERY_UNAVAILABLE';
   return isMappedQueryErrorName(name)
     ? QUERY_ERROR_MESSAGE_CODES[name]
     : 'QUERY_UNAVAILABLE';

@@ -238,7 +238,9 @@ test('a new item without a new price is refused before anything is read', async 
         prior,
         restore: false,
         // Past the item check, the first catalogue read is refused.
-        grant: async () => false,
+        grant: Object.assign(async () => false, {
+          mayTouchLine: async () => false,
+        }),
         refuse: (code: string) => Object.assign(new Error(code), { code }),
       },
       [b],

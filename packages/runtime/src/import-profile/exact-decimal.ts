@@ -21,7 +21,7 @@ export interface ParsedAmount {
   readonly leadingZero: boolean;
 }
 
-const SYMBOLS: Readonly<Record<string, string | null>> = {
+export const SYMBOLS: Readonly<Record<string, string | null>> = {
   $: null,
   '€': 'EUR',
   '£': 'GBP',
@@ -46,6 +46,9 @@ export const ISO_4217_CODES: ReadonlySet<string> = new Set(
   ).split(' '),
 );
 
+/** No number anybody writes is longer; past this a cell is text, unread (AI-IMPORT-S1). */
+const MAX_AMOUNT_LENGTH = 64;
+
 /** A stored number's exponent beyond this is outside IEEE double range: not a number (finding 10). */
 const MAX_EXPONENT = 400;
 
@@ -65,17 +68,31 @@ function negate(value: ExactDecimal): ExactDecimal {
   return { units: -value.units, scale: value.scale };
 }
 
+/** Whether a short text says twice that it is less than nothing. */
+export const minusTwice = (text: string): boolean => {
+  const body = text.trim();
+  return (
+    body.length <= MAX_AMOUNT_LENGTH &&
+    (body.startsWith('(') && body.endsWith(')') ? 1 : 0) +
+      (body.split('-').length - 1) >
+      1
+  );
+};
+
 /**
  * Reads one cell's text as an amount in the given style, or null when it is
  * not one. Accepts a sign (leading or trailing minus, or parentheses), one
- * currency symbol and one ISO code; nothing else.
+ * currency symbol and one ISO code; nothing else. Two marks for less than
+ * nothing, as in (-100.00), are no number: nobody says whether the second takes
+ * the first back or was written twice (`minusTwice`).
  */
 export function parseAmount(
   text: string,
   style: NumberStyle,
 ): ParsedAmount | null {
   let body = text.trim();
-  if (body === '') return null;
+  if (body === '' || body.length > MAX_AMOUNT_LENGTH) return null;
+  if (minusTwice(body)) return null;
   let negative = false;
   let currency: string | null = null;
   let marked = false;
@@ -86,7 +103,7 @@ export function parseAmount(
   for (let step = 0; step < 4; step += 1) {
     const before = body;
     if (body.startsWith('-') || body.startsWith('+')) {
-      if (body.startsWith('-')) negative = !negative;
+      if (body.startsWith('-')) negative = true;
       body = body.slice(1).trimStart();
     }
     const symbol = body.charAt(0);
@@ -107,14 +124,15 @@ export function parseAmount(
     }
     if (body === before) break;
   }
-  const trailingCode = /\s*([A-Z]{3})$/u.exec(body);
-  if (trailingCode !== null && ISO_4217_CODES.has(trailingCode[1] ?? '')) {
+  // Three characters from the end, never a search through a run of spaces.
+  const trailingCode = body.slice(-3);
+  if (ISO_4217_CODES.has(trailingCode)) {
     marked = true;
-    currency = trailingCode[1] ?? null;
-    body = body.slice(0, trailingCode.index);
+    currency = trailingCode;
+    body = body.slice(0, -3).trimEnd();
   }
   if (body.endsWith('-')) {
-    negative = !negative;
+    negative = true;
     body = body.slice(0, -1);
   }
   const match = (style === 'dot' ? DOT_BODY : COMMA_BODY).exec(body);
@@ -182,6 +200,8 @@ export function equal(left: ExactDecimal, right: ExactDecimal): boolean {
   const scale = Math.max(left.scale, right.scale);
   return rescale(left, scale) === rescale(right, scale);
 }
+
+export const negated = (value: ExactDecimal): ExactDecimal => negate(value);
 
 export const ZERO: ExactDecimal = Object.freeze({ units: 0n, scale: 0 });
 

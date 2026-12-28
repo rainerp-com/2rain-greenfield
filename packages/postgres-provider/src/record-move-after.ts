@@ -150,15 +150,22 @@ function requireDoorRunsAll(move: RecordMoveWritten): void {
 
 /** The plan is worked out and kept in the database (migration 0315), from the
  * lines as they stand after this move. */
-async function keepCostPlan(
+export async function keepCostPlan(
   client: PoolClient,
-  { view, entityId, recordId }: RecordMoveWritten,
-  stage: string,
+  {
+    view,
+    entityId,
+    recordId,
+  }: Pick<RecordMoveWritten, 'view' | 'entityId' | 'recordId'>,
+  /** Absent (LINES-MOVE-1): whichever it stands in; the database asks it. */
+  stage?: string,
 ): Promise<void> {
   if (
     !frozenLineStockBindings(view.projections.operation.payload).some(
       ({ binding: { host } }) =>
-        host.entity === entityId && host.costPlan?.states.includes(stage),
+        host.entity === entityId &&
+        host.costPlan &&
+        (stage === undefined || host.costPlan.states.includes(stage)),
     )
   )
     return;

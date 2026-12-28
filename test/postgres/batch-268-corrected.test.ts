@@ -9,6 +9,7 @@
  * always one, so what an invoice for two of them leaves behind is written as
  * its own rows hold it (`asTwo`); no page can be asked.
  */
+import { readyToCheck } from '../helpers/ready-to-check.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -489,28 +490,14 @@ test(
           },
         );
 
-        /** "Ready to check", as anybody reads it, and its row of one record. */
-        const list = new URL('/', app.baseUrl);
-        list.searchParams.set(
-          'surface',
-          `${NS}surface.custom_hire_invoice_list`,
-        );
-        list.searchParams.set(
-          `${NS}parameter.custom_hire_invoice_list_legal_entity_scope`,
-          COMPANY,
-        );
-        list.searchParams.set('check', '1');
-        const row = async (id: string) => {
-          const answer = await fetch(list, {
-            headers: { cookie: 'northstar-demo-actor=manager' },
-          });
-          const html = await answer.text();
-          assert.equal(answer.status, 200, words(html).slice(-900));
-          const found = [...html.matchAll(/<tr>[\s\S]*?<\/tr>/gu)]
-            .map((m) => m[0])
-            .filter((one) => one.includes(id));
-          return found.join(' | ');
-        };
+        /** "Ready to check" and "Not prepared", as anybody reads them, and their
+         * rows of one record. */
+        const lists = readyToCheck(app.baseUrl, 'custom_hire_invoice');
+        const row = async (id: string) =>
+          [
+            ...lists.rowsOf(await lists.list(), id),
+            ...lists.rowsOf(await lists.list('left'), id),
+          ].join(' | ');
         const told = async (id: string) => words(await row(id));
         const DRAFTED = 'is drafted, not issued yet';
         const mayReadCredits = async (yes: boolean) => {

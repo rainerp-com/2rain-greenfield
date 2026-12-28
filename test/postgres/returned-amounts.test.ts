@@ -1,9 +1,10 @@
-// postgres-suite: postgres-521 (estimate 221 s)
+// postgres-suite: postgres-521 (estimate 330 s)
 /**
  * EXT-FIELDS-1 (review round 1, B2) on PostgreSQL, through the Customize
  * service: an amount typed in CAD under a field that is rolled back never
  * comes back as USD, neither for a new change nor for one drafted before the
- * field was live. In CAD it comes back as it was typed.
+ * field was live. In CAD it comes back as it was typed. So does a text field
+ * on a built-in type, after another change went live in between.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -98,8 +99,51 @@ test('a rate typed in CAD never comes back in USD', async () => {
           'visualBuilder',
         );
         assert.equal(other.status, 'drafted', JSON.stringify(other));
-        await publish(await drafted('CAD'));
+        // Drafted again it is the change saved first; its review says what
+        // comes back (ROLLBACK-DRIFT-2).
+        const same = await drafted('CAD');
+        assert.equal(same, cad);
+        assert.match(
+          (await service.reviewChange(same)).renderedDiff,
+          /comes back, because this was here and was taken away: “Own hourly rate” on Party\.$/u,
+        );
+        await publish(same);
         assert.equal(Number(await held()), 85);
+
+        // ROLLBACK-DRIFT-2: a text field on a built-in type is in its search
+        // key. Taken back, it stops no later change, and returns as typed.
+        const text = async (label: string) => {
+          const draft = await service.draft(
+            {
+              kind: 'addField',
+              entity: `${NS}:entity.party`,
+              field: { label, type: 'text' },
+            },
+            'visualBuilder',
+          );
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          await publish(draft.patchId);
+        };
+        const gate = `${NS}:field.custom_party_gate_code`;
+        await text('Gate code');
+        const second = randomUUID();
+        const typed = await world.invoke('party_create', {
+          recordId: second,
+          values: {
+            [`${NS}:field.party_number`]: 'C-86',
+            [`${NS}:field.party_name`]: 'Account B',
+            [gate]: 'Blue 7',
+          },
+          relations: {},
+        } as never);
+        assert.equal(typed.outcome, 'succeeded', JSON.stringify(typed));
+        await service.rollback();
+        await text('Door note');
+        await text('Gate code');
+        assert.equal(
+          (await world.read('party', second)).values[gate],
+          'Blue 7',
+        );
         const { rows } = await pool.query<{ mb: number }>(
           'SELECT (pg_database_size(current_database())/1048576)::int mb',
         );

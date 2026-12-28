@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { basename } from 'node:path';
 
 import { documentNameCounter } from './module-press-law.js';
 
@@ -77,7 +77,7 @@ function changedSince(base: string): ChangedSource[] {
   }));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (basename(process.argv[1] ?? '') === 'new-document-names.ts') {
   const base =
     process.argv[2] ?? git('merge-base', 'origin/main', 'HEAD').trim();
   const changed = changedSince(base);

@@ -518,11 +518,12 @@ export function rowButtonsHtml(
   href: string,
   editHref: string | null,
   title: string,
+  /** Those that start an engine's act, drawn already: they stand beside the
+   * page's own, share their room and fold into the same menu. */
+  engines: readonly DrawnButton[] = [],
 ): string {
   if (record.archived) return '';
   const look = pageLook(page, record);
-  const shown: string[] = [];
-  const folded: string[] = [];
   const drawn = buttons
     .map(({ buttonId, label, as, refusedBy }) => {
       const letters = label.length;
@@ -540,10 +541,35 @@ export function rowButtonsHtml(
         html: look ? look.dress(buttonId, html) : html,
       };
     })
-    .filter(({ html }) => html);
+    .concat(
+      engines.map(({ actionId, label, html }) => ({
+        as: undefined,
+        letters: label.length,
+        html: look ? look.dress(actionId, html) : html,
+      })),
+    );
+  return foldedButtons(drawn, title);
+}
+export interface DrawnButton {
+  readonly actionId: string;
+  readonly label: string;
+  readonly html: string;
+}
+/** What fits stands in sight, the others in the row's own "…". */
+export function foldedButtons(
+  buttons: readonly {
+    readonly as?: 'button' | 'menu' | undefined;
+    readonly letters: number;
+    readonly html: string;
+  }[],
+  title: string,
+): string {
+  const shown: string[] = [];
+  const folded: string[] = [];
   let room = ROW_ROOM;
   let space = ROW_LETTERS;
-  for (const { as, letters, html } of drawn) {
+  for (const { as, letters, html } of buttons) {
+    if (!html) continue;
     const fits = as === 'button' || (!as && room > 0 && letters <= space);
     if (fits && !as) {
       room -= 1;

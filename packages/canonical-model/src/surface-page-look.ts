@@ -125,6 +125,7 @@ export function pageParts(def: PageSource, surface: Row): PageParts {
           actionId: string;
           status: string;
           label: { text: string };
+          target?: { kind: string };
         }[]
       | undefined) ?? []
   ).filter((popup) => popup.status === 'active');
@@ -155,7 +156,8 @@ export function pageParts(def: PageSource, surface: Row): PageParts {
       ...popups.map((popup) => ({
         id: popup.actionId,
         label: popup.label.text,
-        opens: true,
+        // An engine's act has its own place beside lines, rows and lists.
+        opens: popup.target?.kind !== 'engineAction',
       })),
       ...actions.map((action) => ({
         id: action.actionId,

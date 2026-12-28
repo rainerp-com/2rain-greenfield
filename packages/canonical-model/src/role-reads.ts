@@ -30,6 +30,11 @@ import { takenTitles } from './taken-titles.js';
  *   download, and the assistant, read through the same gateway as a page. A
  *   kind of declaration added later is refused here until somebody rules on it.
  *
+ * ROLE-PDF-1: a paper of the record's own fields and lines is the one printed
+ * part that may stand beside a role: whoever makes or opens it is asked what
+ * their roles show them (`document-attachments.ts`). One that reaches other
+ * records, or takes its number from the hidden field, is refused as before.
+ *
  * A part that chooses the text it shows by itself names no field: those are
  * listed in `taken-titles.ts` and count as anything else that shows it.
  */
@@ -55,6 +60,8 @@ const WITHHELD: readonly RegExp[] = [
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
   /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
+  // SMART-LIST-1: such a view goes whole, and the gateway refuses its condition.
+  /^surfaces\[\]\.list\.views\[\]\.conditions\.(?:where\..*fieldId|currencies\[\]\.(?:of|by))$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
@@ -67,7 +74,11 @@ const WITHHELD: readonly RegExp[] = [
   /^orderedCosts\[\]\.quantity\.(?:billed\[\]\.)?(?:unitF|f)ieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
-  /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  /^surfaces\[\]\.report\.body\.(?:(?:dimensions|operands|filters)\[\]|measures\[\]\.operator)\.fieldId$/u,
+  // BOOKS-REPORT-1: over the rows of a source each column is asked for by
+  // itself: a figure reads "Not shown to you", and a report that sorts, counts
+  // or is timed by one is refused in words.
+  /^surfaces\[\]\.report\.body\.engine\./u,
   // JOB-GAPS-276: an amount a fill copies is asked for at the press, and
   // whoever may not see it adds the lines without it. What it is copied into
   // must be hidden as well (`copiedInto`).
@@ -231,6 +242,100 @@ function refusedByPlace(
       }
   return null;
 }
+
+/** ROLE-PDF-1: whether a paper prints its own record and its lines alone. */
+const printsOnlyOwn = (row: Json): boolean =>
+  row.statementSource === undefined &&
+  rowsOf(row, 'layout').every(
+    (block) =>
+      ['heading', 'text'].includes(String(block.kind)) ||
+      (block.kind === 'field' && block.via === undefined) ||
+      (block.kind === 'table' &&
+        rowsOf(block, 'columns').every(({ via }) => via === undefined)),
+  );
+
+/** Whether a paper names this field only where it prints it of its own record. */
+function printsOwn(row: Json, fieldId: string): boolean {
+  const fields = new Set<string>();
+  for (const block of rowsOf(row, 'layout'))
+    for (const place of block.kind === 'table'
+      ? rowsOf(block, 'columns')
+      : block.kind === 'field'
+        ? [block]
+        : [])
+      if (place.via === undefined) fields.add(String(place.fieldId));
+  const others = rowsOf(row, 'layout').map((block) =>
+    block.kind === 'table'
+      ? {
+          ...block,
+          columns: rowsOf(block, 'columns').filter(
+            ({ via }) => via !== undefined,
+          ),
+        }
+      : block.kind === 'field' && block.via === undefined
+        ? {}
+        : block,
+  );
+  return (
+    fields.has(fieldId) &&
+    !JSON.stringify({ ...row, layout: others }).includes(`"${fieldId}"`)
+  );
+}
+
+/** Those of `fieldIds` that some paper of the design prints of its own record. */
+export const printedOwn = (
+  definition: unknown,
+  fieldIds: readonly string[],
+): readonly string[] =>
+  fieldIds.filter((id) =>
+    rowsOf(definition, 'documentTemplateRevisions').some((paper) =>
+      printsOwn(paper, id),
+    ),
+  );
+
+/**
+ * Whether a paper prints what some role of the design does not see, or a type
+ * of which it sees only its own records. An older runtime opens such a paper
+ * without asking.
+ */
+export function papersBesideRoleReads(definition: unknown): boolean {
+  const papers = rowsOf(definition, 'documentTemplateRevisions');
+  return (
+    papers.length > 0 &&
+    roleReadsOf(definition).some(
+      ({ roleKey, entityId, ownRelationId }) =>
+        (ownRelationId !== undefined &&
+          papers.some((paper) => paper.entityId === entityId)) ||
+        [...roleSees(definition, roleKey).hidden].some((id) =>
+          papers.some((paper) => printsOwn(paper, id)),
+        ),
+    )
+  );
+}
+
+/**
+ * ROLE-SEND-1: whether this part only sends a paper of the record itself to
+ * its customer: the email of it, or a link to read it. Who sends is asked
+ * whose the record is, by the database (`paper_kept_from_roles`, 0379).
+ */
+const sendsItsPaper = (section: string, row: Json): boolean =>
+  section === 'documentEmails' ||
+  (section === 'customerLinks' &&
+    isObject(row.purpose) &&
+    row.purpose.kind === 'view');
+
+/** Whether a type of which some role sees only its own records is sent so. An
+ * older runtime would not ask whose the record is. */
+export const sendsBesideOwnRecords = (definition: unknown): boolean =>
+  roleReadsOf(definition).some(
+    ({ entityId, ownRelationId }) =>
+      ownRelationId !== undefined &&
+      ['documentEmails', 'customerLinks'].some((section) =>
+        rowsOf(definition, section).some(
+          (row) => row.entityId === entityId && sendsItsPaper(section, row),
+        ),
+      ),
+  );
 
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
@@ -851,6 +956,9 @@ function ownRecordsProblem(
         !OWN_EXCEPT.some((except) => except.test(path))
       )
         continue;
+      if (section === 'documentTemplateRevisions' && printsOnlyOwn(row))
+        continue;
+      if (sendsItsPaper(section, row)) continue;
     } else if (OWN_NAMED_BY_OTHERS.some((allowed) => allowed.test(path)))
       continue;
     return ownRefusal(definition, mention, type, role);
@@ -911,6 +1019,11 @@ function hidingProblem(
       if (WITHHELD.some((path) => path.test(mention.path))) continue;
       // What starts from it is hidden with it, and the server alone reads it.
       if (isStart(mention)) continue;
+      if (
+        mention.section === 'documentTemplateRevisions' &&
+        printsOwn(mention.row, id)
+      )
+        continue;
       if (
         (WORKED_OUT as readonly string[]).includes(mention.section) &&
         mention.row.fieldId !== id

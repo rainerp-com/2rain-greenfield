@@ -3,7 +3,10 @@ import type { SingleCustomizationPatch } from './patch.js';
 import { slug } from './apply/shared.js';
 import {
   CUSTOMER_LINK_DAYS,
+  CUSTOMER_LINK_READ_DAYS,
+  customerLinkLifeRefusal,
   LINK_DAYS_REFUSAL,
+  READ_DAYS_REFUSAL,
 } from '../../canonical-model/src/documents.js';
 
 export interface CustomerLinkTarget {
@@ -38,6 +41,8 @@ export const CustomerLinkChoice = z.strictObject({
     .min(1)
     .max(CUSTOMER_LINK_DAYS)
     .optional(),
+  // READ-LINK-90-1: how long it can be read, from the sending.
+  readableDays: z.number().int().min(1).max(CUSTOMER_LINK_READ_DAYS).optional(),
   // X14 Decide: both listed moves, one per outcome, or neither for a View.
   approveOperationId: z.string().min(1).max(180).optional(),
   declineOperationId: z.string().min(1).max(180).optional(),
@@ -85,6 +90,8 @@ export function draftCustomerLink(
     throw new Error('Choose a signature slot listed for this publication.');
   if (choice.maximumLifetimeDays !== undefined && !decide)
     throw new Error(LINK_DAYS_REFUSAL);
+  if (choice.readableDays !== undefined && sign)
+    throw new Error(READ_DAYS_REFUSAL);
   const publication = {
     templateId: target.templateId,
     revisionId: target.revisionId,
@@ -92,7 +99,7 @@ export function draftCustomerLink(
     includeCompanyName: true as const,
   };
   const [namespace, local] = target.entityId.split(':entity.');
-  return {
+  const link: ReturnType<typeof draftCustomerLink> = {
     kind: choice.kind,
     schemaVersion: 'northstar.customer-link/v1',
     label: choice.label,
@@ -103,6 +110,9 @@ export function draftCustomerLink(
       choice.maximumLifetimeDays === undefined
         ? choice.maximumLifetimeHours
         : choice.maximumLifetimeDays * 24,
+    ...(choice.readableDays === undefined
+      ? {}
+      : { readableDays: choice.readableDays }),
     purpose: sign
       ? {
           kind: 'sign',
@@ -119,6 +129,9 @@ export function draftCustomerLink(
           }
         : { kind: 'view', ...publication },
   };
+  const refused = customerLinkLifeRefusal(link);
+  if (refused) throw new Error(refused);
+  return link;
 }
 
 // X14 slice 2 · Submit files. A files field with at least one customer
@@ -245,6 +258,8 @@ export const CustomerLinkDrafterInput = z.strictObject({
     .min(1)
     .max(CUSTOMER_LINK_DAYS)
     .optional(),
+  // READ-LINK-90-1: how long it can be read, from the sending.
+  readableDays: z.number().int().min(1).max(CUSTOMER_LINK_READ_DAYS).optional(),
   approveOperationId: z.string().min(1).max(180).optional(),
   declineOperationId: z.string().min(1).max(180).optional(),
   signatureFieldId: z.string().min(1).max(180).optional(),

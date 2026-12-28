@@ -13,6 +13,7 @@ import {
   requestedStarterStep,
   starterInvites,
   starterProgress,
+  withoutReturning,
   type StarterChange,
   type StarterDefinition,
   type StarterNames,
@@ -80,7 +81,7 @@ export async function starterChanges(
       continue;
     let change: unknown;
     try {
-      change = JSON.parse(row.payload.toString('utf8'));
+      change = withoutReturning(JSON.parse(row.payload.toString('utf8')));
     } catch {
       continue;
     }

@@ -1,3 +1,10 @@
+import { atEndNote } from '../../canonical-model/src/billing-running-charge.js';
+import {
+  CHARGE,
+  CHARGE_PROVIDER,
+} from '../../canonical-model/src/charge-figure-source.js';
+import { moneyText } from '../../canonical-model/src/money-text.js';
+import { registerEngineSourceReader } from './engine-source-reads.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -8,6 +15,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { Pool } from 'pg';
 
 import {
+  billedWithTime,
   billingEvidenceQuery,
   hasBillingPriceReached,
   mayGiveTimeBack,
@@ -19,6 +27,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import {
   goneForDays,
   liveCoverage,
+  type BillingCoverage,
   unknownCoveragePlans,
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
@@ -41,7 +50,10 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { nextDueWords } from '../../customization/src/rate-price-words.js';
+import {
+  feeWaitsWords,
+  nextDueWords,
+} from '../../customization/src/rate-price-words.js';
 import {
   billedLines,
   billsUse,
@@ -61,6 +73,8 @@ import {
   bindingRefusal,
   chargeFamily,
   chargeGroup,
+  endOfPeriod,
+  feeWithTime,
   isChargeStopped,
   stoppedSentence,
   pressedOnList,
@@ -92,6 +106,11 @@ import {
 import { creditsByLine, type CreditReads } from './billing-credited.js';
 import { letGoLines } from './let-go.js';
 import { billingPageFacts } from './billing-page-facts.js';
+import {
+  feesWithTime,
+  timeBilled,
+  type TimeBilled,
+} from './billing-with-time.js';
 import {
   askingWhatItComesTo,
   billingPlannedPrice,
@@ -138,15 +157,26 @@ const PLANS_OF_ONE_READ = 16;
  * hours that cost nearly a day takes most of a second for one record. */
 const PAGE_MS = 2_000;
 
-/** The storage plan of a release, by content hash: it never changes. */
-const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
+/** What a release holds of one kind, by content hash: it never changes. */
+const payloads = new Map<string, Promise<unknown>>();
 
-export function storageOf(
+export async function storageOf(
   pool: Pool,
   view: RequestRuntimeView,
 ): Promise<StorageTargetPayloadV1> {
-  const key = view.release.contentHash;
-  const known = storagePlans.get(key);
+  const plan = await payloadOf(pool, view, PROJECTION_FAMILY_IDS.storageTarget);
+  if (!plan) throw new Error('The release has no single storage plan');
+  return plan as StorageTargetPayloadV1;
+}
+
+/** One payload that a request does not carry; null: the release has none. */
+export function payloadOf(
+  pool: Pool,
+  view: RequestRuntimeView,
+  familyId: string,
+): Promise<unknown> {
+  const key = `${view.release.contentHash} ${familyId}`;
+  const known = payloads.get(key);
   if (known) return known;
   const load = withTrustedRequestRead(
     pool,
@@ -159,22 +189,16 @@ export function storageOf(
            JOIN platform.read_tenant_release_artifacts($1) blob
              ON blob.content_hash=l.chunk_hash AND blob.artifact_kind='projectionChunk'
           WHERE (p.tenant_id,p.environment_id,p.release_id,p.projection_family_id)=($2,$3,$1,$4)`,
-        [
-          view.release.releaseId,
-          view.tenantId,
-          view.environmentId,
-          PROJECTION_FAMILY_IDS.storageTarget,
-        ],
+        [view.release.releaseId, view.tenantId, view.environmentId, familyId],
       );
-      if (found.rows.length !== 1)
-        throw new Error('The release has no single storage plan');
-      return JSON.parse(found.rows[0]!.body) as StorageTargetPayloadV1;
+      if (found.rows.length > 1)
+        throw new Error('The release has more than one ' + familyId);
+      return found.rows[0] ? (JSON.parse(found.rows[0].body) as unknown) : null;
     },
   );
-  if (storagePlans.size >= 8)
-    storagePlans.delete(storagePlans.keys().next().value!);
-  storagePlans.set(key, load);
-  load.catch(() => storagePlans.delete(key));
+  if (payloads.size >= 16) payloads.delete(payloads.keys().next().value!);
+  payloads.set(key, load);
+  load.catch(() => payloads.delete(key));
   return load;
 }
 
@@ -328,6 +352,16 @@ function dueSince({ due, reviewed }: DraftedPeriod): string | null {
     due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
   return opened.sort()[0] ?? null;
 }
+/** FEE-AT-28-1: a fee that is not billed yet, and goes with its time. */
+const feeWaits = (r: {
+  readonly plan: Parameters<typeof billedWithTime>[0];
+  readonly drafting: readonly unknown[];
+  readonly coverage: BillingCoverage;
+}) =>
+  billedWithTime(r.plan) &&
+  !r.drafting.length &&
+  r.coverage.lines.every((line) => line.released);
+
 function whyDue(period: DraftedPeriod): string[] {
   const { due, plan, reviewed, set, reasons } = period;
   if (!set.lines.length) return [];
@@ -569,6 +603,10 @@ export function chargesSoFar(
       /** PRICE-KIND-1: also what the time until now comes to under this rule,
        * as if a price agreed on the one record asked were published. */
       readonly comesTo?: { readonly planId: string; readonly price?: object };
+      /** FEE-AT-28-1: what is billed of the lines of the one record asked, and
+       * where a line says what is billed of its time. */
+      readonly ofLines?: readonly TimeBilled[];
+      readonly tellTime?: (time: readonly TimeBilled[]) => void;
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -752,17 +790,41 @@ export function chargesSoFar(
           );
           firsts.push(review);
         }
-        const reviews = [];
+        const followed = [];
         for (const review of firsts) {
           rule = group.length > 1 ? review.plan.id : null;
-          const { periods, next } = await untilNothingIsDue(
-            review,
-            input.together ? row.ownPeriod : row.onePeriod,
-            input.due,
-          );
+          followed.push({
+            charge: review,
+            // FEE-AT-28-1: a fee that goes with its time is asked after it.
+            ...(billedWithTime(review.plan)
+              ? { periods: [], next: undefined }
+              : await untilNothingIsDue(
+                  review,
+                  input.together ? row.ownPeriod : row.onePeriod,
+                  input.due,
+                )),
+          });
+        }
+        const time = timeBilled(
+          followed.map(({ charge, periods, next }) => ({
+            charge: { ...charge, next },
+            periods,
+          })),
+          endOfPeriod,
+        );
+        input.tellTime?.(time);
+        const timeAtEnd = group.every(
+          ({ plan }) => plan.schedule.kind === 'onServiceEnd',
+        );
+        const reviews = [];
+        for (const one of followed) {
+          rule = group.length > 1 ? one.charge.plan.id : null;
+          const { charge, periods } = billedWithTime(one.charge.plan)
+            ? await feeWithTime(one.charge, [...(input.ofLines ?? []), ...time])
+            : one;
           reviews.push({
-            ...review,
-            next,
+            ...charge,
+            next: one.next,
             periods,
             drafting: periods.flatMap((period) => period.set.lines),
             reasons: periods.flatMap((period) => [...period.reasons.values()]),
@@ -795,8 +857,12 @@ export function chargesSoFar(
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
             reasons: r.reasons,
-            ...((r.rhythm || r.next) && {
-              waits: [r.rhythm, r.next && nextDueWords(r.plan, r.next)]
+            ...((r.rhythm || r.next || feeWaits(r)) && {
+              waits: [
+                r.rhythm,
+                r.next && nextDueWords(r.plan, r.next),
+                feeWaits(r) && feeWaitsWords(r.plan.id),
+              ]
                 .filter(Boolean)
                 .join(' '),
             }),
@@ -814,6 +880,8 @@ export function chargesSoFar(
             charged: r.coverage.chargeSets.length > 0,
             waitsForEnd:
               r.plan.schedule.kind === 'onServiceEnd' &&
+              // FEE-AT-28-1: it waits for the end only as far as its time does.
+              (!billedWithTime(r.plan) || timeAtEnd) &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
             upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
@@ -1145,6 +1213,7 @@ export function chargesSoFar(
         readonly charge: Extract<ChargeSoFar, { status: 'charge' }>;
       }[] = [];
       const left: LeftOutLine[] = [];
+      const time: TimeBilled[] = [];
       const part = async (
         quoteQueryId: string,
         some: readonly {
@@ -1163,6 +1232,9 @@ export function chargesSoFar(
                 left.push(one);
               }
             : () => undefined,
+          ...(line
+            ? { tellTime: (of) => time.push(...of) }
+            : { ofLines: time }),
         });
         // Its rights were asked above, so this is a change meanwhile.
         if (read.status !== 'read')
@@ -1181,8 +1253,14 @@ export function chargesSoFar(
         }
         return null;
       };
-      if (group.length) {
-        const stopped = await part(group[0]!.b.quoteQueryId, [record], false);
+      const ofRecord = () =>
+        group.length
+          ? part(group[0]!.b.quoteQueryId, [record], false)
+          : Promise.resolve(null);
+      // FEE-AT-28-1: a fee of the record is asked after the time of its lines.
+      const after = feesWithTime(group);
+      if (!after) {
+        const stopped = await ofRecord();
         if (stopped) return stopped;
       }
       for (const { table, lines } of own) {
@@ -1209,6 +1287,10 @@ export function chargesSoFar(
               drafted: 0n,
               drafts: [],
             });
+      }
+      if (after) {
+        const stopped = await ofRecord();
+        if (stopped) return stopped;
       }
       return chargeTogether(
         parts,
@@ -1297,6 +1379,7 @@ export function chargesSoFar(
             record: dates.record,
             booked: byUse ? dates.booked : null,
             ...(byUse && dates.use !== undefined && { use: dates.use }),
+            ...(byUse && dates.moment && { moment: dates.moment }),
           });
           issued.set(planId, price.issued);
           if ((currency ??= price.currency) !== price.currency)
@@ -1308,7 +1391,7 @@ export function chargesSoFar(
         }
         amounts.push(centsAmount(cents));
       }
-      const { use, ...last } = input.dates.at(-1)!;
+      const { use, moment, ...last } = input.dates.at(-1)!;
       return {
         status: 'price',
         currency: currency!,
@@ -1333,7 +1416,8 @@ export function chargesSoFar(
                 id: (byUse ? input.bookingId : undefined) ?? recordId,
                 // Generate asks the same (`corrected`): a rule that bills
                 // by the use is not changed by other agreed dates.
-                unchanged: byUse && use === undefined && !told?.corrected,
+                unchanged:
+                  byUse && use === undefined && !moment && !told?.corrected,
                 // A hand-over that never was is credited by a person.
                 givesBack: givesBack && use !== null,
                 again: told?.again,
@@ -1348,6 +1432,7 @@ export function chargesSoFar(
                     record: last.record,
                     booked: byUse ? last.booked : null,
                     ...(byUse && use !== undefined && { use }),
+                    ...(byUse && moment && { moment }),
                     byNow: goesOn,
                   }),
               };
@@ -1487,3 +1572,80 @@ export function chargesSoFar(
       }),
   };
 }
+
+/** What of a charge so far is on an invoice already, and what is not. */
+const chargeSplit = (
+  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
+): string =>
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
+
+/** The quote a figure is read through: of the first of its type's rules that
+ * drafts onto an invoice. */
+const quoteOf = (view: RequestRuntimeView, figureId: string): string => {
+  const entityId = (view.engines?.figures ?? []).find(
+    (figure) => figure.figureId === figureId,
+  )?.ofTypeId;
+  const quotes = billingPlansIn(view.projections.surface.payload).flatMap(
+    ({ id, bindings }) =>
+      bindings?.drafts &&
+      registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
+        ?.sourceEntityId === entityId
+        ? [{ id, quoteQueryId: bindings.quoteQueryId }]
+        : [],
+  );
+  const [first] = quotes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (!first) throw new Error(`No price rule behind ${figureId}`);
+  return first.quoteQueryId;
+};
+
+// SMART-LIST-1: the same reader as a figure beside the records of a list.
+registerEngineSourceReader({
+  provider: CHARGE_PROVIDER,
+  mayFigure: async ({ view, company, pool, queryGateway }, figureId) =>
+    (
+      await chargesSoFar(pool, queryGateway).read(view, {
+        quoteQueryId: quoteOf(view, figureId),
+        records: [],
+        company,
+      })
+    ).status === 'read',
+  shownFigure: async (
+    { view, company, pool, queryGateway },
+    figureId,
+    records,
+  ) => {
+    const read = await chargesSoFar(pool, queryGateway)
+      .read(view, {
+        quoteQueryId: quoteOf(view, figureId),
+        records: records.map(({ recordId, revision }) => ({
+          recordId,
+          revision,
+        })),
+        company,
+      })
+      .catch(() => null);
+    return new Map(
+      records.map(({ recordId }) => {
+        const charge =
+          read?.status === 'read' ? read.cells[recordId] : undefined;
+        return [
+          recordId,
+          charge?.status === 'charge'
+            ? {
+                [figureId]: charge.total,
+                [CHARGE.currency]: charge.currency,
+                [CHARGE.billed]: charge.billed,
+                [CHARGE.unbilled]: charge.unbilled,
+                [CHARGE.note]: chargeSplit(charge),
+              }
+            : {
+                [CHARGE.note]:
+                  charge?.reason ??
+                  // Every row says so; the list itself still shows.
+                  'The charge so far cannot be shown now.',
+              },
+        ];
+      }),
+    );
+  },
+});

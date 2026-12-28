@@ -45,6 +45,9 @@ const ASKED: Answers = {
     fixed_assets`),
   'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
     tax_customer_proofs`),
+  'a customer or supplier that stands for one of our own companies: `intercompany_party_stands`':
+    words(`
+    intercompany_parties`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),
@@ -57,6 +60,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'goods that went to another own company: both documents are posted, and taking them back is refused in words once the part is merged away':
+    words(`
+    stock_company_moves`),
   'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
@@ -81,11 +87,14 @@ const HISTORY: Answers = {
     fixed_asset_run_lines inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
+    open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'the bill an invoice became; both are documents that are asked':
+    words('intercompany_bills'),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
     words('cost_plans'),
   'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had':
@@ -96,7 +105,10 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    credit_limit_starts file_import_changes file_import_records
+    file_import_returns file_imports
+    ledger_journal_repeat_drafts ledger_journal_repeats
+    ledger_journal_repeat_runs
     line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
@@ -109,7 +121,7 @@ const HISTORY: Answers = {
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
-    communication_threads document_blobs document_upload_staging
+    communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
@@ -216,7 +228,7 @@ const NO_RECORD = [
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
-    pick_list_sources
+    paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
@@ -365,6 +377,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
+  fileImports:
+    'names a record type; which file a record came from stays with that record',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -379,6 +393,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'catalogPricing',
       'companyLook',
       'changeHistories',
+      'fileImports',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -396,6 +411,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
+      'ownCompanyBills',
       'package',
       'permissions',
       'postingRules',
@@ -440,6 +456,8 @@ const BLOCKS: Record<
   'button credit': 'drafts a credit note, which is asked while it is open',
   'button correctedTime':
     'only drafts a credit note through its own create, as unusedTime does',
+  'button moveLines':
+    'moves lines between records of one type by their own edits; a merged record is archived, so it is no place for them',
   'button takeBack':
     'only calls records off by their own actions; a merged one was changed, so it is refused',
   'button unusedTime':
@@ -466,6 +484,8 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   hold: 'asked: the reservation names the part and its record, while it is live',
   orderedOn:
     'asked: the "For" link of an order\'s line, until the order is closed',
+  linesFollow: 'three answers of the design, no record',
+  itemLater: 'an action and a text field of the line, no record',
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
   costFor: 'asked: the link of the line to what its parts are for, like any',

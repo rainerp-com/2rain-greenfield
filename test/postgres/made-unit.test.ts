@@ -1,4 +1,4 @@
-// postgres-suite: postgres-627 (estimate 118 s)
+// postgres-suite: postgres-628 (estimate 118 s)
 /**
  * MADE-UNIT-1, MAKE 41: a finished piece becomes a record of its own, once.
  * Each piece takes parts of 80.00; a record of it posts nothing.
@@ -117,7 +117,7 @@ test(
               const before = await w.units();
               await assert.rejects(
                 w.piece(job, cart).then(w.putIn),
-                /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+                /goes into stock with its own number/u,
               );
               await assert.rejects(w.piece(job, cart, 'SN-1').then(w.putIn));
               assert.deepEqual(await w.units(), before);

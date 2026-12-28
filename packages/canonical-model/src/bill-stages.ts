@@ -145,10 +145,22 @@ export const listOr = (names: readonly string[]): string =>
     ? (names[0] ?? '')
     : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
 
+/** LINES-FOLLOW-1: the lines no bill takes, and what they wait for. */
+export const chooseItems = (lines: readonly string[]): string =>
+  `${lines.join(' and ')}: choose ${lines.length === 1 ? 'its item' : 'their items'} first, no bill takes ${lines.length === 1 ? 'it' : 'them'} before.`;
+
 /** What a button has not drafted yet, as one person may read it. */
 export type UnbilledLines =
   | { readonly status: 'none' }
-  | { readonly status: 'open'; readonly amount: string }
+  | {
+      readonly status: 'open';
+      /** Null: nothing but lines that cannot be billed yet. */
+      readonly amount: string | null;
+      /** LINES-FOLLOW-1: lines no bill takes before their item is chosen. */
+      readonly unchosen?: readonly string[];
+      /** STAGE-BILLS-1: what of that amount waits, and for what, line by line. */
+      readonly waits?: readonly string[];
+    }
   | { readonly status: 'withheld' };
 
 /**

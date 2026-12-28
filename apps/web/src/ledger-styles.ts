@@ -652,6 +652,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 
 /* ---------- composition (documents) ---------- */
 .composition-header{display:contents}
+.surface-title-slot>h1{grid-column:1/-1}
 .composed-record-body{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr);min-width:0;gap:var(--gap)}
 .composed-record-body>.composition-progression{order:0}
 .composition-title{grid-column:1/-1;order:-2}
@@ -930,6 +931,11 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-inputs{display:grid;gap:12px;max-width:none}
 .composition-inputs label,.composition-inputs .field{display:grid;gap:5px;color:var(--ink-2);font-size:12px;font-weight:500}
 .composition-inputs .composition-input{display:grid;gap:4px}
+.composition-inputs [data-task-offers]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
+.composition-inputs [data-task-offers] ul{margin:0;padding:0;list-style:none}
+.composition-inputs [data-task-offers] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
+.composition-inputs [data-task-offers] input{width:18px;min-height:18px;margin:0}
+.composition-inputs [data-task-offers] small{grid-column:2}
 .composition-inputs input,.composition-inputs select,.composition-inputs textarea{scroll-margin-bottom:7rem}
 .composition-inputs .derived-value{min-height:auto}
 .composition-reviewed-inputs{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}
@@ -1414,6 +1420,7 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
 main :is(button,.button,.primary-action,.secondary-action,.link-action):not(.sr-only){min-width:44px;min-height:44px}
 main :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+main input[type=file]{min-width:0;max-width:100%}
 main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,[data-composition-dataset]) a:not(.record-link),main .composition-collection td[data-cell-role=actions] :is(a,button,a.button),main a:is(.button,.composition-back,.secondary-action){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 main .composition-task-header button{width:44px}
 main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}

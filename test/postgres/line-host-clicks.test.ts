@@ -102,18 +102,18 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     await o.visit(address);
     assert.match(
       await o.text(),
-      /Actual hours 0\.00 · 0\.50 still running on 1 open clock, not counted yet\./u,
+      /Actual hours 0\.50 · With a clock still running \(0\.50 so far\)\. What is billed, paid or booked counts 0\.00\./u,
     );
     await o.visit(record);
     assert.match(
       await o.text(),
-      /Hours on tasks 0\.00 · 0\.50 still running on 1 open clock, not counted yet\. Removed lines are not counted\. All hours 0 · A clock is still running; its time is not in this yet\./u,
+      /Hours on tasks 0\.50 · With a clock still running \(0\.50 so far\)\. What is billed, paid or booked counts 0\.00\. Removed lines are not counted\. All hours 0\.5 · With a clock still running\. What is billed, paid or booked does not count it yet\./u,
       'the record leaves out a running clock without a word',
     );
     await list('Job');
     assert.match(
       await o.text(),
-      /0\.00 \(\+ 0\.50 running\)/u,
+      /0\.50 \(a clock is running\)/u,
       'the list leaves out a running clock without a word',
     );
     await o.visit(address);
@@ -140,7 +140,7 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     await o.visit(record);
     assert.match(
       await o.text(),
-      /Hours on tasks 6\.50 · Open clocks and removed lines are not counted\./u,
+      /Hours on tasks 6\.50 · Removed lines are not counted\./u,
       'the record does not show the hours of its line',
     );
 

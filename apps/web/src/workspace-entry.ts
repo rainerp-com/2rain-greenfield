@@ -8,12 +8,14 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryExecutionContext,
   type SemanticQueryGateway,
+  SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
+import { mayOpenList, sourceOfList } from './engine-list.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 const preferences = new Map<string, string>();
@@ -161,6 +163,9 @@ export async function resolveWorkspaceEntry(
     null,
   ).catch(() => []);
   const options: { recordId: string; label: string }[] = [];
+  // CLOSED-WORDS-1: companies the person works in, where this page is not
+  // theirs to open.
+  const refused: string[] = [];
   const authorization =
     surface.map &&
     registeredSemanticQueryFromPinnedView(view, policy.authorizationQueryId);
@@ -177,6 +182,12 @@ export async function resolveWorkspaceEntry(
     // person has access to, so that list is what a launcher offers.
     if (surface.launcher !== undefined) {
       offer();
+      continue;
+    }
+    // SMART-LIST-1: rows an engine gives go by the engine's own rights.
+    if (sourceOfList(view, surface.list)) {
+      if (await mayOpenList(view, gateway, surface, record.recordId)) offer();
+      else refused.push(record.recordId);
       continue;
     }
     try {
@@ -206,8 +217,10 @@ export async function resolveWorkspaceEntry(
         );
       }
       offer();
-    } catch {
+    } catch (error) {
       /* Unavailable or unauthorized companies are never defaults. */
+      if (error instanceof SemanticQueryPolicyDeniedError)
+        refused.push(record.recordId);
     }
   }
   const explicit = url.searchParams.getAll(parameter);
@@ -240,6 +253,8 @@ export async function resolveWorkspaceEntry(
       selected: choice.selected,
       redirect: null,
       invalid: choice.invalid,
+      closed:
+        !shared && explicit.length === 1 && refused.includes(explicit[0]!),
     };
   }
   if (choice.selected) url.searchParams.set(parameter, choice.selected);
@@ -249,6 +264,7 @@ export async function resolveWorkspaceEntry(
     shared,
     selected: choice.selected,
     redirect: choice.selected ? url.pathname + url.search : null,
+    closed: !shared && options.length === 0 && refused.length > 0,
   };
 }
 

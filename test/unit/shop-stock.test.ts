@@ -1,19 +1,27 @@
 /**
  * SHOP-STOCK-1, without a database: the words of stock typed in too late, one
- * lot shared by several lines, and what the pick list says of what it does not
- * know.
+ * lot shared by several lines, and what the source of what is to be taken
+ * says of what it does not know.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  leadsTo,
-  pickListSaid,
-  type PickListView,
+  leadsToExpiry,
+  pickChoiceFor,
 } from '../../apps/web/src/daily-stock.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { SharedLots } from '../../apps/web/src/stock-numbers.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import type {
+  PickSheet,
+  PickSheetLine,
+} from '../../packages/postgres-provider/src/pick-sheet-read.js';
+import {
+  toTakeRows,
+  toTakeSaid,
+} from '../../packages/postgres-provider/src/to-take-source.js';
+import { STOCK_COLUMNS as K } from '../../packages/canonical-model/src/stock-sources.js';
 import { personFacingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 
 const late = (days: string, more: Record<string, string> = {}) =>
@@ -94,76 +102,78 @@ test('SHOP-STOCK-1 lots: 5 of X and 8 of Y for lines of 4 and 3 are X 4, then X 
   );
 });
 
-test('SHOP-STOCK-1 pick list: it says nothing is short, or to take, only when it knows', () => {
-  const record = (name: string) => ({
-    entityId: 'job',
-    recordId: name,
-    name,
-    day: null,
+test('SHOP-STOCK-1 to take: it says nothing is short, or to take, only when it knows', () => {
+  const line = (more: Partial<PickSheetLine> = {}): PickSheetLine => ({
+    record: { entityId: 'job', recordId: 'j1', name: 'Job 1', day: null },
+    take: '2',
+    gets: '2',
+    lots: [],
+    choose: null,
+    inUnit: null,
+    notYet: false,
+    ...more,
   });
-  const row = (
-    name: string,
-    short: string | null,
-    unknown: 'expired' | 'unit' | 'place' | null = null,
-  ) => ({
-    record: record(name),
-    place: 'Shelf',
+  const item = (short: string | null, lines = [line()]) => ({
     what: 'Bolt',
     unit: 'EA',
-    take: '2',
-    here: short === null ? null : '2',
+    needed: '2',
+    there: short === null ? null : '2',
     short,
-    lots: null,
-    from: null,
-    held: null,
-    unknown,
+    lines,
   });
-  const said = (list: Partial<PickListView>) =>
-    pickListSaid(
-      {
-        records: [record('Job 1'), record('Job 2')],
-        more: false,
-        rows: [],
-        stockWithheld: false,
-        unread: [],
-        ...list,
-      },
-      '',
-    );
-  assert.match(said({ rows: [row('Job 1', '0')] }), /Nothing is short\./u);
-  // 2 boxes of an item counted in pieces, and a line without a place.
-  const unknown = said({
-    rows: [row('Job 1', '0'), row('Job 2', null, 'unit')],
+  const sheet = (more: Partial<PickSheet> = {}): PickSheet => ({
+    made: { day: '2027-01-04', time: '07:15', zone: 'America/Edmonton' },
+    groups: [],
+    records: [],
+    noDay: 0,
+    earlier: 0,
+    notAsked: 0,
+    unitsUnread: [],
+    ...more,
   });
+  const group = (...items: ReturnType<typeof item>[]) => ({
+    groups: [{ placeId: 'p', place: 'Shelf', items, units: [] }],
+  });
+  const said = (more: Partial<PickSheet>) => toTakeSaid(sheet(more)).join(' ');
+  assert.match(said(group(item('0'))), /Nothing is short\./u);
+  const unknown = said(group(item('0'), item(null)));
   assert.doesNotMatch(unknown, /Nothing is short/u);
-  assert.match(unknown, /Of 1 line it is not known whether anything is short/u);
-  assert.match(unknown, /1 line is in another unit/u);
-  assert.match(
-    said({ rows: [row('Job 1', null, 'expired')] }),
-    /You may not see stock movements, so expired stock could not be taken off for 1 line\./u,
-  );
+  assert.match(unknown, /Of 1 item it is not known whether anything is short/u);
   assert.match(said({}), /Nothing is to be taken\./u);
-  const refused = said({
-    rows: [row('Job 1', '0')],
-    unread: [{ what: 'bookings', denied: false, names: ['Job 2'] }],
-  });
-  assert.doesNotMatch(refused, /Nothing is|nothing to take/u);
-  assert.match(refused, /The bookings of Job 2 could not be read/u);
+  assert.match(
+    said({ ...group(item('0')), unitsUnread: ['Job 2'] }),
+    /What Job 2 booked could not be read here/u,
+  );
   assert.doesNotMatch(
-    said({ unread: [{ what: 'lines', denied: true, names: ['Job 1'] }] }),
+    said({ unitsUnread: ['Job 2'] }),
     /Nothing is to be taken/u,
   );
+  // A line whose share nobody knows has no figure for it, never 0.
+  const rows = toTakeRows(
+    sheet(
+      group(
+        item(null, [line({ gets: null, inUnit: 'EA' })]),
+        item('1', [line({ gets: '1', choose: 'lot' })]),
+      ),
+    ),
+  ).map(({ values }) =>
+    [K.needed, K.gets, K.short, K.which].map((id) => values[id]),
+  );
+  assert.deepEqual(rows, [
+    ['2', null, null, 'change the line to EA before it is taken'],
+    ['2', '1', '1', 'choose the lot'],
+  ]);
 });
 
-test('SHOP-STOCK-1 menu: the pick list is named only where it leads somewhere', () => {
+test('SHOP-STOCK-1 menu: a page is named only where it leads somewhere', () => {
   const shown = { lotExpiry: true, pickList: true, owner: false, added: [] };
-  assert.equal(leadsTo(shown, 'pickList'), false);
-  assert.equal(leadsTo({ ...shown, owner: true }, 'pickList'), true);
-  const added = [{ company: 'b', part: 'pickList' as const, item: null }];
-  assert.equal(leadsTo({ ...shown, added }, 'pickList'), true);
-  assert.equal(leadsTo({ ...shown, added }, 'lotExpiry'), false);
-  assert.equal(
-    leadsTo({ ...shown, owner: true, pickList: false, added }, 'pickList'),
-    false,
-  );
+  assert.equal(leadsToExpiry(shown), false);
+  assert.equal(leadsToExpiry({ ...shown, owner: true }), true);
+  const added = [{ company: 'b', part: 'lotExpiry' as const, item: 'i' }];
+  assert.equal(leadsToExpiry({ ...shown, added }), true);
+  assert.equal(leadsToExpiry({ ...shown, added, lotExpiry: false }), false);
+  // Which records take from stock: for the owner alone.
+  assert.equal(pickChoiceFor(shown), null);
+  assert.equal(pickChoiceFor({ ...shown, owner: true }), '/?pickList=');
+  assert.equal(pickChoiceFor({ ...shown, owner: true, pickList: false }), null);
 });

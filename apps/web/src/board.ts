@@ -6,6 +6,7 @@ import {
 } from 'node:crypto';
 import {
   isViewerBoundView,
+  hasCondition,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
 import { renderViewTabs, surfaceHref } from './component-registry.js';
@@ -173,7 +174,8 @@ function compatible(
     !v.before &&
     !v.band &&
     !isViewerBoundView(v) &&
-    !readsLinkedRecords(v)
+    !readsLinkedRecords(v) &&
+    !hasCondition(v)
   );
 }
 function bindingKey(c: BoardContext, purpose: string) {

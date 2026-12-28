@@ -122,7 +122,7 @@ export function twoLinks() {
   );
   assert.match(
     broken(() => normalized(composeSteps([machines, same]).authored)),
-    /Compare a supported field on this record with a typed value\./u,
+    /A rule about a choice, a link or the record behind one is written with “When …, then …”\./u,
   );
 }
 /** S19: a link to a customer ends within a day. */
@@ -221,14 +221,12 @@ export function lineCredit() {
     /each lowers the account its own line was billed to\. It is not possible where lines name a job/u,
   );
 }
-/** S37, S38: what billing and Void do not take. */
+/** S37, S38: Complete takes the bill of what was used; Void does not wait. */
 export function noStep() {
   const done = JOB_STEPS.find(({ name }) => /^A job is completed/u.test(name))!;
   const { authored } = composeSteps([...jobs, done]);
-  assert.throws(
-    () => billsOnComplete.draft(authored),
-    /“Bill what was taken” cannot be a step\. Billing what was taken or clocked, crediting, and collecting records onto an invoice cannot be a step yet\. Use their own button\./u,
-  );
+  // STAGE-BILLS-1 cured the first half: the button is one of the steps.
+  assert.ok(billsOnComplete.draft(authored));
   assert.match(
     refusal(jobs, voidReason),
     /\\?"Void\\?" on Job invoice is moved by the system, so it cannot wait for other records\./u,

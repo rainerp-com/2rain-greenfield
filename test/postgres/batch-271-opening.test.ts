@@ -13,13 +13,20 @@ import {
   BILL_TYPE,
   firstOf,
   NS,
-  paysBills,
-  showsCashFlow,
+  ticksToPay,
   supplierTypes,
   today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { formOf } from '../helpers/move-in-world.js';
+import {
+  booksReportUrl,
+  cashFlowReport,
+} from '../helpers/source-report-designs.js';
+import { asDrafted } from '../helpers/as-drafted.js';
+import { authoredWith } from '../helpers/change-history-fixture.js';
+import { formOf, pastedBills } from '../helpers/move-in-world.js';
+
+const CASH_FLOW = cashFlowReport();
 
 test(
   'an opening supplier bill is paid in a run, and only the payment is cash',
@@ -29,13 +36,12 @@ test(
       'batch-271-opening',
       [
         supplierTypes(),
-        paysBills(),
-        showsCashFlow(),
-        {
+        ticksToPay(),
+        CASH_FLOW,
+        asDrafted(authoredWith([supplierTypes()]), {
           kind: 'declareOpenItemCarryIn',
           entity: BILL_TYPE,
-          dueDateField: 'new',
-        },
+        }),
       ],
       async (w) => {
         await w.asOwner(
@@ -49,28 +55,29 @@ test(
           .slice(0, 10);
         const cash = async (from: string, through: string) => {
           const page = await w.visit(
-            `${w.app.baseUrl}/?${new URLSearchParams({
-              surface: `${NS}:surface.legal_entity_detail`,
-              record: COMPANY,
-              books: 'cash',
+            booksReportUrl(w.app.baseUrl, CASH_FLOW, COMPANY, {
               from,
               through,
-            }).toString()}`,
+            }),
           );
           assert.equal(page.status, 200, page.text.slice(0, 500));
           return page.text;
         };
 
-        const list = w.listUrl('custom_office_bill', { openingBills: '1' });
-        const read = await w.visit(list, {
-          billsStep: 'read',
-          billsCurrency: 'CAD',
-          billsTotal: '450.00',
-          billsPasted: ['Supplier A', 'OLD-7', before, '', '450.00'].join('\t'),
-        });
+        const list = `${w.app.baseUrl}/?${new URLSearchParams({
+          importFile: `${NS}:surface.custom_office_bill_list`,
+          importCompany: COMPANY,
+        }).toString()}`;
+        const read = await w.visit(
+          list,
+          pastedBills(
+            [['Supplier A', 'OLD-7', before, '', '450.00']],
+            '450.00',
+          ),
+        );
         assert.equal(read.status, 200, read.text.slice(0, 900));
-        const entered = await w.visit(list, formOf(read.html, 'enter'));
-        assert.match(entered.text, /Brought in: 1 bill/u);
+        const entered = await w.visit(list, formOf(read.html));
+        assert.match(entered.text, /Added 1 record/u);
         assert.deepEqual(await w.books(), {
           '2000': '-45000',
           '3900': '45000',
@@ -83,22 +90,27 @@ test(
           'a bill of the old system moved cash',
         );
 
-        const run = w.listUrl('custom_office_payment', { books: 'pay' });
+        const run = w.listUrl('custom_office_bill');
         const open = await w.visit(run);
-        const name = `bill_${bill!.id}`;
-        const ticked = new RegExp(`name="${name}" value="(\\d+)"`, 'u').exec(
-          open.html,
-        );
+        const name = `tick_${bill!.id}`;
+        const ticked = new RegExp(
+          `name="${name}" type="checkbox" value="(\\d+)"`,
+          'u',
+        ).exec(open.html);
         assert.ok(ticked, 'an opening bill is not among those to pay');
         const review = await w.visit(run, {
           [name]: ticked[1]!,
-          payDate: today(),
-          payAccount: w.accounts.get(`${COMPANY} 1010`)!,
-          booksStep: 'review',
+          tickButton: 'Pay the ticked bills',
+          ask_date: today(),
+          ask_account: w.accounts.get(`${COMPANY} 1010`)!,
+          tickStep: 'review',
         });
-        assert.match(review.text, /1 payment, CAD 450\.00/u);
-        const paid = await w.visit(run, { ...review.fields, booksStep: 'pay' });
-        assert.match(paid.text, /Paid 1 payment, CAD 450\.00/u);
+        assert.match(review.text, /1 row, CAD 450\.00/u);
+        const paid = await w.visit(run, {
+          ...review.fields,
+          tickStep: 'press',
+        });
+        assert.match(paid.text, /Done: 1 row, CAD 450\.00/u);
         assert.deepEqual(
           await w.books(),
           { '1010': '-45000', '2000': '0', '3900': '45000' },

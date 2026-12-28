@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type { PickSheetView } from '../../apps/web/src/daily-stock.js';
+import type { PickSheet } from '../../packages/postgres-provider/src/pick-sheet-read.js';
 import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import { LOST_AND_MOVED } from '../helpers/batch-277-kind-steps.js';
@@ -224,11 +224,10 @@ test(
             from: FROM.slice(0, 10),
             to: FROM.slice(0, 10),
             undated: true,
-            place: null,
           }),
         );
         assert.ok(!('withheld' in read), JSON.stringify(read));
-        return (read as PickSheetView).groups.flatMap((group) =>
+        return (read as PickSheet).groups.flatMap((group) =>
           group.items.map((item) => [item.what, item.needed, item.there]),
         );
       };

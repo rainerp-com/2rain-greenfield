@@ -1,13 +1,24 @@
-import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
+import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
+import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
 import {
+  bindOwnCompanyBills,
+  declaresOwnCompanyBills,
+} from '../../canonical-model/src/own-company-bills.js';
+import {
   bindChangeHistories,
   bindLinkChangeTypes,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
+import {
+  bindFileImports,
+  declaresFileImport,
+} from '../../canonical-model/src/file-import.js';
 import {
   pricedValues,
   startingEvidence,
@@ -81,6 +92,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
@@ -98,6 +110,11 @@ import {
   isTakeBack,
   TAKE_BACK_SURFACE_READER,
 } from '../../canonical-model/src/press-undo.js';
+import {
+  boundLineMoves,
+  isLineMove,
+  LINE_MOVE_SURFACE_READER,
+} from '../../canonical-model/src/line-move.js';
 import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -125,6 +142,17 @@ import {
   readsLinkedRecords,
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  hasSource,
+  SOURCE_LIST_SURFACE_READER,
+  surfacesListSources,
+  surfacesShowFigures,
+} from '../../canonical-model/src/source-list.js';
+import {
+  hasCondition,
+  surfacesHaveConditions,
+  VIEW_CONDITION_SURFACE_READER,
+} from '../../canonical-model/src/list-conditions.js';
 import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
@@ -271,6 +299,10 @@ import {
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
+  readsPapers,
+  REPORT_PAPERS_SURFACE_READER,
+} from '../../canonical-model/src/report-papers.js';
+import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
@@ -280,6 +312,8 @@ import {
 } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
+  ENGINE_ACTION_SURFACE_READER,
+  hasEngineButton,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -341,6 +375,8 @@ import {
   declaresShowWhen,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
+  LAYOUT_PARTS_SURFACE_READER,
+  holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -369,8 +405,10 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -911,6 +949,10 @@ export function lowerBaseProjectionPayloads(
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       declaresReportChartGrid(surfaces) ? REPORT_CHART_GRID_SURFACE_READER : 0,
+      readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
+      surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
+        ? SOURCE_REPORT_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1091,6 +1133,9 @@ export function lowerBaseProjectionPayloads(
               customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.customerLinks?.some(staysOpenForDays)
                 ? CUSTOMER_LINK_DAYS_SURFACE_READER
+                : 0,
+              documents.customerLinks?.some(staysReadableForDays)
+                ? CUSTOMER_LINK_READ_SURFACE_READER
                 : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
@@ -1390,6 +1435,16 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // IMPORT-FILE-1: the types whose list takes a file of records.
+  if (declaresFileImport(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      fileImports: bindFileImports(verificationPackageRevision),
+    };
+  }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
   // asks for a runtime that has their pages.
   if (declaresMonthlyBooks(verificationPackageRevision)) {
@@ -1401,6 +1456,16 @@ export function lowerBaseProjectionPayloads(
       ...bindMonthlyBooks(verificationPackageRevision),
     };
   }
+  // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+  if (declaresOwnCompanyBills(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...bindOwnCompanyBills(verificationPackageRevision),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1410,9 +1475,12 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: boundTakeBacks(
+      documentGenerations: boundLineMoves(
         verificationPackageRevision,
-        namedDrafts(verificationPackageRevision, generations),
+        boundTakeBacks(
+          verificationPackageRevision,
+          namedDrafts(verificationPackageRevision, generations),
+        ),
       ),
     };
     surface.requiredRuntimeCapability = {
@@ -1511,6 +1579,10 @@ export function lowerBaseProjectionPayloads(
         generations.some(isTakeBack)
           ? TAKE_BACK_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // LINES-MOVE-1: a runtime without it would not know what moves.
+        generations.some(isLineMove)
+          ? LINE_MOVE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
         generations.some(
@@ -1526,6 +1598,10 @@ export function lowerBaseProjectionPayloads(
         // SMALL-GAPS-275: a button that names what is ready to bill.
         generations.some((g) => g.readyStateIds !== undefined)
           ? DOCGEN_READY_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // STAGE-BILLS-1: a button whose lines say how they are billed.
+        generations.some((g) => g.rules !== undefined)
+          ? DOCGEN_RULES_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
@@ -2072,10 +2148,11 @@ function operationCatalogPayload(
   const progress = bindProgress(original);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
-      ? (original.operationRoleNarrowings ?? [])
+      ? (original.operationRoleNarrowings ?? []).filter(({ own }) => !own)
       : [],
     (restriction) => restriction.operationId,
   );
+  const ownLines = ownLineRoles(original);
   return {
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
@@ -2185,6 +2262,9 @@ function operationCatalogPayload(
                 .get(operation.operationId)!
                 .map((restriction) => restriction.roleKey),
             }
+          : {}),
+        ...(ownLines.has(operation.operationId)
+          ? { ownRoleKeys: ownLines.get(operation.operationId) }
           : {}),
         permissionId: operation.permission.targetId,
         precondition: operation.precondition,
@@ -2575,6 +2655,8 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),
@@ -2668,6 +2750,14 @@ function surfaceManifestPayload(
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,
+    // SMART-LIST-1: an older reader refuses the view's key.
+    surfacesHaveConditions(original.surfaces)
+      ? VIEW_CONDITION_SURFACE_READER
+      : 0,
+    surfacesListSources(original.surfaces) ||
+      surfacesShowFigures(original.surfaces)
+      ? SOURCE_LIST_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -2678,6 +2768,7 @@ function surfaceManifestPayload(
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
+    holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -3511,7 +3602,8 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
  * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
- * record its parts are for: only the page of the line's record runs it.
+ * record its parts are for, or chooses its item (LINES-FOLLOW-1): only the
+ * page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
@@ -3521,7 +3613,7 @@ function notYetExecutable(
       ([operationId, binding]) =>
         isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-    ...lineCostSetters(revision).keys(),
+    ...lineLinkSetters(revision).keys(),
   ]);
 }
 
@@ -3640,12 +3732,35 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
               })),
             }
           : {}),
+        // SMART-LIST-1: rows an engine gives, and views that compare values: the
+        // assistant asks for a Today figure of them exactly as the page does,
+        // and lists none of them.
+        ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(hasSource(list) || list.views.some(hasCondition)
+          ? {
+              compared: list.views
+                .filter((view) => hasSource(list) || hasCondition(view))
+                .filter((view) => !isViewerBoundView(view))
+                .filter((view) => !readsLinkedRecords(view))
+                .map((view) => ({
+                  fieldFilters: view.filters.map((filter) => ({
+                    fieldId: filter.field,
+                    value: filter.value,
+                  })),
+                  label: view.label,
+                  viewId: view.viewId,
+                  ...(view.conditions ? { conditions: view.conditions } : {}),
+                })),
+            }
+          : {}),
         // A viewer-bound view is the signed-in person's own; the agent's
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
           .filter((view) => !isViewerBoundView(view))
           // SMALL-GAPS-271: nor one that reads the records its rows link to.
           .filter((view) => !readsLinkedRecords(view))
+          // SMART-LIST-1: nor one that compares values.
+          .filter((view) => !hasCondition(view) && !hasSource(list))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

@@ -43,13 +43,15 @@ test('(h) a rule that asks for a photo is taken; A GAP: the form of a rule lists
   assert.equal(taken, 'applied');
   assert.ok(listed.includes('Name') && !listed.includes('Photos'));
 });
-test('(i) a link to read a bill can be set up for 24 hours; A GAP: not for days', () => {
+test('(i) a link to read a bill can be set up for 24 hours, or readable for up to 90 days (READ-LINK-90-1)', () => {
   const { purpose, maximumLifetimeHours } = readsBill();
   assert.deepEqual([purpose.kind, maximumLifetimeHours], ['view', 24]);
   assert.throws(
     () => readsBill(14),
-    /A link to read, to send files or to sign lasts at most 24 hours\./u,
+    /Only a link that asks the customer to approve or decline can stay open for days\./u,
   );
+  assert.equal(readsBill(undefined, 90).readableDays, 90);
+  assert.throws(() => readsBill(undefined, 91));
 });
 test('an application holds more than 55 record types of the owner beside the shipped ones (APP-SIZE-1)', () => {
   assert.equal(ownTypes(56), 'applied');

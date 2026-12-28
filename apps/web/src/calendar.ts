@@ -1,4 +1,5 @@
 import {
+  hasCondition,
   isViewerBoundView,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
@@ -239,7 +240,12 @@ type SavedView = NonNullable<
 export const calendarTabs = (views: readonly SavedView[]) =>
   views.filter(
     (v) =>
-      !v.open && !v.band && !v.supply && !v.before && !readsLinkedRecords(v),
+      !v.open &&
+      !v.band &&
+      !v.supply &&
+      !v.before &&
+      !readsLinkedRecords(v) &&
+      !hasCondition(v),
   );
 
 async function resourceRowSlots(
@@ -281,7 +287,8 @@ async function resourceRowSlots(
       saved.supply ||
       saved.before ||
       isViewerBoundView(saved) ||
-      readsLinkedRecords(saved))
+      readsLinkedRecords(saved) ||
+      hasCondition(saved))
   )
     throw new Error('Open this saved view on the List.');
   const filters = Object.fromEntries(
@@ -539,7 +546,7 @@ async function resourceRowSlots(
                 ? ' · ' +
                   h(role.get(entry.slotId) ?? entry.slotId) +
                   ' · ' +
-                  h(entry.state)
+                  h(entry.place ?? entry.state)
                 : '';
             const title = busy
               ? bar + h(label)
@@ -581,7 +588,9 @@ async function resourceRowSlots(
                   ' – ' +
                   (entry.occupiedEnd
                     ? h(when(entry.occupiedEnd))
-                    : 'Overdue · still in use') +
+                    : entry.place
+                      ? h(entry.place)
+                      : 'Overdue · still in use') +
                   '</span>'
                 : '';
             const facts = busy

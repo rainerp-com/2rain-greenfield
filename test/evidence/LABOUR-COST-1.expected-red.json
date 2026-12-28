@@ -279,7 +279,7 @@
       "name": "lcr4-born-marked",
       "claim": "Owner ruling 4 (wider grant): a permission minted later for a marked record type (a lines table, a move) is born given by name only.",
       "file": "packages/customization/src/apply.ts",
-      "original": "      keepByNameFamilies(authored);\n",
+      "original": "  keepByNameFamilies(authored);\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/declare-permission-by-name-customize.test.ts"]

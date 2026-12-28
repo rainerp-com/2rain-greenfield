@@ -30,6 +30,7 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { linkedRecords } from './linked-records.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
   actionBookingSlot,
@@ -146,6 +147,71 @@ function stockLines(
   );
 }
 
+/**
+ * CLOSED-WORDS-1: a record linked to this one whose own action hands over (or
+ * returns) here as one of its steps, and that stands where that action leaves
+ * it: taking the hand-over back does not move it. Only what the design says and
+ * the person may read is named.
+ */
+async function linkedMovesThatStay(
+  view: RequestRuntimeView,
+  slotId: string,
+  took: 'start' | 'return',
+  record: SemanticRecordDto,
+  scope: string,
+  ask: {
+    readonly invoke: Invoke;
+    readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
+    readonly displayFieldOf: (entityId: string) => string | null;
+    readonly typeLabel: (entityId: string) => string;
+    readonly owner: string;
+  },
+): Promise<string[]> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const steps = new Set(
+    catalog.flatMap((op) =>
+      'booking' in op &&
+      op.booking?.slotId === slotId &&
+      op.booking.operation === took
+        ? [op.operationId]
+        : [],
+    ),
+  );
+  const lines = new Set<string>();
+  for (const { effect } of catalog) {
+    if (effect.kind !== 'transitionStateEffect') continue;
+    for (const step of effect.linkedSteps ?? []) {
+      if (
+        !step.relationId ||
+        step.targetEntityId !== record.entityId ||
+        !steps.has(step.operationId)
+      )
+        continue;
+      const found = await linkedRecords(
+        view,
+        ask,
+        {
+          entityId: effect.entity.targetId,
+          relationId: step.relationId,
+          line: false,
+          recordId: record.recordId,
+          in: { fieldId: effect.stateFieldId, value: effect.toStateId },
+        },
+        [scope],
+        ask.displayFieldOf,
+      );
+      if (!found?.names.length) continue;
+      const many = found.names.length > 1 || found.more;
+      lines.add(
+        `${ask.typeLabel(effect.entity.targetId)} ${found.names.join(', ')}${found.more ? ' and more' : ''} ${many ? 'are' : 'is'} linked to this ${ask.owner} and ${many ? 'stay' : 'stays'} “${stateLabelFromId(effect.toStateId, effect.entity.targetId)}”. Move ${many ? 'them' : 'it'} yourself where that no longer fits.`,
+      );
+    }
+  }
+  return [...lines];
+}
+
 const overlaps = (
   one: { readonly start: string; readonly end?: string | undefined },
   from: number,
@@ -163,6 +229,8 @@ export async function correctionReview(
   statedAt: string | null,
   ask: {
     readonly invoke: Invoke;
+    readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
+    readonly displayFieldOf: (entityId: string) => string | null;
     readonly operationGateway: Pick<
       SemanticOperationGateway,
       'previewUnitStock'
@@ -308,6 +376,17 @@ export async function correctionReview(
     lines.push(
       `The stage of this ${ask.owner} stays “${ask.stage}”, and ${unit} keeps its own. Move them yourself where that no longer fits.`,
     );
+  if (end === 'takeBack')
+    lines.push(
+      ...(await linkedMovesThatStay(
+        view,
+        what.slotId,
+        out ? 'start' : 'return',
+        record,
+        scope,
+        ask,
+      )),
+    );
   // A record its return opened is about a unit that came back.
   if (end === 'takeBack' && !out && last.pressed) {
     const opens = parsePinnedOperationCatalog(
@@ -389,7 +468,7 @@ export async function correctionReview(
       : null;
   if (stop)
     lines.push(
-      `The charge was to stop on ${at(stop)}, and that return took the stop off. It counts again: nothing is charged from then on.`,
+      `The charge was to stop on ${at(stop)}, and it was taken off because it came back or was collected before. It counts again: nothing is charged from then on.`,
     );
   // The billing engine reads one spelling of an instant.
   const iso = (instant: string) => new Date(instant).toISOString();

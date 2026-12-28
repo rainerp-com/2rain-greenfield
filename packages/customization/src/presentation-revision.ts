@@ -1,3 +1,4 @@
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
@@ -26,6 +27,7 @@ import {
   compilePresentation,
   placementKey,
   presentationOperands,
+  typedByRule,
   PresentationProblem,
   sizingKey,
   surfacePlacements,
@@ -87,6 +89,7 @@ export interface PresentationTarget {
 
 export function presentationTargets(
   def: PresentationSource,
+  engines?: () => EngineCatalogue,
 ): PresentationTarget[] {
   return def.surfaces.flatMap((surface: Row) => {
     const list = surface.list as
@@ -122,7 +125,7 @@ export function presentationTargets(
         revisionId: current?.revisionId ?? null,
         current,
         inert,
-        operands: presentationOperands(def, surface),
+        operands: presentationOperands(def, surface, engines),
         columns: (list?.columns ?? []).map((c) => ({
           fieldId: c.field,
           label: c.label,
@@ -447,6 +450,15 @@ export function presentationMember(
     }
     if (!asked.compareTo)
       throw new Error(`Say what ${left.label} is compared with.`);
+    // What an engine works out has its type from its engine, which a stored
+    // design does not ask: the value beside it says it.
+    if ('fieldId' in asked.compareTo) {
+      const right = operand(asked.compareTo.fieldId, among);
+      if (left.engine || right.engine)
+        throw new Error(
+          `Compare ${(left.engine ? left : right).label} with a value you type, not with another column.`,
+        );
+    }
     return {
       schemaVersion: v,
       kind: 'comparison',
@@ -798,9 +810,12 @@ export function presentationReplayProblem(
   try {
     for (const rule of [...patch.toneRules, ...(patch.states ?? [])])
       bindToneCondition(
-        rule.target.kind === 'lineRow' || rule.target.kind === 'lineCell'
-          ? ofLines(rule.target.tableId)
-          : operands,
+        [
+          ...(rule.target.kind === 'lineRow' || rule.target.kind === 'lineCell'
+            ? ofLines(rule.target.tableId)
+            : operands),
+          ...typedByRule(surface, rule.when),
+        ],
         rule.ruleId,
         rule.when,
       );

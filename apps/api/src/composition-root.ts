@@ -4,10 +4,7 @@ import {
 } from './form-fill-services.js';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
-import {
-  lineStockPositionRead,
-  slipStockPositionRead,
-} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { slipStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
@@ -383,18 +380,18 @@ export async function startComposedApplication(
         recordApprovals: runtime.recordApprovals,
         taskInputReview: runtime.taskInputReview,
         ratePrices: runtime.ratePrices,
-        lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        lineStockPosition: runtime.lineStockPosition,
         bookedStock: bookedStockRead(runtime.queryGateway),
         slipStockPosition: slipStockPositionRead(runtime.queryGateway),
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
-        preparedBills: runtime.preparedBills,
+        // TICK-ACT-1: only a design an installer put there has such a button.
+        tickRun: runtime.tickRun,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
-          reminders: runtime.documentReminders,
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,
@@ -404,16 +401,15 @@ export async function startComposedApplication(
         journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
-        buyingOrders: runtime.buyingOrders,
-        openingBills: runtime.openingBills,
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
-          paymentRun: runtime.paymentRun,
-          cashFlow: runtime.cashFlow,
+          // SHOP-PLAN-2: a work plan waits for its own review there.
+          workPlanDates: runtime.workPlanDates,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
+        bookingPlaces: runtime.bookingPlaces,
         stockTracking: runtime.stockTracking,
         dailyStock: runtime.dailyStock as never,
         // SALES-TAX-T2 and T8: the local demo only; closed in the real sign-in.
@@ -430,14 +426,16 @@ export async function startComposedApplication(
         viewer: runtime.viewer as never,
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
-        stepLate: runtime.stepLate as never,
         heldRoles: runtime.heldRoles as never,
+        ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
+        fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
-        lineCostMoves: runtime.lineCostMoves as never,
         linkChanges: runtime.linkChanges as never,
-        recordNumbers: runtime.recordNumbers as never,
+        stepButtons: runtime.stepButtons,
+        figuresOfRecord: runtime.figuresOfRecord,
+        rowsOfRecord: runtime.rowsOfRecord,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

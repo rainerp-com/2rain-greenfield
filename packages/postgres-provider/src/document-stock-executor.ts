@@ -1,5 +1,9 @@
 import { goodsMarkColumns } from './result-marks.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withManyReads, withTrustedRequestRead } from './request-context.js';
+import {
+  agentDelegationOf,
+  standingAuthorityOf,
+} from '../../runtime/src/request-context.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
@@ -16,10 +20,11 @@ import {
   readStockCosts,
   stockCostUnseen,
 } from './document-stock-cost-inputs.js';
+import { requireIncomingNumbers } from './incoming-numbers.js';
 import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
 import { fulfillmentQuantity } from './fulfillment.js';
-import { givingWayWords } from './giving-way-review.js';
+import { givingWayWords, helpingWords } from './giving-way-review.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
 import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
@@ -49,6 +54,7 @@ import {
   unavailable,
   type DocumentStockBinding,
   type DocumentStockImage,
+  type DocumentStockLine,
 } from './document-stock.js';
 import {
   PostgresInventoryPostingService,
@@ -230,50 +236,60 @@ export class DocumentStockExecutor {
       visible = await get(header, record);
       if (visible.revision !== image.revision) return stale();
     }
-    const references = new Map<string, number>();
-    const witnesses = JSON.parse(image.references) as string[];
-    for (const [index, l] of image.lines.entries()) {
-      const revisions = JSON.parse(witnesses[index]!) as number[];
-      for (const [type, id, revision] of [
-        ...(b.original && image.original
-          ? [
-              [
-                b.original.link.target,
-                image.original.record,
-                image.original.revision,
-              ] as const,
-            ]
-          : []),
-        [b.line, l.id, b.original ? revisions[3] : Number(l.revision)],
-        [b.item.target, l.itemId, revisions[0]],
-        [b.location.target, l.locationId, revisions[1]],
-        [b.cost.target, l.costId, revisions[2]],
-      ] as const) {
-        const key = type.entityId + '|' + id;
-        if (references.get(key) === revision) continue;
+    // An AI employee and scheduled work are asked live at every single read.
+    const { context } = request;
+    const together =
+      agentDelegationOf(context) || standingAuthorityOf(context)
+        ? (reads: () => Promise<void>) => reads()
+        : (reads: () => Promise<void>) =>
+            withManyReads(this.service.pool, reads);
+    await together(async () => {
+      const references = new Map<string, number>();
+      const witnesses = JSON.parse(image.references) as string[];
+      for (const [index, l] of image.lines.entries()) {
+        const revisions = JSON.parse(witnesses[index]!) as number[];
+        for (const [type, id, revision] of [
+          ...(b.original && image.original
+            ? [
+                [
+                  b.original.link.target,
+                  image.original.record,
+                  image.original.revision,
+                ] as const,
+              ]
+            : []),
+          [b.line, l.id, b.original ? revisions[3] : Number(l.revision)],
+          [b.item.target, l.itemId, revisions[0]],
+          [b.location.target, l.locationId, revisions[1]],
+          [b.cost.target, l.costId, revisions[2]],
+        ] as const) {
+          const key = type.entityId + '|' + id;
+          if (references.get(key) === revision) continue;
+          const idOfQuery = b.dependencies.reads.find(
+            (r) => r.entityId === type.entityId,
+          )?.queryId;
+          const query =
+            idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
+          if (!query || !revision) return unavailable();
+          const row = await get(query, id, !!b.original);
+          if (row.revision !== Number(revision))
+            throw new DocumentReferenceChanged();
+          references.set(key, Number(revision));
+        }
+      }
+      // RETURN-PART-1: the person must see the return's own lines too.
+      for (const l of image.part?.lines ?? []) {
+        const entity = b.part!.line.entityId;
         const idOfQuery = b.dependencies.reads.find(
-          (r) => r.entityId === type.entityId,
+          (r) => r.entityId === entity,
         )?.queryId;
         const query =
           idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
-        if (!query || !revision) return unavailable();
-        const row = await get(query, id, !!b.original);
-        if (row.revision !== Number(revision))
+        if (!query) return unavailable();
+        if ((await get(query, l.id)).revision !== Number(l.revision))
           throw new DocumentReferenceChanged();
-        references.set(key, Number(revision));
       }
-    }
-    // RETURN-PART-1: the person must see the return's own lines too.
-    for (const l of image.part?.lines ?? []) {
-      const entity = b.part!.line.entityId;
-      const idOfQuery = b.dependencies.reads.find(
-        (r) => r.entityId === entity,
-      )?.queryId;
-      const query = idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
-      if (!query) return unavailable();
-      if ((await get(query, l.id)).revision !== Number(l.revision))
-        throw new DocumentReferenceChanged();
-    }
+    });
     return { image, header: visible };
   }
   /** MERGE-RECORDS-1: the parts of these goods that were merged away since,
@@ -417,6 +433,19 @@ export class DocumentStockExecutor {
       found,
       await this.#leads(request.context, binding, request.company, found),
     );
+    // NUMBERS-MANY-1: what is wrong with a number is named before the yes.
+    if (binding.block.effect === 'receive')
+      await withRecordWrite(this.service.pool, request.context, (client) =>
+        withModuleRuntimeRole(client, () =>
+          requireIncomingNumbers(
+            client,
+            this.storage,
+            binding,
+            request.company,
+            image.lines,
+          ),
+        ),
+      );
     const costed =
       binding.block.costing !== 'quantityOnly'
         ? await this.#costOf(
@@ -622,7 +651,18 @@ export class DocumentStockExecutor {
         .map((words) => ' ' + words)
         .join('');
     };
+    // NUMBERS-MANY-1: what each line takes, or gives back, of the one amount.
+    const centsOf = (line: DocumentStockLine): string =>
+      (gathered?.act === 'finish'
+        ? gathered.parts.find(({ id }) => id === line.id)
+        : gathered?.additions.find(
+            ({ movement }) => movement === line.originalMovementId,
+          )
+      )?.amount ?? '0';
     const giving = await this.#givingWay(request, binding, image);
+    // LINES-FOLLOW-1: a slip has no part and no answers; its lines may help.
+    const helped =
+      binding.block.effect === 'issue' ? (giving?.words ?? '') : '';
     // SHOP-RESULT-2: whose cost these goods will be, where the company says so.
     const marked =
       binding.block.effect === 'issue' && (unseen || valued?.stockJournal)
@@ -685,6 +725,7 @@ export class DocumentStockExecutor {
                 item: items.get(image.lines[0]!.itemId)!,
                 place: locations.get(image.lines[0]!.locationId)!,
                 record: costs.get(image.lines[0]!.costId)!,
+                lots: image.lines.some((l) => l.quantity !== '1'),
               })
             : finishUndoSentence(
                 gathered,
@@ -708,7 +749,7 @@ export class DocumentStockExecutor {
               ? partSummary().replace(/([^.])$/u, '$1.') +
                   answers() +
                   (giving?.words ?? '')
-              : journalSummary(),
+              : withSentence(journalSummary(), helped),
             await carriedSummary(),
           ),
       columns: [
@@ -747,7 +788,7 @@ export class DocumentStockExecutor {
         costs.get(l.costId)!,
         ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
         ...(gathered
-          ? [finishMoney(gathered.amount, gathered)]
+          ? [finishMoney(centsOf(l), gathered)]
           : valued
             ? (() => {
                 const c = valued.costs[l.id]!;
@@ -779,12 +820,33 @@ export class DocumentStockExecutor {
       ]),
     };
   }
-  /** WAITING-STOCK-1: whose hold of free stock makes room for what goes back. */
+  /** WAITING-STOCK-1: whose hold of free stock makes room for what goes back.
+   * LINES-FOLLOW-1: and which lines of the record help the ones a slip takes for. */
   async #givingWay(
-    request: Pick<IssueReviewRequest, 'view' | 'definition' | 'company'>,
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'definition' | 'company' | 'recordId'
+    >,
     binding: DocumentStockBinding,
     image: DocumentStockImage,
   ) {
+    if (binding.block.effect === 'issue')
+      return helpingWords(
+        this.service.pool,
+        request.view,
+        this.storage,
+        request.company,
+        {
+          operationId: request.definition.operationId,
+          recordId: request.recordId,
+          lines: image.lines.map((l) => ({
+            slipLineId: l.id,
+            itemId: l.itemId,
+            locationId: l.locationId,
+            quantity: l.quantity,
+          })),
+        },
+      );
     if (binding.block.effect !== 'sendBack') return null;
     return givingWayWords(
       this.service,
@@ -828,8 +890,9 @@ export class DocumentStockExecutor {
         (typeof v.arguments.gatheredDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.gatheredDigest))) ||
       // WAITING-STOCK-1: only a return to the supplier names who gives way.
+      // LINES-FOLLOW-1: and a slip, whose own record's lines help it.
       ('givingDigest' in v.arguments &&
-        (binding.block.effect !== 'sendBack' ||
+        (!['sendBack', 'issue'].includes(binding.block.effect) ||
           typeof v.arguments.givingDigest !== 'string')) ||
       (binding.block.costing !== 'quantityOnly'
         ? Object.keys(v.arguments).length !==
@@ -889,8 +952,13 @@ export class DocumentStockExecutor {
     // posted return answers its own retry.
     if (
       image.state === binding.block.state.from &&
-      (await this.#givingWay({ ...request, company }, binding, image))
-        ?.digest !== v.arguments.givingDigest
+      (
+        await this.#givingWay(
+          { ...request, company, recordId: record },
+          binding,
+          image,
+        )
+      )?.digest !== v.arguments.givingDigest
     )
       return stale();
     const authorization = {

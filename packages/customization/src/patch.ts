@@ -6,6 +6,8 @@ import {
   addField,
   addLink,
   CustomLineFieldSchema,
+  lineTableKey,
+  lineTableKeyProblem,
 } from '../../canonical-model/src/record-members.js';
 export {
   CUSTOM_FIELD_TYPES,
@@ -34,12 +36,16 @@ import {
   StepFieldValue,
   StepLine,
 } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_VIEW_TOTALS } from '../../canonical-model/src/list-conditions.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
 import { AddMeasureRevisionSchema } from './measure-revision.js';
-import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js';
+import {
+  EngineActionTarget,
+  PopupRevisionSchema,
+} from '../../canonical-model/src/popup-actions.js';
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
@@ -47,6 +53,8 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
+import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
+import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
 import { ResultMarkPatch } from './change-kinds/declare-result-mark.js';
@@ -57,6 +65,7 @@ import { FirstPagePatch } from './change-kinds/declare-first-page.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
+import { FileImportPatch } from './change-kinds/declare-file-import.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
 import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
@@ -84,6 +93,7 @@ import {
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
+  ConditionSchema,
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
@@ -123,6 +133,7 @@ import { DeclareStructureSchema } from './structure.js';
 import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { TickedRowsTarget } from '../../canonical-model/src/tick-actions.js';
 import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
 import {
   asksFactElsewhere,
@@ -149,6 +160,7 @@ import {
   RecordTypeReuseListSchema,
   ReuseReportListSchema,
 } from './record-type-reuse-schema.js';
+import { withoutReturning } from './returning.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -389,13 +401,32 @@ const extendLifecycle = z
          * only where a move holds.
          */
         waitsFrom: label.nullable().optional(),
+        /**
+         * LINES-FOLLOW-1: what happens when a line changes after its stock was
+         * held or taken. All three answers at once; three times no takes the
+         * choice off.
+         */
+        linesFollow: z
+          .strictObject({
+            held: z.boolean(),
+            putBack: z.boolean(),
+            help: z.boolean(),
+          })
+          .optional(),
+        /**
+         * LINES-FOLLOW-1: a line may be written in words alone, and a person
+         * chooses its item later. Said once; it is not taken back.
+         */
+        itemLater: z.literal(true).optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
           value.beforeApproval !== undefined ||
-          value.waitsFrom !== undefined,
+          value.waitsFrom !== undefined ||
+          value.linesFollow !== undefined ||
+          value.itemLater !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -571,33 +602,76 @@ const addLinkedStep = z
     },
   );
 
-const addLineTable = z.strictObject({
-  kind: z.literal('addLineTable'),
-  entity: canonicalId,
-  label,
-  fields: z.array(CustomLineFieldSchema).min(1).max(15),
-});
-
-const arrangeLayout = z
+const addLineTable = z
   .strictObject({
-    kind: z.literal('arrangeLayout'),
-    surface: canonicalId,
-    upFront: z.array(canonicalId).max(30).optional(),
-    order: z.array(canonicalId).max(16).optional(),
-    hide: z.array(canonicalId).max(16).optional(),
-    relabel: z
-      .array(z.strictObject({ field: canonicalId, label }))
-      .max(16)
-      .optional(),
+    kind: z.literal('addLineTable'),
+    entity: canonicalId,
+    label,
+    key: lineTableKey,
+    fields: z.array(CustomLineFieldSchema).min(1).max(15),
   })
   .superRefine((patch, context) => {
-    if (!patch.order && !patch.hide && !patch.relabel && !patch.upFront) {
-      context.addIssue({
-        code: 'custom',
-        message: 'a layout change orders, hides or relabels at least one field',
-      });
-    }
+    const problem = lineTableKeyProblem(patch.label, patch.key);
+    if (problem)
+      context.addIssue({ code: 'custom', path: ['key'], message: problem });
   });
+
+/**
+ * SMART-LIST-1: what a change takes over from an engine's declaration, settled
+ * once when it is drafted (`settleEngineParts`) and never taken from a change
+ * that is sent in. Applying copies it: today's catalogue is not asked again, so
+ * a label we change later changes no design that a company has.
+ */
+const EngineWrittenSchema = z.strictObject({
+  /** Of a new list over a source: the query that says in which company it is. */
+  query: canonicalId.optional(),
+  /** The columns the list gains, in this order. */
+  columns: z
+    .array(
+      z.strictObject({
+        columnId: canonicalId,
+        label: z.string().min(1).max(240),
+        title: z.literal(true).optional(),
+        sortable: z.boolean(),
+        format: z.enum(['date', 'money']).optional(),
+      }),
+    )
+    .max(16)
+    .optional(),
+  /** The most rows a page may have, where a figure costs a read for each. */
+  page: z.int().min(1).max(100).optional(),
+  /** The column that holds the currency of a compared amount. */
+  currencies: z
+    .array(z.strictObject({ of: canonicalId, by: canonicalId }))
+    .max(20)
+    .optional(),
+});
+export type EngineWritten = z.infer<typeof EngineWrittenSchema>;
+
+const arrangeLayoutFields = z.strictObject({
+  kind: z.literal('arrangeLayout'),
+  surface: canonicalId,
+  upFront: z.array(canonicalId).max(30).optional(),
+  order: z.array(canonicalId).max(16).optional(),
+  hide: z.array(canonicalId).max(16).optional(),
+  relabel: z
+    .array(z.strictObject({ field: canonicalId, label }))
+    .max(16)
+    .optional(),
+  written: EngineWrittenSchema.optional(),
+});
+const arrangesSomething = (
+  patch: Omit<z.infer<typeof arrangeLayoutFields>, 'written'>,
+  context: z.RefinementCtx,
+) => {
+  if (!patch.order && !patch.hide && !patch.relabel && !patch.upFront) {
+    context.addIssue({
+      code: 'custom',
+      message: 'a layout change orders, hides or relabels at least one field',
+    });
+  }
+};
+const arrangeLayout = arrangeLayoutFields.superRefine(arrangesSomething);
 
 const saveListView = z.strictObject({
   kind: z.literal('saveListView'),
@@ -640,12 +714,35 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // SMART-LIST-1: a condition in the one language (`condition.ts`): days
+  // against the company's own day, numbers, amounts, choices, what is filled
+  // in, and values of the record a link names. Apply adds what it rests on.
+  conditions: ConditionSchema.optional(),
   // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
   // row: what the record type's price rules have billed and would bill now.
   // The record type needs a price rule that drafts onto an invoice; apply
   // adds the column and writes nothing else.
   chargeSoFar: z.literal(true).optional(),
+  // SMART-LIST-1: `surface` may name a source of the catalogue
+  // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
+  // this view as its first. `listLabel` names it, and later renames it.
+  listLabel: label.optional(),
+  // A saved view that is changed: everything said here takes its place.
+  view: canonicalId.optional(),
+  // It is taken off instead; with its last view a source's list goes too.
+  off: z.literal(true).optional(),
+  // Columns that are added up under the rows, each currency on its own.
+  totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  written: EngineWrittenSchema.optional(),
 });
+
+/** SMART-LIST-1: the two as they are drafted: `written` is ours to write. */
+const DRAFTED_LIST_SCHEMAS = {
+  arrangeLayout: arrangeLayoutFields
+    .omit({ written: true })
+    .superRefine(arrangesSomething),
+  saveListView: saveListView.omit({ written: true }),
+} as const;
 
 // ADR-0087: a versioned add-only member with a discriminated target that a
 // later schema version may widen. Its logical type is `dateTime`.
@@ -944,6 +1041,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   WorkPlanPatch,
   StockCostsPatch,
   ChangeHistoryPatch,
+  FileImportPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
@@ -963,6 +1061,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CompanyLookPatch,
   DueTermsPatch,
   FollowerPatch,
+  ClockStartPatch,
+  OwnCompanyBillsPatch,
   ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1111,6 +1211,9 @@ const singlePatchKinds = [
       id: canonicalId,
     }),
     roleKey: OperationRoleKeySchema,
+    /** LINES-FOLLOW-1: the action that edits lines; the role keeps it for the
+     * lines it made itself, with everything else that touches such a line. */
+    own: z.literal(true).optional(),
   }),
   // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
   // definition declares. A new role key adds a role; an existing selectable
@@ -1152,24 +1255,29 @@ const singlePatchKinds = [
  * parsing still goes through `parseCustomizationPatch` only.
  */
 export const CUSTOMIZATION_MEMBER_SCHEMAS: Readonly<Record<string, z.ZodType>> =
-  Object.freeze(
-    Object.fromEntries(
+  Object.freeze({
+    ...Object.fromEntries(
       [...singlePatchKinds, ...ChangeMemberSchema.options].map((schema) => [
         customizationMemberKind(schema),
         schema as z.ZodType,
       ]),
     ),
-  );
+    ...DRAFTED_LIST_SCHEMAS,
+  });
 
 const validationPatch: z.ZodObject<
   {
     kind: z.ZodLiteral<'addValidation'>;
     rule: z.ZodType<FormulaValidationRule>;
+    whenThen: z.ZodOptional<z.ZodLiteral<true>>;
   },
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
   rule: FormulaValidationRuleDefinitionSchema,
+  /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
+   * record behind one, so whoever admits a change sees it without reading it. */
+  whenThen: z.literal(true).optional(),
 });
 const calculatedDisplayPatch: z.ZodObject<
   {
@@ -1204,9 +1312,16 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+/** TICK-ACT-1: the buttons a set may hold, so that a ready-made list comes with
+ * them: over its ticked rows, and an engine's act on the whole list. */
+const ListButtonMember = PopupRevisionSchema.extend({
+  kind: z.literal('addPopupActionRevision'),
+  target: z.discriminatedUnion('kind', [TickedRowsTarget, EngineActionTarget]),
+});
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,
+  ListButtonMember,
 ]);
 const changeSet = z
   .strictObject({
@@ -1355,8 +1470,9 @@ export type ParsedCustomizationPatch =
  * issue listed. Nothing is ever approximated.
  */
 export function parseCustomizationPatch(
-  input: unknown,
+  sent: unknown,
 ): ParsedCustomizationPatch {
+  const input = withoutReturning(sent);
   const kind = patchKind(input);
   if (
     typeof kind !== 'string' ||

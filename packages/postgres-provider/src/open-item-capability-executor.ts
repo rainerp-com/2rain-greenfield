@@ -3,10 +3,24 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import {
+  accountsAsked,
+  lineAccountSentence,
+  lineAccountsMissing,
+  lineOfAccountRefusal,
+  type LineAccountOffer,
+  creditsMonths,
+} from '../../canonical-model/src/said-account.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
+import {
+  agreedTotalOf,
+  billedBeforeTotal,
+  coveredSources,
+  type AgreedTotal,
+} from './bill-rules-read.js';
 import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
@@ -545,6 +559,25 @@ export function byLineNumber(
   );
 }
 
+/** ASSET-LINES-1: the bill line a journal line stands for, as its page counts
+ * it and by what it says; null when the qualifier is no line of this paper. */
+export function billLineWords(
+  lines: readonly {
+    readonly record_id: string;
+    readonly name: string | null;
+    readonly number: string | null;
+  }[],
+  lineId: string | null,
+): string | null {
+  const at = [...lines]
+    .sort(byLineNumber)
+    .findIndex((line) => line.record_id === lineId);
+  const line = lines.find(({ record_id }) => record_id === lineId);
+  if (!line) return null;
+  const words = `Line ${line.number?.trim() || String(at + 1)}`;
+  return line.name ? `${words}: ${line.name}` : words;
+}
+
 /** SALES-TAX-T3A: the lines Issue stops at, each by what it says, else by its
  * number, and what to do. */
 export function linesWithoutTaxCode(
@@ -615,6 +648,10 @@ function decimal(value: bigint, scale: number): string {
 }
 
 /** A drafted line as a refusal names it. */
+type LineAccountRequest = Pick<
+  IssueReviewRequest,
+  'view' | 'context' | 'definition' | 'company' | 'recordId'
+>;
 interface NamedLine {
   readonly amount?: string | null;
   readonly record_id: string;
@@ -2043,9 +2080,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         fieldId === undefined
           ? 'NULL'
           : `${this.#storage.column(lineEntity, fieldId)}::text`;
+      // ASSET-LINES-1: the review of a supplier's bill names its lines too.
+      const wordsOfLines = tax || binding.item.direction === 'payable';
       const lineNumber = lineEntity.columns.find(
         (c) =>
-          tax &&
+          wordsOfLines &&
           c.canonicalFieldId === docgenLineNumberFieldId(lineEntity.entityId),
       )?.canonicalFieldId;
       const lines = await client.query<{
@@ -2058,7 +2097,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         name: string | null;
         number: string | null;
       }>(
-        `SELECT record_id::text, revision::text, ${tax ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
+        `SELECT record_id::text, revision::text, ${wordsOfLines ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
                   ${lineText(lineNumber)} AS number, ${item.lines.amount}::text AS amount,
                   ${lineText(tax?.lineTaxCodeFieldId)} AS tax_code,
                   ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
@@ -2599,6 +2638,142 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
+  /** BILL-ACCOUNT-1: the accounts lines may say, under the person's own right
+   * to issue. The same database read a cash account is picked from. */
+  async lineAccounts(
+    request: Omit<LineAccountRequest, 'recordId'>,
+  ): Promise<readonly LineAccountOffer[] | null> {
+    return withTrustedRequestTransaction(
+      this.context.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ choices: LineAccountOffer[] | null }>(
+            'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+            [
+              request.view.release.releaseId,
+              request.definition.operationId,
+              request.company,
+            ],
+          )
+        ).rows[0]?.choices ?? null,
+    );
+  }
+
+  /** BILL-ACCOUNT-1: the lines of a draft that must say their account before
+   * it can be issued, in words; null where none must, or it is no draft. */
+  async lineAccountsToChoose(
+    request: LineAccountRequest,
+  ): Promise<string | null> {
+    const bound = request.definition.openItem;
+    const issue = bound && 'issue' in bound ? bound.issue : bound;
+    // A credit note on months takes theirs; only Issue knows whether it does.
+    if (
+      !isOpenItemIssue(issue) ||
+      creditsMonths(issue.item.posting?.counterRole.recognition)
+    )
+      return null;
+    const lines = await this.#saidAccounts(request, issue);
+    return lines ? this.#accountsMissing(request, issue, lines) : null;
+  }
+
+  /** What each line of a document says of its account; null once issued. */
+  async #saidAccounts(
+    { view, context, recordId, company }: LineAccountRequest,
+    { item: type }: OpenItemIssueBinding,
+  ) {
+    const role = type.posting?.counterRole;
+    if (!role?.lineAccountFieldId || !type.lines) return null;
+    const item = this.#storage.item(type);
+    const entity = this.#storage.entity(type.lines.entityId);
+    const column = (fieldId: string | undefined) =>
+      entity.columns.some((c) => c.canonicalFieldId === fieldId)
+        ? `l.${this.#storage.column(entity, fieldId!)}::text`
+        : 'NULL';
+    const { rows } = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<
+            NamedLine & { role: string | null; said: string | null }
+          >(
+            `SELECT l.record_id::text, l.name, ${column(docgenLineNumberFieldId(entity.entityId))} AS number,
+                    ${column(role.lineRoleFieldId)} AS role, ${column(role.lineAccountFieldId)} AS said
+               FROM (SELECT *, ${lineNameExpression(view, entity)} AS name FROM ${item.lines!.table}) l
+               JOIN ${item.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${item.lines!.parent})
+              WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND h.${item.company}=$4
+                AND h.${item.column(type.stateFieldId)}=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+            [
+              context.tenantId,
+              context.environmentId,
+              recordId,
+              company,
+              type.states.draft,
+            ],
+          ),
+        ),
+    );
+    return rows
+      .sort(byLineNumber)
+      .map(({ record_id, name, number, role: own, said }) => ({
+        lineId: record_id,
+        called: number ? `line ${number}` : name ? `“${name}”` : 'a line',
+        roleId: own ?? role.defaultRoleId,
+        said: said?.trim() ?? '',
+      }));
+  }
+
+  async #accountsMissing(
+    request: LineAccountRequest,
+    { item }: OpenItemIssueBinding,
+    lines: readonly {
+      readonly called: string;
+      readonly roleId: string;
+      readonly said: string;
+    }[],
+  ): Promise<string | null> {
+    const silent = lines.filter(({ said }) => !said);
+    if (!silent.length) return null;
+    const offers = (await this.lineAccounts(request)) ?? [];
+    const missing = item.posting!.counterRole.allowedRoleIds.flatMap((kind) => {
+      const asked = accountsAsked(offers, kind);
+      const of = silent.filter(({ roleId }) => roleId === kind);
+      return asked.length && of.length
+        ? [
+            lineAccountsMissing(
+              of.map(({ called }) => called),
+              asked,
+            ),
+          ]
+        : [];
+    });
+    return missing.length ? missing.join(' ') : null;
+  }
+
+  /** BILL-ACCOUNT-1: which line the database refused, in words. */
+  async #lineAccountWords(
+    error: unknown,
+    request: IssueReviewRequest,
+    binding: OpenItemIssueBinding,
+  ): Promise<string | undefined> {
+    const role = binding.item.posting?.counterRole;
+    if (!(error instanceof Error)) return undefined;
+    // A credit note on months may have no such field of its own.
+    if (!role?.lineAccountFieldId) return lineAccountSentence(error.message);
+    const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
+    const about = lineOfAccountRefusal(error.message);
+    if (!about && !(open && role.allowedRoleIds.includes(open)))
+      return lineAccountSentence(error.message);
+    const lines = (await this.#saidAccounts(request, binding)) ?? [];
+    return about
+      ? lineAccountSentence(
+          error.message,
+          lines.find(({ lineId }) => lineId === about)?.called,
+        )
+      : ((await this.#accountsMissing(request, binding, lines)) ?? undefined);
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -2967,6 +3142,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
               leg.taxName ??
+                billLineWords(draft.named, leg.qualifier) ??
                 leg.qualifier ??
                 (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
@@ -3247,6 +3423,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const goods = supplierCreditRefusal(error);
         return goods ? refused(goods) : Promise.reject(error as Error);
       }
+      const account = await this.#lineAccountWords(error, request, binding);
+      if (account) return refused(account);
       if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,
@@ -4564,6 +4742,83 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       const why = off.get(key);
       if (why) changed(row, why);
+    }
+    // STAGE-BILLS-1: an agreed total and the work it stands for are never both
+    // issued, whichever of the two is issued first.
+    const fencedOn = new Map(
+      fenced.rows.map((row) => [row.line_id, [...row.header_fence, row.hold]]),
+    );
+    interface Totalled {
+      readonly record: { entityId: string; recordId: string };
+      readonly total: AgreedTotal;
+      readonly sources: { line_id: string; of: string }[];
+    }
+    const totals = new Map<string, Totalled | null>();
+    const totalScope = {
+      client,
+      storage: this.#storage.target,
+      view: request.view,
+      company,
+    };
+    for (const row of rows.rows) {
+      if (!live.has(row.line_id)) continue;
+      // Every record the row names: the charge of one unit of an order names
+      // its line first, and the total stands on the order behind it.
+      for (const record of [
+        ...(fencedOn.get(row.line_id) ?? []),
+        ...row.sources,
+      ]) {
+        if (!record) continue;
+        if (!totals.has(record.recordId)) {
+          const total = await withModuleRuntimeRole(client, () =>
+            agreedTotalOf(totalScope, record),
+          );
+          totals.set(record.recordId, total && { record, total, sources: [] });
+        }
+        const found = totals.get(record.recordId);
+        if (!found) continue;
+        found.sources.push({
+          line_id: row.line_id,
+          of: row.sources[0]!.recordId,
+        });
+        break;
+      }
+    }
+    for (const found of totals.values()) {
+      if (!found) continue;
+      const { record, total, sources } = found;
+      const [coveredBy, billed, called] = await withModuleRuntimeRole(
+        client,
+        async () =>
+          [
+            await coveredSources(
+              totalScope,
+              record,
+              sources.map(({ of }) => of),
+            ),
+            sources.some(({ of }) => total.lineIds.includes(of))
+              ? await billedBeforeTotal(totalScope, record)
+              : [],
+            await recordName(totalScope, record),
+          ] as const,
+      );
+      for (const { line_id, of } of sources) {
+        const bills = total.lineIds.includes(of)
+          ? [...new Set(billed.map(({ number }) => number))]
+          : [];
+        if (coveredBy.has(of) || bills.length)
+          changed(
+            { line_id },
+            {
+              kind: 'covered',
+              entityId: record.entityId,
+              record: called,
+              total: total.name,
+              totalEntityId: total.entityId,
+              ...(bills.length && { bills }),
+            },
+          );
+      }
     }
     for (const { row, bill } of await this.#billedOnAnother(
       client,

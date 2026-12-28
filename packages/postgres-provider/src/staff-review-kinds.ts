@@ -1,4 +1,5 @@
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -128,7 +129,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFileImport',
   'declareClockStages',
+  'declareClockStart',
   'declareDayClock',
   'declareDocumentEmail',
   'declareDocumentGeneration',
@@ -150,6 +153,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  'declareOwnCompanyBills',
   'declareOrderedCost',
   'declareMadePlan',
   'declareCostPlan',
@@ -205,6 +209,19 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    // TICK-ACT-1: one action on several rows with one yes.
+    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    // IMPORT-BOOKS-1: a step on every record of a list, which may post.
+    declareFileImport: ['step'],
+    declareBudget: ['step'],
+    declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -212,7 +229,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
     // LOST-UNIT-1B: an action that asks, and shares a right that is there.
-    extendLifecycle: ['stock', 'cancels', 'waitsFrom', 'asks', 'right'],
+    // LINES-FOLLOW-1: what held and taken stock does when its line changes.
+    extendLifecycle: [
+      'stock',
+      'cancels',
+      'waitsFrom',
+      'linesFollow',
+      'itemLater',
+      'asks',
+      'right',
+    ],
     // ... and what is worked out at the press: a booking, stock and money.
     addLinkedStep: [
       'madeBy',
@@ -237,7 +263,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=ready',
       // START-UNDO-1: one yes that calls off all that a press made.
       'kind=takeBack',
+      // FACTS-OF-DATES-1: when a button is there.
+      'kind=condition',
+      // LINES-MOVE-1: lines, their hours and held stock on another record.
+      'kind=moveLines',
+      // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+      'kind=rules',
     ],
+    // FACTS-OF-DATES-1: a rule about a link and the record behind it.
+    addValidation: ['whenThen'],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -251,6 +285,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'within',
       'rhythm',
       'closingDay',
+      // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+      'orWith',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
     bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
@@ -267,14 +303,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=hasLine',
       'kind=numberGiven',
       'kind=filesGiven',
+      'kind=whenThen',
       'nobodyHas',
       'stockLeaves',
     ],
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart'],
-    addMeasureRevision: ['kind=chart'],
+    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+    addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
@@ -287,12 +324,34 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'asks',
       'placeChanges',
       'byKind',
+      // RENT-STOPS-1: a collection, and both moments put right.
+      'moments',
     ],
+    declareFollower: ['stopOf'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
-    saveListView: ['link'],
+    // SMART-LIST-1: or by the values it compares.
+    // And a list of its own over rows an engine gives, a view that is changed
+    // or taken off, and what is added up under it.
+    // `written`: whatever a change takes over of an engine.
+    saveListView: [
+      'link',
+      'conditions',
+      'listLabel',
+      'view',
+      'off',
+      'totals',
+      'written',
+    ],
+    arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
-    addDerivedValue: ['kind=made', 'savedRecords'],
+    // FACTS-OF-DATES-1: and the months, weeks and days between two dates.
+    addDerivedValue: [
+      'kind=made',
+      'savedRecords',
+      'kind=booking',
+      'kind=calendarCount',
+    ],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
@@ -320,13 +379,28 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0384): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
+ *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
+ * and ROLE-SHARED-1, rights (migration 0378), beside `roleChoices`; the tick for
+ * customers and suppliers has no name here, so nothing opens it:
+ *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
+ *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
+ *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  */
@@ -339,13 +413,44 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'openingStock',
   'stockTransfers',
+  'companyMoves',
   'approvalAmount',
   'roleChoices',
+  'rolePapers',
+  'ownResult',
+  'roleMonthPrepare',
+  'roleSends',
   'lotExpiry',
   'pickList',
   'directDelivery',
+  'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+/** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
+ * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
+  Object.freeze({
+    makePapers: 'rolePapers',
+    ownResult: 'ownResult',
+    prepareMonth: 'roleMonthPrepare',
+    sendPapers: 'roleSends',
+  });
+const tickParts = (change: unknown): readonly StaffPart[] => {
+  const choices = (change as { role?: { choices?: unknown } }).role?.choices;
+  return Array.isArray(choices)
+    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    : [];
+};
+
+/** ONE-SHOP-ROLE-1: the person of a “Result by...”, alone or in a set. */
+const namesResultPerson = (change: unknown): boolean => {
+  const { patches } = change as { patches?: unknown };
+  return (Array.isArray(patches) ? patches : [change]).some(
+    (one: { kind?: unknown; person?: unknown }) =>
+      one.kind === 'declareResultMark' && one.person !== undefined,
+  );
+};
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
@@ -381,6 +486,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
+    ...tickParts(change),
+    ...(namesResultPerson(change) ? ['ownResult' as const] : []),
   ];
 };
 
@@ -389,7 +496,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
+ * drafts, a price on a line, a rhythm a customer or a record says, a fee that goes
+ * with the first bill of its time (FEE-AT-28-1), a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
@@ -412,6 +520,12 @@ const onNoForm = (change: unknown): boolean => {
             'kind=ready',
             // START-UNDO-1: one yes that calls off all that a press made.
             'kind=takeBack',
+            // FACTS-OF-DATES-1: when a button is there.
+            'kind=condition',
+            // LINES-MOVE-1: lines on another record.
+            'kind=moveLines',
+            // STAGE-BILLS-1: what the lines of a bill button are.
+            'kind=rules',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -425,21 +539,28 @@ const onNoForm = (change: unknown): boolean => {
             'losses',
             // KIND-COUNT-1: what is booked by name asked for by kind too.
             'byKind',
+            'moments',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
-        (one.kind === 'addRatePlanVersion' && carries(one, 'closingDay')) ||
+        (one.kind === 'addRatePlanVersion' &&
+          (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
+        // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&
-          (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
+          (carries(one, 'spreadCosts') ||
+            carries(one, 'recognizeOverTime') ||
+            carries(one, 'lineAccounts'))) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
+        // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&
-          Number(
+          (Number(
             (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
-          ) > CUSTOMER_LINK_HOURS),
+          ) > CUSTOMER_LINK_HOURS ||
+            carries(one, 'readableDays'))),
     )
   );
 };

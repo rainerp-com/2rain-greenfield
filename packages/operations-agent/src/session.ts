@@ -11,6 +11,7 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
   openingOf,
@@ -18,6 +19,7 @@ import {
 } from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
+import { comparedFigures } from '../../canonical-model/src/figure-columns.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   DOCUMENT_SEND_REFUSALS,
@@ -31,6 +33,7 @@ import {
   availablePopups,
   CompiledPopupSchema,
 } from '../../runtime/src/popup-actions.js';
+import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 /**
  * One operations-agent session: the handler behind the five model-facing
  * tools (ADR-0009, plan §9.2). It holds no authority of its own. Reads enter
@@ -786,7 +789,7 @@ export class OperationsAgentSession {
                       ({ revision, task }) => ({
                         actionId: revision.actionId,
                         label: revision.label.text,
-                        operationId: revision.target.operationId,
+                        operationId: popupOperationId(revision),
                         inputs: revision.inputs.map((i) => ({
                           binding: i.binding,
                           source: i.source.kind,
@@ -1437,10 +1440,18 @@ export class OperationsAgentSession {
     const selected = preset?.views?.find(
       (entry) => entry.viewId === metric.view,
     );
-    if (!preset || (metric.view && !selected))
+    const compared = preset?.compared?.find(
+      (entry) => entry.viewId === metric.view,
+    );
+    if (!preset || (metric.view && !selected && !compared))
       throw new ToolInputError(
         'The Today metric has no readable list declaration.',
       );
+    // SMART-LIST-1: the rows an engine gives, and the values a view compares,
+    // are asked as the page asks them, never counted as the records beneath.
+    const engine =
+      preset.source === undefined ? comparedFigures(compared?.conditions) : [];
+    const fieldFilters = (selected ?? compared)?.fieldFilters ?? [];
     const progress = isRecord(preset.progress) ? { ...preset.progress } : null;
     if (progress) {
       delete progress.whenDenied;
@@ -1458,48 +1469,67 @@ export class OperationsAgentSession {
     const day = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
-    const result = await this.#options.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: withScope(
-        query,
-        {
-          includeArchived: false,
-          list: {
-            cursor: null,
-            matchMode: 'substring',
-            pageSize: 1,
-            relationLabels: [],
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            search: '',
-            sort: [],
-            ...(preset.referenceLabels?.length
-              ? { referenceLabels: preset.referenceLabels }
-              : {}),
-            ...(preset.searchChildren
-              ? { searchChildren: preset.searchChildren }
-              : {}),
-            ...(selected?.fieldFilters.length
-              ? { fieldFilters: selected.fieldFilters }
-              : {}),
-            ...(selected?.before
-              ? {
-                  beforeFilters: [
-                    {
-                      fieldId: selected.before.fieldId,
-                      before: day.toISOString(),
-                    },
-                  ],
-                }
-              : {}),
-            ...(progress ? { progress } : {}),
-            ...(figures ? { figures } : {}),
-            ...(metric.sumField ? { sumField: metric.sumField } : {}),
+    const result = await this.#options.runtime.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: withScope(
+          query,
+          {
+            includeArchived: false,
+            list: {
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 1,
+              relationLabels: [],
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              search: '',
+              sort: [],
+              ...(preset.referenceLabels?.length
+                ? { referenceLabels: preset.referenceLabels }
+                : {}),
+              ...(preset.searchChildren
+                ? { searchChildren: preset.searchChildren }
+                : {}),
+              ...(fieldFilters.length ? { fieldFilters } : {}),
+              ...(preset.source === undefined ? {} : { source: preset.source }),
+              ...(compared?.conditions
+                ? { conditions: compared.conditions }
+                : {}),
+              ...(engine.length ? { engine } : {}),
+              ...(selected?.before
+                ? {
+                    beforeFilters: [
+                      {
+                        fieldId: selected.before.fieldId,
+                        before: day.toISOString(),
+                      },
+                    ],
+                  }
+                : {}),
+              ...(progress ? { progress } : {}),
+              ...(figures ? { figures } : {}),
+              ...(metric.sumField ? { sumField: metric.sumField } : {}),
+            },
           },
-        },
-        this.#options.companyId,
-      ),
-    });
+          this.#options.companyId,
+        ),
+      })
+      .catch((error: unknown) => {
+        const code = (error as { code?: unknown } | null)?.code;
+        if (
+          (preset.source !== undefined || compared) &&
+          code === 'LIST_FIELD_NOT_AUTHORIZED'
+        )
+          throw new ToolInputError(
+            'What this figure goes by is not shown to this person, so it cannot be given.',
+          );
+        throw code === 'SOURCE_LIST_TOO_MANY'
+          ? new ToolInputError(
+              'There is too much to count at once, so no figure can be given. Say so; never give a part as the whole.',
+            )
+          : error;
+      });
     const coverage = result.listCoverage;
     const value = metric.sumField ? coverage?.sum?.value : coverage?.totalCount;
     if (value === undefined)
@@ -1510,6 +1540,9 @@ export class OperationsAgentSession {
       label: metric.label,
       outcome: 'exact',
       value,
+      ...(coverage?.partly && {
+        note: 'Not everything is shown to this person: say so beside the figure.',
+      }),
     };
   }
 
@@ -1543,6 +1576,21 @@ export class OperationsAgentSession {
             ),
         )
       : undefined;
+    if (
+      request.view &&
+      catalog.presets.some(
+        ({ queryId, compared }) =>
+          queryId === query.queryId &&
+          compared?.some(
+            ({ viewId, label }) =>
+              label === request.view ||
+              matchId(request.view!, [viewId]) !== undefined,
+          ),
+      )
+    )
+      throw new ToolInputError(
+        `The rows of the view ${request.view} are worked out when it is opened, so it cannot be listed here. Its records without that view are not the same: say so, and name the list to open.`,
+      );
     if (request.view && !presetView)
       throw new ToolInputError(`no view ${request.view} on ${query.queryId}`);
     const pinnedFields = new Set(
@@ -3622,9 +3670,9 @@ export function compactRecord(
   record: SemanticRecordDto,
   selection: readonly string[] | null = null,
 ): ImmutableJsonValue {
-  const values = compactValues(record.values);
-  // SMALL-GAPS-271: a total of clocked hours is what has ended; what still
-  // runs is said beside it, never left out in silence.
+  // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
+  // does; what is billed, paid or booked is said beside it.
+  const values = compactValues(withRunningClocks(record).values);
   const running = Object.entries(record.runningTime ?? {}).filter(
     ([key]) => !selection || selection.includes(key),
   );
@@ -3638,10 +3686,20 @@ export function compactRecord(
       : values,
     ...(running.length
       ? {
-          stillRunningNotIncluded: Object.fromEntries(
+          clockStillRunning: Object.fromEntries(
             running.map(([key, time]) => [
               key,
-              time && { clocks: time.clocks, hours: time.hours },
+              {
+                clocks: time.clocks,
+                ...(time.hours !== null && { hoursSoFar: time.hours }),
+                countedInValue: time.with !== null && time.clocks > 0,
+                billedPaidOrBookedCounts: canonicalDecimal(
+                  record.values[key] ?? null,
+                ),
+                ...(time.forgotten && {
+                  leftRunningNotCounted: time.forgotten,
+                }),
+              },
             ]),
           ),
         }

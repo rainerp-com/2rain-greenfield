@@ -8,25 +8,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  pickSheetSaid,
-  type PickSheetView,
-} from '../../apps/web/src/daily-stock.js';
+import type { PickSheet } from '../../packages/postgres-provider/src/pick-sheet-read.js';
+import { toTakeSaid } from '../../packages/postgres-provider/src/to-take-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   managerIsOwner,
   openDailyStock,
-  pickListUrl,
+  ofPlace,
+  toldOf,
 } from '../helpers/daily-stock-world.js';
 import { FROM, kindYard, TO } from '../helpers/kind-count-world.js';
 import { KIND_STEPS } from '../helpers/kind-count-steps.js';
-import {
-  entity,
-  field,
-  N,
-  withProofWorld,
-  words,
-} from '../helpers/proof-world.js';
+import { entity, field, N, withProofWorld } from '../helpers/proof-world.js';
 import { UNIT } from '../helpers/several-units.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -83,14 +76,13 @@ test(
             from: DAY,
             to: DAY,
             undated: false,
-            place,
           }),
         );
         assert.ok(!('withheld' in read), JSON.stringify(read));
-        return read as PickSheetView;
+        return ofPlace(read as PickSheet, place);
       };
       /** [place, what, whose line, why its place is not known] */
-      const units = (of: PickSheetView) =>
+      const units = (of: PickSheet) =>
         of.groups
           .flatMap((group) =>
             group.units.map((unit) => [
@@ -101,15 +93,7 @@ test(
             ]),
           )
           .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-      const page = async () =>
-        words(
-          await (
-            await fetch(
-              pickListUrl(w.app.baseUrl, { from: DAY, to: DAY }),
-              manager,
-            )
-          ).text(),
-        );
+      const page = async () => toldOf(await sheet());
 
       const { order, unit, asks } = await y.lineOf('Alder');
       const other = await order.unit(FROM, TO);
@@ -128,7 +112,7 @@ test(
         for (const place of [null, y.depot, y.out])
           assert.deepEqual(units(await sheet(place)), [waits]);
         assert.doesNotMatch(
-          pickSheetSaid(await sheet()).join(' '),
+          toTakeSaid(await sheet()).join(' '),
           /Nothing is to be taken/u,
         );
         // A line has no name of its own: it is called by its first words.

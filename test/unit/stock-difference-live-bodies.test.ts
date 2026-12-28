@@ -236,3 +236,34 @@ test('what opening stock states again of the check of stock against the books lo
     OPENED,
   );
 });
+
+/** Lines a later migration states otherwise, each with what stands for it. */
+const LATER: Readonly<Record<string, readonly string[]>> = {
+  // A bill at another price moves the value of goods that came in (0348).
+  'bill_price.sql': [
+    'GROUP BY 1,r.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND r.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta',
+    'OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-r.minor)),',
+  ],
+  // Goods moved between own companies stand against the account of the pair (0384).
+  'company_moves.sql': [
+    'AND (x.role_id,x.side,x.amount)=(CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)',
+    "THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END,CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END,abs(f.minor)))))",
+  ],
+};
+
+test('every later statement of the check of stock against the books keeps each clause of the one before', () => {
+  const name = 'stock_books_reconcile_movements';
+  const opening = FILES.findIndex((f) => f.endsWith('_opening_stock.sql'));
+  const gone: Record<string, readonly string[]> = {};
+  for (const [at, file] of FILES.entries()) {
+    if (at <= opening) continue;
+    const stated = bodies(readFileSync(file, 'utf8')).findLast(
+      (one) => one.name === name,
+    );
+    if (!stated) continue;
+    gone[file.slice(file.lastIndexOf('/') + 6)] = liveBefore(at)
+      .get(name)!
+      .filter((line) => !stated.lines.includes(line));
+  }
+  assert.deepEqual(gone, LATER);
+});

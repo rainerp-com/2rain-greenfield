@@ -1,6 +1,6 @@
 import type { TimelineBody } from './resource-timeline-schema.js';
 export * from './resource-timeline-schema.js';
-import { workPlanProblem } from './work-plan-binding.js';
+import { planPlaces, workPlanProblem } from './work-plan-binding.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import {
   collectionBindingConflicts,
@@ -21,7 +21,7 @@ export const BOOKING_TIMELINE_READER = 80;
 export const WORK_PLAN_READER = 207;
 /** SCREENS-UPGRADE-1: bars that also say how far along, what they wait for or
  * that they overlap. */
-export const TIMELINE_DETAIL_SURFACE_READER = 258;
+export const TIMELINE_DETAIL_SURFACE_READER = 277;
 /** The kinds of number that read as percent done. */
 export const PROGRESS_FIELD_KINDS: readonly string[] = [
   'integerFieldType',
@@ -29,6 +29,9 @@ export const PROGRESS_FIELD_KINDS: readonly string[] = [
 ];
 /** PLAN-DATES-1: only for a plan whose work can start together. */
 export const WORK_PLAN_TOGETHER_READER = 236;
+/** SHOP-PLAN-2: only for a plan with several places, a choice of its own, work
+ * that is not cut, or dates to write. */
+export const WORK_PLAN_PLACES_READER = 248;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
@@ -40,9 +43,15 @@ export function timelineReader(body: TimelineBody) {
   )
     return TIMELINE_DETAIL_SURFACE_READER;
   return source?.kind === 'plannedWork'
-    ? source.withRelationId === undefined
-      ? WORK_PLAN_READER
-      : WORK_PLAN_TOGETHER_READER
+    ? source.also ||
+      source.anyOf ||
+      source.whole ||
+      source.startFieldId ||
+      source.endFieldId
+      ? WORK_PLAN_PLACES_READER
+      : source.withRelationId === undefined
+        ? WORK_PLAN_READER
+        : WORK_PLAN_TOGETHER_READER
     : kind === 'bookingSlot'
       ? BOOKING_TIMELINE_READER
       : RESOURCE_TIMELINE_READER;
@@ -83,7 +92,12 @@ export function timelineProblem(
     return body.listQuery.queryId;
   const slots = new Set<string>(),
     types = new Map<string, string>();
-  for (const s of body.sources) {
+  const resourceProblem = (s: {
+    readonly resourceListQueryId: string;
+    readonly resourceGetQueryId: string;
+    readonly resourceEntityId: string;
+    readonly resourceTitle: TimelineBody['title'];
+  }) => {
     const list = query(s.resourceListQueryId),
       get = query(s.resourceGetQueryId);
     if (
@@ -108,6 +122,13 @@ export function timelineProblem(
       (field.fieldType as { kind?: string }).kind !== s.resourceTitle.fieldType
     )
       return s.resourceTitle.fieldId;
+    return null;
+  };
+  for (const s of body.sources) {
+    for (const place of s.kind === 'plannedWork' ? planPlaces(s) : [s]) {
+      const problem = resourceProblem(place);
+      if (problem) return problem;
+    }
     if (s.kind === 'plannedWork') {
       const problem = workPlanProblem(model, body, s);
       if (problem) return problem;

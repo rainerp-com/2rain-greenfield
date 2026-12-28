@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "ROLLBACK-DRIFT-2",
+  "entries": [
+    {
+      "name": "leftover-choice-nobody-declared-refused",
+      "claim": "The rule of a list that was taken back is explained only when every choice in it is one a stored plan names. The mutant accepts a choice no release ever had.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    if (![...options].every((option) => named.has(option))) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a list that lost two choices, then the field itself, stops nobody",
+          "expected": "a leftover rule with a choice no release had was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-choices-only-of-a-live-list",
+      "claim": "Choices of a release that was live are kept only in a list a live design has. The mutant keeps them for a field only rolled back designs had: the field comes back with fewer choices over a rule, and records, that have more.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      ([key]) => liveNames.has(lastSegment(key)),\n",
+      "replacement": "      ([key]) => key !== '',\n",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a list that lost two choices, then the field itself, stops nobody",
+          "expected": "a field came back over a rule with choices it does not have"
+        }
+      ]
+    },
+    {
+      "name": "returned-name-of-another-choice",
+      "claim": "A choice, or a record type, is never added under a name that shares its ID with one taken away before. The mutant asks nothing: a record kept as A- reads A+.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      (one) => spoken(one) !== spoken(label) && slug(one) === slug(label),\n",
+      "replacement": "      (one) => spoken(one) !== spoken(one) && slug(one) === slug(label),\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a field, a choice or a stage never comes back under another name",
+          "expected": "a choice kept as A- reads A\\+"
+        },
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type or its lines never come back under another name",
+          "expected": "records of one type are listed in another"
+        }
+      ]
+    },
+    {
+      "name": "returned-lines-of-another-name",
+      "claim": "New lines never take the table of lines that had another name here before. The mutant asks for the shape only: amounts typed as Parts stand under Labour.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "        anotherName(lines.earlier.get(usual), member.label) !== undefined;\n",
+      "replacement": "        anotherName(lines.earlier.get(usual), member.label) === null;\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "new lines get an ID of their own name when other lines had <type>_lines",
+          "expected": "lines typed as Parts come back as Labour"
+        }
+      ]
+    },
+    {
+      "name": "returned-lines-asked-at-approval",
+      "claim": "A change saved without a key, before other lines were live and taken away, is refused where it is approved. The mutant asks nothing about lines.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "    const was = anotherName(before.get(entity.entityId), entity.label);\n",
+      "replacement": "    const was = anotherName(undefined, entity.label);\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type or its lines never come back under another name",
+          "expected": "lines typed as Parts read Labour"
+        }
+      ]
+    }
+  ]
+}

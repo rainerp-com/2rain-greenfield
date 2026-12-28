@@ -5,6 +5,7 @@
  * expected figure is the scenario's own; where the program gives another one,
  * the function returns it and its test says so.
  */
+import { withRunningClocks } from '../../packages/canonical-model/src/time-totals.js';
 import assert from 'node:assert/strict';
 
 import {
@@ -102,19 +103,19 @@ export async function cartsWithoutLabour(
     await moneyOf(w, job.id),
     /0 of 2 finished and in stock\. CAD 653\.00 of cost stands on this record/u,
   );
-  // 41: a number is asked for, and one line at a time.
+  // 41: a number is asked for, and each piece has its own.
   assert.match(
     await refused(w.finish(job.id, cart, [['1']])),
-    /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+    /goes into stock with its own number/u,
   );
   assert.match(
     await refused(
       w.finish(job.id, cart, [
         ['1', 'CART-01'],
-        ['1', 'CART-02'],
+        ['1', 'cart-01'],
       ]),
     ),
-    /one line at a time: one item, one quantity/u,
+    /Number cart-01 is here twice/iu,
   );
   assert.equal(await w.shelf(cart), NONE);
   const first = await w.finish(job.id, cart, [['1', 'CART-01']]);
@@ -220,7 +221,7 @@ export async function unitRecords(w: Workshop) {
     [...(await fleetOf(w)).keys()].filter((name) => !before.has(name)).sort();
   assert.match(
     await refused(w.finish(job.id, cart, [['1']])),
-    /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+    /goes into stock with its own number/u,
   );
   assert.deepEqual(await made(), []);
   await w.finish(job.id, cart, [['1', 'SN-1']]);
@@ -480,8 +481,9 @@ export async function hoursOfTasks(w: Workshop) {
   const weld = await task('Weld', p, '2');
   const grind = await task('Grind', p);
   const paint = await task('Paint', q, '2');
-  const hours = async (type: string, id: string) => {
-    const { values } = await w.world.read(type, id);
+  const hours = async (type: string, id: string, onPage = false) => {
+    const record = await w.world.read(type, id);
+    const { values } = onPage ? withRunningClocks(record) : record;
     const key = Object.keys(values).find((one) =>
       /_hours(?:_so_far)?$/u.test(one),
     );
@@ -497,7 +499,10 @@ export async function hoursOfTasks(w: Workshop) {
     /timeClock\.alreadyClockedIn/u,
   );
   await w.runsOn(30);
-  const withRunning = await hours(SECTION, p);
+  const withRunning = {
+    shown: await hours(SECTION, p, true),
+    ended: await hours(SECTION, p),
+  };
   await w.clockOut(TASK, weld, running, 30);
   assert.equal(await hours(SECTION, p), '2.75');
   // 12: another section on the same work order.

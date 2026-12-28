@@ -118,7 +118,7 @@ function execFileSyncStatus(git, ...args) {
   }
 }
 
-const fullTitle = (run) =>
+export const fullTitle = (run) =>
   /^CI full · ([0-9a-f]{40})$/u.exec(run?.display_title ?? run?.name ?? '');
 
 // Condition 4: a completed, successful full dispatch, green at its first
@@ -149,14 +149,10 @@ export function executedFull(run, mergeSha, jobs, workflow) {
   );
 }
 
-// Conditions 2-4 and 7. `git` runs in the checkout of the new merge commit;
-// `get` answers paths under /repos/<owner>/<repo>/ and throws on any error.
-export async function lookupPrReuse({ git, get, head, baseSha, number }) {
-  const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
-  const candidates = candidateHeads(git, head);
-  if (!candidates.length)
-    return { reuse: false, reason: 'the newest commit is not records-only' };
-  const workflowText = git('show', 'HEAD:.github/workflows/ci.yml');
+// What GitHub answers about earlier runs and the merge commits they tested.
+// CI-SMALL-CHANGES-1 (pr-narrow-reuse.mjs) asks the same questions. Any
+// unreadable or incomplete answer throws: the caller then runs normally.
+export function runReader({ git, get, baseSha }) {
   // Every page and every status, so a red run of the same code on a later page
   // still refuses, and so does one that has not finished. A listing that shows
   // fewer runs than it counts is a doubt.
@@ -179,18 +175,6 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
     }
   };
   const dispatched = (sha) => listed(`head_sha=${sha}&event=workflow_dispatch`);
-  // The merge queue tests the same code under a branch that names this pull
-  // request and base. A red or cancelled entry is not outvoted either.
-  const queueBranch = `gh-readonly-queue/main/pr-${number}-${baseSha}`;
-  for (const run of await listed(
-    `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
-  ))
-    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
-      return {
-        reuse: false,
-        reason: `queue run ${run?.id} of this pull request on this base did not succeed`,
-      };
-  const fromBase = await dispatched(baseSha);
   const commits = new Map();
   const mergeCommit = async (mergeSha) => {
     if (!commits.has(mergeSha)) {
@@ -213,6 +197,34 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
   // only name them as parents. Any conflict or git error throws (run normally).
   const mergedTree = (candidate) =>
     git('merge-tree', '--write-tree', baseSha, candidate).trim();
+  return { listed, dispatched, mergeCommit, mergedTree };
+}
+
+// Conditions 2-4 and 7. `git` runs in the checkout of the new merge commit;
+// `get` answers paths under /repos/<owner>/<repo>/ and throws on any error.
+export async function lookupPrReuse({ git, get, head, baseSha, number }) {
+  const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
+  const candidates = candidateHeads(git, head);
+  if (!candidates.length)
+    return { reuse: false, reason: 'the newest commit is not records-only' };
+  const workflowText = git('show', 'HEAD:.github/workflows/ci.yml');
+  const { listed, dispatched, mergeCommit, mergedTree } = runReader({
+    git,
+    get,
+    baseSha,
+  });
+  // The merge queue tests the same code under a branch that names this pull
+  // request and base. A red or cancelled entry is not outvoted either.
+  const queueBranch = `gh-readonly-queue/main/pr-${number}-${baseSha}`;
+  for (const run of await listed(
+    `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
+  ))
+    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
+      return {
+        reuse: false,
+        reason: `queue run ${run?.id} of this pull request on this base did not succeed`,
+      };
+  const fromBase = await dispatched(baseSha);
   // Every head on the walk holds the same code, so every full run of any of
   // them counts: a red, cancelled or partial one is not outvoted.
   let source = null;

@@ -44,3 +44,9 @@ export function takesStockNumbers(revision: TaskInputs): boolean {
     ),
   );
 }
+
+/** NUMBERS-MANY-1: numbers that cannot come in, because they are there. */
+export const inStockAlready = (numbers: readonly string[]): string =>
+  numbers.length === 1
+    ? `Number ${numbers[0]!} is in stock already.`
+    : `Numbers ${[...numbers].sort().slice(0, 5).join(', ')}${numbers.length > 5 ? ` and ${String(numbers.length - 5)} more` : ''} are in stock already.`;

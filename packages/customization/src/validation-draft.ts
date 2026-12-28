@@ -10,6 +10,14 @@ import {
   type ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { CustomizationPatch } from './patch.js';
+import {
+  factAnchor,
+  whenThenPredicate,
+  whenThenRefusal,
+  whenThenWords,
+  type FactOffers,
+  type WhenThen,
+} from './when-then.js';
 
 type ValidationPatch = Extract<CustomizationPatch, { kind: 'addValidation' }>;
 type ComparisonOperator = Extract<
@@ -51,6 +59,8 @@ export interface LiteralValidationTarget {
     readonly relationId: string;
     readonly fieldId: string;
     readonly label: string;
+    /** FACTS-OF-DATES-1: a date, read by a time between two dates only. */
+    readonly date?: true;
   }[];
   /**
    * UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this record
@@ -61,6 +71,8 @@ export interface LiteralValidationTarget {
     readonly link: string;
     readonly fieldId: string;
     readonly label: string;
+    /** FACTS-OF-DATES-1: a date, read by a time between two dates only. */
+    readonly date?: true;
   }[];
   /**
    * UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records a collection of
@@ -86,6 +98,8 @@ export interface LiteralValidationTarget {
     readonly valueType: FormulaValidationFieldType;
     readonly total: boolean;
   }[];
+  /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
+  readonly facts?: FactOffers;
   /** G13: the record's totals, compared with a field (never anchored). */
   readonly totals?: readonly {
     readonly fieldId: string;
@@ -211,6 +225,32 @@ export function oneOfSeveralValidationDraft(
   });
 }
 
+/** FACTS-OF-DATES-1: "When “For” is “Customer”, “Customer” must be filled in." */
+export function whenThenValidationDraft(
+  target: LiteralValidationTarget,
+  input: { readonly rule: WhenThen; readonly message?: string },
+): ValidationPatch {
+  const { facts } = target;
+  if (!facts) throw new Error('Choose a record type of your own.');
+  const refused = whenThenRefusal(facts, input.rule, 'save');
+  if (refused) throw new Error(refused);
+  const words = input.message?.trim() || whenThenWords(facts, input.rule);
+  if (words.length > 240)
+    throw new Error(
+      'Write your own shorter sentence: the names are too long for this one.',
+    );
+  const predicate = whenThenPredicate(facts, input.rule);
+  const anchor = factAnchor(input.rule.then);
+  const these = createHash('sha256')
+    .update(JSON.stringify(predicate))
+    .digest('hex')
+    .slice(0, 12);
+  return {
+    ...validationPatch(target, anchor, `when_${these}`, words, predicate),
+    whenThen: true,
+  };
+}
+
 export function fieldComparisonValidationDraft(
   target: LiteralValidationTarget,
   input: {
@@ -281,7 +321,9 @@ function validationPatch(
   message: string,
   predicate: ValidationPredicate,
 ): ValidationPatch {
-  const [namespace = '', localField = ''] = fieldId.split(':field.');
+  const [namespace = '', localField = ''] = fieldId.split(
+    /:(?:field|relation)\./u,
+  );
   return {
     kind: 'addValidation' as const,
     rule: {

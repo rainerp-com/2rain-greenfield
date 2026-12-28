@@ -1,9 +1,15 @@
+import type { ProvidedFigure } from '../../../canonical-model/src/engine-sources.js';
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
+  comparedFieldIds,
+  engineReadsOf,
+  MAXIMUM_VIEW_TOTALS,
+  parseBoundCondition,
   VIEWER_OPERAND_IDS,
+  type BoundCondition,
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
@@ -206,6 +212,7 @@ export type SharedListLinkedFilter = {
 
 export type SharedListViewCount = {
   readonly viewId: string;
+  readonly conditions?: BoundCondition;
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
   readonly filters: readonly {
     readonly fieldId: string;
@@ -213,6 +220,22 @@ export type SharedListViewCount = {
   }[];
   readonly viewerFilters?: readonly SharedListViewerFilter[];
 };
+
+/** One column added up over every row of the view, in one currency or unit. */
+export interface SharedListTotal {
+  readonly fieldId: string;
+  readonly sums: readonly {
+    readonly in: string | null;
+    readonly value: string;
+  }[];
+}
+
+/** Whether what a list was asked is rows of an engine (`source-list.ts`) and
+ * not records of a type. */
+export const asksAnEngine = (list: unknown): boolean =>
+  typeof list === 'object' &&
+  list !== null &&
+  (list as { readonly source?: unknown }).source !== undefined;
 
 export interface SharedListQueryRequest {
   readonly sumField?: string;
@@ -236,6 +259,19 @@ export interface SharedListQueryRequest {
   /** Fields the server narrows to the viewer; resolved in the read. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  /** SMART-LIST-1: days, numbers and amounts a view compares. The company's
+   * day is read by the server; the request only says "before today". */
+  readonly conditions?: BoundCondition;
+  /** SMART-LIST-1: the engine's source the rows come from (`source-list.ts`);
+   * the query then only says in which company. */
+  readonly source?: string;
+  /** SMART-LIST-1: the figures of the catalogue this request shows or goes by.
+   * Each is asked by its own rights; one that is not named here goes by none. */
+  readonly engine?: readonly string[];
+  /** The columns added up under the list, each currency or unit by itself. */
+  readonly totals?: readonly string[];
+  /** Taken from the cursor alone: the instant whose day the first page used. */
+  readonly asOf?: string;
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -294,8 +330,20 @@ export interface AuthorizedSharedListProgress extends SharedListProgress {
   readonly supplyEntityIds?: Readonly<Record<string, string>>;
 }
 
+/** SMART-LIST-1: the figures a person may have beside the records of a list, in
+ * the one company it is of, with what keeps them to their own records. */
+export interface AuthorizedEngineFigures {
+  readonly company: string;
+  readonly figures: readonly {
+    readonly figure: ProvidedFigure;
+    readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+    readonly hidden: ReadonlySet<string>;
+  }[];
+}
+
 export interface AuthorizedSharedListRequest {
   readonly query: SharedListQueryRequest;
+  readonly engine?: AuthorizedEngineFigures;
   readonly relationLabels: readonly AuthorizedSharedListRelationLabel[];
   readonly referenceLabels?: readonly AuthorizedSharedListReferenceLabel[];
   readonly relatedFilter?: AuthorizedSharedListRelatedFilter;
@@ -345,6 +393,18 @@ export interface SharedListCoverage {
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   /** Echoed and REQUIRED to match: ignored, it lists what the view leaves out. */
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  readonly conditions?: BoundCondition;
+  readonly source?: string;
+  readonly engine?: readonly string[];
+  readonly totals?: readonly SharedListTotal[];
+  /** Something this list can show is left out: the person may not have all of
+   * what it comes from. What it is, is not said. */
+  readonly partly?: true;
+  /** The company's own day the rows of a source were worked out for. */
+  readonly on?: { readonly day: string; readonly zone: string };
+  /** Rows a condition leaves out only because their amount is in another
+   * currency than the one it names: said, never silently passed over. */
+  readonly notCompared?: number;
   /**
    * Present with viewer filters: whether the viewer resolved. False states
    * "not linked" and lists no rows. It never carries an identifier.
@@ -421,6 +481,10 @@ export function parseSharedListArguments(
     beforeFilters: beforeFiltersValue,
     viewerFilters: viewerFiltersValue,
     linkedFilters: linkedFiltersValue,
+    conditions: conditionsValue,
+    source: sourceValue,
+    engine: engineValue,
+    totals: totalsValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -496,6 +560,18 @@ export function parseSharedListArguments(
     linkedFiltersValue === undefined
       ? undefined
       : parseLinkedFilters(linkedFiltersValue);
+  const conditions =
+    conditionsValue === undefined
+      ? undefined
+      : parseConditions(conditionsValue);
+  if (sourceValue !== undefined) assertCanonicalId(sourceValue, 'list source');
+  const source = sourceValue as string | undefined;
+  const engine =
+    engineValue === undefined ? undefined : parseEngine(engineValue);
+  if (engine && source !== undefined)
+    throw malformed('a list over a source has no figures of records');
+  const totals =
+    totalsValue === undefined ? undefined : parseTotals(totalsValue);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -557,7 +633,9 @@ export function parseSharedListArguments(
       if (literal.has(filter.fieldId))
         throw malformed('a viewer-bound field takes no supplied value');
   }
-  if (viewCounts && (exporting || cursor !== null))
+  // An engine works its rows out once for a page and its tabs, on every page; a
+  // list of records counts its tabs apart from a later page.
+  if (viewCounts && (exporting || (cursor !== null && source === undefined)))
     throw malformed('view counts are requested without export or a cursor');
   if (sumField !== undefined) {
     assertCanonicalId(sumField, 'list sum field');
@@ -597,19 +675,25 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
+    ...(source === undefined ? {} : { source }),
+    ...(engine ? { engine } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
     ...(searchChildren ? { searchChildren } : {}),
     sort,
   });
-  const pageOffset = cursor ? decodeSharedListCursor(cursor, bindingDigest) : 0;
+  const { offset: pageOffset, asOf } = cursor
+    ? decodeSharedListCursor(cursor, bindingDigest)
+    : { offset: 0 };
   return Object.freeze({
     cursor,
     effectivePageSize,
     includeArchived,
     matchMode: list.matchMode,
     pageOffset,
+    ...(asOf === undefined ? {} : { asOf }),
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
     ...(recordIds ? { recordIds } : {}),
@@ -621,6 +705,10 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
+    ...(source === undefined ? {} : { source }),
+    ...(engine ? { engine } : {}),
+    ...(totals ? { totals } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -639,8 +727,35 @@ export function authorizeSharedListFields(
   query: SharedListQueryRequest,
   input: {
     readonly selectedFieldIds: ReadonlySet<string>;
+    /** What the person may have of the figures the request names. */
+    readonly engine?: AuthorizedEngineFigures | null;
   },
 ): void {
+  // SMART-LIST-1: a figure that is kept from the person, one that is not there
+  // and one that is known for shown rows only are refused in the same words,
+  // whether rows, an order, a sum or the count of a tab would go by it.
+  const everyFigure = new Set<string>();
+  const added = new Set<string>();
+  for (const { figure } of input.engine?.figures ?? []) {
+    if (figure.known !== 'every') continue;
+    everyFigure.add(figure.figureId);
+    for (const { columnId } of figure.beside ?? []) everyFigure.add(columnId);
+    if (['money', 'quantity', 'count'].includes(figure.value.kind))
+      added.add(figure.figureId);
+  }
+  const goesBy = (valueId: string, of: ReadonlySet<string> = everyFigure) => {
+    if (!of.has(valueId))
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a list goes by a figure its engine declares',
+        valueId,
+      );
+  };
+  if (query.source === undefined) {
+    for (const { conditions } of [query, ...(query.viewCounts ?? [])])
+      if (conditions) engineReadsOf(conditions).forEach((id) => goesBy(id));
+    (query.totals ?? []).forEach((id) => goesBy(id, added));
+  }
   // LIST-FILTERS: "mine" through a LINK names a relation of the listed record
   // type, which no selection carries. Only the linked-record operand may name a
   // field the query does not select; the executor resolves it against the
@@ -666,7 +781,8 @@ export function authorizeSharedListFields(
   for (const sort of query.sort) {
     if (
       !input.selectedFieldIds.has(sort.fieldId) &&
-      !relationIds.has(sort.fieldId)
+      !relationIds.has(sort.fieldId) &&
+      !everyFigure.has(sort.fieldId)
     ) {
       throw new SharedListContractError(
         'LIST_FIELD_NOT_AUTHORIZED',
@@ -688,6 +804,11 @@ export function authorizeSharedListFields(
       ...view.filters.map((filter) => filter.fieldId),
       ...(view.viewerFilters ?? []).filter(readsSelectedField).map(fieldOf),
     ]),
+    // SMART-LIST-1: a field kept from the person is not selected, so nothing
+    // is told by it, nor by the currency beside it.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      conditions ? comparedFieldIds(conditions) : [],
+    ),
   ];
   for (const fieldId of compared) {
     if (!input.selectedFieldIds.has(fieldId)) {
@@ -748,23 +869,34 @@ export function requireSharedListEcho(
       ? left === right
       : canonicalize(left) === canonicalize(right);
   if (
+    query.source !== listCoverage.source ||
+    !same(
+      query.engine as ImmutableJsonValue | undefined,
+      listCoverage.engine as ImmutableJsonValue | undefined,
+    ) ||
     query.sumField !== listCoverage.sum?.fieldId ||
+    !same(
+      query.totals as ImmutableJsonValue | undefined,
+      listCoverage.totals?.map(({ fieldId }) => fieldId),
+    ) ||
     (listCoverage.sum &&
       !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(listCoverage.sum.value))
   )
     throw new SharedListContractError(
       'LIST_RESULT_MALFORMED',
-      'the list result did not return the requested exact sum',
+      'the list result did not read the requested rows or exact sums',
     );
   if (
     !same(
       query.viewCounts as ImmutableJsonValue | undefined,
       listCoverage.viewCounts?.map(
-        ({ viewId, filters, viewerFilters, linkedFilters }) => ({
+        ({ viewId, filters, viewerFilters, linkedFilters, conditions }) => ({
           viewId,
           filters,
           ...(viewerFilters ? { viewerFilters } : {}),
           ...(linkedFilters ? { linkedFilters } : {}),
+          ...(conditions ? { conditions } : {}),
+          ...(conditions ? { conditions } : {}),
         }),
       ) as ImmutableJsonValue | undefined,
     )
@@ -795,6 +927,10 @@ export function requireSharedListEcho(
     !same(
       query.linkedFilters as ImmutableJsonValue | undefined,
       listCoverage.linkedFilters as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
+      query.conditions as ImmutableJsonValue | undefined,
+      listCoverage.conditions as ImmutableJsonValue | undefined,
     ) ||
     !same(
       query.figures as ImmutableJsonValue | undefined,
@@ -923,6 +1059,7 @@ function parseViewCounts(
       const {
         viewerFilters: viewerValue,
         linkedFilters: linkedValue,
+        conditions: comparedValue,
         ...closed
       } = entry;
       assertExactKeys(closed, ['viewId', 'filters']);
@@ -943,9 +1080,53 @@ function parseViewCounts(
         ...(linkedValue === undefined
           ? {}
           : { linkedFilters: parseLinkedFilters(linkedValue) }),
+        ...(comparedValue === undefined
+          ? {}
+          : { conditions: parseConditions(comparedValue) }),
       });
     }),
   );
+}
+
+/** At most this many figures stand beside the records of one request. */
+export const MAXIMUM_ENGINE_FIGURES = 8;
+function parseEngine(value: ImmutableJsonValue): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > MAXIMUM_ENGINE_FIGURES ||
+    new Set(value).size !== value.length
+  )
+    throw malformed('one to eight distinct figures stand beside records');
+  return Object.freeze(
+    value.map((figureId: ImmutableJsonValue) => {
+      assertCanonicalId(figureId, 'list figure');
+      return figureId;
+    }),
+  );
+}
+
+function parseTotals(value: ImmutableJsonValue): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > MAXIMUM_VIEW_TOTALS ||
+    new Set(value).size !== value.length
+  )
+    throw malformed('one to four distinct columns are added up');
+  return Object.freeze(
+    value.map((fieldId: ImmutableJsonValue) => {
+      assertCanonicalId(fieldId, 'list total');
+      return fieldId;
+    }),
+  );
+}
+
+function parseConditions(value: ImmutableJsonValue): BoundCondition {
+  const parsed = parseBoundCondition(value);
+  if (parsed === null)
+    throw malformed('a condition in the one language of conditions required');
+  return Object.freeze(parsed);
 }
 
 function parseLinkedFilters(

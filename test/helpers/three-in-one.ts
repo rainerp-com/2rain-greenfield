@@ -104,10 +104,35 @@ export async function withThreeInOne(
         people.push(o);
         recording = true;
         await o.watch();
-        const compare = () => {
+        // A page that has just loaded may still have a font on its way: what
+        // the browser has already sent gets ten seconds to reach the listener.
+        // A request that never arrives fails as before.
+        const compare = async () => {
+          const asked = people.flatMap((one) => one.takeRequests());
+          const onTheWay = () => {
+            const dropped = people.flatMap((one) => one.aborted());
+            const received = new Map<string, number>();
+            for (const { method, path } of requests)
+              received.set(
+                `${method} ${path}`,
+                (received.get(`${method} ${path}`) ?? 0) + 1,
+              );
+            return asked.some((sent) => {
+              const left = received.get(sent) ?? 0;
+              received.set(sent, left - 1);
+              return left <= 0 && !dropped.includes(sent);
+            });
+          };
+          for (
+            const deadline = Date.now() + 10_000;
+            onTheWay() && Date.now() < deadline;
+          ) {
+            await page.waitForTimeout(50);
+            asked.push(...people.flatMap((one) => one.takeRequests()));
+          }
           assertBrowserOnly(
             requests.splice(0),
-            people.flatMap((one) => one.takeRequests()),
+            asked,
             people.flatMap((one) => one.aborted()),
           );
         };
@@ -122,7 +147,7 @@ export async function withThreeInOne(
             people.push(person);
           },
           unwatched: async (work, again = true) => {
-            compare();
+            await compare();
             compared = true;
             recording = false;
             try {
@@ -135,7 +160,7 @@ export async function withThreeInOne(
           },
         });
         for (const one of people) one.assertClean('during the daily work');
-        if (!compared) compare();
+        if (!compared) await compare();
         for (const one of people) one.stop();
         const { rows } = await f.pool.query<{ size: string }>(
           'SELECT pg_database_size(current_database())::text AS size',
@@ -774,6 +799,8 @@ export async function buyTogether(
   name: string,
   items: readonly Bought[],
   receivedAt?: () => Promise<string>,
+  /** ROLE-LINE-1: the receipt stays a draft. */
+  draftOnly = false,
 ) {
   const lines = items.map((item, index) => ({
     ...item,
@@ -830,6 +857,7 @@ export async function buyTogether(
   }
   await o.press('Save draft');
   const receipt = o.record();
+  if (draftOnly) return receipt;
   await o.press('Mark ready');
   await o.press('Confirm Mark ready');
   await o.press('Receive stock');

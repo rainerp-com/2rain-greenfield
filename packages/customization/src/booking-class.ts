@@ -6,6 +6,7 @@ import {
 } from '@north-star/canonical-model';
 import { BILLING_TERMS_CAPABILITY } from '../../canonical-model/src/billing.js';
 import { z } from 'zod';
+import { takeOffBookingClass } from './booking-take-off.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import { ownerBookingsIds } from './booking-slot.js';
 
@@ -251,10 +252,12 @@ export function applyBookingClass(
   const prior = previous.findLast(
     (p): p is Patch => p.kind === patch.kind && p.classEntity === classEntity,
   );
-  if (!c)
-    return prior?.choices && prior.declarationRevision === declarationRevision
-      ? null
-      : declarationRevision;
+  if (!c) {
+    if (!prior?.choices || prior.declarationRevision !== declarationRevision)
+      return declarationRevision;
+    takeOffBookingClass(authored, prior as never);
+    return null;
+  }
   if (
     prior?.choices ||
     c.resource.entityId !== classEntity ||

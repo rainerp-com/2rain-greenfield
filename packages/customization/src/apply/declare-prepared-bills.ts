@@ -111,9 +111,9 @@ export function preparedBillsSentences(from: Json, to: Json): string[] {
         ? []
         : prepared
           ? [
-              `Prepares the draft “${invoice}” of each “${label}” when a price rule says it is due, one for each period, also for periods that were missed. A person does this with “Prepare what is due”. A daily run can do it at one hour of the day, in the name of an owner who has given it their own permission, with that owner’s rights and in that company only; until an owner does, nothing is prepared by itself. What is due after that hour is prepared the next day.`,
+              `Prepares the draft “${invoice}” of each “${label}” when a price rule says it is due, one for each period, also for periods that were missed. A person does this with the button “Prepare what is due”. A daily run can do it at one hour of the day, in the name of an owner who has given it their own permission, with that owner’s rights and in that company only; until an owner does, nothing is prepared by itself. What is due after that hour is prepared the next day.`,
               `What was invoiced never changes. A new price list reaches a running “${label}” only when a person generates its charges on that record.`,
-              `The list of “${invoice}” gets “Ready to check”. A person checks every draft there and issues it. Nothing is issued, sent or posted without that.`,
+              `Under “Save a list view” stands the list “Ready to check” with its buttons, and beside it “Not prepared” and “Daily run”: add them, and change them like any other list. A person checks every draft there, ticks some and issues them. Nothing is issued, sent or posted without that.`,
             ]
           : [
               `No longer prepares the draft “${invoice}” of “${label}” by itself. Drafts that stand already stay. A person generates the charges from now on.`,

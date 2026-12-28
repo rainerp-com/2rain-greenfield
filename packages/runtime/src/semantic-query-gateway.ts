@@ -1,3 +1,14 @@
+import type {
+  EngineSourceIndex,
+  ProvidedFigure,
+} from '../../canonical-model/src/engine-sources.js';
+import {
+  openedSourceReport,
+  sourceChoicesOf,
+  type SourceReport,
+} from './declared-report.js';
+import { restsAsker, type RestsAsker } from './engine-rests.js';
+import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -32,6 +43,7 @@ import type { UnreadTotal } from '../../canonical-model/src/made-totals.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
+  isBookedTimeRollup,
   isMadeRollup,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
@@ -50,6 +62,8 @@ import {
   registeredReportReadModelFromPinnedView,
   validReportParameters,
   groupedReportPage,
+  type ReportOpenRequest,
+  type ReportRecordsResult,
   type ReportRequest,
   type ReportResult,
 } from './declared-report.js';
@@ -58,12 +72,15 @@ import {
   reportBodyFields,
   reportCollection,
   reportDependencies,
+  reportOpensEntity,
 } from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
+  BOOKING_USAGE_CAPABILITY,
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
   derivedStateFieldId,
+  planPlaces,
   workPlanFields,
   WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
@@ -133,11 +150,14 @@ import {
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import {
   authorizeSharedListFields,
+  type AuthorizedEngineFigures,
+  asksAnEngine,
   parseSharedListArguments,
   requireSharedListEcho,
   requireSharedListResult,
   SharedListContractError,
   sharedListSupplyReads,
+  type SharedListQueryRequest,
   type AuthorizedSharedListFigures,
   type AuthorizedSharedListProgress,
   type AuthorizedSharedListRelatedFilter,
@@ -350,20 +370,29 @@ export interface SemanticRecordDto {
    */
   readonly withheldFieldIds?: readonly string[];
   /**
-   * SMALL-GAPS-271: beside a total of clocked time, what still runs and is not
-   * in it, by the total's field. Emitted only where a clock is running and the
-   * total itself is shown. `null`: a figure worked out from such a total; the
-   * running time is not in it either, and how much of it that is, is not known.
+   * SMALL-GAPS-271, CLOCKS-1: a figure of clocked time while a clock runs, by
+   * its field. `values` holds what has ended, and that is all that anything
+   * bills, pays, books, prints or decides; a page shows `with`
+   * (`withRunningClocks`). Emitted only where a clock is running and the total
+   * itself is shown.
    */
-  readonly runningTime?: Readonly<Record<string, RunningTime | null>>;
+  readonly runningTime?: Readonly<Record<string, RunningTime>>;
   /** MADE-PLAN-1: totals the reader may read that have no value, and why. */
   readonly unreadTotals?: Readonly<Record<string, UnreadTotal>>;
 }
 
-/** Clocks that are still running, and their hours until now. */
+/** Clocks that are still running beside one figure. */
 export interface RunningTime {
+  /** Clocks that count: not those run longer than the business allows. */
   readonly clocks: number;
-  readonly hours: string;
+  /** Their hours until now; null in a figure worked out from such a total. */
+  readonly hours: string | null;
+  /** The figure with them; null when it cannot be worked out. */
+  readonly with: string | null;
+  /** Clocks run longer than the owner's length: asked about, never added. */
+  readonly forgotten?: number;
+  /** That length, in hours. */
+  readonly afterHours?: number;
 }
 
 export interface SemanticQueryResultEnvelope {
@@ -619,6 +648,11 @@ export interface GroupedExecution {
   linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[] | null)[];
   scope: LegalEntityReadScope;
   remaining: () => number;
+  /** BOOKS-REPORT-1: the reads of this person, for an engine's own rows. */
+  queries: SemanticQueryGateway;
+  /** BOOKS-REPORT-1: what it reads; null: that is not there any more. Absent
+   * for every other report. */
+  reads?: SourceReport | null;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -638,6 +672,17 @@ export interface SemanticQueryExecutor {
   ): Promise<OpenItemAccountsResult>;
   withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
+  /** REPORT-OPENS-1: the records behind one figure of that run. */
+  /** Whether an engine shows this person anything of what a report reads. */
+  sourceReportReadable?(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean>;
+  executeReportRecords?(
+    request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
+  ): Promise<ReportRecordsResult>;
   execute(
     request: SemanticQueryExecutionRequest,
   ): Promise<SemanticQueryResultEnvelope>;
@@ -745,6 +790,47 @@ export class UnsupportedSemanticAggregateQueryError extends Error {
   override readonly name = 'UnsupportedSemanticAggregateQueryError';
 }
 
+/** The most rows of an engine on one page, and in one file. */
+const SOURCE_LIST_PAGE = 100;
+/** The most rows of an engine one file holds. */
+export const SOURCE_LIST_EXPORT = 10_000;
+/** SMART-LIST-1: reads a list over the rows of an engine. */
+export interface SourceListReader {
+  /** Whether the person may do each of these acts, for what rests on an act. */
+  readonly mayDo?: RestsAsker['mayDo'];
+  /** Null: the person may be told nothing of it. */
+  read(
+    view: IssuedRequestRuntimeView,
+    request: {
+      readonly queryId: string;
+      readonly company: string;
+      readonly query: SharedListQueryRequest;
+    },
+  ): Promise<SemanticQueryResultEnvelope | null>;
+  /** The columns that are kept from the person, null when all of it is. */
+  /** The figures that are known for shown records only, for those of a page, by
+   * record; asked once the page's own read is over. */
+  shownFigures(
+    view: IssuedRequestRuntimeView,
+    engine: AuthorizedEngineFigures,
+    records: readonly {
+      readonly recordId: string;
+      readonly revision: number;
+    }[],
+  ): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>>;
+  /** Asked of the engine of a figure that says it judges by itself. */
+  mayFigure(
+    view: IssuedRequestRuntimeView,
+    figure: ProvidedFigure,
+    company: string,
+  ): Promise<boolean>;
+  withheldColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string> | null>;
+}
+
 /** Sole application read ingress for the request-pinned semantic contract. */
 export type SemanticQueryReadModelExecutor = (request: {
   readonly view: IssuedRequestRuntimeView;
@@ -769,6 +855,8 @@ export class SemanticQueryGateway {
     private readonly readModels: Readonly<
       Record<string, SemanticQueryReadModelExecutor>
     > = {},
+    /** BOOKS-REPORT-1: the sources of the release this gateway serves. */
+    private readonly reportSources: () => EngineSourceIndex | null = () => null,
   ) {
     // G13 fix round 2 (B3): the get withholds its totals under this
     // narrowing; the executor's write-side rule read sees the same one.
@@ -1094,6 +1182,19 @@ export class SemanticQueryGateway {
     });
   }
 
+  /** BOOKS-REPORT-1: a report over an engine's rows, with what it reads as that is today;
+   * null: it is not there any more, or the report is of another kind. */
+  sourceReport(
+    _view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+  ): Promise<SourceReport | null> {
+    const choices = sourceChoicesOf(report);
+    const sources = choices && this.reportSources();
+    return Promise.resolve(
+      sources ? openedSourceReport(sources, choices) : null,
+    );
+  }
+
   /** The released caller: the report is the release's own registration, and
    * its own query grant is one more dependency. */
   async #authorizeReport(
@@ -1135,7 +1236,9 @@ export class SemanticQueryGateway {
     if (!this.executor?.executeGrouped) return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
+    // BOOKS-REPORT-1: a report over an engine's rows asks each column by itself.
     if (
+      !sourceChoicesOf(report) &&
       (
         await fieldsWithheldFrom(this.currentPolicy, view, report, undefined, [
           company,
@@ -1627,10 +1730,169 @@ export class SemanticQueryGateway {
             company,
           ))
         );
-      return !!(await this.#authorizeReport(view, queryId, company, exporting));
+      const authorized = await this.#authorizeReport(
+        view,
+        queryId,
+        company,
+        exporting,
+      );
+      if (!authorized || !sourceChoicesOf(authorized.report))
+        return !!authorized;
+      const reads = await this.sourceReport(view, authorized.report);
+      // One that reads nothing any more is still found, to be taken off.
+      return (
+        reads === null ||
+        (await this.executor?.sourceReportReadable?.({
+          view,
+          reads,
+          company,
+          queries: this,
+        })) === true
+      );
     } catch {
       return false;
     }
+  }
+
+  /** One authorized run of a released report, with every live narrowing. */
+  async #reportRun(
+    view: IssuedRequestRuntimeView,
+    req: ReportRequest,
+    remaining: () => number,
+  ): Promise<GroupedExecution | { kind: 'unavailable' | 'narrow' }> {
+    const authorized = await this.#authorizeReport(
+      view,
+      req.queryId,
+      req.company,
+      !!req.export,
+    );
+    if (!authorized || !this.executor?.executeGrouped)
+      return { kind: 'unavailable' };
+    const { list, report, scope, args, linkLists } = authorized;
+    remaining();
+    if (
+      !Number.isSafeInteger(req.pageSize) ||
+      req.pageSize < 1 ||
+      req.pageSize > REPORT_READER_POLICY.page ||
+      // An engine's rows have days of their own; the run checks those.
+      (!sourceChoicesOf(report) && !validReportParameters(report, req))
+    )
+      return { kind: 'narrow' };
+    const filterPlans: QueryFilterLoweringPlan[] = [];
+    // Slice 1 accepts a generated Q0 collection only. Its literal row filter
+    // and the provider's live narrowing both apply to the authorized facts.
+    if (inspectPredicateForExecution(list.filter).outcome !== 'accepted')
+      return { kind: 'unavailable' };
+    if (this.policyNarrowing)
+      filterPlans.push(
+        parsePolicyNarrowing(
+          await this.policyNarrowing.narrow({
+            definition: list,
+            view,
+            arguments: args,
+          }),
+          list,
+        ),
+      );
+    const linkFilterPlans: (QueryFilterLoweringPlan[] | null)[] = [];
+    for (const { target, hidden } of linkLists) {
+      if (hidden) {
+        linkFilterPlans.push(null);
+        continue;
+      }
+      const plans: QueryFilterLoweringPlan[] = [];
+      if (this.policyNarrowing)
+        plans.push(
+          parsePolicyNarrowing(
+            await this.policyNarrowing.narrow({
+              definition: target,
+              view,
+              arguments: {
+                legalEntityId: req.company,
+                ...(target.legalEntityScope && {
+                  [target.legalEntityScope.operand.parameterId]: req.company,
+                }),
+              },
+            }),
+            target,
+          ),
+        );
+      linkFilterPlans.push(plans);
+    }
+    return {
+      view,
+      report,
+      input: req,
+      ...(linkLists.length > 0 && { linkFilterPlans }),
+      maximumFacts: Math.min(
+        list.maximumResultCount,
+        req.export
+          ? (list.exportMaximumResultCount ?? list.maximumResultCount)
+          : Infinity,
+      ),
+      filterPlans,
+      scope,
+      remaining,
+      queries: this,
+      ...(sourceChoicesOf(report) && {
+        reads: await this.sourceReport(view, report),
+      }),
+    };
+  }
+
+  /**
+   * REPORT-OPENS-1: the records a figure of a report adds up. The report's own
+   * authorization stands before it, whole: who may not read the figure learns
+   * nothing here. Then the reading of one record is asked of live policy. A
+   * line opens the paper it stands on, so that paper's read is asked.
+   */
+  async invokeReportRecords(
+    view: IssuedRequestRuntimeView,
+    req: ReportOpenRequest,
+  ): Promise<ReportRecordsResult> {
+    assertRequestRuntimeView(view);
+    const now =
+      this.registeredQueryLatency?.monotonicMilliseconds ??
+      (() => performance.now());
+    const deadline = now() + REPORT_READER_POLICY.deadlineMs;
+    const parentDeadline = requestDeadline.getStore();
+    const remaining = () => {
+      const ms = Math.min(parentDeadline?.() ?? Infinity, deadline - now());
+      if (ms <= 0) throw new Error('REPORT_DEADLINE');
+      return Math.max(1, Math.floor(ms));
+    };
+    return requestDeadline.run(
+      () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
+      async () => {
+        try {
+          const { figure, offset, ...input } = req;
+          const run = await this.#reportRun(view, input, remaining);
+          if ('kind' in run) return run;
+          if (!this.executor?.executeReportRecords)
+            return { kind: 'unavailable' };
+          const opens = reportOpensEntity(run.report);
+          const get = `${opens.replace(':entity.', ':query.')}_get`;
+          if (
+            registeredQueryFromPinnedView(view, get)?.sourceEntityId !==
+              opens ||
+            (await this.previewEligibility(view, get, req.company)) !==
+              'eligible'
+          )
+            return { kind: 'recordsHidden' };
+          return await this.executor.executeReportRecords({
+            ...run,
+            figure,
+            offset,
+          });
+        } catch (error) {
+          return error instanceof Error &&
+            (error.message === 'REPORT_DEADLINE' ||
+              ('code' in error && error.code === '57014'))
+            ? { kind: 'narrow' }
+            : { kind: 'unavailable' };
+        }
+      },
+    );
   }
 
   async invokeGrouped(
@@ -1693,80 +1955,10 @@ export class SemanticQueryGateway {
               },
             );
           }
-          const authorized = await this.#authorizeReport(
-            view,
-            req.queryId,
-            req.company,
-            !!req.export,
-          );
-          if (!authorized || !this.executor?.executeGrouped)
-            return { kind: 'unavailable' };
-          const { list, report, scope, args, linkLists } = authorized;
-          remaining();
-          if (
-            !Number.isSafeInteger(req.pageSize) ||
-            req.pageSize < 1 ||
-            req.pageSize > REPORT_READER_POLICY.page ||
-            !validReportParameters(report, req)
-          )
-            return { kind: 'narrow' };
-          const filterPlans: QueryFilterLoweringPlan[] = [];
-          // Slice 1 accepts a generated Q0 collection only. Its literal row filter
-          // and the provider's live narrowing both apply to the authorized facts.
-          if (inspectPredicateForExecution(list.filter).outcome !== 'accepted')
-            return { kind: 'unavailable' };
-          if (this.policyNarrowing)
-            filterPlans.push(
-              parsePolicyNarrowing(
-                await this.policyNarrowing.narrow({
-                  definition: list,
-                  view,
-                  arguments: args,
-                }),
-                list,
-              ),
-            );
-          const linkFilterPlans: (QueryFilterLoweringPlan[] | null)[] = [];
-          for (const { target, hidden } of linkLists) {
-            if (hidden) {
-              linkFilterPlans.push(null);
-              continue;
-            }
-            const plans: QueryFilterLoweringPlan[] = [];
-            if (this.policyNarrowing)
-              plans.push(
-                parsePolicyNarrowing(
-                  await this.policyNarrowing.narrow({
-                    definition: target,
-                    view,
-                    arguments: {
-                      legalEntityId: req.company,
-                      ...(target.legalEntityScope && {
-                        [target.legalEntityScope.operand.parameterId]:
-                          req.company,
-                      }),
-                    },
-                  }),
-                  target,
-                ),
-              );
-            linkFilterPlans.push(plans);
-          }
-          return await this.executor.executeGrouped({
-            view,
-            report,
-            input: req,
-            ...(linkLists.length > 0 && { linkFilterPlans }),
-            maximumFacts: Math.min(
-              list.maximumResultCount,
-              req.export
-                ? (list.exportMaximumResultCount ?? list.maximumResultCount)
-                : Infinity,
-            ),
-            filterPlans,
-            scope,
-            remaining,
-          });
+          const run = await this.#reportRun(view, req, remaining);
+          return 'kind' in run
+            ? run
+            : await this.executor!.executeGrouped!(run);
         } catch (error) {
           if (
             error instanceof Error &&
@@ -1840,6 +2032,173 @@ export class SemanticQueryGateway {
     }
   }
 
+  #sources: SourceListReader | undefined;
+  /** SMART-LIST-1: who reads lists over the rows of an engine. */
+  listSourcesWith(reader: SourceListReader): void {
+    this.#sources = reader;
+  }
+
+  /** The columns of an engine that are kept from the person, null when all of
+   * it is. A page leaves out what would show or go by one of them. */
+  async previewSourceColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string> | null> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.#sources?.withheldColumns(view, sourceId, company)) ?? null
+    );
+  }
+
+  /** Of the figures these IDs name, those that are kept from the person or are
+   * not there. A page leaves out what would show or go by one of them. */
+  async previewFigures(
+    view: IssuedRequestRuntimeView,
+    figureIds: readonly string[],
+    company: string,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    const allowed = new Set(
+      (await this.#allowedFigures(view, figureIds, company)).map(
+        ({ figure }) => figure.figureId,
+      ),
+    );
+    return new Set(figureIds.filter((id) => !allowed.has(id)));
+  }
+
+  async #allowedFigures(
+    view: IssuedRequestRuntimeView,
+    figureIds: readonly string[],
+    company: string,
+    ofTypeId?: string,
+  ): Promise<AuthorizedEngineFigures['figures']> {
+    const asked = new Set(figureIds);
+    const declared = (view.engines?.figures ?? []).filter(
+      (figure) =>
+        asked.has(figure.figureId) &&
+        (ofTypeId === undefined || figure.ofTypeId === ofTypeId),
+    );
+    const ask = restsAsker(this.#asksRests(), view, company);
+    const allowed = [];
+    for (const figure of declared) {
+      const may = await ask(figure.rests);
+      if (
+        may &&
+        figure.judged &&
+        !(await this.#sources?.mayFigure(view, figure, company))
+      )
+        continue;
+      if (may) allowed.push({ figure, own: may.own, hidden: may.hidden });
+    }
+    return allowed;
+  }
+
+  /** What the person may have of the figures a list names, in its company. */
+  async #engineFigures(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredQueryDefinition,
+    query: SharedListQueryRequest,
+    companies: readonly string[] | null,
+  ): Promise<AuthorizedEngineFigures | null> {
+    if (!query.engine) return null;
+    const [company, ...others] = companies ?? [];
+    const figures =
+      company === undefined || others.length
+        ? []
+        : await this.#allowedFigures(
+            view,
+            query.engine,
+            company,
+            definition.sourceEntityId,
+          );
+    const missing = query.engine.find(
+      (id) => !figures.some(({ figure }) => figure.figureId === id),
+    );
+    if (missing !== undefined || company === undefined)
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a list goes by a figure its engine declares',
+        missing ?? definition.queryId,
+      );
+    return { company, figures };
+  }
+
+  /** SMART-LIST-1: a page with the figures that are known for its rows only. */
+  async #withShownFigures(
+    view: IssuedRequestRuntimeView,
+    { engine, query }: AuthorizedSharedListRequest,
+    result: SemanticQueryResultEnvelope,
+  ): Promise<SemanticQueryResultEnvelope> {
+    const figures = (engine?.figures ?? []).filter(
+      ({ figure }) => figure.known === 'shown',
+    );
+    if (!engine || !figures.length || !result.records.length) return result;
+    if (query.outputMode || !this.#sources) return result;
+    const found = await this.#sources.shownFigures(
+      view,
+      { ...engine, figures },
+      result.records.map(({ recordId, revision }) => ({ recordId, revision })),
+    );
+    return Object.freeze({
+      ...result,
+      records: Object.freeze(
+        result.records.map((record) =>
+          Object.freeze({
+            ...record,
+            values: Object.freeze({
+              ...record.values,
+              ...found.get(record.recordId),
+            }),
+          }),
+        ),
+      ),
+    });
+  }
+
+  async #listSource(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredQueryDefinition,
+    argumentsValue: ImmutableJsonValue,
+  ): Promise<SemanticQueryResultEnvelope> {
+    const query = parseSharedListArguments(argumentsValue, {
+      declaredParameterIds:
+        definition.parameters?.map((parameter) => parameter.parameterId) ?? [],
+      exportMaximumResultCount: SOURCE_LIST_EXPORT,
+      maximumResultCount: SOURCE_LIST_PAGE,
+      queryId: definition.queryId,
+    });
+    const companies = definition.legalEntityScope
+      ? acceptedLegalEntityScopeSelection(
+          definition,
+          definition.legalEntityScope,
+          argumentsValue,
+        )
+      : null;
+    if (
+      !this.#sources ||
+      !query ||
+      !asksAnEngine(query) ||
+      companies?.length !== 1
+    )
+      throw new NoSuchRegisteredQueryError(definition.queryId, view);
+    const result = await this.#sources.read(view, {
+      queryId: definition.queryId,
+      company: companies[0]!,
+      query,
+    });
+    if (!result) {
+      await this.#recordDenied(
+        view,
+        definition.queryId,
+        view.entryPolicyVersion,
+      );
+      throw new SemanticQueryPolicyDeniedError(definition.queryId, view);
+    }
+    requireSharedListEcho(query, requireSharedListResult(result).listCoverage);
+    return result;
+  }
+
   async #answer(
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
@@ -1875,6 +2234,15 @@ export class SemanticQueryGateway {
       view,
       request.queryId,
     );
+    // SMART-LIST-1: rows of an engine. The query says in which company
+    // and how the request is spelled; what may be told is asked of everything
+    // the rows rest on, by whoever reads it, and never of this query.
+    if (
+      registered?.queryType === 'list' &&
+      isRecord(request.arguments) &&
+      asksAnEngine(request.arguments.list)
+    )
+      return this.#listSource(view, registered, request.arguments);
     if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
@@ -2155,6 +2523,12 @@ export class SemanticQueryGateway {
               : null,
             hidden,
             own,
+            await this.#engineFigures(
+              view,
+              definition,
+              listQuery,
+              scopeSelection,
+            ),
           )
         : null;
     if (listQuery && !list) {
@@ -2365,17 +2739,27 @@ export class SemanticQueryGateway {
               derivedStateFieldId(intervalSource.stages.machineId),
             ]
           : [];
+      // SHOP-PLAN-2: every kind of machine or person this page shows, with what
+      // says who can do the work.
+      const places =
+        intervalSource.kind === 'plannedWork'
+          ? planPlaces(intervalSource)
+          : [{ ...intervalSource, anyOf: undefined }];
       for (const [queryId, fieldIds, relationIds] of [
-        [
-          intervalSource.resourceListQueryId,
-          [intervalSource.resourceTitle.fieldId],
-          [],
-        ],
-        [
-          intervalSource.resourceGetQueryId,
-          [intervalSource.resourceTitle.fieldId],
-          [],
-        ],
+        ...places.flatMap(
+          (place) =>
+            [
+              [place.resourceListQueryId, [place.resourceTitle.fieldId], []],
+              [
+                place.resourceGetQueryId,
+                [
+                  place.resourceTitle.fieldId,
+                  ...(place.anyOf ? [place.anyOf.fieldId] : []),
+                ],
+                [],
+              ],
+            ] as const,
+        ),
         [
           timeline.body.getQueryId,
           [
@@ -2396,7 +2780,7 @@ export class SemanticQueryGateway {
               ],
           intervalSource.kind === 'plannedWork'
             ? [
-                intervalSource.relationId,
+                ...places.map((place) => place.relationId),
                 intervalSource.afterRelationId,
                 intervalSource.withRelationId,
               ].filter((relationId) => relationId !== undefined)
@@ -2565,6 +2949,7 @@ export class SemanticQueryGateway {
         list.query,
         requireSharedListResult(result).listCoverage,
       );
+      result = await this.#withShownFigures(view, list, result);
     }
     if (
       result.kind === 'semanticAggregateResult' &&
@@ -2724,6 +3109,27 @@ export class SemanticQueryGateway {
         definition.sourceEntityId,
       )
     );
+  }
+
+  /** Who answers what an engine's rows rest on: lists, fields and acts, alike
+   * for a list, a figure and a report. */
+  #asksRests(): Parameters<typeof restsAsker>[0] {
+    const mayDo = this.#sources?.mayDo;
+    return {
+      gateway: this,
+      policy: this.currentPolicy,
+      ...(mayDo && { mayDo }),
+    };
+  }
+
+  /** BOOKS-REPORT-1: asks what a person may have of what an engine's rows or
+   * one of its columns rests on, in this company; the same list once. */
+  askRests(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): ReturnType<typeof restsAsker> {
+    assertRequestRuntimeView(view);
+    return restsAsker(this.#asksRests(), view as never, company);
   }
 
   /**
@@ -3038,7 +3444,7 @@ async function authorizeRollups(
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
-  // Clocked time uses a registered get. Check each company against the
+  // Clocked time, and the time of a booking, use a registered get. Check each company against the
   // principal's grants and the workflow approver's original and live grants.
   const mayReadTime = async (total: CompiledRollup) => {
     const time = registeredQueryFromPinnedView(view, total.lineQueryId);
@@ -3047,7 +3453,10 @@ async function authorizeRollups(
       !time?.legalEntityScope ||
       time.lifecycle !== 'active' ||
       time.queryType !== 'get' ||
-      time.readModel?.capability.targetId !== TIME_ENTRIES_READ_CAPABILITY ||
+      time.readModel?.capability.targetId !==
+        (isBookedTimeRollup(total)
+          ? BOOKING_USAGE_CAPABILITY
+          : TIME_ENTRIES_READ_CAPABILITY) ||
       time.sourceEntityId !== total.lineEntityId ||
       time.permissionId !== total.timePermissionId
     )
@@ -3082,9 +3491,10 @@ async function authorizeRollups(
     const others = [rollup, rollup.aggregandTotal].some(
       (total) =>
         total &&
-        // The hours clocked on this very record are the record's own.
+        // The hours clocked on this very record are the record's own, and so
+        // is the time of its booking.
         !(
-          isTimeEntryRollup(total) &&
+          (isTimeEntryRollup(total) || isBookedTimeRollup(total)) &&
           total.lineEntityId === definition.sourceEntityId
         ) &&
         readsOthersRecords(own, definition.sourceEntityId, total.lineEntityId),
@@ -3098,7 +3508,7 @@ async function authorizeRollups(
       withheld.push(rollup.fieldId);
       continue;
     }
-    if (isTimeEntryRollup(rollup)) {
+    if (isTimeEntryRollup(rollup) || isBookedTimeRollup(rollup)) {
       ((await mayReadTime(rollup)) ? authorized : withheld).push(
         rollup.fieldId,
       );
@@ -3538,6 +3948,8 @@ async function authorizeSharedListProjection(
   hidden: ReadonlySet<string> = new Set(),
   /** READ-SCOPE-1: the types of which the reader sees only their own. */
   own: OwnRecords = new Map(),
+  /** SMART-LIST-1: the figures the reader may have, asked by their own rights. */
+  engine: AuthorizedEngineFigures | null = null,
 ): Promise<AuthorizedSharedListRequest | null> {
   const listed = (from: IssuedRequestRuntimeView, queryId: string) =>
     dependentQueryWithoutFields(from, queryId, hidden);
@@ -3567,6 +3979,7 @@ async function authorizeSharedListProjection(
     selectedFieldIds: new Set(
       sourceDefinition.selections.map((selection) => selection.fieldId),
     ),
+    engine,
   });
   let progress: AuthorizedSharedListProgress | undefined;
   if (query.progress) {
@@ -4175,6 +4588,10 @@ async function authorizeSharedListProjection(
   for (const linked of [
     ...(query.linkedFilters ?? []),
     ...(query.viewCounts ?? []).flatMap((count) => count.linkedFilters ?? []),
+    // SMART-LIST-1: and by any other value of it that a condition compares.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      conditions ? linkedReadsOf(conditions) : [],
+    ),
   ]) {
     const target = listed(view, linked.queryId);
     if (
@@ -4222,6 +4639,7 @@ async function authorizeSharedListProjection(
   }
   return Object.freeze({
     query,
+    ...(engine ? { engine } : {}),
     ...(Object.keys(linkedTargets).length
       ? { linkedTargets: Object.freeze(linkedTargets) }
       : {}),

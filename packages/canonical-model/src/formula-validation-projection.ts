@@ -75,6 +75,8 @@ const validationBinding = z.object({
   explanation: z.literal('configuredMessageAndFieldAnchors'),
   watchedFields: z.record(z.string(), watchedField),
   watchedRelationIds: z.array(z.string()).min(1).optional(),
+  linkRelationIds: z.array(z.string()).min(1).optional(),
+  linkedStageRelationIds: z.array(z.string()).min(1).optional(),
   paths: z
     .array(
       z.strictObject({
@@ -132,6 +134,8 @@ export function parseFormulaValidationBindings(
   return (validationProjection.parse(payload).bindings ?? []).map(
     ({
       watchedRelationIds,
+      linkRelationIds,
+      linkedStageRelationIds,
       paths,
       aggregates,
       resultPolicy,
@@ -140,6 +144,8 @@ export function parseFormulaValidationBindings(
     }) => ({
       ...binding,
       ...(watchedRelationIds ? { watchedRelationIds } : {}),
+      ...(linkRelationIds ? { linkRelationIds } : {}),
+      ...(linkedStageRelationIds ? { linkedStageRelationIds } : {}),
       ...(paths ? { paths } : {}),
       ...(aggregates
         ? {

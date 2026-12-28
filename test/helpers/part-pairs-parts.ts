@@ -46,6 +46,7 @@ import {
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  draftSupplierSettlement,
   LINE_CREDIT_LEFT_OUT,
   draftSlotExchange,
   draftSlotPeriod,
@@ -1247,8 +1248,31 @@ part(
   ]),
   { needs: ['clock'] },
 );
+part(
+  'time.dayStart',
+  'The day starts with the first clock on a job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity('custom_work_days'),
+    wordsField: field('custom_work_days_name'),
+    jobAtEnd: 'asks',
+  },
+  { needs: ['time.day'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
+part(
+  'time.taskNamed',
+  'A person names a task while clocking in on the job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity(TASKS),
+    wordsField: field(`${TASKS}_what`),
+  },
+  { needs: ['time.task'] },
+);
 part(
   'time.log',
   'A work log on orders',
@@ -1615,6 +1639,31 @@ part(
   { needs: ['posting'] },
 );
 part(
+  'owed.ownCompanies',
+  'A bill to one of our own companies is made there',
+  'declareOwnCompanyBills',
+  {
+    kind: 'changeSet',
+    patches: [
+      ...(draftSupplierSettlement(companyAuthored(), 'Office bill', {
+        target: PARTY,
+        prefix: 'OB',
+        paymentLabel: 'Office payment',
+        paymentPrefix: 'OP',
+        applicationLabel: 'Office payment use',
+      })?.patches ?? []),
+      {
+        kind: 'declareOwnCompanyBills',
+        invoice: entity(BILL),
+        bill: entity('custom_office_bill'),
+        cells: [],
+        show: true,
+      },
+    ],
+  },
+  { needs: ['posting'] },
+);
+part(
   'owed.days',
   'Bills are due after the days agreed',
   'declareDueTerms',
@@ -1946,6 +1995,13 @@ part(
     maximumLifetimeHours: 336,
   },
   { needs: ['stages', 'paper'] },
+);
+part(
+  'paper.readDays',
+  'The customer can read a paper for 90 days by a link',
+  'declareCustomerLink',
+  { ...shares('order_read_days', { kind: 'view' }), readableDays: 90 },
+  { needs: ['paper'] },
 );
 part(
   'paper.sign',
@@ -2478,6 +2534,16 @@ part(
   'An order’s page lists its changes',
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
+);
+part(
+  'view.fileImport',
+  'The list of places takes a file',
+  'declareFileImport',
+  {
+    kind: 'declareFileImport',
+    entity: 'northstar.app:entity.location',
+    take: true,
+  },
 );
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(

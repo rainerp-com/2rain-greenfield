@@ -185,8 +185,8 @@
       "name": "docgen1-line-cap-cut",
       "claim": "C2 (lost lines): a source over the 100-line cap is refused by name; reading only 100 lines silently cuts the 101st.",
       "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
-      "original": "      WHERE place <= ${String(DOCGEN_LINE_CAP + 1)} ORDER BY source, place`,\n",
-      "replacement": "      WHERE place <= ${String(DOCGEN_LINE_CAP)} ORDER BY source, place`,\n",
+      "original": "      WHERE place <= ${String(DOCGEN_BACK_LINE_CAP + 1)} ORDER BY source, place`,\n",
+      "replacement": "      WHERE place <= 100 ORDER BY source, place`,\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },

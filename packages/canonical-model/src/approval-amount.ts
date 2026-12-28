@@ -410,6 +410,25 @@ export function approvalStepsNeeded(
   return steps.filter((step) => above(now.amount!, step.above) === true).length;
 }
 
+/**
+ * APPROVED-AMOUNT-1: an order whose rest is closed at what came is worth less
+ * than was approved, and stays inside it. Only an order's own total, and only
+ * in the currency it was approved in.
+ */
+export function insideApproved(
+  kind: CompiledApprovalAmount['kind'],
+  approved: ApprovalAmountNow,
+  now: ApprovalAmountNow,
+): boolean {
+  return (
+    kind === 'orderTotal' &&
+    approved.amount !== null &&
+    now.amount !== null &&
+    now.currency === approved.currency &&
+    above(now.amount, approved.amount) === false
+  );
+}
+
 /** Why these steps cannot stand together, or null. */
 export function approvalStepsProblem(
   steps: readonly CompiledApprovalStep[],

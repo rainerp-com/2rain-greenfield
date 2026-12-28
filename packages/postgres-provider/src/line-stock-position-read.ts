@@ -47,6 +47,13 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  billButtonsOf,
+  billStop,
+  cancelledStagesOf,
+  stageFieldOf,
+} from '../../runtime/src/bill-stages.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { Pool } from 'pg';
 import {
   DOCGEN_CAPABILITY,
@@ -55,6 +62,7 @@ import {
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { storageOf } from './charge-so-far.js';
+import { firstStageOf } from './first-stage.js';
 import { letGoLines, stillBilled } from './let-go.js';
 import { handTypedBills, issueOf } from './docgen-hand-typed.js';
 import {
@@ -130,6 +138,10 @@ export async function inBatches<T, R>(
 export function lineStockPositionRead(
   queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
   pool?: Pool,
+  /** The served storage; it says which stage a record starts in. */
+  storageFor:
+    | ((view: RequestRuntimeView) => Promise<StorageTargetPayloadV1>)
+    | undefined = pool && ((view) => storageOf(pool, view)),
 ) {
   return async (
     view: RequestRuntimeView,
@@ -145,14 +157,23 @@ export function lineStockPositionRead(
         const base = { takeOperationId: operationId, noun: binding.noun };
         try {
           const buttons = takenButtons(view, binding, operationId);
-          const { cautions, stock, ...figures } = await figuresOf(
+          const { cautions, stock, stage, ...figures } = await figuresOf(
             queries,
             view,
             company,
             record.recordId,
             operationId,
             binding,
+            await storageFor?.(view),
           );
+          // CANCELLED-ASKS-1: no button bills it here, so none is said to.
+          const billing =
+            !stage.cancelled ||
+            billButtonsOf(view, binding.host.entity).some(
+              (button) =>
+                buttons.some((b) => b.operationId === button.operationId) &&
+                billStop(view, button, stage.id, stage.first) === null,
+            );
           // A figure that cannot be read is left out, never shown as 0.
           const billed =
             pool &&
@@ -172,6 +193,7 @@ export function lineStockPositionRead(
           if (
             pool &&
             billed &&
+            billing &&
             [...billed.values()].some(
               ({ toBill }) => toBill !== null && toBill !== '0',
             )
@@ -218,6 +240,9 @@ export function lineStockPositionRead(
             ...base,
             status: 'ready' as const,
             ...figures,
+            ...(stage.cancelled && {
+              cancelled: { billing: billing && buttons.length > 0 },
+            }),
             ...(asOrdered !== undefined && { billsAsOrdered: asOrdered }),
             ...(buttons.length && {
               billing: await inBatches(buttons, async (button) => {
@@ -1012,6 +1037,9 @@ async function figuresOf(
   hostId: string,
   takeOperationId: string,
   binding: LineStockBinding,
+  /** Absent where a page has no database at hand: the first stage is then not
+   * known, and `isCalledOff` says less. */
+  storage: StorageTargetPayloadV1 | undefined,
 ) {
   const catalog = view.projections.operation.payload;
   const machines = lineStockMachines(catalog, takeOperationId, binding);
@@ -1166,6 +1194,20 @@ async function figuresOf(
     });
     return read.outcome === 'exact' ? read.records[0] : undefined;
   };
+  /** CANCELLED-ASKS-1: the record's stage, read only where one is marked. */
+  const stageOf = async () => {
+    const field = stageFieldOf(view, host.entity);
+    const first =
+      storage &&
+      firstStageOf(
+        storage.entities.find((e) => e.entityId === host.entity),
+        field,
+      );
+    const marked = cancelledStagesOf(view, host.entity, first);
+    const row = field && marked.length ? await hostRow() : undefined;
+    const id = row && field ? readable(row, field) : null;
+    return { id, first, cancelled: id !== null && marked.includes(id) };
+  };
   /** BILL-TAKEN-1: said before a press, from this person's own reads. */
   const cautions = async (
     { currency, lines: { priceFieldId } }: TakenButton,
@@ -1236,6 +1278,7 @@ async function figuresOf(
   };
   return {
     cautions,
+    stage: await stageOf(),
     stock: {
       lines: hostLines.map((line) => ({ ...line, unit: line.lineUnit })),
       slipLines,

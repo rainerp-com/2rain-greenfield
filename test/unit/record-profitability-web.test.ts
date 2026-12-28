@@ -2,7 +2,24 @@
 // account group, and the postings behind them, escaping every value.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderRecordProfitability } from '../../apps/web/src/component-registry.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
+import {
+  drawnByDefault,
+  knownRows,
+  knownText,
+} from '../helpers/record-part-pages.js';
+
+const COST = 'northstar.costing:source.';
+/** The posted part of the margin panel, as the page draws it. */
+const drawn = (report: unknown) =>
+  drawnByDefault(
+    costAnswers({
+      record: { values: {}, costObjectProfitAndLoss: report } as never,
+      typeLabel: () => undefined,
+      linkLabel: () => undefined,
+      ownLabel: 'Job',
+    }),
+  );
 
 const report = {
   status: 'available' as const,
@@ -46,36 +63,41 @@ const report = {
 };
 
 test('the record page shows margin, groups and postings', () => {
-  const html = renderRecordProfitability(report);
-  assert.match(
-    html,
-    /<td>CAD<\/td><td>1000\.00<\/td><td>750\.00<\/td><td>250\.00<\/td>/u,
-  );
-  assert.match(
-    html,
-    /<td>Cost<\/td><td>Cost of sales<\/td><td>5000 Materials/u,
-  );
+  const html = drawn(report);
+  assert.deepEqual(knownRows(html, `${COST}posted`), [
+    ['CAD', '1000.00', '750.00', '250.00'],
+  ]);
+  assert.deepEqual(knownRows(html, `${COST}by_account`)[1], [
+    'Cost',
+    'Cost of sales',
+    '5000 Materials',
+    'CAD',
+    '750.00',
+  ]);
   assert.match(html, /Sales &lt;b&gt;/u);
   assert.doesNotMatch(html, /Sales <b>/u);
-  assert.match(
-    html,
-    /<td>7 line 2<\/td><td>2026-03-01<\/td><td>4000<\/td><td>CAD<\/td><td><\/td><td>1000\.00<\/td>/u,
-  );
+  assert.deepEqual(knownRows(html, `${COST}postings`), [
+    ['7 line 2', '2026-03-01', '4000', 'CAD', '', '1000.00'],
+  ]);
   assert.match(html, /Showing the first 1 postings/u);
 });
 
 test('a report from before the profitability read renders only the months', () => {
-  const older: Parameters<typeof renderRecordProfitability>[0] = {
+  const html = drawn({
     status: 'available',
     cutover: report.cutover,
     months: [],
-  };
-  assert.equal(renderRecordProfitability(older), '');
+  });
+  assert.match(
+    knownText(html, `${COST}posted_by_month`)!,
+    /since 2026-01-01\. No attributed journal lines\.$/u,
+  );
+  assert.equal(html.split('data-known=').length, 2);
 });
 
 test('a month of an invoice or bill line counts as that line, not as a journal', () => {
   const posted = (kind: string) =>
-    renderRecordProfitability({
+    drawn({
       ...report,
       sources: ['journal'],
       partsNotIncluded: 0,

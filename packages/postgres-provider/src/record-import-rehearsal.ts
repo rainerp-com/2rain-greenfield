@@ -14,6 +14,7 @@ import {
   trustedContextForRequestRuntimeView,
   verifyLegalEntityReadScope,
   type CurrentPolicyGateway,
+  type ImmutableJsonValue,
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
@@ -57,6 +58,19 @@ interface ScalarRehearsal {
   readonly recordIds: readonly string[];
   readonly firstRow: number;
   readonly provisional: readonly (readonly string[])[];
+  /** AI-IMPORT-S1: the governed read-back of each accepted row. */
+  readonly observe?: (
+    row: number,
+    values: Readonly<Record<string, unknown>>,
+  ) => void;
+  /** IMPORT-FILE-1: the links of a row, as the ordinary create takes them. */
+  readonly links?: (row: number) => Readonly<Record<string, string>>;
+  /** IMPORT-BOOKS-1: what a row takes beside its cells: the currency a person
+   * said once for all of them. */
+  readonly more?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** IMPORT-FILE-1: what is made with the row (a customer's role); if it
+   * fails, the row is refused and leaves nothing. */
+  readonly beside?: (row: number, recordId: string) => Promise<void>;
 }
 
 export type RehearsalRow =
@@ -191,7 +205,8 @@ export async function evaluateScalarRecordRows(
       );
       const input = {
         recordId,
-        values,
+        values: { ...values, ...job.more },
+        ...(job.links && { relations: job.links(row) }),
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };
       const result = await withRecordWriterChildRequest(view, (child) =>
@@ -240,6 +255,7 @@ export async function evaluateScalarRecordRows(
         readBack.records[0]?.recordId !== recordId
       )
         throw new ImportTargetUnavailableError();
+      await job.beside?.(row, recordId);
       const readProvisional = job.provisional
         .filter((path) => path[0] === 'readBack')
         .map((path) => ['records', '0', ...path.slice(1)]);
@@ -260,6 +276,7 @@ export async function evaluateScalarRecordRows(
         ),
       });
       rows.push({ row, outcome: 'ok', digest });
+      job.observe?.(row, readBack.records[0].values);
     } catch (error) {
       await client.query('ROLLBACK TO SAVEPOINT import_source_row');
       if (error instanceof RecordImportInputError) {
@@ -365,6 +382,8 @@ export function importRecordReader(
   companyScope: LegalEntityReadScope,
   queryId: string,
   owned: boolean,
+  /** AI-IMPORT-S1: an archived record still stands for the row it came from. */
+  includeArchived = false,
 ) {
   const companies = legalEntityIdsFromIssuedReadScope(companyScope, view);
   if (companies.length !== 1) throw new ImportTargetUnavailableError();
@@ -387,7 +406,11 @@ export function importRecordReader(
       {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId,
-        arguments: { recordId, ...readArguments },
+        arguments: {
+          recordId,
+          ...(includeArchived ? { includeArchived } : {}),
+          ...readArguments,
+        },
       },
       executionContext,
     );

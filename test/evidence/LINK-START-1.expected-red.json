@@ -230,8 +230,8 @@
       "name": "link-start-address-of-before",
       "claim": "A changed link takes the whole address along, or empties the whole old one.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  await updateRecord(client, entity, expandedInput(entity, prepared.input));",
-      "replacement": "  await updateRecord(\n    client,\n    entity,\n    expandDateTimeInputs(entity, prepared.input),\n  );",
+      "original": "  await updateRecord(\n    client,\n    { view: request.view, storage },\n    entity,\n    expandedInput(entity, prepared.input),\n  );",
+      "replacement": "  await updateRecord(\n    client,\n    { view: request.view, storage },\n    entity,\n    expandDateTimeInputs(entity, prepared.input),\n  );",
       "test": {
         "files": ["test/postgres/link-start.test.ts"]
       },

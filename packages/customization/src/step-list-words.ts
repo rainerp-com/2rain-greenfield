@@ -105,6 +105,8 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
     'It drafts every charge that is due by then, as Generate charges does, onto a draft invoice; this step does not issue it. What is on a draft or an issued invoice already is not charged again. Where charges are limited to stages, the stage this action leads to is one of them from now on. When more was billed than is owed, the person reads which invoice and how much before they confirm; nothing is credited by itself.',
   endLost: (who) =>
     `The booking of the ${who} ends on the day the action asks for, because the one it has booked is lost: what is charged by its use stops with that day, which is still charged. A day before that one went out, or one to come, is refused. Where its hand-over moved stock, a step of the same action must take it out of stock from the place it stands at, or nothing is done. Later bookings of it are named before the person confirms; they keep their hours and stage and are marked as needing another one.`,
+  collect: (who) =>
+    `It records on the ${who} that what it booked is collected and on its way back, at the moment of the press, with the right and the checks of that button: what is charged by its use stops then at the latest, and nobody else can have it until its return. Where that is recorded already, or it is back, the action goes on and says so.`,
   moveBooked: () =>
     'It moves the one the record has booked, as that button does on its own page, with the same checks and the same right.',
   addLine: () =>
@@ -223,6 +225,9 @@ export function storedStepPlace(
       );
 }
 
+const BILLS_OR_GOES_ON =
+  'It bills what is still to bill onto a draft invoice; this step does not issue it, and nothing is sent. When there is nothing new to bill, the action goes on, and the page says what was left out and why. Only a person on the page can confirm the action: an automation, an import or the assistant that presses it today is refused from then on.';
+
 /** What an engine action's step does, for the owner and the approver alike. */
 export function actionStepSentence(
   source: string,
@@ -231,6 +236,8 @@ export function actionStepSentence(
   kind: StepActionKind,
   /** STEPS-2: on a record the list makes itself. */
   made = false,
+  /** STAGE-BILLS-1: with nothing to bill the action goes on. */
+  goesOn = false,
 ): string {
   const draft =
     kind === 'clockIn' || kind === 'clockOut'
@@ -240,7 +247,7 @@ export function actionStepSentence(
         : stepPosts(kind)
           ? ' The person reads the same figures as before that button, and exactly those are posted: if one changed since, nothing happens and they read them again. An automation never does it.'
           : ' The person reads what it drafts before they confirm.';
-  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${made && kind === 'setField' ? 'It is written on the new record, before anything of it is posted, with the same checks as editing it by hand.' : MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
+  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${made && kind === 'setField' ? 'It is written on the new record, before anything of it is posted, with the same checks as editing it by hand.' : goesOn && kind === 'billLines' ? BILLS_OR_GOES_ON : MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
 }
 
 /** The list one action does now, numbered in the order the steps run. */
@@ -290,6 +297,7 @@ export function storedActionSentence(
     storedStepPlace(design, own, step, steps),
     act.kind,
     step.madeBy !== undefined,
+    step.whenNothing === 'goOn',
   );
 }
 

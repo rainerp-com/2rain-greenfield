@@ -1,5 +1,10 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
+  accountsAsked,
+  lineAccountAsked,
+} from '../../../packages/canonical-model/src/said-account.js';
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
+import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
@@ -7,6 +12,8 @@ import {
   startsAsNotes,
 } from './starting-value-words.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import { ruleNotes } from './rule-notes.js';
+import { lineItemSetters } from '../../../packages/canonical-model/src/line-stock.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
@@ -21,6 +28,7 @@ import {
   renderLayoutSection,
   surfaceHref,
   leaveEmptyBox,
+  linePutBackForm,
 } from './component-registry.js';
 import {
   FOLLOWS_AGAIN,
@@ -116,6 +124,24 @@ import {
   rowButtonsHtml,
   tonePill,
 } from './page-look.js';
+import { linePutBackChoice, type SetAsidePlace } from './line-put-back-form.js';
+import {
+  LINE_PUT_BACK_CHANGED,
+  type LinePutBackAsk,
+} from '../../../packages/runtime/src/line-put-back.js';
+import { renderSeries } from './control-semantics.js';
+import {
+  amountBesideNumbers,
+  listedNumbersWords,
+  namedNumbers,
+  numbersText,
+  readNumbers,
+  typedNumbers,
+  type StockNumberEntry,
+  type StockNumberMode,
+} from './stock-numbers.js';
+import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
+import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
@@ -143,13 +169,26 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
+  /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
+   * later; null while it names none. */
+  item?: string | null;
+  /** NUMBERS-MANY-1: the numbers this one row stands for, one to a line; it
+   * becomes a line for each when the document is saved. */
+  numbers?: string;
 };
 type SaveStep = {
   label: string;
   templateReview?: string;
   /** RECORD-FOLLOWS-1: a digest of what the person read this step also does. */
   follows?: string | undefined;
-  operation: CompiledSurfaceOperationBinding;
+  /** LINES-FOLLOW-1: what goes back with this step, as the person read it. */
+  putBack?: { ask: LinePutBackAsk; places: readonly SetAsidePlace[] };
+  /** LINES-FOLLOW-1: this step chooses the item of a saved line. */
+  item?: string;
+  operation: Pick<
+    CompiledSurfaceOperationBinding,
+    'operationId' | 'confirmation' | 'intent'
+  >;
   input: Values;
   key: string;
   grant: string | null;
@@ -197,6 +236,62 @@ type Buffer = {
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
+/** NUMBERS-MANY-1: most lines one document gets from lists of numbers. */
+const MAXIMUM_NUMBERED_LINES = 200;
+const LIST_NUMBERS = 'numbers:';
+const TAKE_NUMBERS_OFF = 'numbersOff:';
+const numbersName = (line: { readonly id: string }) => `numbers:${line.id}`;
+/** Where a line keeps the number, the quantity and the item of goods that come
+ * in: as the document's own action reads them, or as a stock count does. */
+function incomingNumbers(
+  view: RequestRuntimeView,
+  fields: ReadonlySet<string>,
+): {
+  number: string;
+  quantity: string;
+  item: string;
+  /** The price of one, when the document states one. */
+  each?: string | undefined;
+  /** A stock count's own number: what it names may be in stock already. */
+  counts: boolean;
+} | null {
+  const found = [
+    ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      (operation) => {
+        const block =
+          operation.lifecycle === 'active' && 'documentPosting' in operation
+            ? operation.documentPosting
+            : undefined;
+        if (!block || !('effect' in block) || block.effect !== 'receive')
+          return [];
+        const { trackingNumber, quantity, item } = block.roles;
+        const each =
+          'unitCost' in block.roles ? block.roles.unitCost : undefined;
+        return trackingNumber && quantity && item
+          ? [{ number: trackingNumber, quantity, item, each, counts: false }]
+          : [];
+      },
+    ),
+    ...[...fields].flatMap((id) =>
+      id.endsWith(COUNTED_NUMBER)
+        ? [
+            {
+              number: id,
+              quantity: id.replace(COUNTED_NUMBER, 'physical_quantity'),
+              item: id.replace(COUNTED_NUMBER, 'item_id'),
+              counts: true,
+            },
+          ]
+        : [],
+    ),
+  ];
+  return (
+    found.find(({ number, quantity, item }) =>
+      [number, quantity, item].every((id) => fields.has(id)),
+    ) ?? null
+  );
+}
+const COUNTED_NUMBER = 'tracking_number';
 const expiry = 60 * 60 * 1000;
 /** Pages a field's search may accumulate; each is re-read on every response. */
 const maximumLookupPages = 10;
@@ -311,6 +406,46 @@ function operationFor(
     throw new Error('Declared editor operation unavailable');
   return operations[0]!;
 }
+/** Refusals of a line that say themselves what stands in the way. */
+const LINE_REFUSALS: ReadonlySet<string> = new Set([
+  'LINE_STOCK_PARTS_OUT',
+  'LINE_COST_OTHER_RECORD',
+  'MODULE_LINK_SET_LINE',
+  'MODULE_LINK_SET_STATE',
+  'MODULE_LINK_SET_TARGET_UNAVAILABLE',
+  'MODULE_NOT_OWN_LINE',
+]);
+
+/** LINES-FOLLOW-1: the link of these lines to their item, and the action that
+ * chooses it on a saved line; null where every line names one from the start. */
+interface LineItem {
+  readonly relationId: string;
+  readonly label: string;
+  readonly operation: SaveStep['operation'];
+}
+function lineItemOf(
+  view: RequestRuntimeView,
+  definition: SurfaceDocumentEditor,
+): LineItem | null {
+  const catalog = view.projections.operation.payload;
+  for (const [operationId, relationId] of lineItemSetters(catalog)) {
+    const field = definition.lineRelations?.find(
+      ({ fieldId }) => fieldId === relationId,
+    );
+    if (field)
+      return {
+        relationId,
+        label: field.label,
+        operation: {
+          operationId: operationId as SaveStep['operation']['operationId'],
+          confirmation: 'humanRequired',
+          intent: 'update',
+        },
+      };
+  }
+  return null;
+}
+
 const row = (record: SemanticRecordDto | null = null): DraftRow => ({
   id: record?.recordId ?? randomUUID(),
   record,
@@ -377,6 +512,36 @@ function orderExtraYes(
     : submission;
 }
 
+/** The field of the account as a choice: its number is kept, its name shown. */
+function withLineAccounts(
+  editor: SurfaceDocumentEditor,
+  { fieldId, offers }: LineAccounts,
+): SurfaceDocumentEditor {
+  const kinds = new Set(offers.map(({ roleId }) => roleId));
+  return {
+    ...editor,
+    lineFields: editor.lineFields.map((field) =>
+      field.fieldId === fieldId
+        ? {
+            ...field,
+            presentation: {
+              kind: 'choice' as const,
+              options: offers.map(({ code, label, roleId }) => ({
+                value: code,
+                label: `${code} ${label}${kinds.size > 1 ? ` (${postingRoleLabel(roleId)})` : ''}`,
+              })),
+            },
+          }
+        : field,
+    ),
+  };
+}
+type LineAccounts = NonNullable<
+  Awaited<
+    ReturnType<SurfaceRuntimeGateways['operationGateway']['lineAccountOffers']>
+  >
+>;
+
 async function editorResponse(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -387,7 +552,22 @@ async function editorResponse(
   submission: SurfaceRuntimeSubmission | null,
   mode: 'page' | 'fragment',
 ): Promise<EditorResponse | null> {
-  const definition = surface.documentEditor!;
+  // BILL-ACCOUNT-1: lines that say their account choose it from a list.
+  const lineEntityId = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.documentEditor!.lineQueryId,
+  )?.sourceEntityId;
+  const accounts =
+    scope !== null && lineEntityId !== undefined
+      ? await gateways.operationGateway.lineAccountOffers(
+          view,
+          lineEntityId,
+          scope,
+        )
+      : null;
+  const definition = accounts?.offers.length
+    ? withLineAccounts(surface.documentEditor!, accounts)
+    : surface.documentEditor!;
   // The request clock, read once: every declared default this request fills
   // -- today's date, or now -- is of the same instant.
   const now = gateways.clock?.() ?? new Date();
@@ -601,6 +781,7 @@ async function editorResponse(
     draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(offerNotice(offer))}</p></div>`;
   };
   let buffer: Buffer;
+  const lineItem = lineItemOf(view, definition);
   if (submission?.draftSession) {
     buffer = continuation!;
   } else {
@@ -653,7 +834,14 @@ async function editorResponse(
             queryId: field.reference.queryId,
           })),
         )
-      ).map((value) => row(value));
+      ).map((value) => {
+        const line = row(value);
+        if (!lineItem) return line;
+        const item =
+          value.relationLabels?.[lineItem.relationId]?.recordId ?? null;
+        line.values[lineItem.relationId] = item;
+        return { ...line, item };
+      });
     else buffer.lines.push(await newRow(definition.lineFields));
     await fillForRecord(buffer);
     // READ-SCOPE-1: a person who sees only their own records starts a new one
@@ -698,6 +886,196 @@ async function editorResponse(
       )
       .catch(none);
   };
+  // NUMBERS-MANY-1: where this document's lines keep a number for goods that
+  // come in, as the action that brings them in reads it.
+  const numbered = incomingNumbers(
+    view,
+    new Set(
+      [...definition.lineFields, ...(definition.lineRelations ?? [])].map(
+        ({ fieldId }) => fieldId as string,
+      ),
+    ),
+  );
+  /** What a line's link names: chosen here, or kept on the saved line. */
+  const linkedTo = (line: DraftRow, id: string): string | null => {
+    const value =
+      line.values[id] ?? line.record?.relationLabels?.[id]?.recordId;
+    return typeof value === 'string' && value ? value : null;
+  };
+  /** The numbers a row stands for, against its quantity and its item now. */
+  const numbersOf = async (
+    line: DraftRow,
+    text: string,
+  ): Promise<
+    { entries: readonly StockNumberEntry[] } | { problem: string }
+  > => {
+    const item = linkedTo(line, numbered!.item);
+    if (!item) return { problem: 'Choose the item of this line first.' };
+    const mode: StockNumberMode =
+      (await gateways.stockNumbers?.modes(view as never, [item]))?.get(
+        item.toLowerCase(),
+      ) ?? 'none';
+    const quantity = line.values[numbered!.quantity];
+    const read = readNumbers(
+      text,
+      mode,
+      typeof quantity === 'string' && quantity
+        ? (canonicalDecimal(quantity) ?? quantity)
+        : '0',
+    );
+    if ('problem' in read) return read;
+    // Only the price of one piece is known to be the same on every line.
+    const inputs = inputsOf(definition.lineFormSurfaceId);
+    for (const field of read.entries.length > 1 ? definition.lineFields : []) {
+      const value = line.values[field.fieldId];
+      if (
+        [numbered!.quantity, numbered!.each].includes(field.fieldId) ||
+        field.presentation?.kind === 'derived' ||
+        !DECIMAL_KINDS.includes(inputs.get(field.fieldId)?.kind ?? '') ||
+        typeof value !== 'string' ||
+        !value ||
+        canonicalDecimal(value) === '0'
+      )
+        continue;
+      return {
+        problem: amountBesideNumbers(field.label, value, read.entries.length),
+      };
+    }
+    // A piece's number is on this document once, whichever line it is on.
+    if (mode === 'unit') {
+      const key = canonicalStockTrackingNumber;
+      const elsewhere = new Set(
+        buffer.lines
+          .filter(
+            (other) =>
+              other !== line &&
+              !other.removed &&
+              linkedTo(other, numbered!.item) === item,
+          )
+          .flatMap((other) => {
+            const own = other.values[numbered!.number];
+            return other.numbers !== undefined
+              ? namedNumbers(other.numbers).map(key)
+              : typeof own === 'string' && own
+                ? [key(own)]
+                : [];
+          }),
+      );
+      const twice = read.entries.find(({ number }) =>
+        elsewhere.has(key(number)),
+      );
+      if (twice)
+        return {
+          problem: `Number ${twice.number} is on another line already.`,
+        };
+      // A count names what is there: a known number is counted, not brought in.
+      const there =
+        scope && !numbered!.counts
+          ? ((await gateways.stockNumbers?.inStock?.(view as never, {
+              company: scope,
+              itemId: item,
+              numbers: read.entries.map(({ number }) => number),
+            })) ?? [])
+          : [];
+      if (there.length) return { problem: inStockAlready(there) };
+    }
+    return read;
+  };
+  const countedLines = () =>
+    buffer.lines.reduce(
+      (sum, line) =>
+        line.removed
+          ? sum
+          : sum + (line.numbers ? line.numbers.split('\n').length : 1),
+      0,
+    );
+  /** NUMBERS-MANY-1: "List the numbers" on one line. */
+  const listNumbers = async (
+    line: DraftRow,
+    sent: SurfaceRuntimeSubmission,
+  ) => {
+    const control = `${line.id}:numbers`;
+    const refuse = (message: string) => {
+      buffer.errors.set(control, message);
+      buffer.focus = control;
+      statusCode = 422;
+    };
+    const typed = typedNumbers(numbersName(line), sent);
+    if ('problem' in typed) return refuse(typed.problem);
+    const read = await numbersOf(line, typed.text);
+    if ('problem' in read) return refuse(read.problem);
+    const text = numbersText(read.entries);
+    const before = line.numbers;
+    line.numbers = text;
+    if (countedLines() > MAXIMUM_NUMBERED_LINES) {
+      if (before === undefined) delete line.numbers;
+      else line.numbers = before;
+      return refuse(
+        `One document takes at most ${String(MAXIMUM_NUMBERED_LINES)} lines. Put the others on another one.`,
+      );
+    }
+    line.values[numbered!.number] = null;
+    // Asked of the whole form: what is kept from their role is not on theirs.
+    const hidden =
+      operationFor(
+        view,
+        surfaceFor(surfaces, definition.lineFormSurfaceId),
+        'create',
+      ).inputFields?.some(({ fieldId }) => unseenIn(line, fieldId)) === true;
+    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(listedNumbersWords(read.entries, hidden))}</p></div>`;
+  };
+  /** What is wrong with the numbers of a row, read again against its quantity
+   * and its item as they are now; and what each row becomes. */
+  const listed = new Map<DraftRow, readonly StockNumberEntry[]>();
+  const wrongNumbers = async () => {
+    const found: ReturnType<typeof problems> = [];
+    for (const [index, line] of buffer.lines.entries()) {
+      if (line.removed || line.numbers === undefined) continue;
+      const read = await numbersOf(line, line.numbers);
+      if ('entries' in read) listed.set(line, read.entries);
+      else
+        found.push({
+          label: `Line ${String(index + 1)} numbers`,
+          control: `${line.id}:numbers`,
+          message: read.problem,
+        });
+    }
+    return found;
+  };
+  /** Each row that stands for several numbers becomes a line for each. */
+  const spreadNumbers = () => {
+    const { number: numberField, quantity: quantityField } = numbered!;
+    buffer.lines = buffer.lines.flatMap((line) => {
+      const entries = listed.get(line);
+      if (!entries) return [line];
+      delete line.numbers;
+      const links = lineRelationFields.flatMap(({ fieldId }) => {
+        const to = linkedTo(line, fieldId);
+        return to ? [[fieldId, to] as const] : [];
+      });
+      const others = entries.slice(1).map(({ number, quantity }): DraftRow => ({
+        ...row(),
+        values: {
+          ...Object.fromEntries(
+            definition.lineFields.map(({ fieldId }) => [
+              fieldId,
+              line.values[fieldId] ?? null,
+            ]),
+          ),
+          ...Object.fromEntries(links),
+          [numberField]: number,
+          [quantityField]: quantity,
+        },
+        ...(line.enteredValues && {
+          enteredValues: new Set(line.enteredValues),
+        }),
+        ...(line.leftEmpty && { leftEmpty: new Set(line.leftEmpty) }),
+      }));
+      line.values[numberField] = entries[0]!.number;
+      line.values[quantityField] = entries[0]!.quantity;
+      return [line, ...others];
+    });
+  };
   const manualValue = (draft: DraftRow, id: string) => {
     if (draft.enteredValues?.has(id)) return true;
     const rule = dated.find((r) => r.fieldId === id);
@@ -732,8 +1110,13 @@ async function editorResponse(
     ...definition.lineFields,
     ...lineRelationFields,
   ];
+  // LINES-FOLLOW-1: but for the item, where the company lets it be chosen later.
+  const fixedOnSaved = (fieldId: string) =>
+    lineRelationIds.has(fieldId) && fieldId !== lineItem?.relationId;
   const lineFieldsOf = (line: DraftRow) =>
-    line.record ? definition.lineFields : lineInputFields;
+    line.record
+      ? lineInputFields.filter(({ fieldId }) => !fixedOnSaved(fieldId))
+      : lineInputFields;
   const rowsOf = (fieldId: string) =>
     headerFields.some((value) => value.fieldId === fieldId)
       ? { rows: [buffer.header], fields: headerFields }
@@ -2061,6 +2444,15 @@ async function editorResponse(
           definition.lineFormSurfaceId,
           `Line ${index + 1}`,
         );
+    // LINES-FOLLOW-1: an item can be changed, not taken away.
+    if (lineItem)
+      for (const [index, line] of buffer.lines.entries())
+        if (line.item && !line.removed && !line.values[lineItem.relationId])
+          found.push({
+            label: `Line ${index + 1} ${lineItem.label.toLowerCase()}`,
+            control: controlId(line.id, lineItem.relationId),
+            message: 'Choose one. A line that has one keeps one.',
+          });
     return found;
   };
   /** LINK-START-1: puts a suggestion in each link left blank on a new row, once.
@@ -2130,7 +2522,7 @@ async function editorResponse(
       !draft ||
       !rows.includes(draft) ||
       !fields.includes(field) ||
-      (draft.record !== null && lineRelationIds.has(field.fieldId))
+      (draft.record !== null && fixedOnSaved(field.fieldId))
     ) {
       invalidTarget();
       return true;
@@ -3107,6 +3499,106 @@ async function editorResponse(
     if (quantities.size) await followQuantities(new Map([[draft.id, before]]));
     return answer([['editor-create-slot', slot(await createDialog(true))]]);
   };
+  /** LINES-FOLLOW-1: the question for a line left below what is out, or why it
+   * cannot go back this way; null for every other refusal. */
+  const askPutBack = async (
+    step: SaveStep,
+    error: unknown,
+    typed: Readonly<Record<string, string | undefined>>,
+  ): Promise<{ notice: string } | { refused: unknown } | null> => {
+    const code = String((error as { code?: unknown } | null)?.code);
+    const changed = [
+      LINE_PUT_BACK_CHANGED,
+      'SEMANTIC_OPERATION_CONFIRMATION_STALE',
+    ].includes(code);
+    const before = step.putBack;
+    if (code !== 'LINE_STOCK_PARTS_OUT' && !(before && changed)) return null;
+    if (before && !changed)
+      return {
+        notice: linePutBackForm(before.ask, before.places, {
+          choice: linePutBackChoice(before.ask, typed),
+          why: plainRefusalSentence(error),
+        }),
+      };
+    delete step.putBack;
+    let ask: LinePutBackAsk | null;
+    try {
+      ask = await gateways.operationGateway.previewLinePutBack(
+        view,
+        step.operation.operationId,
+        step.input,
+        scope,
+      );
+    } catch (refused) {
+      return { refused };
+    }
+    if (!ask) return null;
+    const namespace = ask.placesQueryId?.split(':')[0];
+    const places = ask.placesQueryId
+      ? await workspaceList(
+          view,
+          gateways.queryGateway,
+          ask.placesQueryId,
+          scope,
+        ).catch(() => [])
+      : [];
+    step.putBack = {
+      ask,
+      places: places
+        .flatMap(({ recordId: id, values }): SetAsidePlace[] => {
+          const status = values[`${namespace!}:field.location_status`];
+          const name = values[`${namespace!}:field.location_name`];
+          return typeof status === 'string' &&
+            status !== `${namespace!}:option.location_status_usable` &&
+            typeof name === 'string'
+            ? [{ id, name }]
+            : [];
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+    return {
+      notice: linePutBackForm(
+        ask,
+        step.putBack.places,
+        changed
+          ? {
+              choice: {
+                told: ask.told,
+                rows: ask.rows.map((row) => ({
+                  slipLineId: row.slipLineId,
+                  quantity: row.suggested,
+                  place: null,
+                })),
+              },
+              why: 'What is out changed since you read it. Nothing was saved. Read it again:',
+            }
+          : undefined,
+      ),
+    };
+  };
+  /** LINES-FOLLOW-1: what a yes to the items chosen here does, by name. */
+  const chosenItems = async (steps: readonly SaveStep[]) => {
+    const said: string[] = [];
+    const field = lineRelationFields.find(
+      ({ fieldId }) => fieldId === lineItem?.relationId,
+    );
+    for (const step of steps) {
+      if (!field || step.item === undefined || step.done) continue;
+      const found = await readSelectable(field, step.item, step.row).catch(
+        () => null,
+      );
+      const name =
+        found &&
+        field
+          .reference!.labelFieldIds.map((id) => found.values[id])
+          .filter((part) => typeof part === 'string' && part.trim())
+          .join(' · ');
+      said.push(
+        `<p data-item-chosen>${h(`${step.label}: ${name || 'the one you chose'}. Where this record holds stock, what is free of it is held for the line at once, and from now on the line can be taken and billed.`)}</p>`,
+      );
+    }
+    return said;
+  };
   let statusCode = 200;
   if (mode === 'fragment') return fragmentResponse();
   if (submission) {
@@ -3288,6 +3780,18 @@ async function editorResponse(
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
+            } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
+              const line = findRow(
+                submission.draftAction.slice(LIST_NUMBERS.length),
+              );
+              if (numbered && line && line !== buffer.header)
+                await listNumbers(line, submission);
+              else invalidTarget();
+            } else if (submission.draftAction?.startsWith(TAKE_NUMBERS_OFF)) {
+              const line = findRow(
+                submission.draftAction.slice(TAKE_NUMBERS_OFF.length),
+              );
+              if (line) delete line.numbers;
             } else if (submission.draftAction?.startsWith('remove:')) {
               const line = buffer.lines.find(
                 (value) => value.id === submission.draftAction!.slice(7),
@@ -3303,7 +3807,10 @@ async function editorResponse(
                 throw new Error(
                   'This document offers no save-and-place action',
                 );
-              const found = problems();
+              const found = [
+                ...problems(),
+                ...(numbered ? await wrongNumbers() : []),
+              ];
               const beyond = found.length ? null : await orderedBeyondNeed();
               const extras = beyond?.extras ?? [];
               // The figures of each write and the ones that are shown.
@@ -3349,8 +3856,9 @@ async function editorResponse(
                 buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
                 statusCode = 422;
               } else {
+                if (listed.size) spreadNumbers();
                 if (beyond) gateways.orderedFor?.agree(beyond);
-                const pending = plan(view, surfaces, buffer, dated);
+                const pending = plan(view, surfaces, buffer, dated, lineItem);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
                 );
@@ -3395,6 +3903,18 @@ async function editorResponse(
               }
             }
           }
+          // LINES-FOLLOW-1: the person leaves the line as it stands; what is
+          // typed stays, and nothing of this step was saved.
+          if (buffer.pending && submission.draftAction === 'keepLines') {
+            const completed = buffer.pending.filter((step) => step.done);
+            reconcileCompletedRemovals(buffer, completed);
+            buffer.pending = null;
+            buffer.notice = `<p data-put-back-kept>${h(
+              completed.length
+                ? `Saved already: ${completed.map((step) => step.label).join(', ')}. The rest is as you typed it and not saved.`
+                : 'Nothing was put back and nothing was saved. The lines are as you typed them.',
+            )}</p>`;
+          }
           if (buffer.pending) {
             const removal = buffer.pending.some(
               (step) =>
@@ -3416,9 +3936,18 @@ async function editorResponse(
                     step.operation.operationId,
                     step.input,
                   );
-              buffer.notice =
-                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>' +
-                (await removedLineHours(buffer.lines));
+              const archives = buffer.pending.some(
+                (step) => step.operation.intent === 'archive' && !step.done,
+              );
+              buffer.notice = [
+                ...(archives
+                  ? [
+                      '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>',
+                      await removedLineHours(buffer.lines),
+                    ]
+                  : []),
+                ...(await chosenItems(buffer.pending)),
+              ].join('');
             } else if (
               ['save', 'saveThen', 'confirm', 'retry'].includes(
                 submission.draftAction ?? '',
@@ -3439,10 +3968,16 @@ async function editorResponse(
                     gateways.operationMediation.issueInvocation(
                       view,
                       'UI',
-                      undefined,
+                      // A link is set only in the company of its record.
+                      step.item === undefined
+                        ? undefined
+                        : (scope ?? undefined),
                       undefined,
                       submission.draftAction === 'confirm'
                         ? step.follows
+                        : undefined,
+                      submission.draftAction === 'confirm' && step.putBack
+                        ? linePutBackChoice(step.putBack.ask, submission)
                         : undefined,
                     ),
                   );
@@ -3465,11 +4000,21 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  if (step.item !== undefined) step.row.item = step.item;
                   delete step.row.enteredValues;
                   if (step.row === buffer.header) {
                     buffer.recordId = result.readBack.recordId;
                   }
-                } catch (error) {
+                } catch (caught) {
+                  // LINES-FOLLOW-1: parts of this line are out. Where the
+                  // company chose it, the page asks what goes back.
+                  const asked = await askPutBack(step, caught, submission);
+                  if (asked && 'notice' in asked) {
+                    buffer.notice = asked.notice;
+                    statusCode = 422;
+                    break;
+                  }
+                  const error: unknown = asked ? asked.refused : caught;
                   // RECORD-FOLLOWS-1: each line that changes a record that
                   // follows it is read and confirmed; what stands before it
                   // in this save is saved, and the page says so.
@@ -3493,9 +4038,10 @@ async function editorResponse(
                   // TAKEN-LINE-1: the line's parts are out; said in words.
                   const partsOut =
                     error instanceof Error &&
-                    ['LINE_STOCK_PARTS_OUT', 'LINE_COST_OTHER_RECORD'].includes(
+                    LINE_REFUSALS.has(
                       String((error as { code?: unknown }).code),
-                    );
+                    ) &&
+                    plainRefusalSentence(error) !== null;
                   buffer.notice =
                     error instanceof RecordFollowsRefusal
                       ? `<div role="alert" class="draft-note draft-note--problem" data-follows-refused><p>${h(plainRefusalSentence(error)!)}</p></div>`
@@ -3523,8 +4069,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
                         'ORDERED_FOR_EXTRA',
-                        'LINE_STOCK_PARTS_OUT',
-                        'LINE_COST_OTHER_RECORD',
+                        ...LINE_REFUSALS,
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
@@ -3804,10 +4349,25 @@ async function editorResponse(
         );
       }
       if (field.reference) return legacyReference(draft, field, locked);
-      return renderValueControl({
+      const control = renderValueControl({
         ...base,
         display: await tableDisplay(field, draft),
       });
+      // BILL-ACCOUNT-1: asked here, before anybody presses Issue.
+      const role = accounts?.roleFieldId && draft.values[accounts.roleFieldId];
+      const asked =
+        accounts?.fieldId === field.fieldId &&
+        accounts.asks &&
+        !locked &&
+        !String(draft.values[field.fieldId] ?? '').trim()
+          ? accountsAsked(
+              accounts.offers,
+              typeof role === 'string' && role ? role : accounts.roleId,
+            )
+          : [];
+      return asked.length
+        ? `${control}<small class="field-error" data-line-account-asked>${h(lineAccountAsked(asked))}</small>`
+        : control;
     };
     /**
      * An older release in the lineage may declare a reference without an exact
@@ -3948,6 +4508,41 @@ async function editorResponse(
         ? `<small class="draft-line__fixed" data-saved-basis>Saved basis: ${h(basis)}</small>`
         : '';
     };
+    // NUMBERS-MANY-1: offered where the item is followed, or not chosen yet.
+    const itemsShown = numbered
+      ? [
+          ...new Set(
+            buffer.lines.flatMap((line) => linkedTo(line, numbered.item) ?? []),
+          ),
+        ]
+      : [];
+    const shownModes =
+      numbered && !frozen && gateways.stockNumbers && itemsShown.length
+        ? await gateways.stockNumbers.modes(view as never, itemsShown)
+        : null;
+    const severalNumbers = (line: DraftRow, number: number): string => {
+      if (!numbered || !gateways.stockNumbers || frozen) return '';
+      const control = `${line.id}:numbers`;
+      const problem = buffer.errors.get(control);
+      const said = problem
+        ? `<small class="field-error" id="${h(control)}">${h(problem)}</small>`
+        : '';
+      if (line.numbers !== undefined)
+        return `<div data-numbers-of-line><ul>${line.numbers
+          .split('\n')
+          .map((one) => `<li>${h(one.replace(/ = 1$/u, ''))}</li>`)
+          .join(
+            '',
+          )}</ul>${said}<button form="draft-editor-form" class="link-action" name="draftAction" value="${h(TAKE_NUMBERS_OFF + line.id)}" formnovalidate aria-label="Take the numbers of line ${number} off">Take the numbers off</button></div>`;
+      const item = linkedTo(line, numbered.item);
+      const mode = item ? (shownModes?.get(item.toLowerCase()) ?? 'none') : '';
+      if (mode === 'none') return said;
+      const own = line.values[numbered.number];
+      const name = numbersName(line);
+      const label = `Line ${String(number)} numbers`;
+      const sent = problem ? (submission ?? {}) : {};
+      return `<details class="draft-line-more" data-several-numbers${problem ? ' open' : ''}><summary aria-label="${h(`Several numbers for line ${String(number)}`)}">Several numbers</summary><textarea form="draft-editor-form" name="${h(name)}" rows="3" aria-label="${h(label)}" placeholder="${mode === 'batch' ? 'L-17 = 12' : 'One number to a line'}">${h(problem ? (sent[name] ?? '') : typeof own === 'string' ? own : '')}</textarea>${mode === 'batch' ? '' : renderSeries(name, label, ' form="draft-editor-form"', sent)}${said}<button form="draft-editor-form" class="secondary-action" name="draftAction" value="${h(LIST_NUMBERS + line.id)}" formnovalidate aria-label="List the numbers of line ${number}">List the numbers</button></details>`;
+    };
     const lineRows = await Promise.all(
       buffer.lines.map(async (line, index) => {
         const number = index + 1;
@@ -3959,19 +4554,26 @@ async function editorResponse(
             // A saved line's link is shown, never offered: the update
             // contract carries no relations, so a picker would change nothing.
             html:
-              line.record && lineRelationIds.has(field.fieldId)
+              line.record && fixedOnSaved(field.fieldId)
                 ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
-                : (await control(
-                    definition.lineFormSurfaceId,
-                    line,
-                    field,
-                    // A control's number stays when its column moves.
-                    index * 100 + lineInputFields.indexOf(field),
-                    frozen,
-                    `Line ${number} ${field.label.toLowerCase()}`,
-                  )) +
-                  savedBasis(line, field.fieldId) +
-                  noneBox(line, field, frozen),
+                : field.fieldId === numbered?.number &&
+                    line.numbers !== undefined &&
+                    !frozen
+                  ? severalNumbers(line, number)
+                  : (await control(
+                      definition.lineFormSurfaceId,
+                      line,
+                      field,
+                      // A control's number stays when its column moves.
+                      index * 100 + lineInputFields.indexOf(field),
+                      frozen,
+                      `Line ${number} ${field.label.toLowerCase()}`,
+                    )) +
+                    (field.fieldId === numbered?.number
+                      ? severalNumbers(line, number)
+                      : '') +
+                    savedBasis(line, field.fieldId) +
+                    noneBox(line, field, frozen),
           })),
         );
         const cells = rendered
@@ -4053,7 +4655,7 @@ async function editorResponse(
       }
     }
     const commands = buffer.pending
-      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>`
+      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows || step.putBack) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.putBack && !step.done) ? 'Put back and save' : buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : buffer.pending.some((step) => step.item !== undefined) && !buffer.pending.some((step) => step.operation.intent === 'archive') ? 'Confirm and save' : 'Confirm removal and save') : 'Retry save'}</button>${buffer.pending.some((step) => step.putBack && !step.done) ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="keepLines">Do not put anything back</button>' : ''}`
       : saveThenOffered
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +
@@ -4105,8 +4707,14 @@ async function editorResponse(
         }${steps}<form id="draft-editor-form" method="post" action="${h(action)}" data-document-editor novalidate>
       <button class="sr-only" name="draftAction" value="refresh" tabindex="-1" data-draft-default>Update draft</button>
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
-      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, headerFields, (field) => noneBox(buffer.header, field, frozen))}</form></section>`,
-        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}</section>`,
+      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, headerFields, (field) => noneBox(buffer.header, field, frozen))}${ruleNotes(
+        view,
+        headerFields.map((field) => field.fieldId),
+      )}</form></section>`,
+        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}${ruleNotes(
+          view,
+          definition.lineFields.map((field) => field.fieldId),
+        )}</section>`,
         commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}${formMenu}</div></section>`,
       },
     };
@@ -4380,6 +4988,7 @@ function plan(
   surfaces: readonly CompiledSurfaceDefinition[],
   buffer: Buffer,
   dated: readonly CompiledPricedValue[],
+  lineItem: LineItem | null,
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];
@@ -4599,6 +5208,31 @@ function plan(
       ],
       `Line ${index + 1}${line.removed ? ' removal' : ''}`,
     );
+    const item = lineItem && line.values[lineItem.relationId];
+    if (
+      lineItem &&
+      line.record &&
+      !line.removed &&
+      typeof item === 'string' &&
+      item !== line.item
+    )
+      steps.push({
+        label: `Line ${index + 1} ${lineItem.label.toLowerCase()}`,
+        item,
+        operation: lineItem.operation,
+        input: {
+          recordId: line.id,
+          // Written after the line's other values, which count one.
+          expectedRevision:
+            line.record.revision +
+            (steps.some((step) => step.row === line) ? 1 : 0),
+          target: item,
+        },
+        key: randomUUID(),
+        grant: null,
+        row: line,
+        done: false,
+      });
   }
   return steps;
 }

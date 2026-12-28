@@ -25,7 +25,10 @@ import {
   PostgresCurrentPolicyGateway,
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import {
   civilDateText,
   civilDayNumber,
@@ -89,7 +92,11 @@ import {
 } from '@north-star/runtime';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type { FormulaRulePayload } from '../../compiler/src/formula-validation-plan.js';
-import { lowerFormulaVerificationFixtures } from '../../compiler/src/formula-validation-witness.js';
+import {
+  lowerFormulaVerificationFixtures,
+  owesViolation,
+  runsOnEdit,
+} from '../../compiler/src/formula-validation-witness.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -149,6 +156,17 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { runThenCleanup } from './run-then-cleanup.js';
+import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import {
+  actsOnTarget,
+  stepFamily,
+} from '../../canonical-model/src/step-catalog.js';
+import {
+  linkedStepWitnessProblem,
+  type WitnessedStep,
+} from './linked-step-witness.js';
+import { stepOf } from './record-holds.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
 import { stockHoldBinding } from './fulfillment.js';
@@ -1545,6 +1563,33 @@ function durableVerificationDerivations(
   );
 }
 
+/** The parts of the design a refusal names, and a new record's first stage. */
+interface DesignWords {
+  readonly entities: readonly {
+    readonly entityId: string;
+    readonly label?: string;
+  }[];
+  readonly stateMachines: readonly {
+    readonly entity: { readonly targetId: string };
+    readonly initialState: { readonly targetId: string };
+    readonly stateField: { readonly fieldId: string };
+    readonly transitions: readonly {
+      readonly transitionId: string;
+      readonly label?: string;
+    }[];
+  }[];
+}
+
+/** The rights the database asks for before it tells of a record's bookings. */
+interface BookingRights {
+  readonly permissionId: string;
+  readonly excludedRoleKeys?: readonly string[];
+  readonly booking?: {
+    readonly ownerEntity: string;
+    readonly ownerReadPermission: string;
+  };
+}
+
 interface VerificationFieldContract {
   readonly bounds: {
     readonly maximumLength: number | null;
@@ -1835,14 +1880,19 @@ function assertFormulaScenarioCoverage(
     );
   // X3: a transition guard's moves carry no write witness (guard witnesses
   // are owed by the finish lane); every other bound operation still needs one.
+  const kindOf = (operationId: string) =>
+    operations.find((entry) => entry.operationId === operationId)?.effect
+      .kind as string | undefined;
+  // FACTS-OF-DATES-1: an edit changes no link, so it never runs a rule about
+  // links alone and owes no example of one.
   const expected = new Set(
-    bindings
-      .flatMap(({ rule }) => rule.boundOperationIds)
-      .filter(
+    bindings.flatMap((binding) =>
+      binding.rule.boundOperationIds.filter(
         (operationId) =>
-          (operations.find((entry) => entry.operationId === operationId)?.effect
-            .kind as string | undefined) !== 'transitionStateEffect',
+          kindOf(operationId) !== 'transitionStateEffect' &&
+          (kindOf(operationId) !== 'updateRecordEffect' || runsOnEdit(binding)),
       ),
+    ),
   );
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');
@@ -1878,17 +1928,27 @@ function assertFormulaScenarioCoverage(
           ? 'create'
           : 'update') ||
       invocation.businessDate !== payload?.verificationBusinessDate ||
-      proof.violating.length !== rules.length ||
+      proof.violating.some(
+        (example) => !rules.some(({ rule }) => rule.ruleId === example.ruleId),
+      ) ||
+      new Set(proof.violating.map(({ ruleId }) => ruleId)).size !==
+        proof.violating.length ||
       !rules.every(
-        ({ rule }) =>
-          rule.targetId === scenario.entityId &&
-          proof.violating.some(
-            (example) =>
-              example.ruleId === rule.ruleId &&
-              example.message === rule.message &&
-              example.refusalCode === 'MODULE_VALIDATION_REFUSED' &&
-              canonicalize(example.invocation) === canonicalize(invocation),
-          ),
+        (binding) =>
+          binding.rule.targetId === scenario.entityId &&
+          // A rule about a linked record's stage may have no example that can
+          // be made (`owesViolation`); one that is there is run all the same.
+          ((!owesViolation(binding, invocation.kind) &&
+            !proof.violating.some(
+              ({ ruleId }) => ruleId === binding.rule.ruleId,
+            )) ||
+            proof.violating.some(
+              (example) =>
+                example.ruleId === binding.rule.ruleId &&
+                example.message === binding.rule.message &&
+                example.refusalCode === 'MODULE_VALIDATION_REFUSED' &&
+                canonicalize(example.invocation) === canonicalize(invocation),
+            )),
       )
     )
       throw invalid(operationId);
@@ -1916,6 +1976,8 @@ function recordKey(record: {
 
 class SemanticVerificationExecutor {
   readonly #formulaFixtures = new Map<string, FormulaFixtures>();
+  /** FACTS-OF-DATES-1: links a rule asks for themselves. */
+  readonly #ruledLinks = new Set<string>();
   readonly #probeableUniqueFields = new Set<string>();
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
@@ -1953,6 +2015,8 @@ class SemanticVerificationExecutor {
   /** PUBLISH-RETRY-1: empty on a first attempt; a fresh salt on a retry. */
   #attemptSalt = '';
   readonly #storage: StorageTargetPayloadV1;
+  /** The design in its own words; null for an artifact without its source. */
+  readonly #design: DesignWords | null;
   /** Each quantity entry's subject, unit, conversion and owner entities. */
   readonly #quantityEntrySets: string[][] = [];
   #ordinal = 0;
@@ -2008,15 +2072,30 @@ class SemanticVerificationExecutor {
       compiled,
       PROJECTION_FAMILY_IDS.storageTarget,
     );
+    const ruled = compiled.bundle.releaseManifest.projections.some(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.formulaRule,
+    )
+      ? parseFormulaValidationBindings(
+          compiledProjectionPayload(
+            compiled,
+            PROJECTION_FAMILY_IDS.formulaRule,
+          ),
+        )
+      : [];
+    for (const { linkRelationIds } of ruled)
+      for (const relationId of linkRelationIds ?? [])
+        this.#ruledLinks.add(relationId);
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
     this.#storage = storage;
-    if (compiled.normalizedDefinitionBytes)
-      for (const entry of quantityEntries(
-        parseNormalizedApplicationPackageJson(
+    const definition = compiled.normalizedDefinitionBytes
+      ? parseNormalizedApplicationPackageJson(
           compiled.normalizedDefinitionBytes,
-        ),
-      ))
+        )
+      : null;
+    this.#design = definition as DesignWords | null;
+    if (definition)
+      for (const entry of quantityEntries(definition))
         this.#quantityEntrySets.push([
           entry.entityId,
           entry.unit.entityId,
@@ -2724,7 +2803,14 @@ class SemanticVerificationExecutor {
       'updateRecordEffect',
       {
         expectedRevision: 1,
-        patch: { [scenario.subjectId]: field.enumOptionIds[0] },
+        // FACTS-OF-DATES-1: where a rule reads this choice, the option its own
+        // passing example has.
+        patch: {
+          [scenario.subjectId]:
+            this.#formulaFixtures.get(
+              this.#createOperation(scenario.entityId).operationId,
+            )?.satisfying.values[scenario.subjectId] ?? field.enumOptionIds[0],
+        },
         recordId: record.recordId,
       },
     );
@@ -2747,7 +2833,11 @@ class SemanticVerificationExecutor {
       for (const [relationId, values] of Object.entries(
         fixture.relatedValues,
       )) {
-        if (!values) continue;
+        if (!values) {
+          // Left empty on purpose: the default example must not fill it.
+          if (this.#ruledLinks.has(relationId)) references[relationId] = '';
+          continue;
+        }
         const relation = this.#relations.find(
           (candidate) =>
             candidate.relationId === relationId &&
@@ -2758,10 +2848,11 @@ class SemanticVerificationExecutor {
             'VERIFICATION_FORMULA_RULE_MISMATCH',
             'The example refers to an unavailable relation.',
           );
-        const record = await this.#create(
+        const record = await this.#linkedRecord(
+          relationId,
           relation.targetEntityId,
           arrangementPathToken(fixtureToken, relationId),
-          values,
+          fixture,
         );
         references[relationId] = record.recordId;
       }
@@ -2922,13 +3013,15 @@ class SemanticVerificationExecutor {
       : undefined;
     const relationOverrides: Record<string, string> = {};
     if (optionalFieldRelation) {
-      const target = await this.#create(
-        optionalFieldRelation.targetEntityId,
-        arrangementPathToken(token, optionalFieldRelation.relationId),
-        this.#formulaFixtures.get(
+      const { relationId, targetEntityId } = optionalFieldRelation;
+      const target = await this.#linkedRecord(
+        relationId,
+        targetEntityId,
+        arrangementPathToken(token, relationId),
+        this.#passingExample(
           this.#createOperation(scenario.entityId).operationId,
-        )?.satisfying.relatedValues[optionalFieldRelation.relationId] ?? {},
-        {},
+          { [relationId]: 'filled' },
+        ),
         [scenario.entityId],
       );
       relationOverrides[optionalFieldRelation.relationId] = target.recordId;
@@ -3250,28 +3343,30 @@ class SemanticVerificationExecutor {
   /**
    * LINKED-STEP S1 (P7, A9): a move with a linked step. (1) No ordinary grant
    * can be minted for it, in process. (2) On a fresh verifier-created record
-   * (its link empty, or naming a verifier-created record that never holds a
-   * booking) the move review refuses and returns no token, so no attest is
-   * ever reached; the state read behind it shows no booking and no history
-   * in the step's role. Nothing is booked, attested or handed over.
+   * the move review answers each step exactly as it must
+   * (`linkedStepWitnessProblem`, STEP-REQUIRED-1): its link is empty, or, when
+   * it is required, names a record the verifier made, which never holds a
+   * booking. Nothing is booked, attested, moved or handed over, and a token
+   * the review comes to is never used.
    */
   async #linkedStepWitness(scenario: VerificationScenario, token: string) {
     const operation = this.#requiredOperation(scenario.subjectId);
-    // The contract type names record effects only; a move is read as data.
-    const effect = operation.effect as {
-      readonly kind: string;
-      readonly entity?: { readonly targetId: string };
-      readonly linkedSteps?: readonly unknown[];
-    };
+    const catalog = parsePinnedOperationCatalog(
+      this.view.projections.operation.payload,
+    );
+    const move = catalog.find(
+      ({ operationId }) => operationId === operation.operationId,
+    ) as RegisteredTransitionOperationDefinition | undefined;
     if (
-      effect.kind !== 'transitionStateEffect' ||
-      !effect.linkedSteps?.length ||
-      effect.entity?.targetId !== scenario.entityId
+      move?.effect.kind !== 'transitionStateEffect' ||
+      !move.effect.linkedSteps?.length ||
+      move.effect.entity.targetId !== scenario.entityId
     )
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
         'a linked step scenario names a move with a step on its record type',
       );
+    const steps = move.effect.linkedSteps;
     const record = await this.#create(scenario.entityId, token);
     const input = { expectedRevision: 1, recordId: record.recordId };
     let ordinary = false;
@@ -3301,6 +3396,11 @@ class SemanticVerificationExecutor {
     } catch (error) {
       if (!(error instanceof SemanticOperationPolicyDeniedError)) throw error;
     }
+    if (ordinary || otherChannel)
+      throw failure(
+        'VERIFICATION_LINKED_STEP_INVALID',
+        `${this.#stepWords(move, steps[0]!)}: a move with a linked step must refuse an ordinary grant and a review through any channel but the page`,
+      );
     const reviewed = await this.operationGateway.prepareMoveReview(
       this.view,
       this.mediation.issueInvocation(this.view, 'UI'),
@@ -3308,41 +3408,216 @@ class SemanticVerificationExecutor {
       record.recordId,
       record.legalEntityId ?? '',
     );
-    // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
-    // an empty link, so its line stops; it never moves a B.
-    const moveLines = reviewed.review.moveLines ?? [];
-    // STEPS-1 (c): an engine action is not run here, so it reviews to no
-    // token: its own operation is verified by its own scenario.
-    const actionLines = reviewed.review.actionLines ?? [];
-    if (
-      ordinary ||
-      otherChannel ||
-      reviewed.grant !== undefined ||
-      reviewed.review.linkedSteps !== undefined ||
-      !(reviewed.review.lines.length + moveLines.length + actionLines.length) ||
-      actionLines.some(
-        (line) => line.outcome !== 'refused' && line.outcome !== 'linkEmpty',
-      ) ||
-      reviewed.review.lines.some(
-        (line) =>
-          !(
-            line.outcome === 'linkEmpty' ||
-            (line.outcome === 'noBooking' && line.latestState == null)
-          ),
-      ) ||
-      moveLines.some((line) => line.outcome !== 'linkEmpty')
-    )
+    const { review } = reviewed;
+    const lines = [
+      ...review.lines,
+      ...(review.moveLines ?? []),
+      ...(review.actionLines ?? []),
+    ];
+    const witnessed: WitnessedStep[] = [];
+    for (const step of steps)
+      witnessed.push(
+        await this.#witnessedStep(
+          catalog,
+          move,
+          step,
+          record,
+          lines.find(({ stepId }) => stepId === step.stepId)?.targetRecordId,
+        ),
+      );
+    const wrong = linkedStepWitnessProblem(
+      { steps: witnessed, ownApproval: move.effect.approval !== undefined },
+      reviewed,
+    );
+    if (wrong)
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
-        'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
+        `${this.#stepWords(move, steps.find(({ stepId }) => stepId === wrong.stepId) ?? steps[0]!)}: ${wrong.problem}. Nothing went live. Take this step off the action to go live without it, and quote this sentence to support.`,
       );
-    return {
-      positiveProbe: [
-        ...reviewed.review.lines,
-        ...moveLines,
-        ...actionLines,
-      ].map((line) => line.outcome),
+    return { positiveProbe: lines.map((line) => line.outcome) };
+  }
+
+  /** What is known of a step before its answer is judged: read here, never
+   * from the review. */
+  async #witnessedStep(
+    catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+    source: RegisteredTransitionOperationDefinition,
+    step: CompiledLinkedStep,
+    record: VerificationRecord,
+    told: string | null | undefined,
+  ): Promise<WitnessedStep> {
+    // What an earlier step makes, or the record itself has, is behind no link.
+    if (
+      step.relationId === undefined ||
+      step.madeBy !== undefined ||
+      (step.acts !== undefined && !actsOnTarget(step.acts))
+    )
+      return { step };
+    const made = (recordId: string | null | undefined) =>
+      this.#createdRecords.find(
+        (one) =>
+          one.recordId === recordId && one.entityId === step.targetEntityId,
+      );
+    // A link that starts from another one is stored without being entered: the
+    // record it names is then still one the check made.
+    const entered = this.#enteredLink(record, step.relationId);
+    const linked = made(entered ?? told);
+    if (!linked) {
+      if (entered)
+        throw failure(
+          'VERIFICATION_LINKED_STEP_INVALID',
+          `${this.#stepWords(source, step)}: the check did not make the record it links to`,
+        );
+      return { step, linked: null };
+    }
+    const known = {
+      step,
+      linked: {
+        recordId: linked.recordId,
+        revision: await this.#currentRevision(linked),
+      },
     };
+    const operation = catalog.find(
+      ({ operationId }) => operationId === step.operationId,
+    );
+    switch (stepFamily(step)) {
+      case 'action':
+        return known;
+      case 'booking': {
+        const rights = await this.#bookingRights(
+          operation as unknown as BookingRights | undefined,
+          linked.legalEntityId ?? record.legalEntityId,
+        );
+        return rights ? { ...known, rights } : known;
+      }
+      case 'move': {
+        if (operation?.effect.kind !== 'transitionStateEffect') return known;
+        const effect = (operation as RegisteredTransitionOperationDefinition)
+          .effect;
+        const newStateId =
+          this.#design?.stateMachines.find(
+            (machine) =>
+              machine.entity.targetId === step.targetEntityId &&
+              machine.stateField.fieldId === effect.stateFieldId,
+          )?.initialState.targetId ?? null;
+        return {
+          ...known,
+          move: {
+            fromStateId: effect.fromStateId,
+            toStateId: effect.toStateId,
+            newStateId,
+            others: new Set(
+              catalog
+                .filter(
+                  ({ operationId, effect: other }) =>
+                    operationId !== step.operationId &&
+                    other.kind === 'transitionStateEffect' &&
+                    other.entity.targetId === step.targetEntityId &&
+                    other.stateFieldId === effect.stateFieldId &&
+                    other.fromStateId === newStateId,
+                )
+                .map(({ operationId }) => operationId),
+            ),
+            needsApproval: effect.approval !== undefined,
+            mayMove:
+              (await this.operationGateway.previewTaskEligibility(
+                this.view,
+                [step.operationId],
+                record.legalEntityId ?? '',
+              )) === 'eligible',
+            ...stepOf(catalog, source, step.relationId, effect),
+          },
+        };
+      }
+    }
+  }
+
+  /** The record the create itself was given for this link. */
+  #enteredLink(record: VerificationRecord, relationId: string): string | null {
+    const relation = this.#relations.find(
+      (candidate) => candidate.relationId === relationId,
+    );
+    const value =
+      relation?.relationColumn.origin === 'field'
+        ? record.values[
+            this.#requiredStorageEntity(record.entityId).columns.find(
+              (column) =>
+                column.physicalName === relation.relationColumn.physicalName,
+            )?.canonicalFieldId ?? ''
+          ]
+        : record.relations[relationId];
+    return typeof value === 'string' ? value : null;
+  }
+
+  /**
+   * The two questions `booking_linked_state` puts to `booking_require_permission`
+   * (0050) before it tells of a booking, asked of the same tables: does the
+   * checking person hold the right to read the type whose bookings the step is
+   * about, and the right to press the step's own button, in this company?
+   */
+  async #bookingRights(
+    operation: BookingRights | undefined,
+    company: string | null,
+  ): Promise<WitnessedStep['rights']> {
+    const booking = operation?.booking;
+    if (!booking) return undefined;
+    return withTrustedRequestTransaction(
+      this.pool,
+      this.context,
+      async (client) => {
+        const held = async (
+          permissionId: string,
+          withoutRoles: readonly string[],
+        ) => {
+          const { rowCount } = await client.query(
+            `SELECT FROM platform.current_policy_memberships m
+               JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+               JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+              WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+                AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+                AND NOT (r.role_key = ANY($7::text[]))
+                AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$4)
+                AND (g.permission_id,g.resource_id)=($5,$6)
+              LIMIT 1`,
+            [
+              this.context.tenantId,
+              this.context.environmentId,
+              this.context.principalId,
+              company,
+              permissionId,
+              booking.ownerEntity,
+              withoutRoles,
+            ],
+          );
+          return rowCount === 1;
+        };
+        return {
+          read: await held(booking.ownerReadPermission, []),
+          press: await held(
+            operation.permissionId,
+            operation.excludedRoleKeys ?? [],
+          ),
+        };
+      },
+    );
+  }
+
+  /** “Delivered” on Delivery jobs, its step on “Hire” (Hires). */
+  #stepWords(
+    move: RegisteredTransitionOperationDefinition,
+    step: CompiledLinkedStep,
+  ): string {
+    const design = this.#design;
+    const type = (entityId: string) =>
+      design?.entities.find((one) => one.entityId === entityId)?.label ??
+      entityId;
+    const action =
+      design?.stateMachines
+        .flatMap(({ transitions }) => transitions)
+        .find((one) => one.transitionId === move.effect.transition.targetId)
+        ?.label ?? move.operationId;
+    const link = step.relationId && relationLabels(design)(step.relationId);
+    return `“${action}” on ${type(move.effect.entity.targetId)}, its step on ${link ? `the link “${link}” (${type(step.targetEntityId)})` : type(step.targetEntityId)}`;
   }
 
   async #moveApprovalRefusal(scenario: VerificationScenario, token: string) {
@@ -3416,12 +3691,13 @@ class SemanticVerificationExecutor {
       );
     }
     const childCreate = this.#createOperation(relation.sourceEntityId);
-    const parentFields = this.#formulaFixtures.get(childCreate.operationId)
-      ?.satisfying.relatedValues[relation.relationId];
-    const parent = await this.#create(
+    const parent = await this.#linkedRecord(
+      relation.relationId,
       relation.targetEntityId,
       `${token}-p`,
-      parentFields ?? {},
+      this.#passingExample(childCreate.operationId, {
+        [relation.relationId]: 'filled',
+      }),
     );
     const child = await this.#create(
       relation.sourceEntityId,
@@ -3894,6 +4170,47 @@ class SemanticVerificationExecutor {
     return observed;
   }
 
+  /** FACTS-OF-DATES-1: the passing example that has every link filled in that
+   * this record is given; the plain one where no rule asks about them. */
+  #passingExample(
+    operationId: string,
+    given: Readonly<Record<string, string>> = {},
+  ): FormulaFixtures['satisfying'] | undefined {
+    const fixtures = this.#formulaFixtures.get(operationId);
+    if (!fixtures) return undefined;
+    const filled = Object.entries(given).flatMap(([relationId, recordId]) =>
+      recordId && this.#ruledLinks.has(relationId) ? [relationId] : [],
+    );
+    return (
+      [fixtures.satisfying, ...fixtures.linked].find(({ relatedValues }) =>
+        filled.every((relationId) => relatedValues[relationId]),
+      ) ?? fixtures.satisfying
+    );
+  }
+
+  /** The record an example links to, brought into the stage it names. */
+  async #linkedRecord(
+    relationId: string,
+    entityId: string,
+    token: string,
+    example: FormulaFixtures['satisfying'] | undefined,
+    arrangementPath: readonly string[] = [],
+  ): Promise<VerificationRecord> {
+    const record = await this.#create(
+      entityId,
+      token,
+      example?.relatedValues[relationId] ?? {},
+      {},
+      arrangementPath,
+    );
+    for (const operationId of example?.relatedMoves[relationId] ?? [])
+      await this.#invokeOperation(this.#requiredOperation(operationId), {
+        expectedRevision: await this.#currentRevision(record),
+        recordId: record.recordId,
+      });
+    return record;
+  }
+
   async #createInput(
     entityId: string,
     token: string,
@@ -3916,9 +4233,10 @@ class SemanticVerificationExecutor {
       );
     }
     const nextArrangementPath = [...arrangementPath, entityId];
-    const defaultFixture = this.#formulaFixtures.get(
+    const defaultFixture = this.#passingExample(
       operation.operationId,
-    )?.satisfying;
+      relationOverrides,
+    );
     const omitted = new Set(omit);
     const ends = durationEnds(operation.inputContract.derivedFields);
     const inputOverrides: Record<string, unknown> = {
@@ -3929,7 +4247,33 @@ class SemanticVerificationExecutor {
       ),
       ...overrides,
     };
-    const references = { ...relationOverrides };
+    const references = Object.fromEntries(
+      Object.entries(relationOverrides).filter(([, recordId]) => recordId),
+    );
+    // FACTS-OF-DATES-1: where the passing example of a rule about a link has it
+    // filled in, so has every record made here, unless it is said to be empty.
+    for (const [relationId, values] of Object.entries(
+      defaultFixture?.relatedValues ?? {},
+    )) {
+      if (
+        !values ||
+        !this.#ruledLinks.has(relationId) ||
+        Object.hasOwn(relationOverrides, relationId)
+      )
+        continue;
+      const { targetEntityId } = this.#relations.find(
+        (relation) => relation.relationId === relationId,
+      )!;
+      references[relationId] = (
+        await this.#linkedRecord(
+          relationId,
+          targetEntityId,
+          arrangementPathToken(token, relationId),
+          defaultFixture,
+          nextArrangementPath,
+        )
+      ).recordId;
+    }
     for (const [id, witness] of this.#fixtures) {
       if (id === skipFixture) continue;
       for (const d of witness.defaults.filter((f) => f.entityId === entityId)) {
@@ -4108,11 +4452,11 @@ class SemanticVerificationExecutor {
         delete values[field.canonicalFieldId];
         continue;
       }
-      const target = await this.#create(
+      const target = await this.#linkedRecord(
+        relation.relationId,
         relation.targetEntityId,
         arrangementPathToken(token, relation.relationId),
-        defaultFixture?.relatedValues[relation.relationId] ?? {},
-        {},
+        defaultFixture,
         nextArrangementPath,
       );
       values[field.canonicalFieldId] = target.recordId;
@@ -4131,11 +4475,11 @@ class SemanticVerificationExecutor {
       // LINK-START-1: one that starts from a linked record may be left out by a
       // person, but it is stored: these records have nothing to start from.
       if (!relationInput.required && relation.relationColumn.nullable) continue;
-      const target = await this.#create(
+      const target = await this.#linkedRecord(
+        relationInput.relationId,
         relation.targetEntityId,
         arrangementPathToken(token, relationInput.relationId),
-        defaultFixture?.relatedValues[relationInput.relationId] ?? {},
-        {},
+        defaultFixture,
         nextArrangementPath,
       );
       relations[relationInput.relationId] = target.recordId;
@@ -5095,7 +5439,7 @@ function durationEnds(
   const ends = new Set<string>();
   const visit = (term: CompiledDerivedField['expression']): void => {
     if (
-      term.kind === 'duration' &&
+      (term.kind === 'duration' || term.kind === 'calendarCount') &&
       term.to.kind === 'field' &&
       !derivedIds.has(term.to.fieldId) &&
       !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
@@ -5109,7 +5453,8 @@ function durationEnds(
       term.kind === 'greatest' ||
       term.kind === 'round' ||
       term.kind === 'conditional' ||
-      term.kind === 'dayCount'
+      term.kind === 'dayCount' ||
+      term.kind === 'calendarCount'
     )
       calculationChildren(term).forEach(visit);
   };
@@ -5160,7 +5505,8 @@ function derivedOperandValues(
     // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
     // the other calculation terms are bounded by their largest operand
     // (a rounding adds at most one unit).
-    if (term.kind === 'dayCount') return 10_000;
+    if (term.kind === 'dayCount' || term.kind === 'calendarCount')
+      return 10_000;
     if (term.kind === 'round') return bound(term.operand) + 1;
     if (term.kind === 'conditional')
       return Math.max(bound(term.then), bound(term.else));
@@ -5205,7 +5551,7 @@ function derivedOperandValues(
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term, into);
-    } else if (term.kind === 'dayCount') {
+    } else if (term.kind === 'dayCount' || term.kind === 'calendarCount') {
       temporalOperandsOf(term.from, into);
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'round') {

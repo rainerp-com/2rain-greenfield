@@ -129,6 +129,12 @@ test('a role with every permission, a built-in field and a link to no person are
     shop(hide('item', field('item_sku'))).said!,
     /Only a field you added to Items? can be hidden/u,
   );
+  // BATCH-281: nor the stage of a record, so a report that leaves void papers
+  // out (REPORT-OPENS-1) asks nobody for a right to see it.
+  assert.match(
+    shop(hide(JOB, `northstar.app:derived_state_field.machine.${JOB}`)).said!,
+    /Only a field you added to .* can be hidden/u,
+  );
   assert.match(
     shop({ ...hide(JOB), ownBy: relation(`${JOB}_machine`) }).said!,
     /Choose a link from Jobs, a record type you built, to a person who can sign in/u,

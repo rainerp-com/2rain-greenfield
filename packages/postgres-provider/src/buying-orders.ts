@@ -61,6 +61,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import { askingStagesIn } from './first-stage.js';
 import { stagesOf, type FlowStages } from './flow-stages.js';
 import { lastPaidPrice } from './last-paid-price.js';
 import { findStartingPrice, startingPriceOf } from './starting-prices.js';
@@ -82,7 +83,7 @@ import {
 } from './made-plan-read.js';
 import {
   withRecordWrite,
-  withRecordWriterChildRequest,
+  withConfirmedStepRequest,
   writeTogether,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -115,7 +116,10 @@ function shapeOf(
     target.relations.find((r) => r.relationId === into.flow.parentRelationId);
   if (!into || !parent) return null;
   const { flow } = into;
-  const stages = stagesOf(view, flow);
+  const stages = stagesOf(view, {
+    ...flow,
+    states: askingStagesIn(view, target, parent.targetEntityId, flow.states),
+  });
   const came =
     flow.settledStockOperationId === undefined
       ? null
@@ -460,6 +464,7 @@ export function buyingOrders(
       return (
         shape && {
           entityId: shape.entityId,
+          itemEntityId: storedTarget(target, shape.flow.itemRelationId),
           supplierEntityId: storedTarget(target, shape.supplier),
           placeEntityId: shape.place ? storedTarget(target, shape.place) : null,
           priced: shape.price !== undefined,
@@ -808,21 +813,26 @@ export function buyingOrders(
         part: string,
         input: ImmutableJsonValue,
       ) =>
-        withRecordWriterChildRequest(view, async (child) => {
-          const done = await operations.invoke(
-            child,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId,
-              input,
-              idempotencyKey: openedRecordKey(key, part),
-              confirmationGrant: null,
-            },
-            mediation.issueInvocation(child, 'UI', company),
-          );
-          if (done.outcome !== 'succeeded')
-            throw new OrderNotMade('An order could not be made.');
-        });
+        withConfirmedStepRequest(
+          view,
+          openedRecordKey(key, `${part} request`),
+          async (step) => {
+            const child = step as Parameters<typeof operations.invoke>[0];
+            const done = await operations.invoke(
+              child,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input,
+                idempotencyKey: openedRecordKey(key, part),
+                confirmationGrant: null,
+              },
+              mediation.issueInvocation(child, 'UI', company),
+            );
+            if (done.outcome !== 'succeeded')
+              throw new OrderNotMade('An order could not be made.');
+          },
+        );
       const lineHolds = (id: string | undefined) =>
         id !== undefined &&
         (target.relations.find((r) => r.relationId === id)?.sourceEntityId ??
@@ -1067,7 +1077,7 @@ export function buyingOrders(
           (l) => exactUnits(l.counted) < exactUnits(l.quantity),
         ),
       ];
-      return tooMany.length ? [{ item, lines: tooMany }] : [];
+      return tooMany.length ? [{ itemId: id, item, lines: tooMany }] : [];
     });
   }
 

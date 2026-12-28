@@ -1,10 +1,23 @@
+import {
+  PAGE_ROWS,
+  type PageRows,
+} from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
+import {
+  recordConditionHolds,
+  type RecordCondition,
+} from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
+import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
 } from '../../../packages/canonical-model/src/role-reads.js';
+import {
+  isCompanyEntity,
+  pressTickOf,
+} from '../../../packages/canonical-model/src/role-choices.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -14,26 +27,34 @@ import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-ti
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { agreedPriceStop, billStopSentences } from './bill-stage-words.js';
 import {
-  approvableAgain,
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
-import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
+  billsHoursOf,
+  clockOperations,
+  NAMED_WORK_CHARGE,
+} from '../../../packages/canonical-model/src/clock-starts.js';
+import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
+import {
+  correctedRecordWords,
   correctionNotes,
-  correctionWords,
-  TIME_VERSION_WORDS,
-  timeSpanWords,
-  wallMinute,
+  timeEntriesQuery,
+  correctTimeOperation,
   type CorrectedEntryView,
-  type CorrectedRecordWords,
-  type TimeCorrectionForm,
-} from './time-correction.js';
+} from '../../../packages/runtime/src/time-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
-import { lineMoveHref, lineMoveLabel } from './line-cost-move.js';
+import {
+  stepButton,
+  type StepButtonGateway,
+  type StepButtonShown,
+} from './step-button.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  popupOperationId,
+  type CompiledPopup,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type {
   DescribeStepDraft,
@@ -63,6 +84,7 @@ import {
   recordStage,
   type CorrectionReview,
 } from './booking-correction-review.js';
+import { momentReview, recordedMoment } from './booking-moment-review.js';
 import { opensSentence, stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -84,6 +106,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
   type SemanticQueryGateway,
+  MAXIMUM_RELATION_TARGETS,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
@@ -121,10 +144,12 @@ import {
 import {
   displayFieldValue,
   isTotal,
+  logicalSuffix,
   presentedField,
   text,
 } from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
+import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
 import {
   lineTableLook,
@@ -140,18 +165,20 @@ import {
   canonicalDecimal,
   decimalProblem,
   renderChoice,
+  renderSeries,
 } from './control-semantics.js';
 import {
   offsetLabel,
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
-  RUNNING_NOT_IN_FIGURE,
   timeTotalNote,
+  withRunningClocks,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import {
   FOLLOWS_AGAIN,
   RecordFollowsRefusal,
@@ -179,7 +206,7 @@ import {
   type DatesReview,
 } from './booking-dates-review.js';
 import { earlyHoursNotice } from './booking-early-charge.js';
-import { uncertainFailure } from './task-refusal-certainty.js';
+import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
   actionBookingSlot,
   actionBookingState,
@@ -274,7 +301,9 @@ import {
   namedNumbers,
   NO_NUMBERS_HERE,
   type StockNumbersAtPlace,
+  sentNumbers,
   submittedNumbers,
+  typedNumbers,
   type StockNumberEntry,
   type StockNumberMode,
   type StockNumberOnHand,
@@ -290,23 +319,14 @@ import {
 import {
   arrivalDayName,
   type ArrivingLotView,
-  bookedWords,
   type DailyStockGateway,
   LOT_EXPIRY_PARAMETER,
   lotExpiryHref,
   PICK_LIST_PARAMETER,
   type LotExpiryShown,
   type PickChoiceShown,
-  pickChoiceHref,
-  pickLineSaid,
-  type PickListShown,
-  PICK_CHOICE,
   PICK_STAGE,
   PICK_UNIT,
-  noPlaceSaid,
-  pickSheetSaid,
-  type PickSheetShown,
-  type PickRecordView,
   typedLotDays,
 } from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
@@ -327,6 +347,13 @@ import {
   type StockDifferencesGateway,
 } from './stock-difference.js';
 import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
+import {
+  moveLinesAnswers,
+  moveLinesProblems,
+  moveLinesShown,
+  movesLines,
+  offerMoveLines,
+} from './move-lines.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -346,10 +373,7 @@ import {
   type TimeClockPageGateway,
   type TimeEntryRowView,
 } from './time-clock.js';
-import {
-  TIME_CLOCK_NAME_TOKEN,
-  TIME_ENTRIES_READ_BINDING,
-} from '../../../packages/canonical-model/src/time-clock.js';
+import { TIME_CLOCK_NAME_TOKEN } from '../../../packages/canonical-model/src/time-clock.js';
 import {
   cardHeaderText,
   emptyStateSentence,
@@ -372,6 +396,7 @@ import {
 import {
   messageAttributes,
   messageBody,
+  saidForGeneral,
   surfaceMessage,
 } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
@@ -404,7 +429,25 @@ export const reviewPairs = (
 ): string =>
   `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+export {
+  displayFieldValue,
+  logicalSuffix,
+  presentedField,
+} from './field-value-format.js';
+/** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
+export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
+  value: (record, fieldId, value) =>
+    displayFieldValue(view, record, fieldId, value),
+  unit: (fieldId, record) => {
+    const logical = presentedField(view, fieldId)?.logical;
+    return {
+      unit: logical ? logicalSuffix(logical, record) : null,
+      money: logical?.logicalType === 'money',
+    };
+  },
+  decimal: canonicalDecimal,
+  table: reviewPairs,
+});
 
 const compositionMessage = (
   code: Extract<SurfaceMessageCode, `COMPOSITION_${string}`>,
@@ -456,6 +499,8 @@ type Row = {
 export interface CompositionData {
   /** SCREENS-UPGRADE-1: buttons this person may use on every row of a line table. */
   rowButtons?: Readonly<Record<string, readonly RowButton[]>>;
+  /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
+  lineButtons?: ReadonlyMap<string, readonly StepButtonShown[]>;
   record: SemanticRecordDto;
   fields: Row;
   fieldsFailed: boolean;
@@ -493,6 +538,15 @@ export interface CompositionData {
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
+  /** CLOCKS-1: the type whose record a person makes by naming what they do. */
+  clockNamed?:
+    | {
+        readonly entityId: string;
+        readonly label: string;
+        readonly key: string;
+        readonly charge: keyof typeof NAMED_WORK_CHARGE;
+      }
+    | undefined;
   clockAsk?: {
     readonly sentence: string;
     readonly work: readonly LineLink[];
@@ -548,12 +602,12 @@ export interface CompositionData {
     readonly rows: readonly TimeEntryRowView[] | null;
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
-    /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
-    readonly correct?: string;
     readonly corrected?: readonly CorrectedEntryView[];
     /** The zone in which added time is read now. */
     readonly zone?: string;
   };
+  /** Its type records time, and this person may not read it. */
+  timeWithheld?: true;
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
    * viewer the server lets read them; `null` rows when the read failed.
@@ -641,7 +695,7 @@ export function compositionRelationTargets(
       ({ declaration }) => declaration.fieldId,
     ),
   ]);
-  return [
+  const named: string[] = [
     ...new Set(
       [
         ...composition.fields.map((column) => column.field),
@@ -653,6 +707,19 @@ export function compositionRelationTargets(
       ].filter((field) => !results.has(field)),
     ),
   ];
+  // FACTS-OF-DATES-1: and the links its buttons ask about, as far as one read
+  // states them; a button whose link is not stated is offered and asks itself.
+  const conditions = buttonConditions(view);
+  for (const action of composition.actions)
+    for (const step of action.steps)
+      for (const fact of conditions.get(step.operation.targetId)?.facts ?? [])
+        if (
+          fact.kind === 'link' &&
+          !named.includes(fact.link) &&
+          named.length < MAXIMUM_RELATION_TARGETS
+        )
+          named.push(fact.link);
+  return named;
 }
 
 /** The record read a composition page and its Tasks make: the record, with the relations it names. */
@@ -731,6 +798,79 @@ async function query(
     },
     ...(names ? [names] : []),
   );
+}
+
+/** RECORD-PARTS-1: fields of a record as its page and its lists write them. */
+export const presentCells = async (
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  record: SemanticRecordDto,
+  fieldIds: readonly string[],
+  /** The record of a line, which may store the currency of its amounts. */
+  header?: SemanticRecordDto,
+): Promise<Readonly<Record<string, string>>> =>
+  (
+    await present(
+      view,
+      gateways,
+      scope,
+      record,
+      fieldIds.map((field, orderKey) => ({
+        columnId: field as Column['columnId'],
+        field,
+        label: '',
+        orderKey,
+      })),
+      undefined,
+      undefined,
+      header,
+    )
+  ).cells;
+
+/** The lines of a record, or the records that link to it, one page of their own
+ * list, narrowed by the database. Null: that list is no more; `company`: one
+ * has to be chosen first. */
+export async function readRowsOf(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  { kind, relationId, queryId }: Omit<PageRows, 'source'>,
+  scope: string | null,
+): Promise<
+  | { readonly records: readonly SemanticRecordDto[]; readonly more: boolean }
+  | 'company'
+  | null
+> {
+  const list = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (list?.queryType !== 'list') return null;
+  if (list.legalEntityScope && !scope) return 'company';
+  const key = kind === 'lines' ? 'parentScope' : 'referenceScope';
+  const result = requireSharedListResult(
+    await query(view, gateways, queryId, scope, {
+      includeArchived: false,
+      list: {
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        cursor: null,
+        matchMode: 'substring',
+        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        search: '',
+        sort: [],
+        relationLabels: [],
+        [key]: { recordId: record.recordId, relationId },
+      },
+    }),
+  );
+  const applied = result.listCoverage[key];
+  if (
+    applied?.recordId !== record.recordId ||
+    applied.relationId !== relationId
+  )
+    throw new Error('The query did not apply its exact record scope.');
+  return {
+    records: result.records as readonly SemanticRecordDto[],
+    more: result.listCoverage.hasMore,
+  };
 }
 
 /** A dataset column naming its rows' to-one link, read through the target's List. */
@@ -1064,6 +1204,10 @@ export function firstStepGuardHolds(
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
   if (!operation || entityId === null) return true;
+  // FACTS-OF-DATES-1: what the owner asked of the record for this button.
+  const gate = buttonConditions(view).get(operation.operationId);
+  if (gate && recordConditionHolds(gate, statedOn(record)) === false)
+    return false;
   // BOOKED-STAGES-1: Generate charges stays offered in a stage it refuses:
   // its own review says why, and which action comes first.
   if (isGenerateCharges(operation)) return true;
@@ -1115,6 +1259,83 @@ export function firstStepGuardHolds(
  * says so. A stage this person may not read, or that has no name, keeps the
  * offer: the clock's writer decides under the record's lock either way.
  */
+/** CLOCKS-1: the Clock in of a type whose records a person may name. */
+export function namedClockOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly relationId: string;
+  readonly createOperationId: string;
+  readonly stages: readonly ClockStageRule[];
+} | null {
+  const found = clockOperations({
+    operations: parsePinnedOperationCatalog(view.projections.operation.payload),
+  }).find(
+    ({ clock }) => clock.named !== undefined && clock.entityId === entityId,
+  );
+  return found
+    ? {
+        ...found.clock.named!,
+        operationId: found.operationId,
+        entityId,
+        stages: found.clock.stages ?? [],
+      }
+    : null;
+}
+
+/**
+ * CLOCKS-1: what a person may name on this record while clocking in, where the
+ * company chose that, for whoever may add it and clock in on it, and not where
+ * the work is over or the owner lets no clock start.
+ */
+async function clockNamed(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<CompositionData['clockNamed']> {
+  if (record.archived) return undefined;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const { surfaces, documentGenerations } = view.projections.surface
+    .payload as {
+    readonly surfaces?: unknown;
+    readonly documentGenerations?: unknown;
+  };
+  for (const { clock } of clockOperations({ operations })) {
+    const rule = clock.named && namedClockOf(view, clock.entityId);
+    if (!rule || clock.named!.parentEntityId !== record.entityId) continue;
+    const stage = (fieldId: string) => record.values[fieldId];
+    const over = overStagesOf(operations, surfaces, record.entityId);
+    const chosen = rule.stages.find((one) => one.entityId === record.entityId);
+    if (
+      (over && over.stateIds.includes(String(stage(over.stateFieldId)))) ||
+      (chosen && !chosen.stateIds.includes(String(stage(chosen.stateFieldId))))
+    )
+      continue;
+    const may = await gateways.operationGateway
+      .previewTaskEligibility(
+        view,
+        [rule.operationId, rule.createOperationId],
+        scope,
+      )
+      .catch(() => null);
+    if (may === 'eligible')
+      return {
+        entityId: rule.entityId,
+        label: resourceLabel(view, rule.entityId),
+        key: randomUUID(),
+        charge: billsHoursOf(documentGenerations, rule.entityId)
+          ? ('hours' as const)
+          : ('none' as const),
+      };
+  }
+  return undefined;
+}
+
 async function clockStageStop(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -1279,7 +1500,7 @@ async function clockOpenWork(
           work: found.slice(0, CLOCK_WORK_NAMED).map((one) => ({
             href: linePageHref(view, page, one.recordId, scope),
             name: lineName(view, page, one),
-            move: null,
+            buttons: [],
           })),
           more: more || found.length > CLOCK_WORK_NAMED,
         }
@@ -1425,6 +1646,41 @@ async function stockStepRefusal(
   return back && lineStockStepRefusal(view, back, 'put back');
 }
 
+/** FACTS-OF-DATES-1: what a page knows of its record for a button's condition:
+ * a value, a linked record's ID, null for an empty one, undefined for one the
+ * page does not state. "Not visible to you" is said only of a link that stands,
+ * so it is filled in, for everybody; never whose it is. */
+export const statedOn =
+  (record: Pick<SemanticRecordDto, 'values' | 'relationLabels'>) =>
+  (id: string): unknown => {
+    if (Object.hasOwn(record.values, id)) return record.values[id];
+    const link = record.relationLabels?.[id];
+    return link?.label === NOT_VISIBLE_TO_YOU
+      ? NOT_VISIBLE_TO_YOU
+      : link && link.recordId;
+  };
+
+/** FACTS-OF-DATES-1: what each button of a design asks of its record. */
+const buttonConditions = (
+  view: RequestRuntimeView,
+): ReadonlyMap<string, RecordCondition> =>
+  new Map(
+    (
+      (
+        view.projections.surface?.payload as
+          | {
+              documentGenerations?: readonly {
+                operationId: string;
+                gateWhen?: RecordCondition;
+              }[];
+            }
+          | undefined
+      )?.documentGenerations ?? []
+    ).flatMap((one) =>
+      one.gateWhen ? [[one.operationId, one.gateWhen] as const] : [],
+    ),
+  );
+
 /** START-UNDO-1: whether this takes back what a press made: its review says so
  * beside the reason a person typed, which changes nothing of it. */
 const takesBack = (view: RequestRuntimeView, operationId: string): boolean =>
@@ -1459,6 +1715,43 @@ const returnCreditOperations = (
         : [],
     ),
   );
+
+/**
+ * ROLE-SHARED-1: the company a Task of the company's own page is pressed for by
+ * a tick: that very company, named by the page's address. Null: no tick opens
+ * this press here, and it is refused to a role of one company as before.
+ */
+export function tickCompanyOf(
+  record: { readonly entityId: string; readonly recordId: string },
+  operationId: string,
+): string | null {
+  return isCompanyEntity(record.entityId) &&
+    pressTickOf(operationId) === 'prepareMonth'
+    ? record.recordId
+    : null;
+}
+
+/** Whether the person may press these: by their rights, or one by a tick. */
+async function mayPress(
+  view: RequestRuntimeView,
+  gateway: CompositionGateways['operationGateway'],
+  record: SemanticRecordDto,
+  operationIds: readonly string[],
+  scope: string | null,
+): Promise<boolean> {
+  if (
+    (await gateway.previewTaskEligibility(view, operationIds, scope)) ===
+    'eligible'
+  )
+    return true;
+  const [only, ...more] = operationIds;
+  const company =
+    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+  return (
+    company !== null &&
+    (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
+  );
+}
 
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
@@ -1519,11 +1812,13 @@ export async function loadSurfaceComposition(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
             firstStepGuardHolds(view, surface, record, action) &&
-            (await gateways.operationGateway.previewTaskEligibility(
+            (await mayPress(
               view,
+              gateways.operationGateway,
+              record,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) === 'eligible' &&
+            )) &&
             !(await putBackStepBlock(
               view,
               surface,
@@ -1599,12 +1894,16 @@ export async function loadSurfaceComposition(
     )
   )
     data.clockAsk = ask;
+  data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
-  if (timeEntries)
+  if (timeEntries === 'withheld') data.timeWithheld = true;
+  else if (timeEntries)
     data.timeEntries = {
       ...timeEntries,
       ...(await loadCorrections(view, record, scope, gateways)),
     };
+  const lineButtons = await buttonsOfLines(view, composition, scope, gateways);
+  if (lineButtons.size) data.lineButtons = lineButtons;
   const payRates = await loadPayRates(
     view,
     record,
@@ -1653,11 +1952,13 @@ export async function loadSurfaceComposition(
               binding.value.source === 'record' &&
               binding.value.field === 'recordId',
           ) &&
-          (await gateways.operationGateway.previewTaskEligibility(
+          (await mayPress(
             view,
+            gateways.operationGateway,
+            record,
             [reviewed.operation.targetId],
             scope,
-          )) === 'eligible'
+          ))
         )
           doors.push({
             actionId: action.actionId,
@@ -1801,7 +2102,7 @@ export async function loadSurfaceComposition(
       view,
       gateways,
       scope,
-      record,
+      withRunningClocks(record),
       composition.fields,
       new Set(compositionRelationTargets(view, surface)),
       new Set(
@@ -1815,8 +2116,8 @@ export async function loadSurfaceComposition(
         data.fieldNamesWithheld = true;
       },
     );
-    // TIME-TOTALS-1: a total of clocked time says that open clocks are not
-    // counted, and reads "Hidden" (never 0) when the time is withheld.
+    // TIME-TOTALS-1: a total of clocked time reads "Hidden" (never 0) when the
+    // time is withheld; CLOCKS-1: and says when a clock still runs.
     const read = registeredSemanticQueryFromPinnedView(
       view,
       surface.dataSourceQueryId,
@@ -1828,7 +2129,8 @@ export async function loadSurfaceComposition(
           )?.fieldId
         : undefined;
     const label = composition.fields.find((c) => c.field === hours)?.label;
-    const worked = hours === undefined ? undefined : record.values[hours];
+    const worked =
+      hours === undefined ? undefined : withRunningClocks(record).values[hours];
     if (label && typeof worked === 'string')
       data.clocked = { label, hours: worked };
     data.fields = {
@@ -1839,6 +2141,7 @@ export async function loadSurfaceComposition(
         data.fields.cells,
         record.withheldFieldIds ?? [],
         record.runningTime,
+        record.values,
       ),
     };
   } catch {
@@ -2235,36 +2538,12 @@ const usesTimeClockValues = (composition: SurfaceComposition) =>
         step.bindings.some((b) => b.value.source === 'timeClock'),
       ),
   );
-/** The record type's Time list read, when its type declares a time block. */
-function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
-  const queries = (
-    view.projections.query.payload as {
-      queries?: readonly {
-        queryId: string;
-        sourceEntityId: string;
-        label?: string;
-        lifecycle?: string;
-        readModel?: { binding: string; resultFields: Record<string, string> };
-        legalEntityScope?: {
-          cardinality: string;
-          operand: { parameterId: string };
-        };
-      }[];
-    }
-  ).queries;
-  return queries?.find(
-    (query) =>
-      query.lifecycle !== 'retired' &&
-      query.sourceEntityId === entityId &&
-      query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
-  );
-}
 export async function loadTimeEntries(
   view: RequestRuntimeView,
   record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   scope: string | null,
   gateways: Pick<CompositionGateways, 'queryGateway'>,
-): Promise<CompositionData['timeEntries']> {
+): Promise<CompositionData['timeEntries'] | 'withheld'> {
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
   const label = 'Time';
@@ -2294,83 +2573,11 @@ export async function loadTimeEntries(
       values: read.records[0]?.values ?? {},
     };
   } catch (error) {
-    // A viewer without the Time read sees no list (§6.3).
-    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    // A viewer without the Time read sees no list (§6.3); a part its company
+    // placed says so.
+    if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';
     return { label, rows: null };
   }
-}
-/** CLOCK-FIX-1: the Correct time operation of a record type, or undefined. */
-export const correctTimeOperation = (
-  view: RequestRuntimeView,
-  entityId: string,
-) =>
-  parsePinnedOperationCatalog(view.projections.operation.payload).find(
-    (op) =>
-      op.lifecycle === 'active' &&
-      'timeClock' in op &&
-      op.timeClock?.operation === 'correct' &&
-      op.timeClock.entityId === entityId,
-  );
-/** CLOCK-FIX-1: the record whose time is put right, in words: its stage, that
- * it is over, and whether its time waits for an approval. */
-export function correctedRecordWords(
-  view: RequestRuntimeView,
-  entityId: string,
-  values: SemanticRecordDto['values'],
-): CorrectedRecordWords {
-  const payload = view.projections.operation.payload;
-  const operation = correctTimeOperation(view, entityId);
-  const field = compiledStateField(payload, entityId);
-  const presented = field ? presentedField(view, field) : undefined;
-  const label =
-    field && presented?.kind === 'enumFieldType'
-      ? presented.options.find((option) => option.optionId === values[field])
-          ?.label
-      : undefined;
-  const ended = endedAs(parsePinnedOperationCatalog(payload), entityId, values);
-  const { documentGenerations = [] } = view.projections.surface.payload as {
-    readonly documentGenerations?: readonly {
-      readonly sourceEntityId: string;
-      readonly target: {
-        readonly lines?: {
-          readonly kind?: string;
-          readonly approvedStateIds?: readonly string[];
-        };
-      };
-    }[];
-  };
-  const stage = field && values[field];
-  /** The stages at which each button that bills time counts it as approved. */
-  const approvals = documentGenerations.flatMap(({ sourceEntityId, target }) =>
-    sourceEntityId === entityId &&
-    target.lines?.kind === 'time' &&
-    target.lines.approvedStateIds?.length
-      ? [target.lines.approvedStateIds]
-      : [],
-  );
-  return {
-    typeLabel: entityWords(entityId),
-    stage: label
-      ? `${label}${ended && ended !== label.toLowerCase() ? `, so it is ${ended}` : ''}`
-      : null,
-    day:
-      operation !== undefined &&
-      'timeClock' in operation &&
-      operation.timeClock?.operation === 'correct' &&
-      operation.timeClock.day === true,
-    approval: !approvals.length
-      ? null
-      : approvals.some((approved) =>
-            approvableAgain(
-              parsePinnedOperationCatalog(payload),
-              entityId,
-              typeof stage === 'string' ? stage : null,
-              approved,
-            ),
-          )
-        ? 'again'
-        : 'never',
-  };
 }
 /** Whether an action states recorded time (Add time): its times are then the
  * company's wall clock, typed to the minute, as the writer reads them. */
@@ -2383,7 +2590,7 @@ const statesTime = (view: RequestRuntimeView, action: Action): boolean => {
       op.timeClock?.operation === 'correct',
   );
 };
-/** Whether this person may correct time here, and what was put right. Nothing
+/** What was put right here. Nothing
  * is asked of a release without the block. */
 async function loadCorrections(
   view: RequestRuntimeView,
@@ -2391,10 +2598,7 @@ async function loadCorrections(
   scope: string | null,
   gateways: CompositionGateways,
 ): Promise<
-  Pick<
-    NonNullable<CompositionData['timeEntries']>,
-    'correct' | 'corrected' | 'zone'
-  >
+  Pick<NonNullable<CompositionData['timeEntries']>, 'corrected' | 'zone'>
 > {
   const operation = correctTimeOperation(view, record.entityId);
   if (!operation) return {};
@@ -2405,19 +2609,51 @@ async function loadCorrections(
       companyId: scope,
     })
     .catch(() => null);
-  const eligible = await gateways.operationGateway
-    .previewTaskEligibility(view, [operation.operationId], scope)
-    .catch(() => 'denied');
-  const query = new URLSearchParams({
-    type: record.entityId,
-    record: record.recordId,
-    ...(scope && { company: scope }),
-  }).toString();
   return {
     ...(put?.corrected.length && { corrected: put.corrected }),
     ...(put?.zone && { zone: put.zone }),
-    ...(eligible === 'eligible' && { correct: `/?${query}` }),
   };
+}
+/** Whether a page has a button that starts an engine's action. */
+export const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
+  surface.popupActions?.some(
+    ({ revision }) => revision.target.kind === 'engineAction',
+  ) === true;
+/** The buttons of a line's own page that act on it, for every kind of line of
+ * this page: they stand beside each line too. */
+async function buttonsOfLines(
+  view: RequestRuntimeView,
+  composition: SurfaceComposition,
+  company: string | null,
+  gateways: CompositionGateways,
+): Promise<ReadonlyMap<string, readonly StepButtonShown[]>> {
+  const found = new Map<string, readonly StepButtonShown[]>();
+  // Without any such button no page of a line is looked for (page budget).
+  if (
+    !gateways.stepButtons ||
+    !readCompiledSurfaceManifest(view).surfaces.some(hasEngineButtons)
+  )
+    return found;
+  for (const child of composition.children) {
+    const entityId =
+      isLineTable(child) &&
+      registeredSemanticQueryFromPinnedView(view, child.query.targetId)
+        ?.sourceEntityId;
+    const page = entityId && lineRecordPage(view, entityId);
+    if (!page || found.has(entityId) || !hasEngineButtons(page)) continue;
+    const buttons = await gateways.stepButtons
+      .offered(view, {
+        surfaceId: page.surfaceId,
+        company,
+        recordId: null,
+      })
+      .catch(() => []);
+    found.set(
+      entityId,
+      buttons.filter(({ place }) => place === 'line'),
+    );
+  }
+  return found;
 }
 /** The active Add a pay rate operation of a record type, or undefined. */
 function payRateOperation(view: RequestRuntimeView, entityId: string) {
@@ -2558,16 +2794,6 @@ async function loadWorkLog(
 /** The Work log section of a record page (empty when the type has none). */
 export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
-}
-/** The Time list section of a record page (empty when the type records no time). */
-export function renderCompositionTimeEntries(data: CompositionData): string {
-  return data.timeEntries
-    ? renderTimeEntries(
-        data.timeEntries.label,
-        data.timeEntries.rows,
-        data.timeEntries,
-      )
-    : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
 export function renderCompositionPayRates(data: CompositionData): string {
@@ -3316,6 +3542,17 @@ function linePageHref(
   return `/?${parameters.toString()}`;
 }
 
+/** The field a record of this type is called by on its own page, if any. */
+export function displayFieldOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): string | null {
+  const page = lineRecordPage(view, entityId);
+  return page
+    ? readCompiledSurfaceDataBinding(view, page).displayFieldId
+    : null;
+}
+
 /** What a line is called: its own name field, never its line number. */
 function lineName(
   view: RequestRuntimeView,
@@ -3332,8 +3569,8 @@ function lineName(
 interface LineLink {
   readonly href: string;
   readonly name: string | null;
-  /** PARTS-BY-SECTION-1: to another record its parts are for. */
-  readonly move: { readonly href: string; readonly label: string } | null;
+  /** BUTTON-ACTS-1: the company's buttons that act on this line. */
+  readonly buttons: readonly StepButtonShown[];
 }
 
 /**
@@ -3345,6 +3582,7 @@ function lineLinks(
   view: RequestRuntimeView,
   child: LineChild,
   company: string | null,
+  buttons?: CompositionData['lineButtons'],
 ): ((line: SemanticRecordDto) => LineLink) | null {
   if (!isLineTable(child)) return null;
   const list = registeredSemanticQueryFromPinnedView(
@@ -3357,33 +3595,41 @@ function lineLinks(
     page && registeredSemanticQueryFromPinnedView(view, page.dataSourceQueryId);
   if (!page || get?.permissionId !== list.permissionId) return null;
   const entityId = list.sourceEntityId;
-  const label = lineMoveLabel(view, entityId);
   return (line) => ({
     href: linePageHref(view, page, line.recordId, company),
     name: lineName(view, page, line),
-    move:
-      label && !line.archived
-        ? {
-            href: lineMoveHref({ entityId, lineId: line.recordId, to: null }),
-            label,
-          }
-        : null,
+    buttons: line.archived ? [] : (buttons?.get(entityId) ?? []),
   });
 }
 
-/** The buttons a line's own page shows on every row that lists it. */
+/** The buttons a line's own page shows on every row that lists it, and the
+ * company's buttons that start an engine's act on that line. */
 function lineRowButtons(
   view: RequestRuntimeView,
   child: LineChild,
   data: CompositionData,
 ): ((line: SemanticRecordDto) => string) | null {
-  const buttons = data.rowButtons?.[child.datasetId];
-  const open = buttons?.length ? lineLinks(view, child, data.scope) : null;
-  const page = open && linePageOf(view, child);
-  if (!page) return null;
+  const own = data.rowButtons?.[child.datasetId] ?? [];
+  const open = lineLinks(view, child, data.scope, data.lineButtons);
+  const list =
+    open && registeredSemanticQueryFromPinnedView(view, child.query.targetId);
+  const page = list && linePageOf(view, child);
+  if (!page || (!own.length && !data.lineButtons?.get(list.sourceEntityId)))
+    return null;
   return (line) => {
-    const { href, name } = open(line);
-    return rowButtonsHtml(page, line, buttons!, href, null, name ?? 'line');
+    const { href, name, buttons } = open(line);
+    return rowButtonsHtml(
+      page,
+      line,
+      own,
+      href,
+      null,
+      name ?? 'line',
+      buttons.map((button) => ({
+        ...button,
+        html: stepButton(href, button, { described: name && `line ${name}` }),
+      })),
+    );
   };
 }
 export function linePageOf(
@@ -3461,7 +3707,7 @@ export function lineRemovalWords(
     return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
   const running = line.runningTime?.[hoursFieldId];
   return typeof hours === 'string' && (running || /[1-9]/u.test(hours))
-    ? `${hours} hours are clocked on this line${running ? ` and ${running.hours} are still running` : ''}. ${after}`
+    ? `${hours} hours are clocked on this line${running?.clocks ? ` and ${running.hours} are still running` : running?.forgotten ? ', and a clock was left running on it' : ''}. ${after}`
     : null;
 }
 
@@ -3533,11 +3779,8 @@ async function loadLineRecord(
 
 /** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
  * may have an action of that name beside its lines. */
-const lineLink = ({ href, name, move }: LineLink) =>
-  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>` +
-  (move
-    ? ` <a class="line-open" data-line-move href="${h(move.href)}"${name ? ` aria-label="${h(`${move.label}, line ${name}`)}"` : ''}>${h(move.label)}</a>`
-    : '');
+const lineLink = ({ href, name }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
 
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -3927,6 +4170,8 @@ export function renderCompositionChildren(
   surface?: CompiledSurfaceDefinition,
   view?: RequestRuntimeView,
   region: 'all' | 'rail' | 'body' = 'all',
+  /** Parts of the page that stand after its lists. */
+  after = '',
 ): string {
   const rail: string[] = [];
   if (region !== 'body' && data.taskJournals?.length)
@@ -4019,6 +4264,7 @@ export function renderCompositionChildren(
       const openLine = view
         ? lineLinks(view, child.definition, data.scope)
         : null;
+      const rowOwn = view ? lineRowButtons(view, child.definition, data) : null;
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
@@ -4036,18 +4282,18 @@ export function renderCompositionChildren(
                   const judged = arranged?.judge(row.record.values);
                   const text = (column: Column) =>
                     `${arranged?.clip(column.field, h(row.cells[column.columnId] ?? '—')) ?? h(row.cells[column.columnId] ?? '—')}${judged?.cell(column.field) ?? ''}${column === primary ? (judged?.rowWord ?? '') : ''}`;
-                  return `<tr data-compact-card="true"${judged?.row ?? ''} data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${text(column)}</td>`).join('')}</tr>`;
+                  return `<tr data-compact-card="true"${judged?.row ?? ''} data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"${rowOwn ? ' data-row-buttons' : ''}><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${rowOwn?.(row.record) ?? ''}${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${text(column)}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
-  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) +
+      : after +
         renderCompositionPayRates(data) +
         renderCompositionWorkLog(data));
   return rail.length > 0
@@ -4133,6 +4379,7 @@ export function renderCompositionActions(
     data.bookings,
     ownerLabel(surface),
     (fieldId) => recordValue(data.record, fieldId),
+    (fieldId) => recordApprovalFieldLabels(view).get(fieldId),
   )
     .map(
       (notice) =>
@@ -4157,6 +4404,13 @@ export function renderCompositionActions(
       data.clockAsk
         ? [
             `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
+          ]
+        : [],
+    )
+    .concat(
+      data.clockNamed
+        ? [
+            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price: ${NAMED_WORK_CHARGE[data.clockNamed.charge]}.</p></form>`,
           ]
         : [],
     )
@@ -4748,6 +5002,8 @@ interface TaskSession {
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
   } | null;
+  /** LINES-MOVE-1: the lines and records to choose from, as first read. */
+  offers?: TaskInputOffers;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
@@ -4990,7 +5246,7 @@ async function stockImpactRows(
 const finished = (session: TaskSession) =>
   session.plan !== null && session.next === session.plan.length;
 /** The most rows one multi-row Task confirms at once. */
-const MAXIMUM_TASK_ROWS = 100;
+const MAXIMUM_TASK_ROWS = 200;
 // Tokens retain the exact plan and retry inputs. They are not business authority:
 // each step still goes through current policy, confirmation and the registered gateway.
 const sessions = new Map<string, TaskSession>();
@@ -5154,6 +5410,15 @@ function engineRefusalSentence(failure: unknown): string | null {
 }
 
 /**
+ * CLOSED-WORDS-1: a listed refusal that the database raised by its name
+ * (P0001) undid the step that met it: that step wrote nothing.
+ */
+const raisedByName = (failure: unknown): boolean =>
+  failure instanceof Error &&
+  (failure as { code?: unknown }).code === 'P0001' &&
+  refusalWords(failure)?.certain === true;
+
+/**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
  * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
@@ -5165,7 +5430,11 @@ function engineRefusalSentence(failure: unknown): string | null {
 export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
   if (uncertainFailure(failure)) return false;
-  if (engineRefusalSentence(failure) || reversalStopsClose(failure))
+  if (
+    engineRefusalSentence(failure) ||
+    reversalStopsClose(failure) ||
+    raisedByName(failure)
+  )
     return true;
   if (failure.message === 'The operation was refused.') return true;
   if (
@@ -5205,7 +5474,7 @@ function taskRefusalSentence(
 ): string {
   const rule = validationRefusalForOperation(view, operationId, failure);
   if (rule) return rule.message;
-  const plain = plainRefusalSentence(failure);
+  const plain = refusalSentence(failure);
   if (plain) return plain;
   const ref = operationMessageRef(failure);
   const message = surfaceMessage(ref.code);
@@ -5657,12 +5926,13 @@ async function submitTaskStage(
               .catch(() => null))) ||
           {};
         displayOffers =
-          (!preparation &&
+          session.offers ??
+          ((!preparation &&
             !session.confirmed &&
             (await gateways.taskInputReview
               ?.offers?.(view, session.action, session.data.record.recordId)
               .catch(() => null))) ||
-          null;
+            null);
         const defaults = { ...inputs };
         for (const input of session.action.inputs)
           if (!(input.inputId in defaults) && input.type === 'reference')
@@ -5773,7 +6043,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -6141,10 +6411,22 @@ async function submitTaskStage(
           ),
         stockNumbers,
       ));
-    if (boxes) {
-      session.action = boxes.action;
-      session.inputs = boxes.inputs;
+    // LINES-MOVE-1: the lines to tick and the records they can go to.
+    const moving = boxes
+      ? null
+      : await offerMoveLines(
+          view,
+          gateways.operationGateway,
+          action,
+          scope,
+          data.record,
+        );
+    const asked = moving ?? boxes;
+    if (asked) {
+      session.action = asked.action;
+      session.inputs = asked.inputs;
     }
+    if (moving?.offers) session.offers = moving.offers;
     sessions.set(token, session);
   }
   const current = session;
@@ -6722,7 +7004,8 @@ async function submitTaskStage(
     return only &&
       !others.length &&
       (asksOnlyFoundCosts(current.action) ||
-        takesBack(view, only.operation.targetId)) &&
+        takesBack(view, only.operation.targetId) ||
+        movesLines(view, only.operation.targetId)) &&
       current.data.scope
       ? gateways.operationGateway
           .previewTaskStep(view, only.operation.targetId, {
@@ -6731,7 +7014,9 @@ async function submitTaskStage(
             company: current.data.scope,
             ...(retryOf !== undefined && { retryOf }),
             ...(current.action.inputs.length && {
-              answers: foundCostAnswers(current.inputs),
+              answers:
+                moveLinesAnswers(current.action, current.inputs) ??
+                foundCostAnswers(current.inputs),
             }),
           })
           .catch((error: unknown) => {
@@ -6906,7 +7191,11 @@ async function submitTaskStage(
       }
       if (move.operation === 'swap' && openPause(pausesOf()))
         current.keepsPause = typed(END_PAUSE) === 'no';
-      if (move.operation === 'stop' || move.operation === 'goOn') {
+      if (
+        move.operation === 'stop' ||
+        move.operation === 'goOn' ||
+        move.operation === 'collected'
+      ) {
         const problem =
           whenProblem === '' &&
           pauseProblem(
@@ -7006,19 +7295,43 @@ async function submitTaskStage(
             mode: 'none' as const,
             onHand: null,
           };
-          const read = readNumbers(
-            values[numbersInput.inputId] ?? '',
-            mode,
-            canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ?? '0',
+          // NUMBERS-MANY-1: a series that cannot be counted is said first.
+          const typed = typedNumbers(
+            rowField(numbersInput.inputId, rowId),
+            submission,
           );
+          const read =
+            'problem' in typed
+              ? typed
+              : readNumbers(
+                  values[numbersInput.inputId] ?? '',
+                  mode,
+                  canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ??
+                    '0',
+                );
+          // NUMBERS-MANY-1: a piece that comes in must not be here already.
+          const incoming =
+            'entries' in read && mode === 'unit' && !numbersPlan.location
+              ? numbersValue(numbersPlan.item, row, collected)
+              : null;
+          const there =
+            incoming && current.data.scope && 'entries' in read
+              ? ((await stockNumbers?.inStock?.(view as never, {
+                  company: current.data.scope,
+                  itemId: incoming,
+                  numbers: read.entries.map(({ number }) => number),
+                })) ?? [])
+              : [];
           const problem =
             'problem' in read
               ? read.problem
-              : onHand === 'withheld'
-                ? NUMBERS_WITHHELD
-                : onHand &&
-                  (numbersNotFree(read.entries, onHand) ??
-                    sharedLots.take(read.entries, onHand));
+              : there.length
+                ? inStockAlready(there)
+                : onHand === 'withheld'
+                  ? NUMBERS_WITHHELD
+                  : onHand &&
+                    (numbersNotFree(read.entries, onHand) ??
+                      sharedLots.take(read.entries, onHand));
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;
@@ -7062,6 +7375,7 @@ async function submitTaskStage(
         current.data.record,
         collected,
       )),
+      ...moveLinesProblems(current.action, collected),
     ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
@@ -7367,6 +7681,38 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      // RENT-STOPS-1: a press on a booking that moves no stock may move, make or
+      // call off a record that follows its stop. One that posts tells it after.
+      const pressed = firstStepBooking(view, current.action);
+      const followStep = current.action.steps[0];
+      const bookingFollow =
+        followStep &&
+        pressed?.bindingVersion === 'booking.fulfilment/v1' &&
+        !pressed.stock &&
+        pressed.operation !== 'swap'
+          ? await bookingPressFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              followStep,
+              current.data,
+              inputs,
+              move?.inputId
+                ? { ...(statedAt ? { start: statedAt } : {}) }
+                : statedAt
+                  ? { effectiveAt: statedAt }
+                  : {},
+            )
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (bookingFollow && 'refusal' in bookingFollow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(bookingFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const correction = await correctionReview(
         view,
         current.action,
@@ -7376,6 +7722,9 @@ async function submitTaskStage(
         statedAt,
         {
           invoke: (v, request) => gateways.queryGateway.invoke(v, request),
+          previewEligibility: (...asked) =>
+            gateways.queryGateway.previewEligibility(...asked),
+          displayFieldOf: (entityId) => displayFieldOf(view, entityId),
           operationGateway: gateways.operationGateway,
           isText: (fieldId) =>
             presentedField(view, fieldId)?.kind === 'textFieldType',
@@ -7384,25 +7733,39 @@ async function submitTaskStage(
           stage: recordStage(view, current.data.record),
           forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
         },
-      ).catch((failure: unknown) => ({
-        refusal:
-          bookingRefusal(
-            bookingCode(failure) ?? '',
-            '',
-            {
-              unit: 'The unit',
-              owner: ownerLabel(surface),
-              role: 'booking',
-              zone: bookingZone(current.data),
-              pinnedDeadline: null,
-              verb: bookingVerbWords('correctActuals'),
-              handedOverAt: null,
-              states: null,
-            },
-            Date.now(),
-          )?.sentence ??
-          'What this changes could not be read just now. Nothing was changed. Try again.',
-      }));
+      )
+        .then(
+          (review) =>
+            review ??
+            momentReview(
+              view,
+              current.action,
+              current.data.bookings,
+              current.data.record,
+              current.data.scope,
+              statedAt,
+              gateways.chargesSoFar?.forDates?.bind(null, view),
+            ),
+        )
+        .catch((failure: unknown) => ({
+          refusal:
+            bookingRefusal(
+              bookingCode(failure) ?? '',
+              '',
+              {
+                unit: 'The unit',
+                owner: ownerLabel(surface),
+                role: 'booking',
+                zone: bookingZone(current.data),
+                pinnedDeadline: null,
+                verb: bookingVerbWords('correctActuals'),
+                handedOverAt: null,
+                states: null,
+              },
+              Date.now(),
+            )?.sentence ??
+            'What this changes could not be read just now. Nothing was changed. Try again.',
+        }));
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
@@ -7521,7 +7884,7 @@ async function submitTaskStage(
       if (stepPreview?.kind === 'refused')
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${'asks' in stepPreview && stepPreview.asks ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
         );
       const opened = opensSentence(
         view,
@@ -7682,10 +8045,12 @@ async function submitTaskStage(
         shown:
           reviewed?.kind === 'reviewed'
             ? Object.freeze({ ...reviewed.shown })
-            : null,
+            : current.offers
+              ? Object.freeze(moveLinesShown(current.offers, inputs))
+              : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
-        ...(exchangeFollow ?? {}),
+        ...(exchangeFollow ?? bookingFollow ?? {}),
         ...(dates ? { dates } : {}),
         ...(correction ? { correction } : {}),
         ...(move
@@ -7989,6 +8354,8 @@ async function submitTaskStage(
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
       Object.assign(object, typedShares(current.action, values));
+      const moved = moveLinesAnswers(current.action, values);
+      if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
       return object;
     };
@@ -8241,6 +8608,10 @@ async function submitTaskStage(
             : null;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
+        const tickCompany = tickCompanyOf(
+          current.data.record,
+          operation.operationId,
+        );
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -8250,14 +8621,16 @@ async function submitTaskStage(
             confirmationGrant: grant,
             idempotencyKey: current.keys[current.next]!,
           },
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            current.data.scope,
-            undefined,
-            (current.prepared?.dates?.follows ?? current.prepared?.follows)
-              ?.digest,
-          ),
+          tickCompany
+            ? gateways.operationMediation.issueTickPress(view, tickCompany)
+            : gateways.operationMediation.issueInvocation(
+                view,
+                'UI',
+                current.data.scope,
+                undefined,
+                (current.prepared?.dates?.follows ?? current.prepared?.follows)
+                  ?.digest,
+              ),
         );
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');
@@ -8693,9 +9066,27 @@ async function submitTaskStage(
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
           : undefined;
+        // CLOSED-WORDS-1: why, in words, and what to do. A refusal that undid
+        // its own step never says that something may have been done.
+        const listed = refusalWords(failure);
+        const refused =
+          !rule &&
+          listed?.certain &&
+          !current.resumed &&
+          typedRefusal(failure) &&
+          !['LineStockDraftRefusal', 'ReceiptCostRefusal'].includes(
+            (failure as Error).name,
+          );
+        if (refused && current.next === 0)
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(listed.sentence)}</p></div>${previewInputs()}${back}`,
+          );
         // COUNT-BOOKS-1: Reverse makes and reviews its count before it posts.
         const later =
-          stockDifferenceRefusal(failure) ?? lateStockSentence(failure);
+          stockDifferenceRefusal(failure) ??
+          lateStockSentence(failure) ??
+          (refused ? listed.sentence : null);
         if (later)
           return taskDocument(
             () =>
@@ -8705,7 +9096,7 @@ async function submitTaskStage(
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
           () =>
-            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2')}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
+            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, saidForGeneral(ref, listed?.sentence))}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
         );
       }
     } finally {
@@ -8861,6 +9252,11 @@ async function submitTaskStage(
           move.operation,
           current.when ??
             // HIRE-CORRECT-1: until the person types, what is recorded.
+            recordedMoment(
+              current.action,
+              firstStepBooking(view, current.action),
+              (renderData ?? current.data).bookings,
+            ) ??
             recordedWhen(
               move.operation,
               current.action,
@@ -8934,7 +9330,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? ''), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (onHand === null ? sentNumbers(key, submission) : undefined) ?? ((current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? '')), sent: submission, attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
@@ -9009,8 +9405,11 @@ export function renderWhenInput(
     until: 'Until when it did not work',
     correctStart: 'When it was really handed over',
     correctEnd: 'When it really came back',
+    collected: 'When it was collected',
+    correctStop: 'When the charge really stopped',
+    correctCollected: 'When it was really collected',
   }[operation];
-  const corrects = operation === 'correctStart' || operation === 'correctEnd';
+  const corrects = operation.startsWith('correct');
   const until = operation === 'until';
   const [atName, offsetName] = until
     ? [UNTIL_AT, UNTIL_OFFSET]
@@ -9376,6 +9775,8 @@ export interface TaskInputOffers {
         readonly options: readonly {
           readonly value: string;
           readonly label: string;
+          /** LINES-MOVE-1: why it cannot be ticked; it is shown all the same. */
+          readonly stop?: string;
         }[];
       }
     >
@@ -9408,7 +9809,7 @@ export function renderOfferedInput(
   if (!offered.many)
     return `<label class="field">${h(input.label)}<select name="${h(input.inputId)}"${required ? ' required' : ''}${attributes}><option value="">Select…</option>${offered.options.map((option) => `<option value="${h(option.value)}"${option.value === value ? ' selected' : ''}>${h(option.label)}</option>`).join('')}</select></label>`;
   const ticked = new Set(value.split(',').map((one) => one.trim()));
-  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}</label></li>`).join('')}</ul></fieldset>`;
+  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${option.stop ? ' disabled' : ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}${option.stop ? ` <small>stays: ${h(option.stop)}</small>` : ''}</label></li>`).join('')}</ul></fieldset>`;
 }
 
 export interface TaskInputReviewGateway {
@@ -9543,7 +9944,7 @@ interface NumbersOf {
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
-interface CompositionGateways {
+export interface CompositionGateways {
   /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
   readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
   readonly receiptRootKids?: readonly string[];
@@ -9577,6 +9978,8 @@ interface CompositionGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   readonly pressTold?: Pick<PressToldGateway, 'zoneOf'>;
   readonly timeClock?: TimeClockPageGateway;
+  /** BUTTON-ACTS-1: every engine action behind a company's own button. */
+  readonly stepButtons?: Pick<StepButtonGateway, 'offered'>;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -9602,8 +10005,11 @@ export function renderTimeClockIndicator(
   now: Date,
   /** The page the person is on; Clock out returns there. */
   returnTo?: string,
+  /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
+  askJobToo = false,
 ): string {
   if (!mine || mine.entries.length === 0) return '';
+  const onJob = mine.entries.find((entry) => !entry.day);
   const rows = mine.entries
     .map((entry) => {
       const where = entry.title ?? `a ${typeLabel(entry.entityId)}`;
@@ -9616,7 +10022,7 @@ export function renderTimeClockIndicator(
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button></form></li>`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -9791,14 +10197,16 @@ export function renderNumbers(options: {
   /** Null when the numbers are typed; the place's stock when they are chosen. */
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
   readonly value: string;
+  /** What this very request sent, so a refused series stays in its boxes. */
+  readonly sent?: Readonly<Record<string, string>>;
   readonly attributes: string;
 }): string {
-  const { key, label, mode, onHand, value, attributes } = options;
+  const { key, label, mode, onHand, value, attributes, sent } = options;
   if (mode === 'none')
     return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
   const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
   if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>`;
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>${mode === 'unit' ? renderSeries(key, label, '', sent) : ''}`;
   if (onHand === 'withheld')
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');
@@ -9896,7 +10304,7 @@ const stockFigure = (value: string) =>
   `<td data-cell-kind="number">${value}</td>`;
 
 function stockCompanyForm(
-  page: Pick<PickListShown, 'companies' | 'company'>,
+  page: Pick<LotExpiryShown, 'companies' | 'company'>,
   parameter: string,
   rest: Readonly<Record<string, string>> = {},
 ): string {
@@ -9928,50 +10336,19 @@ function renderLotExpiry(page: LotExpiryShown): string {
   if (read === 'withheld')
     return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
   const { rule } = read;
-  const days = String(read.days);
   const dayOf = (lot: { expires: string | null; expired: boolean }) =>
     lot.expires
       ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
       : 'No date';
   const { item } = read;
   if (!item) {
-    // By place: whoever goes through a shelf reads one list.
-    const places = Map.groupBy(read.lots, (lot) => lot.place);
-    const valued = read.lots.some((lot) => lot.value !== undefined);
-    const sections = [...places]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(
-        ([place, lots]) =>
-          `<section class="panel print-section" data-lots-expiring="${h(place)}"><h2>${h(place)}</h2>${stockTable(
-            [
-              'Expires',
-              'Item',
-              'Lot',
-              'On hand',
-              ...(valued ? ['Value at average cost'] : []),
-            ],
-            lots
-              .map(
-                (lot) =>
-                  `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td>${stockFigure(h(lot.quantity))}${valued ? stockFigure(h(lot.value ?? 'Not known')) : ''}</tr>`,
-              )
-              .join(''),
-          )}</section>`,
-      )
-      .join('');
-    const undated = read.undated
-      ? `<p data-lots-undated>${read.undated === 1 ? '1 lot' : `${String(read.undated)} lots`} on hand of these items ${read.undated === 1 ? 'has' : 'have'} no day and ${read.undated === 1 ? 'is' : 'are'} not listed.</p>`
-      : '';
     const choice = page.owner
-      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><label>This list looks ahead <input name="soonDays" value="${String(rule.days)}" inputmode="numeric" size="4" required> days</label> <button type="submit">Save for this company</button></form>`
+      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><button type="submit">Save for this company</button></form>`
       : '';
     const file = read.mayDate
       ? `<details class="panel" data-lot-days-file${page.pasted ? ' open' : ''}><summary>Enter days from a spreadsheet</summary><form method="post">${stockHidden({ act: 'file' })}<label>One row for each lot on hand: item, lot, day <textarea name="rows" rows="6" placeholder="${h('Sealant; L-17; 2027-01-31')}" required>${h(page.pasted)}</textarea></label><p>The item by its name or code, the day as 2027-01-31. A lot that has another day is not changed here. All rows are kept, or none.</p><button type="submit">Save these days</button></form></details>`
       : '';
-    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${days}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
-      sections ||
-      `<p class="panel" data-lots-none>Nothing on hand expires within ${days} days, and nothing on hand is expired.</p>`
-    }<div class="panel">${read.valueUnread ? '<p data-lots-value-unread>What these lots are worth could not be worked out just now, so it is not shown.</p>' : ''}${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
+    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<div class="panel"><p>A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”. Which lots run out soon is a report: Customize, Reports, “Lots that run out soon”.</p></div>${file}${choice}`;
   }
   const switchForm = page.owner
     ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`
@@ -10043,125 +10420,9 @@ function renderLotExpiry(page: LotExpiryShown): string {
   }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`;
 }
 
-function renderPickList(page: PickListShown): string {
-  const { title, company, chosen, print, problem } = page;
-  const heading = `<h1>${h(title)}</h1>`;
-  const choose = stockCompanyForm(page, PICK_LIST_PARAMETER);
-  if (page.offered)
-    return `${heading}${stockAlert(problem)}${choose}<section class="panel" data-pick-list-off><p>One list by place of what is to be taken from stock next, to print. This company does not have it yet.</p><form method="post">${stockHidden({ act: 'on' })}<button type="submit" class="primary-action">Add the pick list to this company</button></form></section>`;
-  const off = page.owner
-    ? `<form class="panel" method="post">${stockHidden({ act: 'off' })}<button type="submit" class="secondary-action">Take the pick list off this company</button></form>`
-    : '';
-  if (!chosen)
-    return `${heading}${stockAlert(problem)}${choose}<p class="panel" data-pick-list-none>No record you may read takes something from stock or books a unit that is kept at a place.</p>${off}`;
-  const { types, type, dayField, day, ticked, list, said, hrefs } = chosen;
-  const link = (record: PickRecordView) => {
-    const href = hrefs.get(record.recordId);
-    return href ? `<a href="${h(href)}">${h(record.name)}</a>` : h(record.name);
-  };
-  const places = Map.groupBy(list.rows, (row) => row.place ?? '');
-  const sections = [...places]
-    .map(
-      ([place, rows]) =>
-        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(place)}"><h2>${h(place || 'No place named')}</h2>${stockTable(
-          ['Take', 'What', 'For', 'Here', 'Short', 'Which first', 'Taken'],
-          rows
-            .map(
-              (row) =>
-                `<tr data-pick-for="${h(row.record.name)}">${stockFigure(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${stockFigure(h(row.here ?? (row.from ? '' : 'Not known')))}${stockFigure(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? bookedWords(row.from, row.held, page.zone) : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
-            )
-            .join(''),
-        )}</section>`,
-    )
-    .join('');
-  const facts = `<p class="${print ? 'print-note' : 'panel'}" data-pick-said>${h(said)}</p>`;
-  if (print)
-    return `<article class="print-document"><header class="print-header"><h1>${h(title)}</h1><p>${h(page.companies.find(({ id }) => id === company)!.name)} · ${h(type.label)}</p></header>${facts}${sections}</article>`;
-  const at = {
-    [PICK_LIST_PARAMETER]: '',
-    company,
-    type: type.entityId,
-    ...(dayField && { by: dayField.fieldId }),
-  };
-  const printHref = new URLSearchParams([
-    ...Object.entries(at),
-    ...(day && !ticked.length ? [['day', day]] : []),
-    ...ticked.map((id) => ['record', id]),
-    ['print', '1'],
-  ]).toString();
-  const chooser = `<form class="panel" method="get" data-pick-day>${stockHidden({ [PICK_LIST_PARAMETER]: '', company })}<label>Records <select name="type">${types.map((one) => `<option value="${h(one.entityId)}"${one === type ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label>${dayField ? ` <label>Their day <select name="by">${type.days.map((one) => `<option value="${h(one.fieldId)}"${one === dayField ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label> <label>Day (empty: all that are open) <input type="date" name="day" value="${h(day ?? '')}"></label>` : ''} <button type="submit">Show</button></form>`;
-  const ticks = `<form class="panel" method="get" data-pick-ticks>${stockHidden(at)}<fieldset><legend>Only these records</legend>${list.records.map((record) => `<label class="stock-number"><input type="checkbox" name="record" value="${h(record.recordId)}"${ticked.includes(record.recordId) ? ' checked' : ''}> ${h(record.name)}${record.day ? ` <small>${h(record.day)}</small>` : ''}</label>`).join('')}</fieldset><button type="submit">Show only the ticked</button></form>`;
-  return `${heading}${stockAlert(problem)}${choose}${chooser}${facts}${list.rows.length ? `<p class="panel"><a class="primary-action" href="/?${h(printHref)}">Page to print</a> Take with the buttons of each record.</p>` : ''}${sections}${list.records.length ? ticks : ''}${page.owner ? `<p class="panel"><a href="${h(pickChoiceHref(company))}">Choose what this list is made of</a>, to have every kind of record on one list</p>` : ''}${off}`;
-}
-
-/** PICK-LIST-1: the list of the day, by place and item. */
-function renderPickSheet(page: PickSheetShown): string {
-  const { title, company, sheet, print, from, to, undated, place, hrefs } =
-    page;
-  const choose = stockCompanyForm(page, PICK_LIST_PARAMETER);
-  const change = page.owner
-    ? `<p class="panel"><a href="${h(pickChoiceHref(company))}">Choose what this list is made of</a></p>`
-    : '';
-  const heading = `<h1>${h(title)}</h1>`;
-  const days = from === to ? from : `${from} to ${to}`;
-  const name = page.companies.find(({ id }) => id === company)!.name;
-  if ('withheld' in sheet)
-    return `${heading}${print ? '' : choose}<p class="panel" role="status" data-pick-withheld>${h(sheet.withheld)}</p>${print ? '' : change}`;
-  const of = (record: PickRecordView) => {
-    const href = hrefs.get(record.recordId);
-    return `${href ? `<a href="${h(href)}">${h(record.name)}</a>` : h(record.name)}${record.day !== null && from !== to ? ` <small>${h(record.day)}</small>` : ''}`;
-  };
-  const sections = sheet.groups
-    .map(
-      (group) =>
-        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(group.place ?? '')}"><h2>${h(group.place ?? 'No place known')}</h2>${
-          group.items.length
-            ? stockTable(
-                ['What', 'Needed', 'There', 'Short', 'For'],
-                group.items
-                  .map(
-                    (item) =>
-                      `<tr data-pick-item="${h(item.what)}"><td>${h(item.what)}</td>${stockFigure(`${h(item.needed)}${item.unit ? ` ${h(item.unit)}` : ''}`)}${stockFigure(h(item.there ?? 'Not known'))}${stockFigure(item.short === null ? 'Not known' : item.short === '0' ? '0' : `<strong data-pick-short>${h(item.short)}</strong>`)}<td>${item.lines.map((line) => `${of(line.record)} ${h(pickLineSaid(line))}`).join('; ')}</td></tr>`,
-                  )
-                  .join(''),
-              )
-            : ''
-        }${
-          group.units.length
-            ? stockTable(
-                ['Goes out', 'For', 'When'],
-                group.units
-                  .map(
-                    (unit) =>
-                      `<tr data-pick-unit="${h(unit.what)}"><td>${h(unit.what)}</td><td>${of(unit.record)}</td><td>${h(bookedWords(unit.from!, unit.held, page.zone))}${unit.noPlace && noPlaceSaid[unit.noPlace] ? ` <small>${h(noPlaceSaid[unit.noPlace])}</small>` : ''}</td></tr>`,
-                  )
-                  .join(''),
-              )
-            : ''
-        }</section>`,
-    )
-    .join('');
-  const { made } = sheet;
-  const facts = `<p class="${print ? 'print-note' : 'panel'}" data-pick-said>${h([`Made ${made.day} ${made.time} (${made.zone}).`, ...pickSheetSaid(sheet)].join(' '))}</p>`;
-  const where = sheet.places.find(({ id }) => id === place)?.name;
-  if (print)
-    return `<article class="print-document"><header class="print-header"><h1>${h(title)}</h1><p>${h(name)} · ${h(days)}${where ? ` · ${h(where)}` : ''}</p></header>${facts}${sections}</article>`;
-  const printHref = new URLSearchParams({
-    [PICK_LIST_PARAMETER]: '',
-    company,
-    from,
-    to,
-    ...(place && { place }),
-    ...(undated && { undated: '1' }),
-    print: '1',
-  }).toString();
-  const chooser = `<form class="panel" method="get" data-pick-days>${stockHidden({ [PICK_LIST_PARAMETER]: '', company })}<label>From <input type="date" name="from" value="${h(from)}"></label> <label>To <input type="date" name="to" value="${h(to)}"></label> <label>Place <select name="place"><option value="">Every place</option>${sheet.places.map((one) => `<option value="${h(one.id)}"${one.id === place ? ' selected' : ''}>${h(one.name)}</option>`).join('')}</select></label> <label><input type="checkbox" name="undated" value="1"${undated ? ' checked' : ''}> Also records without a day</label> <button type="submit">Show</button></form>`;
-  return `${heading}${choose}${chooser}${facts}${sheet.groups.length ? `<p class="panel"><a class="primary-action" href="/?${h(printHref)}">Page to print</a> This list takes nothing and holds nothing. Take with the buttons of each record.</p>` : ''}${sections}${change}`;
-}
-
 /** PICK-LIST-1: which records the list is made of, said once by the owner. */
 function renderPickChoice(page: PickChoiceShown): string {
-  const { company, types, problem, gone } = page;
+  const { types, problem, gone } = page;
   const off = (type: string) =>
     `<form method="post">${stockHidden({ act: 'sourceOff', type })}<button type="submit" class="secondary-action">Take them off the list</button></form>`;
   const forms = types
@@ -10176,100 +10437,13 @@ function renderPickChoice(page: PickChoiceShown): string {
         `<section class="panel" data-pick-gone="${h(type)}"><p>One kind of record that was chosen is not in the design any more, or you may not read it: ${h(type.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' '))}.</p>${off(type)}</section>`,
     )
     .join('');
-  return `<h1>What the pick list is made of</h1>${stockAlert(problem)}${stockCompanyForm(page, PICK_LIST_PARAMETER, { [PICK_CHOICE]: '1' })}<p class="panel">Choose the kinds of record whose open lines are picked, in which stages, and by which of their dates. It counts at once, for this company only. While nothing is chosen, the pick list shows one kind at a time.</p>${missing}${forms || '<p class="panel">No record you may read takes something from stock.</p>'}<p class="panel"><a href="/?${h(new URLSearchParams({ [PICK_LIST_PARAMETER]: '', company }).toString())}">Back to the pick list</a></p>`;
+  return `<h1>${h(page.title)}</h1>${stockAlert(problem)}${stockCompanyForm(page, PICK_LIST_PARAMETER)}<p class="panel">Choose the kinds of record whose open lines take goods from stock, in which stages, and by which of their dates. It counts at once, for this company only. The report “Pick list” reads it, and any other you make on “What is still to be taken from stock”: Customize, Reports.</p>${missing}${forms || '<p class="panel">No record you may read takes something from stock.</p>'}`;
 }
 
 export const renderDailyStockPage = (
-  page: LotExpiryShown | PickListShown | PickSheetShown | PickChoiceShown,
+  page: LotExpiryShown | PickChoiceShown,
 ): string =>
-  page.kind === 'expiry'
-    ? renderLotExpiry(page)
-    : page.kind === 'sheet'
-      ? renderPickSheet(page)
-      : page.kind === 'choice'
-        ? renderPickChoice(page)
-        : renderPickList(page);
-
-/** What was put right on a record: every version stays readable. */
-export function renderCorrections(
-  corrected: readonly CorrectedEntryView[],
-): string {
-  if (!corrected.length) return '';
-  const rows = corrected
-    .flatMap((entry) =>
-      entry.revisions.map((one, index) => {
-        const what =
-          one.cause === 'void'
-            ? 'Removed; it counts nowhere any more'
-            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
-        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
-      }),
-    )
-    .join('');
-  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-}
-
-const correctionFields = (values: Readonly<Record<string, string>>) =>
-  Object.entries(values)
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
-    )
-    .join('');
-
-export function renderCorrectionForm(
-  action: string,
-  back: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm | null,
-  problem: string | null,
-): string {
-  const typed = form ?? {
-    act: 'correct',
-    startedAt: wallMinute(row.startedAt, row.zone),
-    endedAt: row.endedAt ? wallMinute(row.endedAt, row.zone) : '',
-    reason: '',
-  };
-  const open = row.state === 'open';
-  return `<section class="panel" data-correct-time><p>${h(row.personName)}: ${h(timeSpanWords(row.startedAt, row.endedAt, row.zone, row.seconds))}</p>${problem ? `<div role="alert"><p>${h(problem)}</p></div>` : ''}<form method="post" action="${h(action)}">${correctionFields({ stage: 'review', revision: String(row.revision) })}<label class="field">From<input type="datetime-local" step="60" name="startedAt" value="${h(typed.startedAt)}"></label><label class="field">To<input type="datetime-local" step="60" name="endedAt" value="${h(typed.endedAt)}"></label>${row.zone ? `<small class="form-hint">Times are in ${h(row.zone)}, the business calendar.</small>` : ''}<label class="field">Reason<input name="reason" maxlength="200" value="${h(typed.reason)}" required></label><button name="act" value="correct">Review correction</button>${open ? '' : ' <button class="secondary-action" name="act" value="remove">Review removal</button>'} <a href="${h(back)}">Leave it as it is</a></form></section>`;
-}
-
-export function renderCorrectionReview(
-  action: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm,
-  about: Parameters<typeof correctionWords>[2],
-  key: string,
-): string {
-  const { rows, notes } = correctionWords(row, form, about);
-  const values = { ...form, revision: String(row.revision) };
-  return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
-}
-
-/** The record page's Time list (§6.3), rendered from the read's rows. */
-export function renderTimeEntries(
-  label: string,
-  rows: readonly TimeEntryRowView[] | null,
-  /** CLOCK-FIX-1: the way to correct an entry, and what was put right. */
-  put: {
-    readonly correct?: string;
-    readonly corrected?: readonly CorrectedEntryView[];
-  } = {},
-): string {
-  if (rows === null)
-    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${put.correct ? `<td><a href="${h(`${put.correct}&correctTime=${row.entryId}`)}" aria-label="${h(`Correct the time of ${row.personName}, ${row.workDay}`)}">Correct</a></td>` : ''}</tr>`,
-    )
-    .join('');
-  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
-    rows.length === 0
-      ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${put.correct ? '<th scope="col">Correct</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`
-  }${renderCorrections(put.corrected ?? [])}</section>`;
-}
+  page.kind === 'expiry' ? renderLotExpiry(page) : renderPickChoice(page);
 
 /**
  * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,
@@ -10308,6 +10482,7 @@ export async function withTimeClockIndicator<
           entityWords,
           new Date(),
           `${url.pathname}${url.search}`,
+          outcome === 'timeClock.jobRunning',
         )
       );
     });
@@ -10325,19 +10500,22 @@ export async function withTimeClockIndicator<
 /**
  * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
  * record's own, or a roll-up of them): "Hidden" when withheld (never a
- * number), otherwise the value and the note that open clocks are not counted,
- * or, while some run, how much runs on them.
+ * number), otherwise the value and, while a clock runs, that it is in it and
+ * what is billed, paid or booked.
  */
 export function clockedTotalCells(
   rollups: readonly {
     readonly fieldId: string;
     readonly source?: string;
+    readonly operator?: string;
     readonly aggregandTotal?: { readonly source?: string };
   }[],
   columns: readonly { readonly columnId: string; readonly field: string }[],
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
   running: SemanticRecordDto['runningTime'] = {},
+  /** The record's own figures: what has ended. */
+  ended: SemanticRecordDto['values'] = {},
 ): Readonly<Record<string, string>> {
   const clocked = new Map(
     rollups
@@ -10349,21 +10527,28 @@ export function clockedTotalCells(
       // LINE-HOST-1: over the record's own lines, a removed line is out too.
       .map((rollup) => [
         rollup.fieldId,
-        timeTotalNote(
-          running[rollup.fieldId] ?? undefined,
-          !!rollup.aggregandTotal && rollup.source === undefined,
-        ),
+        !!rollup.aggregandTotal && rollup.source === undefined,
       ]),
   );
   const out: Record<string, string> = { ...cells };
-  for (const column of columns) {
-    if (running[column.field] === null && column.columnId in out)
-      out[column.columnId] =
-        `${out[column.columnId]!} · ${RUNNING_NOT_IN_FIGURE}`;
-    if (!clocked.has(column.field) || !(column.columnId in out)) continue;
-    out[column.columnId] = withheld.includes(column.field)
-      ? 'Hidden'
-      : `${out[column.columnId]} · ${clocked.get(column.field)!}`;
+  for (const { columnId, field } of columns) {
+    if (!(columnId in out)) continue;
+    if (clocked.has(field) && withheld.includes(field)) {
+      out[columnId] = 'Hidden';
+      continue;
+    }
+    const own = clocked.has(field) ? ended[field] : null;
+    // A number of entries counts the ended ones; a running clock is none yet.
+    const counted = rollups.some(
+      (one) => one.fieldId === field && one.operator === 'count',
+    );
+    const time = running[field];
+    const note = timeTotalNote(
+      counted && time ? { ...time, with: null } : time,
+      typeof own === 'string' ? own : null,
+      clocked.get(field),
+    );
+    if (note) out[columnId] = `${out[columnId]!} · ${note}`;
   }
   return out;
 }
@@ -10529,6 +10714,13 @@ export function recordApprovalFacts(
             `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
             ' data-approval-amount',
           )) +
+      (request.amountNow
+        ? row(
+            'Changed since',
+            `Approved at ${groupedAmount(amountStep.amount ?? '')}, now ${request.amountNow.amount === null ? 'without an amount' : groupedAmount(request.amountNow.amount)}. Ask for the approval again before a bill or an order is made from this.`,
+            ' data-approval-amount-now',
+          )
+        : '') +
       (amountStep.of > 1
         ? row('Step', `${String(amountStep.step)} of ${String(amountStep.of)}`)
         : '')
@@ -10787,7 +10979,7 @@ export function popupFillableFieldIds(
   view: RequestRuntimeView,
   popup: CompiledPopup,
 ): string[] {
-  const contract = fillInputContract(view, popup.revision.target.operationId);
+  const contract = fillInputContract(view, popupOperationId(popup.revision)!);
   if (!contract) return [];
   const writable = new Set(contract.writableFieldIds);
   const owned = new Set<string>([
@@ -10826,7 +11018,7 @@ const renderPopupFillButton = (
 ) =>
   renderFillButton({
     surfaceId: surface.surfaceId,
-    operationId: popup.revision.target.operationId,
+    operationId: popupOperationId(popup.revision)!,
     mode: 'popup',
     recordId,
     actionId: popup.revision.actionId,
@@ -10900,7 +11092,7 @@ export const resolveFormFillTarget = async (
             candidate.intent === (mode === 'edit' ? 'update' : 'create'),
         );
   const operationId =
-    popup?.revision.target.operationId ?? operation?.operationId;
+    (popup && popupOperationId(popup.revision)) ?? operation?.operationId;
   if (!query || !operationId) return refuse();
   // The company is the page's, proved through the person's workspace entry;
   // one the request merely names is never used.
@@ -11047,46 +11239,6 @@ export function stepFiguresHtml(
         : [],
     )
     .join('');
-}
-
-/**
- * STEPS-2: a finished record says how what its action posted is undone: each
- * step by its own button, the last one first, which is the order the engines
- * allow. Only an action of the owner’s own takes a whole list back at once
- * (LOST-UNIT-1B), and it is named first. It goes by what the press really
- * posted and what of it still stands (`readStepPostings`), never by the stage.
- */
-export function stepUndoHtml(
-  postings: readonly {
-    readonly action: string;
-    /** The action that takes all of it back. */
-    readonly takenBackBy?: string | undefined;
-    /** In the order they were posted, each named as this person may see it. */
-    readonly posted: readonly {
-      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
-      readonly type: string;
-      readonly name: string | null;
-    }[];
-  }[],
-): string {
-  if (!postings.length) return '';
-  const told = postings.map(({ action, posted, takenBackBy }) => {
-    const undo = posted.toReversed().map(({ kind, type, name }) => {
-      const what = name
-        ? `${type} ${name}`
-        : `${type.toLowerCase()} you cannot see`;
-      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
-      if (kind === 'handedOver')
-        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
-      if (kind === 'returned')
-        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
-      return kind === 'issued'
-        ? `Void the ${what}, on its own page, or credit it.`
-        : `Put the parts back that are still out, from the ${what}.`;
-    });
-    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
-  });
-  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }
 
 /** How many records and lines of a draft the review shows. */

@@ -1,9 +1,14 @@
 import { z } from 'zod';
 
 import {
+  recordConditionSchema,
+  type RecordCondition,
+} from './record-condition.js';
+import {
   collectPriceTermSchema,
   type CollectPriceTerm,
 } from './line-totals-schema.js';
+import { billRulesSchema, type BillRules } from './bill-rules.js';
 
 /** RATED-SOURCES-1: most lookups one calculated price reads. */
 export const COLLECT_LOOKUP_CAP = 4;
@@ -36,17 +41,24 @@ export interface DocumentGenerationDeclaration {
   readonly sourceEntityId: string;
   /** The source states a press is allowed in; absent: every state. */
   readonly gateStateIds?: readonly string[] | undefined;
+  /** FACTS-OF-DATES-1: what must hold of the record beside its state. */
+  readonly gateWhen?: RecordCondition | undefined;
   /** SMALL-GAPS-275: the stages of the record that mean its work is done, as
    * its owner named them. Its list "Ready to bill" shows the records in them
    * that this button has not billed in full. */
   readonly readyStateIds?: readonly string[] | undefined;
+  /** STAGE-BILLS-1: what the owner says of the lines a bill button bills: an
+   * agreed total, extras, what is never billed or waits, a difference that is
+   * charged on, a deposit that follows them. */
+  readonly rules?: BillRules | undefined;
   readonly target:
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
     | DocumentGenerationCollectTarget
     | DocumentGenerationCreditTarget
     | DocumentGenerationUnusedTimeTarget
-    | DocumentGenerationTakeBackTarget;
+    | DocumentGenerationTakeBackTarget
+    | DocumentGenerationMoveLinesTarget;
 }
 
 /**
@@ -107,6 +119,28 @@ export interface DocumentGenerationTakeBackTarget {
   /** Written by the compiler (`boundTakeBacks`); an authored one is refused:
    * each type the press makes, and its own actions that call one off. */
   readonly made?: readonly TakenBackType[] | undefined;
+}
+/**
+ * LINES-MOVE-1: pressed on a record with lines. It moves the lines a person
+ * ticks, with what belongs to them, to another open record of the same type,
+ * or into a new one. The declaration's gate names the stages of both.
+ */
+export interface DocumentGenerationMoveLinesTarget {
+  readonly kind: 'moveLines';
+  /** The line table whose lines are ticked (line -> record). */
+  readonly linesRelationId: string;
+  /** Other lines of the record that go along: their table, and the link by
+   * which each names the line it belongs to. */
+  readonly along?:
+    | readonly { readonly relationId: string; readonly byRelationId: string }[]
+    | undefined;
+  /** Links and fields of the record that both must have alike. */
+  readonly sameIds?: readonly string[] | undefined;
+  /** More of the record that a new one copies. */
+  readonly copyIds?: readonly string[] | undefined;
+  /** Written by the compiler (`boundLineMoves`); an authored one is refused:
+   * `sameIds` with every customer, currency and stock place. */
+  readonly agreeIds?: readonly string[] | undefined;
 }
 export interface TakenBackType {
   readonly entityId: string;
@@ -542,7 +576,9 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
     label: z.string().min(1).max(60),
     sourceEntityId: canonicalId,
     gateStateIds: z.array(canonicalId).min(1).max(12).optional(),
+    gateWhen: recordConditionSchema(canonicalId).optional(),
     readyStateIds: z.array(canonicalId).min(1).max(12).optional(),
+    rules: billRulesSchema(canonicalId).optional(),
     target: z.discriminatedUnion('kind', [
       z.strictObject({
         kind: z.literal('create'),
@@ -713,6 +749,24 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           .min(1)
           .max(24)
           .optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('moveLines'),
+        linesRelationId: canonicalId,
+        along: z
+          .array(
+            z.strictObject({
+              relationId: canonicalId,
+              byRelationId: canonicalId,
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
+        sameIds: z.array(canonicalId).min(1).max(12).optional(),
+        copyIds: z.array(canonicalId).min(1).max(24).optional(),
+        // Written by the compiler; an authored one is refused.
+        agreeIds: z.array(canonicalId).max(48).optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),

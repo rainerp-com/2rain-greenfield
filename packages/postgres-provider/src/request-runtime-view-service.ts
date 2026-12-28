@@ -1,6 +1,7 @@
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { formerStartsOf } from './former-starting-values.js';
+import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
   openItemCatalogMatches,
@@ -89,6 +90,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
@@ -163,8 +165,10 @@ import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
 import {
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -1187,6 +1191,10 @@ function definitionFromSnapshotRows(
       (parsed.data.customerLinks?.some(staysOpenForDays) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           CUSTOMER_LINK_DAYS_SURFACE_READER) ||
+      // READ-LINK-90-1: and one that stays readable for days.
+      (parsed.data.customerLinks?.some(staysReadableForDays) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          CUSTOMER_LINK_READ_SURFACE_READER) ||
       // PAPERS-LINKED-1: so do linked tables and worked-out figures.
       (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
@@ -1484,6 +1492,7 @@ function definitionFromSnapshotRows(
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotals.madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
+    lineTotals.bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
@@ -1646,7 +1655,9 @@ function definitionFromSnapshotRows(
       query.payload,
     );
   if (problem) throw malformedProjection(problem);
+  const engines = enginesInUse(declarations.definition);
   return Object.freeze({
+    ...(engines && { engines }),
     environmentId: context.environmentId,
     pointer: Object.freeze({ fence, pointerId: first.pointer_id }),
     projections: Object.freeze({

@@ -202,7 +202,7 @@ test('the approver reads the right by its name, who will hold it, and what follo
     'not a role with all permissions, and the owner does not hold it either',
     'can correct, add and remove time entries of Visits, in the companies they hold it in, each time with a reason',
     'It gives no pay rates, costs, invoices or approvals, and nothing on another record type.',
-    'Today nobody can give a role to themselves, so an owner who is alone cannot correct time yet.',
+    'Only while a person is the only one who can give rights in a company may they give themselves a role that holds this right and nothing else; the history shows it.',
     'An issued invoice never changes',
     'Draft a credit for corrected time',
     'Nothing is issued, refunded or used by itself.',

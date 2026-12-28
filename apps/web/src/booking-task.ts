@@ -14,13 +14,14 @@
  *   its entry step keeping the inputs.
  */
 import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
-import { pauseNotice, pauseValue } from './booking-pauses.js';
+import { momentsOf, pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
 import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
+import { boundFollowersOf } from '../../../packages/canonical-model/src/record-follower.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -571,6 +572,15 @@ export function bookingValue(
     case 'lastPauseId':
     case 'lastPauseRevision':
     case 'stopState':
+    case 'collectedState':
+    case 'stopId':
+    case 'stopRevision':
+    case 'collectedId':
+    case 'collectedRevision':
+    case 'momentId':
+    case 'momentRevision':
+    case 'stopEntry':
+    case 'collectedEntry':
       return pauseValue(bookings.pauses?.get(slotId), field);
   }
   const booking = bookings.slots.get(slotId);
@@ -1191,6 +1201,7 @@ export function bookingNotices(
   owner: string,
   /** BOOKING-EDGES-1: reads a value of the page's own record. */
   value: (fieldId: string) => unknown = () => null,
+  labelOf: (fieldId: string) => string | undefined = () => undefined,
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
@@ -1202,6 +1213,24 @@ export function bookingNotices(
     const said = pauseNotice(of, bookings.zone);
     const role = slotBinding(view, slotId)?.roleLabel ?? 'This role';
     return said ? [{ kind: 'downTime', sentence: `${role}: ${said}` }] : [];
+  });
+  // RENT-STOPS-1: a day of the record says when it is fetched, not when the
+  // charge ends: as long as it is out and nothing is said, it is charged on.
+  const charged = [...(bookings.pauses ?? [])].flatMap(([slotId, of]) => {
+    const { stop, collected } = momentsOf(of);
+    if (of.state !== 'inUse' || stop || collected) return [];
+    const planned = boundFollowersOf(view.projections.surface.payload).find(
+      ({ date }) => date?.stopOf === slotId && date.from !== undefined,
+    )?.date?.from;
+    if (!planned || !value(planned)) return [];
+    const role = slotBinding(view, slotId)?.roleLabel ?? 'It';
+    const label = labelOf(planned) ?? 'That date';
+    return [
+      {
+        kind: 'chargedOn',
+        sentence: `${role} is charged until its charge is stopped, or it is collected or back. “${label}” does not end the charge.`,
+      },
+    ];
   });
   const others = [...bookings.slots.values()].flatMap((b) => {
     const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
@@ -1254,7 +1283,7 @@ export function bookingNotices(
       },
     ];
   });
-  return [...others, ...down];
+  return [...others, ...down, ...charged];
 }
 
 // ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----
@@ -1541,7 +1570,10 @@ export interface StatableMove {
     | 'pause'
     | 'resume'
     | 'stop'
-    | 'goOn';
+    | 'goOn'
+    | 'collected'
+    | 'correctStop'
+    | 'correctCollected';
   readonly noteInputId: string;
   /** HIRE-CORRECT-1: the input of the Task that takes the moment itself; its
    * step binds it. Left out, the moment is the step's `effectiveAt`. */
@@ -1564,6 +1596,7 @@ export function correctionOf(
     others.length ||
     booking?.bindingVersion !== 'booking.fulfilment/v1' ||
     booking.operation !== 'correctActuals' ||
+    booking.records === 'moments' ||
     !booking.slotId
   )
     return null;
@@ -1581,6 +1614,42 @@ export function correctionOf(
       };
   }
   return null;
+}
+/** RENT-STOPS-1: what a Task that puts the stop or the collection right is
+ * about: one of them with another time (`inputId`), or the last one taken
+ * back. */
+export function momentCorrectionOf(
+  action: Action,
+  booking: StepBooking | undefined,
+): {
+  readonly of: 'stop' | 'collected' | 'moment';
+  readonly slotId: string;
+  readonly inputId?: string;
+} | null {
+  const [step, ...others] = action.steps;
+  if (
+    !step ||
+    others.length ||
+    booking?.operation !== 'correctActuals' ||
+    booking.records !== 'moments' ||
+    !booking.slotId
+  )
+    return null;
+  const bound = (key: string) =>
+    step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
+  const [named, start] = [bound('evidenceId'), bound('start')];
+  const of =
+    named?.source === 'booking' &&
+    ({ stopId: 'stop', collectedId: 'collected', momentId: 'moment' } as const)[
+      named.field as 'stopId'
+    ];
+  return of
+    ? {
+        of,
+        slotId: booking.slotId,
+        ...(start?.source === 'input' && { inputId: start.inputId }),
+      }
+    : null;
 }
 /**
  * A Task that does one hand-over or return and nothing else, and does not set
@@ -1610,6 +1679,16 @@ export function statableMove(
           inputId: corrected.inputId,
         }
       : null;
+  const moment = momentCorrectionOf(action, booking);
+  if (moment)
+    return moment.inputId && note?.source === 'input'
+      ? {
+          stepId: step.stepId,
+          operation: moment.of === 'stop' ? 'correctStop' : 'correctCollected',
+          noteInputId: note.inputId,
+          inputId: moment.inputId,
+        }
+      : null;
   return booking?.bindingVersion === 'booking.fulfilment/v1' &&
     booking.kind !== 'class' &&
     (booking.operation === 'start' ||
@@ -1623,11 +1702,13 @@ export function statableMove(
     ? {
         stepId: step.stepId,
         operation:
-          booking.records !== 'chargeStops'
-            ? booking.operation
-            : booking.operation === 'pause'
-              ? 'stop'
-              : 'goOn',
+          booking.records === 'moments'
+            ? 'collected'
+            : booking.records !== 'chargeStops'
+              ? booking.operation
+              : booking.operation === 'pause'
+                ? 'stop'
+                : 'goOn',
         noteInputId: note.inputId,
       }
     : null;
@@ -1702,6 +1783,9 @@ export function whenWords(
     resume: 'Works again',
     stop: 'The charge stops',
     goOn: 'The charge goes on',
+    collected: 'Collected',
+    correctStop: 'The charge really stopped',
+    correctCollected: 'Really collected',
   }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
   return `${verb} ${momentWords(instant, zone)}.`;

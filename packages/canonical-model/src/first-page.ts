@@ -29,7 +29,8 @@ const part = (id: z.ZodType<string>) =>
     z.strictObject({ kind: z.literal('report'), surface: id }),
     /** The empty form of a record type. */
     z.strictObject({ kind: z.literal('create'), surface: id }),
-    /** What is late, and what is due today (`stepDeadlines`). */
+    /** The older spelling of a card of the list “Late”, kept as companies stored
+     * it; nobody is offered it any more (`lateCard`). */
     z.strictObject({ kind: z.literal('late') }),
   ]);
 
@@ -125,7 +126,11 @@ function firstViewNarrows(views: readonly Row[]): boolean {
 }
 
 /** Everything a first page can be made of, by the names people know. */
-export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
+export function firstPageChoices(
+  def: unknown,
+  /** Sources a change takes away: a list over one is no part any more. */
+  gone?: ReadonlySet<string>,
+): readonly FirstPageChoice[] {
   const queries = new Map(rows(def, 'queries').map((q) => [q.queryId, q]));
   const fields = new Map(
     [
@@ -178,7 +183,11 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
       query.readModel
     )
       continue;
-    const read = ref(query.permission);
+    // SMART-LIST-1: rows an engine gives ask for rights of their own, which
+    // the page's query does not say; what is not a person's is not shown.
+    const source = list.source as { readonly sourceId: string } | undefined;
+    if (source && gone?.has(source.sourceId)) continue;
+    const read = source ? null : ref(query.permission);
     const views = rows(list, 'views');
     const sums =
       list.progress || list.figures
@@ -217,13 +226,32 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
   return choices;
 }
 
+/** The sources of the lists that first pages show. */
+export function firstPageSources(def: unknown): readonly string[] {
+  const shown = new Set(
+    firstPagesOf(def).flatMap(({ parts }) =>
+      parts.flatMap((one) => ('surface' in one ? [one.surface] : [])),
+    ),
+  );
+  return shown.size === 0
+    ? []
+    : rows(def, 'surfaces').flatMap(({ surfaceId, list }) => {
+        const source = (list as Row | undefined)?.source as
+          { readonly sourceId: string } | undefined;
+        return source && shown.has(String(surfaceId)) ? [source.sourceId] : [];
+      });
+}
+
 /** The role a page of the design is for, and what is wrong with it. */
 export function firstPageProblem(
   def: unknown,
+  goneSources?: ReadonlySet<string>,
 ): { readonly rule: string; readonly subject: string } | null {
   const pages = firstPagesOf(def);
   if (pages.length === 0) return null;
-  const known = new Set(firstPageChoices(def).map((one) => one.value));
+  const known = new Set(
+    firstPageChoices(def, goneSources).map((one) => one.value),
+  );
   const roles = new Map(
     rows(def, 'staffRoles').map((r) => [r.roleKey, String(r.label)]),
   );

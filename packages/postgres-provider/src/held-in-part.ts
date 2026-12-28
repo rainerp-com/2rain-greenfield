@@ -22,6 +22,8 @@ import {
   lineStockMachines,
   LineStockStorage,
 } from './line-stock-guard.js';
+import { needsNoItem, standingOf } from './bill-rules-read.js';
+import { linesWithoutItem, lineWithoutItemName } from './line-item-later.js';
 import {
   heldForLines,
   holdsForSavedLines,
@@ -39,7 +41,7 @@ export async function heldInPart(
   view: RequestRuntimeView,
   company: string,
   record: { readonly entityId: string; readonly recordId: string },
-): Promise<readonly HeldInPart[]> {
+): Promise<readonly HeldInPart[] | 'withheld'> {
   const catalog = view.projections.operation.payload;
   const found: HeldInPart[] = [];
   for (const { operationId, binding } of frozenLineStockBindings(catalog)) {
@@ -65,7 +67,7 @@ export async function heldInPart(
         queryOf(`${ns}:entity.reservation`),
       ]))
     )
-      continue;
+      return 'withheld';
     const target = await storageOf();
     const storage = new LineStockStorage(target);
     const scope = {
@@ -160,4 +162,50 @@ export async function heldInPart(
     );
   }
   return found;
+}
+
+/** LINES-FOLLOW-1: the lines of a record in words alone, by name: nothing is
+ * held for them, and no bill takes them, until their item is chosen. Not one
+ * that no bill is to take: an agreed total, what it stands for, never billed. */
+export async function namesWithoutItem(
+  pool: Pool,
+  storageOf: () => Promise<StorageTargetPayloadV1>,
+  mayRead: (queryIds: readonly string[]) => Promise<boolean>,
+  view: RequestRuntimeView,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<readonly string[] | 'withheld'> {
+  const catalog = view.projections.operation.payload;
+  const tables = new Set(
+    frozenLineStockBindings(catalog).flatMap(({ binding: { host } }) =>
+      host.entity === record.entityId && host.itemLater
+        ? [host.lineEntity]
+        : [],
+    ),
+  );
+  const names: string[] = [];
+  for (const lineEntityId of tables)
+    if (!(await mayRead([getOf(record.entityId), queryOf(lineEntityId)])))
+      return 'withheld';
+    else {
+      const target = await storageOf();
+      const lines = await moduleRead(pool, view, async (client) => {
+        const found = await linesWithoutItem(
+          client,
+          target,
+          catalog,
+          lineEntityId,
+          company,
+          record.recordId,
+        );
+        if (!found.length) return found;
+        const standing = await standingOf(
+          { client, storage: target, view, company },
+          record,
+        );
+        return found.filter(({ id }) => !needsNoItem(standing.lines.get(id)));
+      });
+      names.push(...lines.map(lineWithoutItemName));
+    }
+  return names;
 }

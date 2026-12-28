@@ -142,6 +142,10 @@ export interface ContactRecordEvent {
   readonly event: string;
   readonly actor: string;
   readonly actorLabel: string | null;
+  /** ROLE-SEND-1: the contact it is for, where this person may see the name. */
+  readonly recipient?: string | null;
+  /** The paper by its name, where this person may send it. */
+  readonly paper?: string | null;
   readonly grant: string | null;
   readonly version: string | null;
   readonly at: string;
@@ -163,6 +167,9 @@ export interface ContactRecordAccess {
       recipient: string;
       publication: string;
       version: string;
+      /** READ-LINK-90-1: of a readable one, when it was sent and until when it
+       * can be answered and read. */
+      standing?: string | null;
     }[];
     label: string;
     /** X14 slice 2: a Submit files link is issued without a publication. */
@@ -201,6 +208,8 @@ export interface RecordSignatureLine {
    * live sign grant for its pointer exists, to the record's contact now.
    */
   readonly invitationLive?: boolean;
+  /** CANCELLED-ASKS-1: the record is cancelled: nobody waits for it. */
+  readonly cancelled?: true;
   readonly outcomes: readonly RecordSignatureOutcome[];
 }
 export interface RecordSignatures {
@@ -222,15 +231,41 @@ export interface LinkSetDisclosure {
   /** Null when no open customer link would stop working. */
   readonly sentence: string | null;
 }
-/** A link of days that a newer release ended before the customer answered. */
-export interface EndedCustomerLink {
-  readonly recordId: string;
-  readonly record: string;
-  readonly recipient: string;
-  readonly definitionId: string;
-  readonly label: string;
-  /** Null when the record has changed since: a new document comes first. */
-  readonly versionId: string | null;
+/** FILE-OFF-1: one press: a file is taken off its record, or put back. */
+export interface FileTurn {
+  readonly linkId: string;
+  readonly off: boolean;
+  /** Why it is taken off; not kept of a file that is put back. */
+  readonly reason: string;
+  /** How many such presses the person saw on this file. */
+  readonly seen: number;
+}
+/** A file that was taken off at least once, with every press on it. */
+export interface TurnedFile {
+  readonly linkId: string;
+  readonly versionId: string;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly off: boolean;
+  /** This person may turn it. */
+  readonly may: boolean;
+  readonly seen: number;
+  readonly turns: readonly {
+    readonly off: boolean;
+    readonly at: string;
+    /** Null: not known, or somebody of another company (`elsewhere`). */
+    readonly by: string | null;
+    readonly elsewhere: boolean;
+    readonly reason: string | null;
+  }[];
+}
+export interface FileChanges {
+  /** The files on the record that this person added; every one for an owner. */
+  readonly mayTakeOff: readonly string[];
+  readonly files: readonly TurnedFile[];
+  readonly older: boolean;
+  /** The company's time zone; UTC for a record of no company. */
+  readonly zone: string;
 }
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
@@ -249,17 +284,17 @@ export interface DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess>;
-  /** LINK-DAYS-1: what a published change ended and this person may resend. */
-  contactLinksEnded?(
-    view: RequestRuntimeView,
-    target: { readonly companyId: string; readonly entityId: string },
-  ): Promise<readonly EndedCustomerLink[]>;
   /** LINK-SET-LATER S2: the open customer links a set would stop. */
   linkSetDisclosure?(
     view: RequestRuntimeView,
     target: DocumentTarget,
     operationId: string,
   ): Promise<LinkSetDisclosure>;
+  /** ROLE-SEND-1: whether papers of it are this person's by a tick alone. */
+  papersByTick?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<boolean>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,
@@ -299,4 +334,19 @@ export interface DocumentGateway {
     signal: AbortSignal,
     deadline?: DocumentDeadline,
   ): Promise<DocumentMetadata>;
+  /** FILE-OFF-1: whether files are taken off and put back here at all; asked
+   * with the list of files, never by a page. */
+  takesFilesOff?(view: RequestRuntimeView): Promise<boolean>;
+  /** Null while that is closed. */
+  fileChanges?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    deadline?: DocumentDeadline,
+  ): Promise<FileChanges | null>;
+  turnFile?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    turn: FileTurn,
+    deadline?: DocumentDeadline,
+  ): Promise<void>;
 }

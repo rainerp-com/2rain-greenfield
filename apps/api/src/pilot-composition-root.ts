@@ -13,9 +13,8 @@ import {
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
-import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
-import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { kindShortRead } from '../../../packages/postgres-provider/src/kind-short-read.js';
+import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -30,17 +29,15 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { withoutEngine } from '../../../packages/postgres-provider/src/step-engines.js';
+import { tickRun } from '../../../packages/postgres-provider/src/tick-run.js';
 import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
-import { preparedBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
-import {
-  documentEmailReader,
-  documentReminderReader,
-} from '../../../packages/postgres-provider/src/document-email.js';
+import { documentEmailReader } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
@@ -52,6 +49,7 @@ import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
+import { staffImportField } from '../../../packages/postgres-provider/src/staff-import-field.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
@@ -252,14 +250,17 @@ export async function createPilotApplication(options: {
       timeClock,
       openAccounts,
       dueAgain,
-      stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      engines,
+      stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
     } = composeServingGateways(
       pool,
       evidence,
@@ -354,19 +355,12 @@ export async function createPilotApplication(options: {
         unbilledLines: unbilledLinesRead(pool, queryGateway),
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.
         orderedFor: orderedForRead(queryGateway, pool),
-        // BUY-FROM-LIST-1: draft orders from the Buying worklist.
-        buyingOrders: buyingOrders(
-          pool,
-          queryGateway,
-          operationGateway,
-          operationMediation,
-        ),
         // MOVE-IN-1: open bills brought in at the start day.
-        openingBills: openingBills(pool, operationGateway, operationMediation),
         // HAS-NOW-1: who has this record now, and what it still has.
         whoHas: whoHasRead(pool, queryGateway),
         // KIND-COUNT-1: bookings by kind that can no longer be served.
         kindShort: kindShortRead(pool, queryGateway),
+        bookingPlaces: bookingPlacesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,
@@ -387,9 +381,6 @@ export async function createPilotApplication(options: {
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
-        // REPEAT-BILL-1: "Ready to check" and "Prepare what is due", pressed by
-        // a person. No daily run exists here.
-        preparedBills: preparedBills(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
         // MONEY-ASKS-1: what a void said, and what it makes due again.
@@ -397,7 +388,6 @@ export async function createPilotApplication(options: {
         // SEND-MAIL-1: the emails of a document and what became of each.
         documentEmails: {
           read: documentEmailReader(pool, queryGateway),
-          reminders: documentReminderReader(pool),
           sender: NO_MAIL_SERVICE,
         },
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
@@ -512,14 +502,36 @@ export async function createPilotApplication(options: {
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
         dueAgain: dueAgain as never,
-        stepLate: stepLate as never,
         heldRoles: heldRoles as never,
+        ownResult: ownResult as never,
         recordChanges: recordChanges as never,
+        // IMPORT-FILE-1: a missing column goes through the Builder's own draft
+        // and review, for whoever may propose changes.
+        fileImport: fileImports(
+          options.rateKey,
+          options.drafting &&
+            staffImportField(pool, {
+              key: options.rateKey,
+              write: options.drafting.draftStaffPreview,
+              submit: options.drafting.requestStaffReview,
+              withheld: options.drafting.staffReviewWithheld,
+            }),
+        ),
         pressTold,
         recordMerges: recordMerges as never,
-        lineCostMoves: lineCostMoves as never,
         linkChanges: linkChanges as never,
-        recordNumbers: recordNumbers as never,
+        stepButtons,
+        // TICK-ACT-1: only a design that was installed has such a button here: a
+        // signed-in owner may not draft one yet (STAFF_PARTS_CLOSED).
+        // Paying several bills has not had its own review for the sign-in.
+        tickRun: tickRun(
+          pool,
+          operationGateway,
+          operationMediation,
+          withoutEngine(engines, 'settle'),
+        ),
+        figuresOfRecord,
+        rowsOfRecord,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

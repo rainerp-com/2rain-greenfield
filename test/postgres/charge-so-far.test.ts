@@ -14,10 +14,15 @@
  * Agreements and fee notes are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
+import {
+  CHARGE_SOURCE,
+  OVER_BILLED_SOURCE,
+} from '../../packages/canonical-model/src/charge-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   civil,
@@ -30,6 +35,7 @@ import {
   chargePages,
   chargeReads,
 } from '../helpers/charge-so-far-reads.js';
+import { placedWords } from '../helpers/record-part-pages.js';
 import { AGREEMENT, ENDS, STARTS } from '../helpers/role-binding-fixture.js';
 
 const NS = 'northstar.app:';
@@ -87,8 +93,11 @@ test(
               );
               assert.ok(Math.abs(Date.parse(first.asOf) - Date.now()) < 60_000);
               const record = await pages.record(id);
-              assert.match(record, /aria-label="Charge so far"/u);
-              assert.match(record, /Not yet billed<\/th><td>CAD 445\.00/u);
+              assert.match(
+                record,
+                /data-known="northstar\.billing:source\.charge_so_far"/u,
+              );
+              assert.match(record, /Not yet billed<\/dt><dd>CAD 445\.00/u);
               assert.match(
                 await pages.list(),
                 /0\.00 billed, 445\.00 not yet/u,
@@ -220,6 +229,39 @@ test(
           await t.test(
             'without the price permission, or without the invoice permission, nothing is shown',
             async () => {
+              // RECORD-PARTS-1: on a part the company placed it is said that a
+              // right is missing, the same where nothing was ever billed.
+              const fresh = await w.service('Nothing billed');
+              const placed = async (recordId: string) => {
+                const {
+                  rows: [row],
+                } = await w.pool.query<{ revision: number }>(
+                  `SELECT revision::int AS revision FROM ${table.table} WHERE record_id = $1`,
+                  [recordId],
+                );
+                return w.world.runtime.entry.run(buyer, (view) =>
+                  placedWords(
+                    {
+                      view,
+                      engines: w.world.runtime,
+                      company: COMPANY,
+                      record: {
+                        entityId: AGREEMENT,
+                        recordId,
+                        revision: row!.revision,
+                      },
+                    },
+                    CHARGE_SOURCE,
+                    OVER_BILLED_SOURCE,
+                  ),
+                );
+              };
+              const both = [aspen.hire.recordId, fresh.hire.recordId];
+              for (const id of both) {
+                const told = await placed(id);
+                assert.match(told[CHARGE_SOURCE]!, /CAD/u);
+                assert.equal(told[OVER_BILLED_SOURCE], null);
+              }
               for (const permission of [
                 'custom_agreement_billing_quote',
                 'custom_agreement_fees_billing_quote',
@@ -233,6 +275,15 @@ test(
                     { status: 'withheld' },
                     `a person without ${permission} must not see the figure`,
                   );
+                  for (const id of both)
+                    assert.deepEqual(
+                      await placed(id),
+                      {
+                        [CHARGE_SOURCE]: 'Not shown to you.',
+                        [OVER_BILLED_SOURCE]: 'Not shown to you.',
+                      },
+                      `a placed part says nothing without ${permission}`,
+                    );
                   assert.doesNotMatch(
                     await pages.record(aspen.hire.recordId),
                     /Charge so far/u,
@@ -306,6 +357,25 @@ test(
           );
 
           await t.test(
+            'without one list, each in turn, no other charge',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: w.pool,
+                gateway: w.world.runtime.queryGateway,
+                run: (work) =>
+                  w.world.runtime.entry.run(
+                    { headers: { cookie: 'northstar-demo-actor=manager' } },
+                    (view) => work(view as never),
+                  ),
+                company: COMPANY,
+              });
+              assert.deepEqual(asked, [
+                'northstar.charge:figure.so_far_custom_agreement',
+              ]);
+            },
+          );
+
+          await t.test(
             'a list of 1,000 records shows a page of 25 within 3 seconds; a 26th record is refused',
             async () => {
               const columns = (
@@ -347,9 +417,12 @@ test(
               // The records share one name, so which of them page 2 holds is
               // not fixed: one of the earlier cases' may be there too, and the
               // one without a start shows its reason instead of a figure.
-              const shown = [...html.matchAll(/data-charge-split/gu)].length;
-              const refused = [...html.matchAll(/data-charge-refused/gu)]
-                .length;
+              const shown = [
+                ...html.matchAll(/data-figure-note>[^<]* billed, /gu),
+              ].length;
+              const refused = [
+                ...html.matchAll(/data-figure-note>(?![^<]* billed, )/gu),
+              ].length;
               assert.equal(shown + refused, 25, 'every row must be answered');
               assert.ok(shown >= 20, `${String(shown)} rows show a figure`);
               t.diagnostic(

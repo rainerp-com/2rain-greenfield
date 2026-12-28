@@ -17,7 +17,6 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
-import { calendarRecurrence } from '../../canonical-model/src/calendar-recurrence.js';
 import {
   billingEvidenceQuery,
   preparedGenerates,
@@ -36,10 +35,6 @@ import {
 } from '../../runtime/src/daily-work.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import {
-  scheduleRecurrenceFrom,
-  type ScheduleRecurrence,
-} from '../../runtime/src/schedule-work.js';
 import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
@@ -64,7 +59,12 @@ import {
   CURRENT_POLICY_RUNTIME_BINDINGS,
   PostgresCurrentPolicyGateway,
 } from './current-policy.js';
-import { dailyAct, startDailyRun } from './daily-items.js';
+import {
+  calendarDays,
+  dailyAct,
+  setUpDailyRun,
+  startDailyRun,
+} from './daily-items.js';
 import { draftDocumentStates } from './open-item-capability-executor.js';
 import {
   fulfillmentTable,
@@ -73,11 +73,11 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { PostgresSchedules } from './schedules.js';
+import type { StandingAuthorityEntry } from './standing-authority.js';
 import {
-  PostgresStandingAuthorities,
-  type StandingAuthorityEntry,
-} from './standing-authority.js';
+  repeatingJournalsWork,
+  type JournalsForRun,
+} from './repeating-journal-run.js';
 
 export type { DuePage, DueRecord } from '../../runtime/src/daily-work.js';
 
@@ -86,12 +86,7 @@ export const PREPARED_BILLS_KIND = 'billing.prepare';
 type Charge = Extract<ChargeSoFar, { status: 'charge' }>;
 type ChargesReader = Pick<ReturnType<typeof chargesSoFar>, 'read'>;
 
-/** SCHED-1's own dates, as the schedule store asks for them. */
-export const calendarDays: ScheduleRecurrence = scheduleRecurrenceFrom(
-  calendarRecurrence,
-  (date) => date.toISOString(),
-  (instant) => new Date(instant),
-);
+export { calendarDays };
 
 class PreparedBillsRefusal extends Error {
   readonly code = 'SEMANTIC_OPERATION_INPUT_INVALID' as const;
@@ -137,6 +132,23 @@ export function preparedRules(view: RequestRuntimeView, generate: string) {
       rules[0]!.bindings!.drafts!.documentEntityId,
     ),
   };
+}
+
+/** CLOSED-WORDS-1: at the start or the end of a period, as the rule says it. */
+export function billedWhen(
+  rules: ReturnType<typeof preparedRules>['rules'],
+  { plan, component }: { readonly plan: string; readonly component: string },
+): 'start' | 'end' | null {
+  const priced = rules
+    .find((rule) => rule.id === plan)
+    ?.components.find((one) => one.id === component);
+  if (
+    !priced ||
+    (priced.kind !== 'time' &&
+      !(priced.kind === 'fixed' && priced.occurrence.kind === 'recurring'))
+  )
+    return null;
+  return priced.timing?.when === 'advance' ? 'start' : 'end';
 }
 
 const generateOf = (payload: unknown) => {
@@ -503,28 +515,10 @@ export async function setUpPreparedBills(
   },
 ): Promise<string> {
   const allowed = preparedBillsRights(view, input.generateOperationId);
-  const scheduleRevision = await new PostgresSchedules(pool, calendarDays, [
-    PREPARED_BILLS_KIND,
-  ]).save(owner, {
-    companyId: input.companyId,
-    scheduleId: input.scheduleId,
+  return setUpDailyRun(pool, owner, {
+    ...input,
     kind: PREPARED_BILLS_KIND,
-    rule: {
-      pattern: {
-        kind: 'weekly',
-        weekdays: [1, 2, 3, 4, 5, 6, 7],
-        everyWeeks: 1,
-      },
-      at: input.at,
-      start: input.start,
-    },
     payload: { generateOperationId: input.generateOperationId },
-    expectedRevision: 0,
-  });
-  return new PostgresStandingAuthorities(pool).prepare(owner, {
-    companyId: input.companyId,
-    scheduleId: input.scheduleId,
-    scheduleRevision,
     allowed,
   });
 }
@@ -542,6 +536,7 @@ export function startPreparingBills(
       SemanticOperationMediationAuthority,
       'issueInvocation'
     >;
+    readonly repeatingJournals: JournalsForRun;
   },
   reportFailure: () => void,
 ): Promise<{ close(): Promise<void> }> {
@@ -553,6 +548,7 @@ export function startPreparingBills(
           runtimePool,
           chargesSoFar(runtimePool, app.queryGateway),
         ),
+        repeatingJournalsWork(app.repeatingJournals),
       ],
       act: dailyAct(app.operationGateway, app.operationMediation),
       policy: new PostgresCurrentPolicyGateway(runtimePool, []),
@@ -574,6 +570,9 @@ export interface PreparedCharge {
   /** The last day it is earned by: an invoice dated before it is refused. */
   readonly earnedThrough: string | null;
   readonly draftedAt: string;
+  /** When its price rule bills a period, as the rule says it; null when the
+   * rule is gone, or bills this once and not by periods. */
+  readonly billed: 'start' | 'end' | null;
   /** Prepared, by the run or by "Prepare what is due"; else a person's own. */
   readonly prepared: boolean;
 }
@@ -598,11 +597,7 @@ export interface PreparedBillsPage {
   readonly today: string;
   readonly drafts: readonly PreparedDraft[];
   readonly total: number;
-  readonly runs: readonly {
-    readonly holder: string | null;
-    readonly stopped: string | null;
-    readonly days: readonly DailyRunLine[];
-  }[];
+  readonly runs: readonly ScheduleRun[];
   readonly left: readonly {
     readonly recordId: string;
     readonly reason: string;
@@ -643,6 +638,24 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
     companyId: string,
   ) => ({ view, companyId, day: '', payload: { generateOperationId } });
   return {
+    /** These drafts, each compared with what its record comes to now. */
+    compared: async (
+      view: RequestRuntimeView,
+      generate: string,
+      company: string,
+      drafts: readonly PreparedDraft[],
+    ): Promise<readonly PreparedDraft[]> =>
+      comparedDrafts(
+        drafts,
+        await chargesNow(
+          view,
+          generate,
+          company,
+          drafts.flatMap(({ charges: own }) =>
+            own.map(({ recordId }) => recordId),
+          ),
+        ),
+      ),
     /** The next records something is due on, for a person who prepares them now:
      * the run's own reader, under that person's own rights. */
     due: (
@@ -704,7 +717,17 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
       view: RequestRuntimeView,
       generate: string,
       company: string,
-      page: number,
+      /** Which of them, those made first on top; and whether each is compared
+       * with what its record comes to now, which costs a read for each. */
+      {
+        size = PREPARED_PAGE,
+        skip = 0,
+        compare = true,
+      }: {
+        readonly size?: number;
+        readonly skip?: number;
+        readonly compare?: boolean;
+      } = {},
     ): Promise<PreparedBillsPage | null> {
       for (const { permission, resource, operation } of preparedBillsRights(
         view,
@@ -715,10 +738,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           !(await mayRead(view, permission, resource, company))
         )
           return null;
-      const { rules, invoice, entityId, quoteQueryId, lines } = preparedRules(
-        view,
-        generate,
-      );
+      const { rules, invoice, entityId, lines } = preparedRules(view, generate);
       const storage = await storageOf(pool, view);
       const found = await withTrustedRequestRead(
         pool,
@@ -726,13 +746,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         async (client) => {
           const { rows } = await client.query<LineRow>(
             'SELECT * FROM platform.billing_prepared_lines($1,$2,$3,NULL,$4,$5)',
-            [
-              view.release.releaseId,
-              company,
-              generate,
-              PREPARED_PAGE,
-              (page - 1) * PREPARED_PAGE,
-            ],
+            [view.release.releaseId, company, generate, size, skip],
           );
           const runs = (
             await client.query<{ runs: RunsRow }>(
@@ -833,25 +847,11 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 currency: line.currency,
                 earnedThrough: line.earned,
                 draftedAt: line.drafted_at.toISOString(),
+                billed: billedWhen(rules, line),
                 prepared: line.prepared,
               })),
             })),
-            runs: runs.schedules.map((schedule) => ({
-              holder: schedule.holder,
-              stopped: stoppedWords(schedule),
-              days: dailyRunLines(
-                {
-                  state: schedule.state,
-                  nextKey: schedule.nextKey,
-                  nextDueAt:
-                    schedule.nextDueAt === null
-                      ? null
-                      : new Date(schedule.nextDueAt),
-                },
-                schedule.days,
-                new Date(runs.now),
-              ),
-            })),
+            runs: scheduleRuns(runs.schedules, runs.now),
             left: runs.left.map(({ recordId, reason, day }) => ({
               recordId,
               reason,
@@ -860,70 +860,64 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           };
         },
       );
-      const now = await chargesNow([
+      if (!compare) return found;
+      const now = await chargesNow(view, generate, company, [
         ...found.drafts.flatMap((draft) =>
           draft.charges.map(({ recordId }) => recordId),
         ),
         ...found.left.map(({ recordId }) => recordId),
       ]);
-      const dues = [...now.values()].flatMap((charge) =>
-        charge.status === 'charge' && charge.due ? [charge.due] : [],
-      );
-      const stale = new Set(dues.flatMap((due) => due.stale ?? []));
-      const again = new Map(
-        dues.flatMap((due) => Object.entries(due.chargedAgain ?? {})),
-      );
       return {
         ...found,
-        drafts: found.drafts.map((draft) => ({
-          ...draft,
-          stale: stale.has(draft.documentId),
-          chargedAgain: again.get(draft.documentId),
-        })),
+        drafts: comparedDrafts(found.drafts, now),
         left: found.left.flatMap((one) => stillLeft(one, now)),
       };
-
-      /** What each of these records comes to now, by the charge so far. */
-      async function chargesNow(
-        records: readonly string[],
-      ): Promise<ReadonlyMap<string, ChargeSoFar>> {
-        const ids = [...new Set(records)];
-        const cells = new Map<string, ChargeSoFar>();
-        if (!ids.length) return cells;
-        const entity = storage.entities.find((e) => e.entityId === entityId)!;
-        const { rows } = await withTrustedRequestRead(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          (client) =>
-            withModuleRuntimeRole(client, () =>
-              client.query<{ recordId: string; revision: string }>(
-                `SELECT record_id::text AS "recordId", revision::text FROM ${fulfillmentTable(entity)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
-                    AND record_id=ANY($4::uuid[]) AND archived_at IS NULL ORDER BY record_id`,
-                [view.tenantId, view.environmentId, company, ids],
-              ),
-            ),
-        );
-        for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
-          const read = await charges.read(view, {
-            quoteQueryId,
-            records: rows
-              .slice(k, k + RUNNING_CHARGE_PAGE_LIMIT)
-              .map((row) => ({
-                recordId: row.recordId,
-                revision: Number(row.revision),
-              })),
-            company,
-            due: true,
-          });
-          if (read.status === 'read')
-            for (const [id, cell] of Object.entries(read.cells))
-              cells.set(id, cell);
-        }
-        return cells;
-      }
     },
   };
+
+  /** What each of these records comes to now, by the charge so far. */
+  async function chargesNow(
+    view: RequestRuntimeView,
+    generate: string,
+    company: string,
+    records: readonly string[],
+  ): Promise<ReadonlyMap<string, ChargeSoFar>> {
+    const { entityId, quoteQueryId } = preparedRules(view, generate);
+    const ids = [...new Set(records)];
+    const cells = new Map<string, ChargeSoFar>();
+    if (!ids.length) return cells;
+    const entity = (await storageOf(pool, view)).entities.find(
+      (e) => e.entityId === entityId,
+    )!;
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<{ recordId: string; revision: string }>(
+            `SELECT record_id::text AS "recordId", revision::text FROM ${fulfillmentTable(entity)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
+                    AND record_id=ANY($4::uuid[]) AND archived_at IS NULL ORDER BY record_id`,
+            [view.tenantId, view.environmentId, company, ids],
+          ),
+        ),
+    );
+    for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
+      const read = await charges.read(view, {
+        quoteQueryId,
+        records: rows.slice(k, k + RUNNING_CHARGE_PAGE_LIMIT).map((row) => ({
+          recordId: row.recordId,
+          revision: Number(row.revision),
+        })),
+        company,
+        due: true,
+      });
+      if (read.status === 'read')
+        for (const [id, cell] of Object.entries(read.cells))
+          cells.set(id, cell);
+    }
+    return cells;
+  }
 
   async function mayRead(
     view: RequestRuntimeView,
@@ -946,6 +940,26 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         'eligible'
     );
   }
+}
+
+/** Whether what a draft bills is still what is owed, and what of it was credited
+ * before. */
+function comparedDrafts(
+  drafts: readonly PreparedDraft[],
+  now: ReadonlyMap<string, ChargeSoFar>,
+): readonly PreparedDraft[] {
+  const dues = [...now.values()].flatMap((charge) =>
+    charge.status === 'charge' && charge.due ? [charge.due] : [],
+  );
+  const stale = new Set(dues.flatMap((due) => due.stale ?? []));
+  const again = new Map(
+    dues.flatMap((due) => Object.entries(due.chargedAgain ?? {})),
+  );
+  return drafts.map((draft) => ({
+    ...draft,
+    stale: stale.has(draft.documentId),
+    chargedAgain: again.get(draft.documentId),
+  }));
 }
 
 /** What a record that was left out still waits for, asked anew: a credit that
@@ -1045,6 +1059,7 @@ interface LineRow {
   readonly service_entity: string;
   readonly service_record: string;
   readonly plan: string;
+  readonly component: string;
   readonly period_start: Date;
   readonly period_end: Date;
   readonly cents: string;
@@ -1055,7 +1070,7 @@ interface LineRow {
   readonly by_run: boolean;
   readonly person: string | null;
 }
-interface ScheduleRow {
+export interface ScheduleRow {
   readonly state: 'active' | 'paused' | 'ended' | 'suspended';
   readonly nextKey: string | null;
   readonly nextDueAt: string | null;
@@ -1072,6 +1087,30 @@ interface ScheduleRow {
     readonly outcome: unknown;
   }[];
 }
+/** One schedule of a daily run, as the people read it who read its drafts. */
+export interface ScheduleRun {
+  readonly holder: string | null;
+  readonly stopped: string | null;
+  readonly days: readonly DailyRunLine[];
+}
+export const scheduleRuns = (
+  schedules: readonly ScheduleRow[],
+  now: string,
+): ScheduleRun[] =>
+  schedules.map((schedule) => ({
+    holder: schedule.holder,
+    stopped: stoppedWords(schedule),
+    days: dailyRunLines(
+      {
+        state: schedule.state,
+        nextKey: schedule.nextKey,
+        nextDueAt:
+          schedule.nextDueAt === null ? null : new Date(schedule.nextDueAt),
+      },
+      schedule.days,
+      new Date(now),
+    ),
+  }));
 interface RunsRow {
   readonly now: string;
   readonly today: string | null;

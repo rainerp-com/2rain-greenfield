@@ -6,6 +6,18 @@ import {
   pageParts,
   type PageParts,
 } from '../../canonical-model/src/surface-page-look.js';
+import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
+import {
+  PAGE_MEMBER,
+  pageMemberLabel,
+  sourcesOf,
+} from '../../canonical-model/src/record-parts.js';
+import { knownForPages } from './known-for-page.js';
+import { isPageEntry } from '../../canonical-model/src/page-entries.js';
+import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
+import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
 import {
   printsLinkedRecords,
@@ -18,6 +30,10 @@ import {
   printsLinkedNames,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  conditionValuesOf,
+  hasSource,
+} from '../../canonical-model/src/source-list.js';
 import { partlySeenFigures } from './linked-paper-words.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
@@ -37,6 +53,13 @@ import {
   linkedFilterWords,
   type LinkedViewFilter,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
+import { CONDITION_MEANING } from '../../canonical-model/src/list-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -52,6 +75,7 @@ import {
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
+import { lineMoveSentence } from '../../canonical-model/src/line-move.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -111,8 +135,10 @@ import {
 } from './booking-slot-exchange.js';
 import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
+import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
+import { factOffers, factWords, whenThenSentence } from './when-then.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { UNUSED_TIME_SENTENCE } from './unused-time-draft.js';
 import {
@@ -164,6 +190,7 @@ import {
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
+  billedWithTime,
   hasBillingPriceReached,
   type BillingPlan,
   type BillingSchedule,
@@ -174,11 +201,12 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { engineButtonSentences } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
-  baseLayout,
+  pageLayout,
   type LayoutBody,
   type LayoutDefinition,
   type SurfaceLayout,
@@ -188,7 +216,7 @@ import {
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
-import { arrangeableLayoutFields } from './layout-revision.js';
+import { arrangeableLayoutFields, partInWords } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
@@ -207,6 +235,11 @@ import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
+import { bookedRoleWords } from './booked-time-draft.js';
+import {
+  bookedTimeWords,
+  type BookedTimeCount,
+} from '../../canonical-model/src/booked-time.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
@@ -215,16 +248,22 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
+import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
+import { tickedButtonSentences } from './ticked-button.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
+import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { billRulesSentences } from './bill-rules-draft.js';
 import { readySentence } from './ready-to-bill-draft.js';
+import { buttonConditionSentence } from './button-condition-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -232,6 +271,7 @@ import {
   timeCorrectionSentences,
 } from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
+import { clockStartChangeSentences } from './clock-start-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -269,6 +309,7 @@ import {
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
+  FIRST_TIME_BILL_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -373,6 +414,7 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          lineAccountFieldId?: string | undefined;
           recognition?:
             | {
                 startFieldId?: string | undefined;
@@ -430,6 +472,7 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;
     readonly roleKey: string;
+    readonly own?: true | undefined;
   }[];
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
@@ -469,6 +512,36 @@ export interface RenderedReleaseDiff {
 /** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
 const LINK_DAYS_WORDS =
   'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
+/** READ-LINK-90-1: what the approver reads of a link that stays readable. */
+const linkReadWords = (link: {
+  readonly maximumLifetimeHours: number;
+  readonly readableDays: number;
+  readonly purpose: { readonly kind: string };
+}): string => {
+  const decides = link.purpose.kind === 'decide';
+  const answers = staysOpenForDays(link)
+    ? counted(link.maximumLifetimeHours / 24, 'day')
+    : counted(link.maximumLifetimeHours, 'hour');
+  const reads = counted(link.readableDays, 'day');
+  return [
+    decides
+      ? `What the company risks: the customer can accept the amount as it was sent for ${answers} from the sending. After that nobody can approve or decline it any more, and the customer can still read it, with their own answer and its day, until ${reads} from the sending.`
+      : `The customer can read it for ${reads} from the sending.`,
+    'What they read is always the document as it was sent, also when the record has changed since.',
+    `They open it with their own passkey, as often as they need, one page at a time and at most 24 hours at a time, and whoever holds their unlocked device while the page is open can read it${decides ? ' and answer until midnight' : ''}.`,
+    ...(decides
+      ? [
+          'An answer on a later day asks for the passkey again. When the record or the company’s own details change after it was sent, it can no longer be approved or declined.',
+        ]
+      : []),
+    `When a newer document is sent to the same person, the earlier one says so${decides ? ', takes no answer any more' : ''} and stays readable.`,
+    'It ends for good when the company withdraws it, which it can do at any time, when the same document is sent again, when the customer on the record is changed, when that contact gets a new passkey, and with every change published in Customize or rolled back: the list of these records then shows “Links to send again”, and nothing is sent by itself.',
+    'It stops, and works again when that is undone within its days, when the record or the contact is archived, and when the person who sent it is closed or may no longer send it.',
+    'Whoever holds the passkey of that contact can read it to the last day, also after they have left the customer; a new passkey for the contact, or archiving the contact, ends that.',
+  ].join(' ');
+};
+const counted = (n: number, unit: string) =>
+  `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length
@@ -535,6 +608,42 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
       entityId,
     ).map((one) => ({ ...one, type: entityId })),
   );
+}
+
+/**
+ * RECORD-PARTS-1: a page its company arranged never changes by itself, so
+ * whoever approves an engine reads on which pages it is not going to be seen.
+ * Each design is asked once for what its engines know, and only when such a
+ * page stands in it.
+ */
+function unseenOnArrangedPages(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const arranged = (surface: unknown) =>
+    (
+      (surface as Json | undefined)?.layouts as SurfaceLayout[] | undefined
+    )?.find(({ body }) => body.parts)?.body.parts;
+  const pages = to.surfaces.filter(arranged);
+  if (!pages.length) return [];
+  const [before, after] = [knownForPages(from), knownForPages(to)];
+  return pages.flatMap((page) => {
+    const was = from.surfaces.find((one) => one.surfaceId === page.surfaceId);
+    // A page arranged in this very change is described with its parts.
+    if (!was || !arranged(was)) return [];
+    const knew = new Set(before(was).sources.map(({ sourceId }) => sourceId));
+    const shown = sourcesOf(arranged(page)!);
+    const fresh = after(page).sources.filter(
+      ({ sourceId }) =>
+        !knew.has(sourceId) && !shown.has(sourceId) && !isPageEntry(sourceId),
+    );
+    const one = fresh.length === 1;
+    return fresh.length
+      ? [
+          `${String(page.label)} is arranged by your company and does not change by itself: ${fresh.map(({ label }) => `“${label}”`).join(', ')} can be shown there now, and ${one ? 'is' : 'are'} not on it until somebody adds ${one ? 'it' : 'them'} in Customize.`,
+        ]
+      : [];
+  });
 }
 
 const paperStages = (definition: DiffDefinition, entityId: string) =>
@@ -830,7 +939,7 @@ export function renderReleaseDiff(input: {
         const fee = c.occurrence;
         terms =
           fee.kind === 'oneOff'
-            ? `One charge from “${c.amount}” at ${fee.at}.`
+            ? `One charge from “${c.amount}” at ${fee.at}.${billedWithTime(plan) ? ` ${FIRST_TIME_BILL_WORDS}` : ''}`
             : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.` +
               (c.minimumTerm
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
@@ -914,6 +1023,7 @@ export function renderReleaseDiff(input: {
     ...slotPauseChangeSentences(from, to),
     ...slotKindChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
+    ...slotMomentsChangeSentences(from, to),
   ])
     lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
@@ -968,6 +1078,8 @@ export function renderReleaseDiff(input: {
   // CLOCK-FIX-1: at which stages a clock may start.
   for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
+  // CLOCKS-1: what goes with a clock that starts.
+  lines.push(...clockStartChangeSentences(from, to));
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
@@ -1010,12 +1122,24 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // IMPORT-FILE-1: which lists take a file of records.
+  lines.push(
+    ...fileImportSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
+  lines.push(
+    ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // TICK-ACT-1: a button over ticked rows that comes, changes or goes.
+  lines.push(
+    ...tickedButtonSentences(from as unknown as Json, to as unknown as Json),
+  );
   // MONEY-ASKS-1: which held money is a part of the price.
   for (const sentence of heldMoneySentences(
     from as unknown as Json,
@@ -1208,6 +1332,15 @@ export function renderReleaseDiff(input: {
         `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
       );
   lines.push(...resultMarkSentences(from, to));
+  for (const { id, openItemEntityId, counterRole } of to.openItemPostings ?? [])
+    if (
+      counterRole.lineAccountFieldId &&
+      !from.openItemPostings?.find((old) => old.id === id)?.counterRole
+        .lineAccountFieldId
+    )
+      lines.push(
+        `Each line of ${entityLabel(to, openItemEntityId)} can say in "${fieldLabel(to, counterRole.lineAccountFieldId)}" which account it goes to, by the account's number: one that is in use, of the kind the line posts to (${counterRole.allowedRoleIds.map(postingRoleLabel).join(', ')}), in the document's own company. A line that says none goes where it went until now; where the company has several such accounts and none chosen for the kind, the document is not issued before the line says one. Who may issue it reads the numbers and names of these accounts. Documents issued already keep their entries.`,
+      );
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
@@ -1523,6 +1656,11 @@ export function renderReleaseDiff(input: {
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
+        ...changedConditionSentences(to, before, generation),
+        ...(JSON.stringify(before.rules ?? null) ===
+        JSON.stringify(generation.rules ?? null)
+          ? []
+          : billRulesSentences(to, generation)),
       );
       // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
       const now = buttonMarkWords(to, generation);
@@ -1638,10 +1776,16 @@ export function renderReleaseDiff(input: {
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        (staysOpenForDays(link)
-          ? String(link.maximumLifetimeHours / 24) + ' days.'
-          : link.maximumLifetimeHours + ' hours.'),
-      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
+        (link.readableDays !== undefined
+          ? counted(link.readableDays, 'day') + '.'
+          : staysOpenForDays(link)
+            ? String(link.maximumLifetimeHours / 24) + ' days.'
+            : link.maximumLifetimeHours + ' hours.'),
+      ...(link.readableDays !== undefined
+        ? [linkReadWords({ ...link, readableDays: link.readableDays })]
+        : staysOpenForDays(link)
+          ? [LINK_DAYS_WORDS]
+          : []),
       'The PDF shows the company name and ' +
         printedLabels(to, purpose.disclosedFieldIds, publication).join(', ') +
         '. The Record records each authorized read.',
@@ -1859,6 +2003,7 @@ export function renderReleaseDiff(input: {
     }),
     ...companyRuleReviewLines(from, to),
   );
+  const sources = engineSourceIndex(to);
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
     if (
@@ -1880,6 +2025,15 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
+      if (body.version === SOURCE_REPORT_VERSION) {
+        lines.push(
+          `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”, beside the list “${String(to.surfaces.find((list) => list.surfaceId === body.source.listSurfaceId)?.label)}”. ${sourceReportWords(
+            sources.of(body.engine.sourceId),
+            body.engine,
+          ).join(' ')}`,
+        );
+        continue;
+      }
       if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,
@@ -1887,7 +2041,7 @@ export function renderReleaseDiff(input: {
         continue;
       }
       lines.push(
-        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”.${papersSentence(to, body)} One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
@@ -2219,7 +2373,15 @@ export function renderReleaseDiff(input: {
           ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
-            : formulaBase(term, exact);
+            : term.kind === 'calendarCount'
+              ? `(${
+                  {
+                    months: 'the whole calendar months',
+                    weeks: 'the whole weeks left after its whole months',
+                    days: 'the days left after its whole months and weeks',
+                  }[String(term.count) as 'months']
+                } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
+              : formulaBase(term, exact);
   const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
@@ -2302,10 +2464,15 @@ export function renderReleaseDiff(input: {
         ?.makes.find((m) => m.entityId === made.entityId);
       return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
     }
+    if (made?.kind === 'booking')
+      return bookedTimeWords(
+        made.count as BookedTimeCount,
+        bookedRoleWords(to, String(made.slotId)),
+      );
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
-        ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
-        : `the hours clocked on it, from the time entries that have ended (open clocks are not counted), their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; “Hidden” to anyone who cannot see its time`;
+        ? 'the count of the time entries clocked on it that have ended; “Hidden” to anyone who cannot see its time'
+        : `the hours clocked on it, their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; a clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped; “Hidden” to anyone who cannot see its time`;
     const clocked = clockedTotal(entry.aggregandFieldId);
     if (clocked) {
       const relation = relationOf(String(entry.relationId));
@@ -2316,7 +2483,7 @@ export function renderReleaseDiff(input: {
         relation?.ownership === 'parentScopedChild'
           ? `its own live ${counted} lines`
           : `the live ${counted} records that link to it`;
-      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
+      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once; a clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped; “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
     }
     const relation = relationOf(String(entry.relationId));
     const over =
@@ -2495,12 +2662,20 @@ export function renderReleaseDiff(input: {
     const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
       ? ` ${UNANSWERED_COUNTS_AS_NO}`
       : '';
+    const facts =
+      guard === null
+        ? whenThenSentence(
+            to as never,
+            rule.targetId,
+            (rule as unknown as Json).predicate,
+          )
+        : null;
     lines.push(
       (guard ??
-        `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
+        `Checks ${entityLabel(to, rule.targetId)} on save${facts ? `, in the form, an import and the assistant alike: ${facts}` : '.'} The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
-          JSON.stringify(rule).includes('"relationIds":[')
+          facts === null && JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
         }`) +
@@ -2532,7 +2707,8 @@ export function renderReleaseDiff(input: {
       from.operationRoleNarrowings?.some(
         (before) =>
           before.operationId === entry.operationId &&
-          before.roleKey === entry.roleKey,
+          before.roleKey === entry.roleKey &&
+          before.own === entry.own,
       )
     )
       continue;
@@ -2543,7 +2719,12 @@ export function renderReleaseDiff(input: {
       action?.label ??
       entry.operationId.split(':operation.').at(-1)!.replaceAll('_', ' ');
     lines.push(
-      `Role "${entry.roleKey}" can no longer grant access to "${String(label)}".`,
+      entry.own
+        ? ownLinesSentence(
+            entry.roleKey,
+            entityLabel(to, linesEditedBy(to, entry.operationId) ?? ''),
+          )
+        : `Role "${entry.roleKey}" can no longer grant access to "${String(label)}".`,
     );
   }
   for (const entry of from.operationRoleNarrowings ?? []) {
@@ -2551,7 +2732,8 @@ export function renderReleaseDiff(input: {
       to.operationRoleNarrowings?.some(
         (after) =>
           after.operationId === entry.operationId &&
-          after.roleKey === entry.roleKey,
+          after.roleKey === entry.roleKey &&
+          after.own === entry.own,
       )
     )
       continue;
@@ -2562,7 +2744,9 @@ export function renderReleaseDiff(input: {
       action?.label ??
       entry.operationId.split(':operation.').at(-1)!.replaceAll('_', ' ');
     lines.push(
-      `Restores the usual policy for "${String(label)}" under role "${entry.roleKey}".`,
+      entry.own
+        ? `Role "${entry.roleKey}" changes and removes the ${entityLabel(from, linesEditedBy(from, entry.operationId) ?? '')} of everybody again, as far as its rights go.`
+        : `Restores the usual policy for "${String(label)}" under role "${entry.roleKey}".`,
     );
   }
 
@@ -2630,6 +2814,7 @@ export function renderReleaseDiff(input: {
   // Line references live on the child dataset. Name each owning record
   // for links between lines, or the target record itself for a direct link.
   const lineReferences = new Map<unknown, string>();
+  lines.push(...unseenOnArrangedPages(from, to));
   for (const surface of to.surfaces) {
     const composition = surface.composition as Json | undefined;
     for (const child of (composition?.children ?? []) as Json[]) {
@@ -2751,6 +2936,18 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  let catalogue: EngineCatalogue | undefined;
+  const engines = () => (catalogue ??= engineCatalogue(to));
+  for (const change of added('surfaceDefinition')) {
+    const made = to.surfaces.find((s) => s.surfaceId === change.subjectId);
+    if (!made || !hasSource(made.list)) continue;
+    lines.push(
+      ...sourceListLines(undefined, made, engines),
+      ...((made.list as unknown as Json).views as Json[]).flatMap((view) =>
+        savedViewLines(view, undefined, made, to, engines),
+      ),
+    );
+  }
   for (const change of changed('surfaceDefinition')) {
     const before = from.surfaces.find((s) => s.surfaceId === change.subjectId);
     const after = to.surfaces.find((s) => s.surfaceId === change.subjectId);
@@ -2907,10 +3104,20 @@ export function renderReleaseDiff(input: {
       const prior = ((before.popupActions ?? []) as PopupRevision[]).find(
         (r) => r.actionId === revision.actionId,
       );
-      if (prior?.revisionId === revision.revisionId) continue;
+      if (
+        prior?.revisionId === revision.revisionId ||
+        // Told in words of its own (`tickedButtonSentences`).
+        revision.target.kind === 'tickedRows'
+      )
+        continue;
       lines.push(
-        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}". It opens ${revision.target.operationId}.`,
+        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );
+      if (revision.target.kind === 'engineAction') {
+        if (revision.status === 'active')
+          lines.push(...engineButtonSentences(to, revision));
+        continue;
+      }
       for (const input of revision.inputs)
         lines.push(
           `${input.binding}: ${input.source.kind === 'userEntry' ? 'entered by the person' : input.source.kind === 'constant' ? JSON.stringify(input.source.value) : input.source.fieldId}.`,
@@ -2918,11 +3125,17 @@ export function renderReleaseDiff(input: {
     }
     const oldLayouts = (before.layouts ?? []) as SurfaceLayout[];
     const newLayouts = (after.layouts ?? []) as SurfaceLayout[];
-    const describeBody = (body: LayoutBody) =>
+    const describeBody = (body: LayoutBody, definition: DiffDefinition) =>
       body.order
         .map((id) => {
+          const part = body.parts?.find((one) => one.id === id);
+          if (part) return partInWords(part, definition);
           const section = body.sections.find((s) => s.id === id);
-          if (!section) return body.blocks.find((b) => b.id === id)!.label.text;
+          if (!section)
+            return (
+              body.blocks.find((b) => b.id === id)?.label.text ??
+              (PAGE_MEMBER.test(id) ? pageMemberLabel(id) : id)
+            );
           const fields = arrangeableLayoutFields(body, section).map(
             (f) => f.label.text,
           );
@@ -2957,15 +3170,24 @@ export function renderReleaseDiff(input: {
       const previous = oldLayouts.find((l) => l.body.mode === mode);
       const next = newLayouts.find((l) => l.body.mode === mode);
       if (previous?.resultLayoutDigest === next?.resultLayoutDigest) continue;
-      const oldBody = previous?.body ?? baseLayout(from, before, mode);
-      const newBody = next?.body ?? baseLayout(to, after, mode);
+      const oldBody = previous?.body ?? pageLayout(from, before, mode)?.body;
+      const newBody = next?.body ?? pageLayout(to, after, mode)?.body;
       if (!oldBody || !newBody)
         throw new Error('Cannot describe the original and revised layout.');
       lines.push(
         String(after.label) + ' · ' + mode + ' layout',
-        'Previously ' + describeBody(oldBody),
-        'Now ' + describeBody(newBody),
+        'Previously ' + describeBody(oldBody, from),
+        'Now ' + describeBody(newBody, to),
       );
+      // A button goes with its part; whoever approves is told so.
+      for (const part of oldBody.parts ?? []) {
+        if (newBody.parts?.some(({ id }) => id === part.id)) continue;
+        for (const button of (after.popupActions ?? []) as PopupRevision[])
+          if (button.status === 'active' && button.part === part.id)
+            lines.push(
+              `The button "${button.label.text}" stands in "${part.label.text}", which is taken off: nobody is shown it any more until it is given another place.`,
+            );
+      }
       layoutChanged = true;
     }
     if (layoutChanged) continue;
@@ -2992,113 +3214,45 @@ export function renderReleaseDiff(input: {
       }
       continue;
     }
-    const list = after.list as Json | undefined;
-    const previousViews = new Set(
-      ((before.list as Json | undefined)?.views as Json[] | undefined)?.map(
-        (view) => view.viewId,
-      ),
+    const viewsOf = (surface: Json) =>
+      (((surface.list as Json | undefined)?.views as Json[] | undefined) ??
+        []) as Json[];
+    const previousViews = new Map(
+      viewsOf(before).map((view) => [view.viewId, view]),
     );
-    const savedViews = ((list?.views ?? []) as Json[]).filter(
-      (view) => view.layout && !previousViews.has(view.viewId),
+    const savedViews = viewsOf(after).filter(
+      (view) =>
+        view.layout &&
+        JSON.stringify(previousViews.get(view.viewId)) !== JSON.stringify(view),
     );
-    if (savedViews.length) {
-      const headings = new Map(
-        (list!.columns as Json[]).map((column) => [
-          column.columnId,
-          column.label,
-        ]),
-      );
-      for (const view of savedViews) {
-        const layout = view.layout as {
-          columns: string[];
-          sort: { columnId: string; direction: string }[];
-        };
+    const takenOff = viewsOf(before).filter(
+      (view) =>
+        view.layout &&
+        !viewsOf(after).some(({ viewId }) => viewId === view.viewId),
+    );
+    const ofSource = hasSource(after.list)
+      ? sourceListLines(before, after, engines)
+      : [];
+    lines.push(...ofSource);
+    if (after.lifecycle === 'retired' && ofSource.length) continue;
+    if (savedViews.length || takenOff.length) {
+      for (const view of savedViews)
         lines.push(
-          `The "${String(after.label)}" list gains the "${String(view.label)}" view.`,
-          `  Columns in order: ${layout.columns.map((id) => String(headings.get(id))).join(', ')}.`,
+          ...savedViewLines(
+            view,
+            previousViews.get(view.viewId),
+            after,
+            to,
+            engines,
+          ),
         );
-        if (layout.sort.length)
-          lines.push(
-            `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
-          );
-        // RUNNING-CHARGE: say where the number comes from and who sees it.
-        for (const column of list!.columns as Json[]) {
-          const quoteId = (
-            (column.charge as Json | undefined)?.query as Json | undefined
-          )?.targetId;
-          if (!quoteId || !layout.columns.includes(String(column.columnId)))
-            continue;
-          lines.push(
-            `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
-          );
-        }
-        for (const { field, value } of view.filters as {
-          field: string;
-          value: string;
-        }[]) {
-          const declared = (
-            list!.filters as {
-              field: string;
-              label: string;
-              options: { value: string; label: string }[];
-            }[]
-          ).find((filter) => filter.field === field);
-          // LIST-FILTERS: name the field and the value in the owner's words,
-          // never an identifier (the list's own column heading, the choice or
-          // status label), so "On rent" reads "Status is Out".
-          const heading = (list!.columns as Json[]).find(
-            (column) => column.field === field,
-          )?.label;
-          const stored = to.fields.find(
-            (candidate) => candidate.fieldId === field,
-          );
-          const optionLabel =
-            (
-              (stored?.fieldType as Json | undefined)?.options as
-                Json[] | undefined
-            )?.find((option) => option.optionId === value)?.label ??
-            ((to as unknown as Json).stateMachines as Json[] | undefined)
-              ?.flatMap((machine) => machine.states as Json[])
-              .find((state) => state.stateId === value)?.label;
-          const fieldLabel =
-            declared?.label ?? heading ?? stored?.label ?? field;
-          lines.push(
-            viewerOperandLabel(value) !== undefined
-              ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
-              : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
-          );
-        }
-        // SMALL-GAPS-271: by the records its rows link to.
-        for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
-          const choice = linkedViewChoices(
-            to as unknown as Json,
-            String(
-              (
-                (to as unknown as { relations: Json[] }).relations.find(
-                  (relation) => relation.relationId === linked.relation,
-                )?.sourceEntity as Json
-              ).targetId,
-            ),
-            list!.columns as Json[],
-          ).find(
-            (one) => one.link === linked.relation && one.field === linked.field,
-          )!;
-          lines.push(
-            `  It ${linkedFilterWords(
-              choice.linkLabel,
-              choice.label,
-              linked.values.map(
-                (value) =>
-                  choice.options.find((option) => option.value === value)!
-                    .label,
-              ),
-              linked.except === true,
-            )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
-          );
-        }
-      }
+      for (const view of takenOff)
+        lines.push(
+          `The "${String(after.label)}" list loses the "${String(view.label)}" view. No record is changed.`,
+        );
       continue;
     }
+    if (ofSource.length) continue;
     const columns = (surface: Json) =>
       (
         ((surface.list as Json | undefined)?.columns as Json[] | undefined) ??
@@ -3679,7 +3833,9 @@ function billingScheduleText(schedule: BillingSchedule): string {
     return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
-      return 'at service end';
+      return schedule.orWith
+        ? 'at service end, or sooner with the first bill of the time it belongs to'
+        : 'at service end';
     case 'anniversary':
       return `every ${schedule.months} month(s) from the original anniversary`;
     case 'fixedDays':
@@ -3712,7 +3868,9 @@ function describeCondition(
       ? JSON.stringify(choice(o.scalar.value) ?? o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
-        : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
+        : o.kind === 'link'
+          ? label(o.relationId)
+          : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
   switch (when.kind) {
     case 'comparison':
       return `${operand(when.left)} ${COMPARISON_WORDS[when.operator] ?? when.operator} ${operand(when.right)}`;
@@ -3752,7 +3910,7 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}.${papersSentence(definition, body)} Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
@@ -3764,6 +3922,28 @@ const CHART_WORDS = {
   stacked: 'one bar for each first group, divided by the second,',
   heat: 'a shaded grid of the first group by the second',
 } as const;
+/** REPORT-OPENS-1: what a report of money does with void papers. */
+function papersSentence(
+  definition: object,
+  body: ReportRevision['body'],
+): string {
+  const { source } = body;
+  const paper =
+    'parentRelationId' in source && source.parentRelationId
+      ? (
+          (definition as { relations?: readonly Json[] }).relations?.find(
+            (r) => r.relationId === source.parentRelationId,
+          )?.targetEntity as { targetId?: string } | undefined
+        )?.targetId
+      : source.entityId;
+  if ('voidPapers' in body && body.voidPapers)
+    return ' Void papers are left out of every figure, unless the reader asks for them on the page; the page says which.';
+  return paper &&
+    voidPapersOf(definition, paper) &&
+    body.operands.some((o) => o.currency)
+    ? ' Void papers are counted in its figures, and the page says so.'
+    : '';
+}
 
 /** What a report comes as. A chart says what it draws and that it adds no
  * right: it is made of the rows the same person reads in the table. */
@@ -5279,7 +5459,7 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
-/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+/** SMALL-GAPS-275: what the list "Ready to bill" holds of a live button now. */
 function changedReadySentences(
   to: DiffDefinition,
   before: DocumentGenerationDeclaration,
@@ -5302,6 +5482,27 @@ function changedReadySentences(
       now.map((id) => `“${labels.get(id) ?? id}”`),
     ),
   ];
+}
+
+/** FACTS-OF-DATES-1: when a live button is there from now on. */
+function changedConditionSentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.gateWhen?.facts ?? [];
+  return JSON.stringify(before.gateWhen?.facts ?? []) === JSON.stringify(now)
+    ? []
+    : [
+        buttonConditionSentence(
+          String(
+            to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+          ),
+          after.label,
+          factOffers(to as never, after.sourceEntityId),
+          now,
+        ),
+      ];
 }
 
 /** INVOICE-WORDS-1: what a new draft of this button is called. */
@@ -5419,9 +5620,16 @@ function documentGenerationSentence(
         return `“${String(state?.label ?? stateId)}”`;
       }),
     );
-  const gate = generation.gateStateIds?.length
-    ? ` (when it is ${stateNames(generation.gateStateIds)})`
-    : '';
+  const facts = generation.gateWhen?.facts;
+  const gate = [
+    generation.gateStateIds?.length
+      ? ` (when it is ${stateNames(generation.gateStateIds)})`
+      : '',
+    // FACTS-OF-DATES-1: what must hold of the record beside its stage.
+    facts
+      ? ` (only while ${and(facts.map((fact) => factWords(factOffers(to as never, generation.sourceEntityId), fact)))}; the page leaves it out otherwise, and a press is refused)`
+      : '',
+  ].join('');
   const target = generation.target;
   // RETURN-CREDIT-1: the author and the approver read the same words.
   if (target.kind === 'credit')
@@ -5433,6 +5641,9 @@ function documentGenerationSentence(
   // START-UNDO-1: what it takes back, by which actions and whose right.
   if (target.kind === 'takeBack')
     return takeBackSentence(to, { ...generation, target });
+  // LINES-MOVE-1: which lines, what goes with them, where to and whose right.
+  if (target.kind === 'moveLines')
+    return lineMoveSentence(to, { ...generation, target }, relationLabels(to));
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (
@@ -6380,4 +6591,160 @@ interface PageLookLike {
   }[];
   readonly buttons?: readonly ButtonLook[];
   readonly menus?: readonly ButtonMenu[];
+}
+/** What one saved view shows, in what order, and which rows it keeps. */
+function savedViewLines(
+  view: Json,
+  was: Json | undefined,
+  after: Json,
+  to: DiffDefinition,
+  catalogue: () => EngineCatalogue,
+): string[] {
+  const lines: string[] = [];
+  const list = after.list as Json;
+  const headings = new Map(
+    (list.columns as Json[]).map((column) => [column.columnId, column.label]),
+  );
+  const layout = view.layout as {
+    columns: string[];
+    sort: { columnId: string; direction: string }[];
+  };
+  lines.push(
+    `The "${String(after.label)}" list ${was ? (was.label === view.label ? `changes the "${String(view.label)}" view. It now is:` : `calls the "${String(was.label)}" view "${String(view.label)}" and changes it. It now is:`) : `gains the "${String(view.label)}" view.`}`,
+    `  Columns in order: ${layout.columns.map((id) => String(headings.get(id))).join(', ')}.`,
+  );
+  if (layout.sort.length)
+    lines.push(
+      `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
+    );
+  // RUNNING-CHARGE: say where the number comes from and who sees it.
+  for (const column of list.columns as Json[])
+    if (column.charge && layout.columns.includes(String(column.columnId)))
+      lines.push(
+        `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list.pageSize)} rows.`,
+      );
+  // SMART-LIST-1: say where a figure comes from and who sees it.
+  for (const column of list.columns as Json[]) {
+    if (!column.figure || !layout.columns.includes(String(column.columnId)))
+      continue;
+    const figure = catalogue().figures.get(String(column.field));
+    if (!figure) continue;
+    lines.push(
+      `  ${String(column.label)} is ${figure.about ?? 'worked out for each row when somebody looks. Nothing is stored'}. An engine works it out for each person's own access: people who may not see what it rests on do not see the column.${figure.limits.page === undefined ? '' : ` Pages show at most ${String(list.pageSize)} rows.`}`,
+    );
+  }
+  for (const { field, value } of view.filters as {
+    field: string;
+    value: string;
+  }[]) {
+    const declared = (
+      list!.filters as {
+        field: string;
+        label: string;
+        options: { value: string; label: string }[];
+      }[]
+    ).find((filter) => filter.field === field);
+    // LIST-FILTERS: name the field and the value in the owner's words,
+    // never an identifier (the list's own column heading, the choice or
+    // status label), so "On rent" reads "Status is Out".
+    const heading = (list!.columns as Json[]).find(
+      (column) => column.field === field,
+    )?.label;
+    const stored = to.fields.find((candidate) => candidate.fieldId === field);
+    const optionLabel =
+      (
+        (stored?.fieldType as Json | undefined)?.options as Json[] | undefined
+      )?.find((option) => option.optionId === value)?.label ??
+      ((to as unknown as Json).stateMachines as Json[] | undefined)
+        ?.flatMap((machine) => machine.states as Json[])
+        .find((state) => state.stateId === value)?.label;
+    const fieldLabel = declared?.label ?? heading ?? stored?.label ?? field;
+    lines.push(
+      viewerOperandLabel(value) !== undefined
+        ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
+        : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+    );
+  }
+  // SMART-LIST-1: by the values it compares.
+  if (view.conditions) {
+    const listed = String(
+      (
+        (to as unknown as { queries: Json[] }).queries.find(
+          (query) => query.queryId === (after.dataSource as Json).targetId,
+        )?.sourceEntity as Json
+      ).targetId,
+    );
+    const values = conditionValuesOf(
+      to as never,
+      listed,
+      list as never,
+      catalogue(),
+    );
+    lines.push(
+      `  It keeps only records where ${conditionWords(
+        (view.conditions as BoundCondition).where,
+        values,
+      )}. ${CONDITION_MEANING}`,
+    );
+  }
+  // SMALL-GAPS-271: by the records its rows link to.
+  for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
+    const choice = linkedViewChoices(
+      to as unknown as Json,
+      String(
+        (
+          (to as unknown as { relations: Json[] }).relations.find(
+            (relation) => relation.relationId === linked.relation,
+          )?.sourceEntity as Json
+        ).targetId,
+      ),
+      list!.columns as Json[],
+    ).find(
+      (one) => one.link === linked.relation && one.field === linked.field,
+    )!;
+    lines.push(
+      `  It ${linkedFilterWords(
+        choice.linkLabel,
+        choice.label,
+        linked.values.map(
+          (value) =>
+            choice.options.find((option) => option.value === value)!.label,
+        ),
+        linked.except === true,
+      )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
+    );
+  }
+  const totals = ((view.totals ?? []) as string[]).map((id) =>
+    String(headings.get(id) ?? id),
+  );
+  if (totals.length)
+    lines.push(
+      `  Adds up: ${totals.join(', ')}. Each currency on its own, under the rows.`,
+    );
+  return lines;
+}
+
+/** SMART-LIST-1: a list whose rows an engine gives, new or changed. */
+function sourceListLines(
+  before: Json | undefined,
+  after: Json,
+  catalogue: () => EngineCatalogue,
+): string[] {
+  const list = after.list as Json;
+  const source = catalogue().sources.get(
+    String((list.source as Json).sourceId),
+  );
+  const name = String(after.label);
+  if (after.lifecycle === 'retired')
+    return before && before.lifecycle !== 'retired'
+      ? [`The "${name}" list is taken off. No record is changed.`]
+      : [];
+  const lines: string[] = [];
+  if (!before || before.lifecycle === 'retired')
+    lines.push(
+      `A new list, "${name}", in the menu. One row is: ${source?.row ?? 'nothing any more.'} Its rows are worked out when somebody opens it: nothing is stored, sent or moved. It shows a row only to who may already see all it is worked out from; it gives nobody a right.`,
+    );
+  else if (before.label !== after.label)
+    lines.push(`The "${String(before.label)}" list is now called "${name}".`);
+  return lines;
 }

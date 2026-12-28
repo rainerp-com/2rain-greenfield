@@ -64,8 +64,9 @@ import {
   lineStockHoldLetsGo,
   linesWait,
 } from './line-stock-hold.js';
+import { cancelledStagesIn } from './first-stage.js';
 import { stillToPayOf } from './ordered-for-amount.js';
-import { heldInPart } from './held-in-part.js';
+import { heldInPart, namesWithoutItem } from './held-in-part.js';
 import {
   cameOnOrderLineSql,
   lineStockMachines,
@@ -273,6 +274,16 @@ export function orderedForRead(
     );
     return new Map(rows.map((row) => [row.recordId, row]));
   };
+  /** Whether the design marks this stage of the record as cancelled. */
+  const cancelled = (
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    { binding }: OrderedForBound,
+    state: string | null,
+  ) =>
+    cancelledStagesIn(view, storage, binding.host.entity).includes(
+      String(state),
+    );
   /** Whether the record stands where something can be ordered for it. */
   const standsOpen = (host: HostFact | undefined, { on }: OrderedForBound) =>
     host !== undefined &&
@@ -404,6 +415,10 @@ export function orderedForRead(
     const host = (await hostsOf(view, company, storage, bound, [hostId])).get(
       hostId,
     );
+    // CANCELLED-ASKS-1: a cancelled record asks for nothing; what was taken,
+    // is held or stands on an order is still said.
+    const over =
+      host !== undefined && cancelled(view, storage, bound, host.state);
     const holding = (bound.binding.host.hold?.holdingStates ?? []).includes(
       String(host?.state),
     );
@@ -432,6 +447,7 @@ export function orderedForRead(
     return {
       returnsRead,
       shelfRead: free !== null,
+      over,
       facts: lines,
       lines: lines.map((line, k) => ({
         lineId: line.id,
@@ -439,9 +455,9 @@ export function orderedForRead(
         item: itemOf(line),
         unit: unitOf(line),
         fromStock: line.fromStock,
-        owed: line.owed,
+        owed: over ? '0' : line.owed,
         held: line.holds ? line.held : null,
-        toOrder: toOrder[k]!,
+        toOrder: over ? '0' : toOrder[k]!,
         ...(line.direct && { direct: true as const }),
         followed: line.followed,
         letGo: letGoIds(view, bound, line, holding),
@@ -492,8 +508,23 @@ export function orderedForRead(
       view: RequestRuntimeView,
       company: string,
       record: RecordKey,
-    ): Promise<readonly HeldInPart[]> =>
+    ): Promise<readonly HeldInPart[] | 'withheld'> =>
       heldInPart(
+        pool,
+        () => storageOf(pool, view),
+        (queryIds) => mayRead(view, company, queryIds),
+        view,
+        company,
+        record,
+      ),
+
+    /** LINES-FOLLOW-1: its lines in words alone, whose item is not chosen. */
+    withoutItem: (
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly string[] | 'withheld'> =>
+      namesWithoutItem(
         pool,
         () => storageOf(pool, view),
         (queryIds) => mayRead(view, company, queryIds),
@@ -514,9 +545,15 @@ export function orderedForRead(
         (b) => b.binding.host.entity === record.entityId,
       );
       if (!bound) return null;
-      const orderEntityId = bound.order.entityId;
-      const withheld = {
+      const { entityId: orderEntityId, lineEntityId } = bound.order;
+      const order = {
         orderEntityId,
+        ...(lineEntityId !== `${orderEntityId}_lines` && {
+          orderLineEntityId: lineEntityId,
+        }),
+      };
+      const withheld = {
+        ...order,
         offered: false,
         status: 'withheld',
       } as const;
@@ -535,7 +572,7 @@ export function orderedForRead(
         // it; the orders themselves and what is held are this person's to see.
         if (!supply.returnsRead)
           return {
-            orderEntityId,
+            ...order,
             offered: false,
             status: 'inPart',
             lines: supply.lines.map((line) => ({
@@ -562,11 +599,12 @@ export function orderedForRead(
           open &&
           supply.lines.some((line) => line.direct && line.toOrder !== '0');
         return {
-          orderEntityId,
+          ...order,
           status: 'ready',
           offered,
           ...(deliverable && { deliverable: true as const }),
           shelfRead: supply.shelfRead,
+          ...(supply.over && { cancelled: true as const }),
           ...waitsIn(view),
           lines: supply.lines,
           drafts: offered
@@ -995,6 +1033,9 @@ export function orderedForRead(
           for (const { index, needs, others, extra } of asks)
             extras.push({
               record: host.name,
+              ...(cancelled(view, storage, bound, host.state) && {
+                cancelled: true as const,
+              }),
               lineNumber: Number(fact.number),
               item: itemOf(fact),
               fromStock: fact.fromStock,
@@ -1141,6 +1182,9 @@ export function orderedForRead(
     /** The person may read what the line still needs. */
     full: boolean,
   ): OrderLinePurpose['says'] {
+    const mine = fact.orders.find((o) => o.orderLineId === orderLineId);
+    // CANCELLED-ASKS-1: a cancelled or closed order brings nothing to anybody.
+    if (mine?.status === 'closed') return { kind: 'done' };
     const over = fact.direct ? { direct: true as const } : {};
     if (host.archived || fact.archived)
       return { kind: 'over', state: null, ...over };
@@ -1161,7 +1205,6 @@ export function orderedForRead(
           host.state,
         ),
       };
-    const mine = fact.orders.find((o) => o.orderLineId === orderLineId);
     switch (mine?.misfit) {
       case 'item':
         return { kind: 'otherItem' };

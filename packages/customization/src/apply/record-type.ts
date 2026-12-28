@@ -8,6 +8,7 @@ import {
   fieldDefinition,
   uniqueFieldProblem,
 } from './field-definition.js';
+import { ownRecordsGroup, ownRecordsGroupId } from './own-records-group.js';
 import {
   type Json,
   LIST_COLUMN_DISPLAY_LIMIT,
@@ -35,10 +36,7 @@ export function addRecordType(
   const id = (kind: string, suffix = '') =>
     `${namespace}:${kind}.${local}${suffix}`;
   const entityId = recordTypeEntityId(namespace, label, patch.key);
-  // The one menu group every record type a tenant adds is listed under
-  // (LOOK-1 round 2): declared by the expansion, never guessed from ids. Its
-  // local id has a hyphen, which no record type's slug can produce.
-  const groupId = `${namespace}:module.${TENANT_LOCAL_PREFIX}record-types`;
+  const groupId = ownRecordsGroupId(authored);
   if (
     list(authored, 'entities').some((entity) => entity.entityId === entityId) ||
     list(authored, 'modules').some(
@@ -80,20 +78,7 @@ export function addRecordType(
     }),
   );
   const fieldIds = fieldDefinitions.map((field) => String(field.fieldId));
-  if (!list(authored, 'modules').some((module) => module.moduleId === groupId))
-    push(authored, 'modules', {
-      composition: {
-        kind: 'compositionSeam',
-        schemaVersion: version,
-        status: 'unsupported',
-      },
-      kind: 'moduleDefinition',
-      label: 'Custom',
-      moduleId: groupId,
-      orderKey,
-      ownerPackageId: packageId,
-      schemaVersion: version,
-    });
+  ownRecordsGroup(authored);
   const record = expandRecordType(patch, {
     namespace,
     local,

@@ -184,6 +184,7 @@ export function actionInput(
       // Its input is its button's own review, of the record a step made.
       return null;
     case 'endLost':
+    case 'collect':
     case 'moveBooked':
     case 'addLine':
     case 'takeBack':

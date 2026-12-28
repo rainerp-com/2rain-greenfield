@@ -52,7 +52,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
   | 'CUSTOMIZE_COMPANY_LOOK_INVALID'
+  | 'CUSTOMIZE_OWN_COMPANY_BILLS_INVALID'
   | 'CUSTOMIZE_LINK_LATER_INVALID'
+  | 'CUSTOMIZE_CLOCK_START_INVALID'
   | 'CUSTOMIZE_DUE_TERMS_INVALID'
   | 'CUSTOMIZE_FOLLOWER_INVALID'
   | 'CUSTOMIZE_RESULT_MARK_INVALID'
@@ -63,6 +65,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STEP_DEADLINE_INVALID'
   | 'CUSTOMIZE_HELD_MONEY_INVALID'
   | 'CUSTOMIZE_CHANGE_HISTORY_INVALID'
+  | 'CUSTOMIZE_FILE_IMPORT_INVALID'
   | 'CUSTOMIZE_BUYING_ORDERS_INVALID'
   | 'CUSTOMIZE_OPEN_BILLS_INVALID'
   | 'CUSTOMIZE_MONTHLY_BOOKS_INVALID'
@@ -89,6 +92,8 @@ export type CustomizationRefusalCode =
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
   readonly message: string;
+  /** REPORT-OPENS-1: the ID the sentence is about, for an upgrade. */
+  readonly subject?: string;
   readonly patchIndex: number;
   /** PUBLISH-SET-1: inside a change set, the refused member and its title. */
   readonly memberIndex?: number;
@@ -131,12 +136,14 @@ export function recordTypeEntityId(
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${key ?? slug(label)}`;
 }
 
-/** The record type `addLineTable` creates for a header's lines. */
+/** The record type `addLineTable` creates for a header's lines: the first is
+ * `<header>_lines`, a further one has its label, and a stored key wins. */
 export function lineTableEntityId(
   headerEntityId: string,
   additionalLabel?: string,
+  key?: string,
 ): string {
-  return `${headerEntityId}_${additionalLabel === undefined ? 'lines' : slug(additionalLabel)}`;
+  return `${headerEntityId}_${key ?? (additionalLabel === undefined ? 'lines' : slug(additionalLabel))}`;
 }
 
 export function nextOrder(entries: Json[]): number {

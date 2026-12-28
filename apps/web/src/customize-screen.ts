@@ -1,4 +1,30 @@
 import {
+  READY_SOURCE_REPORTS,
+  type SourceReportHost,
+  type SourceReportTargets,
+} from '@north-star/customization';
+import {
+  PAGE_FACTS,
+  PAGE_FIGURES,
+} from '../../../packages/canonical-model/src/page-entries.js';
+import {
+  PAGE_MEMBER,
+  pageMemberLabel,
+  PartShowSchema,
+  type RecordPart,
+} from '../../../packages/canonical-model/src/record-parts.js';
+import {
+  shownPage,
+  type KnownForPage,
+  type PartAsked,
+} from '../../../packages/customization/src/layout-revision.js';
+import {
+  draftBillRules,
+  draftStageBill,
+  type BillRuleButton,
+  type StageBillTarget,
+} from '../../../packages/customization/src/bill-rules-draft.js';
+import {
   draftReadyStages,
   type ReadyButton,
 } from '../../../packages/customization/src/ready-to-bill-draft.js';
@@ -12,6 +38,7 @@ import {
 } from './customize-tax-rules-form.js';
 import { StockLeaves } from '../../../packages/canonical-model/src/move-condition.js';
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
+import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
@@ -138,6 +165,11 @@ import {
 } from '../../../packages/customization/src/document-generation-draft.js';
 import { draftPressUndo } from '../../../packages/customization/src/press-undo-draft.js';
 import { pressUndoForms } from './customize-press-undo-form.js';
+import { draftLineMove } from '../../../packages/customization/src/line-move-draft.js';
+import {
+  lineMoveForms,
+  lineMoveSubmission,
+} from './customize-line-move-form.js';
 import {
   starterSections,
   starterSubmission,
@@ -212,6 +244,13 @@ import {
   type SlotStopTarget,
 } from '../../../packages/customization/src/booking-slot-stop.js';
 import {
+  draftSlotMoments,
+  slotMomentsRemovedSentence,
+  slotMomentsSentence,
+  type SlotMomentsTarget,
+} from '../../../packages/customization/src/booking-slot-moments.js';
+import { BOOKING_PLACES } from '../../../packages/canonical-model/src/booking-binding-schema.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogMessage,
@@ -231,6 +270,15 @@ import {
   reportSubmission,
   same,
 } from './customize-report.js';
+import {
+  sourceReportEditor,
+  sourceReportLinks,
+  asNewReport,
+  COPY_REPORT,
+  goneSourceReportForm,
+  sourceReportSubmission,
+} from './customize-source-report.js';
+import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import type {
   CustomizationTargets as ServiceTargets,
   ReportTarget,
@@ -242,14 +290,25 @@ import {
 import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
 import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
 import {
+  actsWithoutButton,
+  addPlainButtons,
+} from '../../../packages/customization/src/engine-button-draft.js';
+import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
+import { tickedFields } from '../../../packages/canonical-model/src/tick-actions.js';
+import {
+  tickedOptionId,
+  type TickedButtonOffer,
+} from '../../../packages/customization/src/ticked-button.js';
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
-import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  takesFrom,
+  type PopupOption,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
-  RUNNING_CHARGE_PAGE_LIMIT,
   canonicalizeAndHash,
   DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
@@ -327,7 +386,20 @@ import {
   SIGNED_MOVE_WAY_OUT,
   signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
+import type { SavedViewTarget } from '../../../packages/customization/src/targets.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
+import {
+  conditionWords,
+  operandKey,
+  type Condition,
+  type ConditionValue,
+} from '../../../packages/canonical-model/src/condition.js';
+import {
+  CONDITION_ROWS,
+  conditionHows,
+  conditionOfRows,
+  rowsOfCondition,
+} from '../../../packages/customization/src/condition-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -339,6 +411,7 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  whenThenValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
@@ -411,12 +484,16 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
+  readonly conditionButtons?: ServiceTargets['conditionButtons'];
+  readonly billRules?: ServiceTargets['billRules'];
+  readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
   readonly taxRules?: ServiceTargets['taxRules'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly pressUndos?: ServiceTargets['pressUndos'];
+  readonly lineMoves?: ServiceTargets['lineMoves'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
@@ -428,12 +505,14 @@ interface CustomizationTargets {
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookingSlotKinds?: ServiceTargets['bookingSlotKinds'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
+  readonly bookingSlotMoments?: ServiceTargets['bookingSlotMoments'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly madeTotals?: ServiceTargets['madeTotals'];
+  readonly bookedTimes?: ServiceTargets['bookedTimes'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -442,9 +521,14 @@ interface CustomizationTargets {
     ServiceTargets['journalCostObjectTargets']
   >;
   readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
+  readonly lineAccountTargets?: NonNullable<
+    ServiceTargets['lineAccountTargets']
+  >;
   readonly maps?: readonly MapTarget[];
+  readonly sourceReports?: SourceReportTargets;
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
+  readonly tickedButtons?: readonly TickedButtonOffer[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly signatureTargets?: ServiceTargets['signatureTargets'];
   readonly signatureSlots?: ServiceTargets['signatureSlots'];
@@ -474,9 +558,15 @@ interface CustomizationTargets {
   }[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
+  /** LINES-FOLLOW-1: line tables, by the action that edits them. */
+  readonly ownLineActions?: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
   readonly permissionRestrictions?: readonly {
     operationId: string;
     roleKey: string;
+    readonly own?: true | undefined;
   }[];
   readonly permissionActions?: readonly {
     readonly id: string;
@@ -516,12 +606,23 @@ interface CustomizationTargets {
     }[];
     readonly label: string;
     readonly surfaceId: string;
+    readonly ofSource?: {
+      readonly row: string;
+      readonly isNew?: true;
+      readonly ready?: readonly {
+        readonly label: string;
+        readonly patches: readonly unknown[];
+      }[];
+    };
+    readonly views?: readonly SavedViewTarget[];
     readonly savedView?: {
       readonly columns: readonly {
         readonly columnId: string;
         readonly label: string;
         readonly title: boolean;
         readonly sortable: boolean;
+        readonly adds?: true;
+        readonly extra?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -541,11 +642,12 @@ interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      readonly compared?: readonly ConditionValue[];
+      readonly ofCompany?: true;
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
       }[];
-      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -618,11 +720,22 @@ import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
 import {
+  CUSTOMER_LINK_READ_DAYS,
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
+import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import {
+  buttonConditionSentence,
+  draftButtonCondition,
+  type ConditionButton,
+} from '../../../packages/customization/src/button-condition-draft.js';
+import {
+  factLines,
+  type FactOffers,
+} from '../../../packages/customization/src/when-then.js';
 import {
   formulaSampleId,
   formulaSampleKey,
@@ -885,11 +998,16 @@ export async function renderCustomizeScreen(
       if (popup)
         return page(
           'Customize a record button',
-          popupEditor(
-            (await loadTargets()).popupActions ?? [],
-            popup,
-            url.searchParams.get('button'),
-          ),
+          await (async () => {
+            const { popupActions, tickedButtons } = await loadTargets();
+            const button = url.searchParams.get('button');
+            const list = tickedButtons?.find(
+              (o) => tickedOptionId(o) === popup,
+            );
+            return list
+              ? tickedEditor(list, button)
+              : popupEditor(popupActions ?? [], popup, button);
+          })(),
         );
       const template = url.searchParams.get('documentTemplate');
       if (template) {
@@ -941,15 +1059,23 @@ export async function renderCustomizeScreen(
       }
       const report = url.searchParams.get('report');
       if (report) {
-        const target = (await loadTargets()).reports?.find(
-          (r) => r.source.listSurfaceId === report,
+        const { reports, sourceReports } = await loadTargets();
+        const target = reports?.find((r) => r.source.listSurfaceId === report);
+        const host = sourceReports?.hosts.find(
+          (one) => one.source.listSurfaceId === report,
         );
-        return target
-          ? page(
-              'Report',
-              reportEditor(target, url.searchParams.get('editReport')) +
-                backLink(),
-            )
+        // BOOKS-REPORT-1: over what an engine lists, or over these records.
+        const own =
+          sourceReports && host
+            ? sourceReportPage(sourceReports, host, url.searchParams)
+            : null;
+        const over =
+          own?.form ??
+          (target
+            ? reportEditor(target, url.searchParams.get('editReport'))
+            : own && pageHeading('Add report'));
+        return over
+          ? page('Report', over + (own?.links ?? '') + backLink())
           : failure('Report source unavailable.');
       }
       const calendar =
@@ -1038,7 +1164,11 @@ export async function renderCustomizeScreen(
       if (saveView)
         return page(
           'Save a list view',
-          await savedViewForm(loadTargets, saveView),
+          await savedViewForm(
+            loadTargets,
+            saveView,
+            url.searchParams.get('view'),
+          ),
         );
       const metric = url.searchParams.get('metric');
       if (metric)
@@ -1374,6 +1504,24 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // STAGE-BILLS-1: one ordinary step for each button that bills.
+        if (
+          submission.kind === 'addLinkedStep' &&
+          submission.stageBill !== undefined
+        ) {
+          const { member, sentences } = draftStageBill(
+            (await loadTargets()).stageBills ?? [],
+            {
+              entity: submission.stageBill,
+              action: String(submission.move ?? ''),
+              ...(submission.back ? { back: submission.back } : {}),
+            },
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Prepared bill preview">${sentences.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}</section>`,
+          );
+        }
         if (submission.kind === 'addLinkedStep') {
           if (submission.remove === 'true') {
             const removals = (await loadTargets()).linkedStepRemovals ?? [];
@@ -1639,6 +1787,44 @@ export async function renderCustomizeScreen(
                 actor,
               ),
             );
+          // FACTS-OF-DATES-1: what must hold of the record for a button.
+          if (submission.conditionButton !== undefined) {
+            const buttons = (await loadTargets()).conditionButtons ?? [];
+            const button = buttons.find(
+              (one) => one.button === submission.conditionButton,
+            );
+            const facts = [1, 2, 3].flatMap((n) => {
+              const fact = factSubmitted(submission, `only${String(n)}`);
+              if (!fact && submission[`only${String(n)}`])
+                throw new Error(
+                  'The second line must be another option of the same choice.',
+                );
+              return fact ? [fact] : [];
+            });
+            const member = draftButtonCondition(buttons, {
+              button: String(submission.conditionButton),
+              facts,
+            });
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Button preview"><p>${escapeHtml(buttonConditionSentence(button!.description.split(' · ')[0]!, button!.label, button!.facts, facts))}</p></section>`,
+            );
+          }
+          // STAGE-BILLS-1: what the lines of a live billing button are.
+          if (submission.billRules !== undefined) {
+            const buttons = (await loadTargets()).billRules ?? [];
+            return drafted(
+              await service.draft(
+                draftBillRules(
+                  buttons,
+                  billRulesSubmission(buttons, submission),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
           if (submission.timeMapping !== undefined) {
             const targets = (await loadTargets()).timeBilling ?? [];
@@ -1749,6 +1935,21 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
+          // LINES-MOVE-1: a button that moves chosen lines.
+          if (submission.moveLines !== undefined)
+            return drafted(
+              await service.draft(
+                draftLineMove(
+                  (await loadTargets()).lineMoves ?? [],
+                  String(submission.label ?? '').trim(),
+                  lineMoveSubmission(submission),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+              '',
+            );
           // START-UNDO-1: a button that takes back what a press made.
           if (submission.undoPress !== undefined) {
             const presses = (await loadTargets()).pressUndos ?? [];
@@ -2066,6 +2267,32 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.momentsAction
+        ) {
+          const slotId = String(submission.slotId ?? '');
+          const named = (key: string) => String(submission[key] ?? '').trim();
+          return drafted(
+            await service.draft(
+              draftSlotMoments(
+                (await loadTargets()).bookingSlotMoments ?? [],
+                submission.momentsAction === 'removeCollection'
+                  ? { action: 'removeCollection', slotId }
+                  : {
+                      action: 'allowCollection',
+                      slotId,
+                      placeOut: named('placeOut'),
+                      placeOnTheWay: named('placeOnTheWay'),
+                      placeHome: named('placeHome'),
+                    },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2183,6 +2410,7 @@ export async function renderCustomizeScreen(
                   action: move.label,
                   requires: own,
                   ...(warn ? { otherwise: 'warn' } : {}),
+                  ...(own.kind === 'whenThen' && message ? { message } : {}),
                 },
                 'visualBuilder',
                 undefined,
@@ -2524,6 +2752,44 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // FACTS-OF-DATES-1: the time a booking was really out, on the record.
+        if (submission.kind === 'addBookedTime') {
+          const [entityId = '', slotId = ''] = String(
+            submission.of ?? '',
+          ).split('|');
+          const text = (name: string) => String(submission[name] ?? '').trim();
+          const change = draftBookedTime(
+            (await loadTargets()).bookedTimes ?? [],
+            {
+              entityId,
+              slotId,
+              labels: {
+                months: text('months'),
+                weeks: text('weeks'),
+                days: text('days'),
+              },
+              ...(text('allowance')
+                ? {
+                    allowance: {
+                      label: text('allowance'),
+                      months: text('perMonth') || '0',
+                      weeks: text('perWeek') || '0',
+                      days: text('perDay') || '0',
+                    },
+                  }
+                : {}),
+              ...shownOn(submission),
+            },
+          );
+          if (!change)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Choose a booking, give each figure a name of its own, and write what a month, a week and a day allow as numbers.</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // MADE-PLAN-1: what the record's own buttons made, on the record.
         if (submission.kind === 'addMadeTotal') {
           const [entityId = '', madeEntityId = '', measure = ''] = String(
@@ -2691,6 +2957,9 @@ export async function renderCustomizeScreen(
                         ),
                       }
                     : {}),
+                  ...(submission.readableDays
+                    ? { readableDays: Number(submission.readableDays) }
+                    : {}),
                   ...(submission.approveOperationId ||
                   submission.declineOperationId
                     ? {
@@ -2723,10 +2992,15 @@ export async function renderCustomizeScreen(
             submission.kind === 'addMapViewRevision'
               ? mapSubmission((await loadTargets()).maps ?? [], submission)
               : submission.kind === 'addReportRevision'
-                ? reportSubmission(
-                    (await loadTargets()).reports ?? [],
-                    submission,
-                  )
+                ? submission.reads
+                  ? sourceReportSubmission(
+                      (await loadTargets()).sourceReports,
+                      asNewReport(submission),
+                    )
+                  : reportSubmission(
+                      (await loadTargets()).reports ?? [],
+                      asNewReport(submission),
+                    )
                 : submission.kind === 'addRecordTemplateBindingRevision'
                   ? bindingFromForm(
                       (await loadTargets()).templateBindings ?? [],
@@ -2738,10 +3012,20 @@ export async function renderCustomizeScreen(
                         submission,
                       )
                     : submission.kind === 'addPopupActionRevision'
-                      ? popupSubmission(
-                          (await loadTargets()).popupActions ?? [],
-                          submission,
-                        )
+                      ? submission.addButtons === 'yes'
+                        ? plainButtonsSubmission(
+                            (await loadTargets()).popupActions ?? [],
+                            submission,
+                          )
+                        : submission.popup?.endsWith('/tickedRows')
+                          ? tickedSubmission(
+                              (await loadTargets()).tickedButtons ?? [],
+                              submission,
+                            )
+                          : popupSubmission(
+                              (await loadTargets()).popupActions ?? [],
+                              submission,
+                            )
                       : submission.kind === 'addDocumentTemplateRevision'
                         ? templatePatchFromForm(
                             submission,
@@ -3134,6 +3418,7 @@ function overviewGroups(
         lineHoursForm(targets) +
         timeTotalForm(targets) +
         madeTotalForm(targets) +
+        bookedTimeForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         listedChangeKindForms(targets) +
@@ -3161,13 +3446,19 @@ function overviewGroups(
         layoutPicker(targets.layouts ?? []),
         lookPicker(targets.presentation ?? []),
         formArrangements,
-        mapPlacementForms(targets.layouts ?? []),
-        popupPicker(targets.popupActions ?? []),
+        mapPlacementForms(
+          (targets.layouts ?? []).filter(({ closed }) => !closed),
+        ),
+        popupPicker(targets.popupActions ?? [], targets.tickedButtons ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         pressUndoForms(targets.pressUndos ?? []),
+        lineMoveForms(targets.lineMoves ?? []),
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
+        conditionButtonForms(targets.conditionButtons ?? []),
+        billRuleForms(targets.billRules ?? []),
+        stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
@@ -3183,6 +3474,7 @@ function overviewGroups(
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotKindForms(targets.bookingSlotKinds ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
+        bookingSlotMomentsForms(targets.bookingSlotMoments ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -3238,9 +3530,11 @@ function overviewGroups(
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Keep it open for days instead (1 to 14) <input name="maximumLifetimeDays" type="number" min="1" max="14" aria-describedby="link-days-${String(index)}"></label>
-          <p id="link-days-${String(index)}">Leave it empty to use the hours above. Days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
+          <p id="link-days-${String(index)}">Leave it empty to use the hours above. These days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
               : ''
           }
+          <label>Keep it readable for days (1 to 90) <input name="readableDays" type="number" min="1" max="${String(CUSTOMER_LINK_READ_DAYS)}" aria-describedby="read-days-${String(index)}"></label>
+          <p id="read-days-${String(index)}">Leave it empty and the link closes when its time above is over. With days, the recipient can still read the document as it was sent, counted from the day it is sent${target.moves?.length ? '; the time to approve or decline stays as above' : ''}. A change you publish ends it earlier; you can send it again. Not for a link that asks for a signature.</p>
           ${
             target.signatureSlots?.length
               ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`
@@ -3264,8 +3558,15 @@ function overviewGroups(
 }
 
 function reportPicker(targets: CustomizationTargets): string {
-  return targets.reports?.length
-    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
+  // A list whose records no report reads may still stand beside one that reads
+  // what an engine lists.
+  const lists = new Map(
+    [...(targets.sourceReports?.hosts ?? []), ...(targets.reports ?? [])].map(
+      (t) => [t.source.listSurfaceId as string, t.label],
+    ),
+  );
+  return lists.size
+    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
     : '';
 }
 
@@ -3303,6 +3604,8 @@ const EDITOR_DETAILS: ReadonlySet<string> = new Set([
   'editMap',
   'editReport',
   'editTimeline',
+  'reads',
+  'start',
   'revision',
 ]);
 
@@ -3439,7 +3742,7 @@ export const withPickChoice = (
         ...response,
         html: response.html.replace(
           '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What the pick list is made of</a></p></main>`,
+          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
         ),
       };
 
@@ -3751,8 +4054,17 @@ function postingForms(targets: CustomizationTargets): string {
           : t.creditLinks?.length
             ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
             : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}${t.lined ? '<label><input type="checkbox" name="lineAccounts"> Each line may say which account it goes to</label>' : ''}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
+    .join('');
+}
+/** BILL-ACCOUNT-1: the same for a type that posts already. */
+function lineAccountForms(targets: CustomizationTargets): string {
+  return (targets.lineAccountTargets ?? [])
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="lineAccounts"><fieldset class="panel"><legend>The account of each line of ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><input type="hidden" name="defaultRoleId" value="${escapeHtml(t.defaultRoleId)}">${t.chosen ? '<input type="hidden" name="lineChoosesAccount" value="on">' : ''}${t.roleIds.map((id) => `<input type="hidden" name="role:${escapeHtml(id)}" value="on">`).join('')}<input type="hidden" name="lineAccounts" value="on"><p>Its lines get an “Account number”. Where the company keeps several accounts of one kind, such as Rent beside Operating expenses, a person picks there which one the line goes to. To fill it in from the supplier or the item, use “What a field starts as” afterwards.</p><button class="primary-action">Review the account of each line</button></fieldset></form>`,
+    )
     .join('');
 }
 function fieldForm(targets: CustomizationTargets): string {
@@ -3766,6 +4078,7 @@ function fieldForm(targets: CustomizationTargets): string {
     journalCostObjectForms(targets) +
     costObjectForm(targets) +
     postingForms(targets) +
+    lineAccountForms(targets) +
     addFieldForm(options)
   );
 }
@@ -4023,6 +4336,7 @@ function choiceForm(targets: CustomizationTargets): string {
 
 function arrangePicker(targets: CustomizationTargets): string {
   const options = targets.lists
+    .filter((list) => !list.ofSource?.isNew)
     .map(
       (list) =>
         `<option value="${escapeHtml(list.surfaceId)}">${escapeHtml(list.label)}</option>`,
@@ -4212,6 +4526,42 @@ function laterLinkForm(targets: CustomizationTargets): string {
   return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
+/** FACTS-OF-DATES-1: "When …, then …" as two lists in the owner's own words,
+ * the same before a save, before an action and for a button. */
+const factSelect = (
+  name: string,
+  title: string,
+  lines: ReturnType<typeof factLines>,
+  none?: string,
+) =>
+  `<label>${escapeHtml(title)} <select name="${name}"${none === undefined ? ' required' : ''}><option value="">${escapeHtml(none ?? 'Choose')}</option>${lines.map((one) => `<option value="${escapeHtml(one.value)}">${escapeHtml(one.label)}</option>`).join('')}</select></label>`;
+
+/** One fact, with a second line for "or this option, or this stage". */
+const factFields = (
+  name: string,
+  title: string,
+  offers: FactOffers,
+  place: 'save' | 'action',
+  none?: string,
+): string => {
+  const lines = factLines(offers, place);
+  return (
+    factSelect(name, title, lines, none) +
+    factSelect(
+      `${name}Or`,
+      'or (another option of the same choice, another stage of the same link)',
+      lines,
+      'Nothing else',
+    )
+  );
+};
+
+const WHEN_THEN_HINT =
+  'A link or a field that is empty has no option, no stage and no yes. The rule is asked in the form, in an import and of the assistant alike, and its sentence stands beside the field before anything is saved.';
+
+const whenThenFields = (offers: FactOffers, place: 'save' | 'action'): string =>
+  `<p class="hint">${escapeHtml(WHEN_THEN_HINT)}</p>${factFields('when', 'When', offers, place, 'Always')}${factFields('then', 'Then it must be so that', offers, place)}<label>Your own sentence (optional) <input name="message" maxlength="240"></label>`;
+
 function validationSelector(targets: CustomizationTargets): string {
   if (!targets.validationTargets?.length) return '';
   const options = targets.validationTargets
@@ -4258,7 +4608,10 @@ function validationForm(
     several.length > 1
       ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
       : '';
-  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${oneOf}${backLink()}`;
+  const whenThen = target.facts
+    ? `<form method="post" data-customize-form="whenThen">${subject}<input type="hidden" name="check" value="whenThen"><fieldset class="panel"><legend>When …, then …</legend><p class="hint">For example: a field or a link that is required only when a choice has one option, and a link that must be empty when it has another.</p>${whenThenFields(target.facts, 'save')}<p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+    : '';
+  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -4280,10 +4633,13 @@ function permissionForm(targets: CustomizationTargets): string {
     )
     .join('');
   const existing = (targets.permissionRestrictions ?? [])
-    .map(({ operationId, roleKey }) => {
-      const action =
-        targets.permissionActions?.find(({ id }) => id === operationId)
-          ?.label ?? operationId;
+    .map(({ operationId, roleKey, own }) => {
+      const lines =
+        own && targets.ownLineActions?.find(({ id }) => id === operationId);
+      const action = lines
+        ? `Only its own lines of ${lines.label}`
+        : (targets.permissionActions?.find(({ id }) => id === operationId)
+            ?.label ?? operationId);
       const role = roleLabel(roleKey);
       return `<li>${escapeHtml(action)} for ${escapeHtml(role)} ${button(
         'draft',
@@ -4296,7 +4652,12 @@ function permissionForm(targets: CustomizationTargets): string {
       )}</li>`;
     })
     .join('');
-  return `<form method="post" data-customize-form="narrowPermission"><fieldset class="panel"><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button class="primary-action">Draft permission restriction</button></p></fieldset></form>${existing ? `<h4>Current action restrictions</h4><ul>${existing}</ul>` : ''}`;
+  // LINES-FOLLOW-1: one choice for every way to touch a line.
+  const tables = targets.ownLineActions ?? [];
+  const ownLines = tables.length
+    ? `<form method="post" data-customize-form="ownLines"><fieldset class="panel"><legend>Let a role change only the lines it made itself</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><input type="hidden" name="own" value="1"><label for="own-lines-role">Role</label> <select id="own-lines-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="own-lines-operation">Lines</label> <select id="own-lines-operation" name="operation" required><option value="">Choose lines</option>${tables.map(({ id, label }) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select><p>The role adds lines as before. It changes, removes, brings back and moves only a line it made itself, and chooses the item only on such a line. This gives the role no right it does not have.</p><p>Another role lifts it: a person who has a second role with these rights, in the company of the record, may change every line there.</p><p><button class="primary-action">Draft this limit</button></p></fieldset></form>`
+    : '';
+  return `<form method="post" data-customize-form="narrowPermission"><fieldset class="panel"><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button class="primary-action">Draft permission restriction</button></p></fieldset></form>${ownLines}${existing ? `<h4>Current action restrictions</h4><ul>${existing}</ul>` : ''}`;
 }
 
 function metricPicker(targets: CustomizationTargets): string {
@@ -4333,61 +4694,137 @@ async function metricForm(
   return `${pageHeading('Add a metric for ' + target.label)}<form class="panel" method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMetricCard"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>Card name <input name="label" required maxlength="80"></label><label for="metric-view">View</label> <select id="metric-view" name="view"><option value="">Default view</option>${views}</select><label for="metric-measure">Measure</label> <select id="metric-measure" name="sumField"><option value="">Count records</option>${measures}</select><p><button class="primary-action">Draft metric</button></p></form>${backLink()}`;
 }
 
+/** Columns a view's form can offer: those of the list, and figures beside. */
+const MOST_VIEW_COLUMNS = 40;
+
 function savedViewPicker(targets: CustomizationTargets): string {
   const options = targets.lists
-    .filter((list) => list.savedView)
+    .filter((list) => list.savedView ?? list.views)
     .map(
       (list) =>
         `<option value="${escapeHtml(list.surfaceId)}">${escapeHtml(list.label)}</option>`,
     )
     .join('');
   return options
-    ? `<form method="get" data-customize-form="saveListView"><fieldset class="panel"><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p><button class="primary-action">Set up view</button></p></fieldset></form>`
+    ? `<form method="get" data-customize-form="saveListView"><fieldset class="panel"><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p class="muted">“New list” makes a list of its own, whose rows a part of your design works out.</p><p><button class="primary-action">Set up view</button></p></fieldset></form>`
     : '';
+}
+
+type SavedList = CustomizationTargets['lists'][number];
+
+/** SMART-LIST-1: the saved views a list has, to change or to take off. */
+function savedViewsOfList(list: SavedList): string {
+  if (!list.views?.length) return '';
+  return `<fieldset class="panel"><legend>Views of this list</legend><ul data-saved-views>${list.views
+    .map(
+      (view) =>
+        `<li>${escapeHtml(view.label)} <a class="secondary-action" href="/?${escapeHtml(new URLSearchParams({ customize: '', saveView: list.surfaceId, view: view.viewId }).toString())}" aria-label="Change the view ${escapeHtml(view.label)}">Change</a></li>`,
+    )
+    .join('')}</ul></fieldset>`;
+}
+
+/** The lists an engine suggests: one press drafts them, and all of it can be
+ * changed afterwards like any other list. */
+function readyLists(list: SavedList): string {
+  return (list.ofSource?.ready ?? [])
+    .map(
+      ({ label, patches }) =>
+        `<form class="panel" method="post" data-customize-form="readyList"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(patches))}"><p>There is a list ready for this: “${escapeHtml(label)}”, with ${escapeHtml(
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: view }) =>
+              typeof view === 'string' ? [`“${view}”`] : [],
+            )
+            .join(', '),
+        )}${escapeHtml(
+          // TICK-ACT-1: the buttons over its ticked rows.
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: button }) =>
+              typeof button === 'object' && button !== null
+                ? [`“${String((button as { text?: unknown }).text)}”`]
+                : [],
+            )
+            .join(', ')
+            .replace(/^(?=.)/u, ', and with the buttons '),
+        )}. You can change everything about it afterwards.</p><p><button class="primary-action">Draft “${escapeHtml(label)}”</button></p></form>`,
+    )
+    .join('');
 }
 
 async function savedViewForm(
   loadTargets: LoadTargets,
   surfaceId: string,
+  viewId: string | null,
 ): Promise<string> {
   const list = (await loadTargets()).lists.find(
     (candidate) => candidate.surfaceId === surfaceId,
   );
+  const now = viewId
+    ? list?.views?.find((candidate) => candidate.viewId === viewId)
+    : undefined;
   const view = list?.savedView;
-  if (!view)
+  if (!list || (viewId && !now) || (!view && !list.views))
     return `${pageHeading('Save a list view')}<p>Choose a list that can take another view.</p>${backLink()}`;
-  const rows = view.columns.map((column, index) => {
+  if (!view)
+    return `${pageHeading('Views of ' + list.label)}${savedViewsOfList(list)}<p>This list can take no more views. Change one, or take one off.</p>${backLink()}`;
+  const place = (columnId: string) => now?.columns.indexOf(columnId) ?? -1;
+  // The columns of the view first, as it has them; then the rest.
+  const ordered = now
+    ? [
+        ...view.columns
+          .filter(({ columnId }) => place(columnId) >= 0)
+          .sort((a, b) => place(a.columnId) - place(b.columnId)),
+        ...view.columns.filter(({ columnId }) => place(columnId) < 0),
+      ]
+    : view.columns;
+  const adds = ordered.some((column) => column.adds);
+  const rows = ordered.map((column, index) => {
     const n = index + 1;
     const heading = escapeHtml(column.label);
+    const hidden =
+      !column.title &&
+      (now ? place(column.columnId) < 0 : column.extra === true || index >= 16);
     return {
       cells: [
         heading,
-        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${view.columns.length}" value="${n}" aria-label="Position of ${heading}">`,
-        `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : ''}>`,
+        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
+        `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : hidden ? ' checked' : ''}>`,
+        ...(adds
+          ? [
+              column.adds
+                ? `<input type="checkbox" name="view_total_${n}" aria-label="Add up ${heading}"${now?.totals?.includes(column.columnId) ? ' checked' : ''}>`
+                : '',
+            ]
+          : []),
       ],
     };
   });
-  const sortable = view.columns
-    .filter((column) => column.sortable)
-    .map(
-      (column) =>
-        `<option value="${escapeHtml(column.columnId)}">${escapeHtml(column.label)}</option>`,
-    )
-    .join('');
-  const sorts = sortable
+  const picked = (value: string | undefined, is: string) =>
+    value === is ? ' selected' : '';
+  const sortable = (chosen: string | undefined) =>
+    view.columns
+      .filter((column) => column.sortable)
+      .map(
+        (column) =>
+          `<option value="${escapeHtml(column.columnId)}"${picked(chosen, column.columnId)}>${escapeHtml(column.label)}</option>`,
+      )
+      .join('');
+  const sorts = view.columns.some((column) => column.sortable)
     ? `<fieldset class="panel"><legend>Sort</legend>${Array.from(
         { length: 3 },
         (_, index) => {
           const n = index + 1;
           const label = index === 0 ? 'Sort by' : `Then by (${n})`;
-          return `<p><label for="saved-view-sort-${n}">${label}</label> <select id="saved-view-sort-${n}" name="view_sort_${n}"><option value="">No column</option>${sortable}</select> <label for="saved-view-sort-direction-${n}">Order</label> <select id="saved-view-sort-direction-${n}" name="view_sort_direction_${n}"><option value="ascending">Ascending</option><option value="descending">Descending</option></select></p>`;
+          const chosen = now?.sort[index];
+          return `<p><label for="saved-view-sort-${n}">${label}</label> <select id="saved-view-sort-${n}" name="view_sort_${n}"><option value="">No column</option>${sortable(chosen?.columnId)}</select> <label for="saved-view-sort-direction-${n}">Order</label> <select id="saved-view-sort-direction-${n}" name="view_sort_direction_${n}"><option value="ascending">Ascending</option><option value="descending"${picked(chosen?.direction, 'descending')}>Descending</option></select></p>`;
         },
       ).join('')}</fieldset>`
     : '';
+  const pinned = (field: string) =>
+    now?.filters.find((filter) => filter.field === field)?.value;
   const filters = view.filters
     .map(
       (filter, index) =>
-        `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+        `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}"${picked(pinned(filter.field), option.value)}>${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
   // LIST-FILTERS: a choice or the status by value, and 'mine' through a link to
@@ -4395,13 +4832,13 @@ async function savedViewForm(
   const choices = (view.choices ?? [])
     .map(
       (choice, index) =>
-        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}"${picked(pinned(choice.field), option.value)}>${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
   const mine = (view.mine ?? [])
     .map(
       (link, index) =>
-        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
+        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"${pinned(link.field) === undefined ? '' : ' checked'}> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
   // SMALL-GAPS-271: by the stage or a choice of the records its links name.
@@ -4409,15 +4846,149 @@ async function savedViewForm(
     .map((choice, index) => {
       const key = `${choice.link}|${choice.field}`;
       const id = `saved-view-linked-${index}`;
-      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
+      const said = now?.linked?.find(
+        ({ relation, field }) =>
+          relation === choice.link && field === choice.field,
+      );
+      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except"${said?.except ? ' selected' : ''}>all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"${said?.values.includes(option.value) ? ' checked' : ''}> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
     })
     .join('');
-  // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
-  // charge so far.
-  const charge = view.chargeSoFar
-    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
+  const compared = conditionRows(
+    view.compared ?? [],
+    view.ofCompany === true,
+    now?.conditions,
+  );
+  const isNew = list.ofSource?.isNew === true;
+  const what = list.ofSource
+    ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  const naming = list.ofSource
+    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> `
+    : '';
+  const heading = now
+    ? `Change the view “${now.label}” of ${list.label}`
+    : isNew
+      ? list.label
+      : 'Save a view for ' + list.label;
+  const off = now
+    ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
+    : '';
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}<p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
+}
+
+/**
+ * SMART-LIST-1: the rows in which a condition is said. What it can be asked of
+ * travels with the form, so that the draft needs no second read of the design.
+ */
+function conditionRows(
+  values: readonly ConditionValue[],
+  ofCompany: boolean,
+  now?: Condition,
+  /** What keeps to it, and an ID of its own where a page has several. */
+  asked = { keep: 'Keep a record when', id: 'saved-view' },
+): string {
+  if (!values.length) return '';
+  const said = now ? rowsOfCondition(now, values) : null;
+  // One that no rows can say stays as it is until the person says another.
+  const kept =
+    now && !said
+      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">This view keeps only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
+      : '';
+  const option = (value: string, words: string, chosen?: string) =>
+    `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+  const what = (chosen?: string) =>
+    values
+      .map(({ operand, label }) => option(operandKey(operand), label, chosen))
+      .join('');
+  const how = (chosen?: string) =>
+    conditionHows(values, ofCompany)
+      .map(([is, words]) => option(is, words, chosen))
+      .join('');
+  const codes = [
+    ...new Set(
+      values.flatMap(({ currency }) =>
+        !currency
+          ? []
+          : currency.kind === 'fixed'
+            ? [currency.code]
+            : currency.codes,
+      ),
+    ),
+  ];
+  const choices = [
+    ...new Set([
+      ...values.flatMap(({ options = [] }) =>
+        options.map(({ label }) => label),
+      ),
+      ...(values.some(({ kind }) => kind === 'yesNo') ? ['Yes', 'No'] : []),
+    ]),
+  ];
+  const row = (n: number) => {
+    const at = said?.rows[n - 1];
+    const typed = (value?: string) =>
+      value ? ` value="${escapeHtml(value)}"` : '';
+    return {
+      cells: [
+        `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what(at?.of)}</select>`,
+        `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how(at?.is)}</select>`,
+        `<input name="view_test_${n}_a" maxlength="240" list="${escapeHtml(asked.id)}-choices" aria-label="Condition ${n}: number, day or choice"${typed(at?.a)}>`,
+        `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to"${typed(at?.b)}>`,
+        ...(codes.length
+          ? [
+              `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => option(code, code, at?.currency)).join('')}</select>`,
+            ]
+          : []),
+      ],
+    };
+  };
+  const table = (from: number, to: number) =>
+    customizeTable(
+      [
+        'What',
+        'How',
+        'Number, day or choice',
+        'Up to',
+        ...(codes.length ? ['Currency'] : []),
+      ],
+      Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
+    );
+  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+}
+
+/** The condition a form describes; Customize judges it. */
+function conditionFromForm(form: CustomizeScreenSubmission) {
+  const values = ((): readonly ConditionValue[] => {
+    try {
+      const said: unknown = JSON.parse(String(form.view_values ?? '[]'));
+      return Array.isArray(said) ? (said as ConditionValue[]) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const condition = conditionOfRows(
+    Array.from({ length: CONDITION_ROWS }, (_, at) => {
+      const said = (part: string) =>
+        String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
+      return {
+        of: said('of'),
+        is: said('is'),
+        a: said('a'),
+        b: said('b'),
+        currency: said('currency'),
+      };
+    }),
+    form.view_match === 'any' ? 'any' : 'all',
+    values,
+  );
+  if (condition) return { conditions: condition };
+  try {
+    // As it stood, where no rows say it; Customize judges it like any other.
+    return form.view_condition
+      ? { conditions: JSON.parse(String(form.view_condition)) as Condition }
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -4510,6 +5081,7 @@ export function patchFromForm(
           ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
         ...(form.spreadCosts ? { spreadCosts: String(form.spreadCosts) } : {}),
+        ...(form.lineAccounts === 'on' ? { lineAccounts: true } : {}),
       };
     }
     case 'addDateTimeField': {
@@ -4683,6 +5255,11 @@ export function patchFromForm(
           message: String(form.message ?? ''),
         });
       }
+      if (form.check === 'whenThen')
+        return whenThenValidationDraft(validationTarget, {
+          rule: whenThenSubmitted(form),
+          message: String(form.message ?? ''),
+        });
       if (form.check === 'atLeastOne')
         return oneOfSeveralValidationDraft(validationTarget, {
           fieldIds: Object.keys(form)
@@ -4702,6 +5279,8 @@ export function patchFromForm(
         kind: form.kind,
         roleKey: form.roleKey,
         target: { kind: 'operation', id: form.operation },
+        ...(form.kind === 'narrowPermission' &&
+          form.own === '1' && { own: true }),
       };
     case 'addMetricCard':
       return {
@@ -4829,12 +5408,36 @@ export function patchFromForm(
         kind: 'addChoice',
         option: String(form.option ?? '').trim(),
       };
-    case 'saveListView':
+    case 'saveListView': {
+      if (form.ready) {
+        // A list an engine suggests, as this form wrote it; Customize judges
+        // it like one that is typed.
+        const patches = JSON.parse(String(form.ready)) as unknown[];
+        return patches.length === 1
+          ? patches[0]
+          : { kind: 'changeSet', patches };
+      }
+      const totals = Array.from(
+        { length: MOST_VIEW_COLUMNS },
+        (_, index) => index + 1,
+      )
+        .filter(
+          (n) =>
+            form[`view_total_${n}`] === 'on' && form[`view_hide_${n}`] !== 'on',
+        )
+        .map((n) => form[`view_column_${n}`]);
       return {
         kind: 'saveListView',
         surface: form.surface,
+        ...(form.view && { view: form.view }),
+        ...(form.off === 'on' && { off: true }),
+        ...(form.listLabel && { listLabel: form.listLabel }),
+        ...(totals.length && { totals }),
         label: form.label,
-        columns: Array.from({ length: 16 }, (_, index) => index + 1)
+        columns: Array.from(
+          { length: MOST_VIEW_COLUMNS },
+          (_, index) => index + 1,
+        )
           .filter(
             (n) => form[`view_column_${n}`] && form[`view_hide_${n}`] !== 'on',
           )
@@ -4877,8 +5480,9 @@ export function patchFromForm(
                 ? linkedFromForm(form, key.slice('view_linked:'.length), value)
                 : [],
         ),
-        ...(form.view_charge === 'on' && { chargeSoFar: true }),
+        ...conditionFromForm(form),
       };
+    }
     case 'arrangeLayout': {
       if (form.formLayout)
         return {
@@ -5240,6 +5844,10 @@ function describe(patch: PatchSummary): string {
         return choices.chargeStop
           ? 'The charge can stop before the booked record is back'
           : 'The charge can no longer stop before the booked record is back';
+      if (choices && 'moments' in choices)
+        return choices.moments
+          ? 'It can be recorded that the booked record was collected, before it is back'
+          : 'It can no longer be recorded that the booked record was collected';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -5843,8 +6451,166 @@ function layoutPicker(targets: readonly LayoutTarget[]) {
   if (!targets.length) return '';
   return `<form method="get"><input type="hidden" name="customize" value=""><fieldset class="panel"><legend>Arrange a form or record page</legend><label for="customize-layout-page">Page</label> <select id="customize-layout-page" name="layout">${targets.map((t) => `<option value="${escapeHtml(t.body.surfaceId + '/' + t.body.mode)}">${escapeHtml(t.label)} · ${t.body.mode}</option>`).join('')}</select> <button class="primary-action">Choose page</button></fieldset></form>`;
 }
+const PART_SHOWS = {
+  sentence: 'One sentence for each',
+  table: 'A small table',
+  figures: 'Names and figures',
+} as const;
+/** RECORD-PARTS-1: what a person says of one part: its title, the columns of
+ * each thing it shows, their names and order, how it is shown, and when. */
+function partFields(
+  { known }: LayoutTarget,
+  title: string,
+  entries: readonly RecordPart['entries'][number][],
+  /** The part itself, where it stands already. */
+  standing?: { readonly id: string; readonly when?: RecordPart['when'] },
+) {
+  const entry = (one: RecordPart['entries'][number], at: number) => {
+    const source = known?.sources.find((s) => s.sourceId === one.source);
+    const name = `entry:${String(at)}`;
+    const hidden = `<input type="hidden" name="${name}:source" value="${escapeHtml(one.source)}">`;
+    if (!source)
+      return `<fieldset class="panel">${hidden}<legend>No longer known here</legend><p>What this showed is turned off, so nothing stands here now. It comes back when it is turned on again.</p></fieldset>`;
+    const chosen = one.columns.flatMap(({ columnId, label }) => {
+      const column = source.columns.find((c) => c.columnId === columnId);
+      return column ? [{ ...column, own: label ?? '', shown: true }] : [];
+    });
+    const rest = source.columns
+      .filter((c) => !chosen.some(({ columnId }) => columnId === c.columnId))
+      .map((c) => ({ ...c, own: '', shown: false }));
+    return `<fieldset class="panel" data-part-entry="${escapeHtml(one.source)}">${hidden}<legend>${escapeHtml(source.label)}</legend><p>${escapeHtml(source.row)}</p>${
+      entries.length > 1
+        ? `<label><input type="checkbox" name="${name}:off" value="yes"> Leave this out of the part</label>`
+        : ''
+    }<label>Heading inside the part <input name="${name}:heading" maxlength="240" value="${escapeHtml(one.heading ?? '')}"></label> <label>Shown as <select name="${name}:show">${Object.entries(
+      PART_SHOWS,
+    )
+      .map(
+        ([value, label]) =>
+          `<option value="${value}"${value === one.show ? ' selected' : ''}>${label}</option>`,
+      )
+      .join(
+        '',
+      )}</select></label><ol>${[...chosen, ...rest].map((c, k) => `<li><label><input type="checkbox" name="${name}:column:${escapeHtml(c.columnId)}" value="yes"${c.shown ? ' checked' : ''}> ${escapeHtml(c.label)}</label> <label>Own name <input name="${name}:label:${escapeHtml(c.columnId)}" maxlength="240" value="${escapeHtml(c.own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:at:${escapeHtml(c.columnId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol>${partWays(name, source.ways ?? [], one.ways)}</fieldset>`;
+  };
+  return `<label>Title <input name="label" required maxlength="240" value="${escapeHtml(title)}"></label>${entries.map(entry).join('')}${partCondition(known?.values ?? [], entries[0]?.source ?? '', standing)}`;
+}
+/** RECORD-PARTS-1: the links under an entry, as its columns are said. */
+function partWays(
+  name: string,
+  offered: NonNullable<KnownForPage['sources'][number]['ways']>,
+  kept: RecordPart['entries'][number]['ways'],
+): string {
+  if (!offered.length) return '';
+  const chosen = (kept ?? offered).flatMap(({ wayId, label }) => {
+    const way = offered.find((one) => one.wayId === wayId);
+    return way ? [{ ...way, own: kept ? (label ?? '') : '', shown: true }] : [];
+  });
+  const rest = offered
+    .filter(({ wayId }) => !chosen.some((one) => one.wayId === wayId))
+    .map((one) => ({ ...one, own: '', shown: false }));
+  return `<p>Links under it. Each opens a page and does nothing by itself.</p><ol>${[...chosen, ...rest].map(({ wayId, label, own, shown }, k) => `<li><label><input type="checkbox" name="${name}:way:${escapeHtml(wayId)}" value="yes"${shown ? ' checked' : ''}> ${escapeHtml(label)}</label> <label>Own name <input name="${name}:wayLabel:${escapeHtml(wayId)}" maxlength="240" value="${escapeHtml(own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:wayAt:${escapeHtml(wayId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol>`;
+}
+/** The links a form left there; absent while they stand as the engine has them. */
+function waysAsked(
+  form: Readonly<Record<string, string>>,
+  name: string,
+  offered: NonNullable<KnownForPage['sources'][number]['ways']>,
+): Pick<RecordPart['entries'][number], 'ways'> {
+  const ways = offered
+    .filter(({ wayId }) => form[`${name}:way:${wayId}`] === 'yes')
+    .map(({ wayId }, k) => ({
+      wayId,
+      at: Number(form[`${name}:wayAt:${wayId}`] ?? k + 1),
+      label: form[`${name}:wayLabel:${wayId}`]?.trim(),
+    }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ wayId, label }) => ({ wayId, ...(label && { label }) }));
+  return ways.length === offered.length &&
+    ways.every((way, k) => !('label' in way) && way.wayId === offered[k]!.wayId)
+    ? {}
+    : { ways };
+}
+/** RECORD-PARTS-1: when a part shows, in the rows every condition is said in. */
+function partCondition(
+  values: readonly ConditionValue[],
+  source: string,
+  standing?: { readonly id: string; readonly when?: RecordPart['when'] },
+): string {
+  if (!values.length) return '';
+  const now = standing?.when
+    ? `<p>Now it shows only while ${escapeHtml(conditionWords(standing.when.where, values))}. Say another condition below to replace it.</p><label><input type="checkbox" name="partAlways" value="yes"> Show it always again</label>`
+    : '';
+  return `<details${now ? ' open' : ''}><summary>Show it only when</summary>${now}${conditionRows(
+    values,
+    true,
+    undefined,
+    {
+      keep: 'Show this part when',
+      id: `part-${standing?.id ?? source}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+    },
+  )}</details>`;
+}
+const partOfSource = (
+  source: KnownForPage['sources'][number],
+): RecordPart['entries'][number] => ({
+  source: source.sourceId,
+  // One record has one of each: they read as figures, not as a table.
+  show: [PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
+    ? 'figures'
+    : 'table',
+  columns: source.columns.slice(0, 16).map(({ columnId }) => ({ columnId })),
+});
+/** The part a submitted form says, in the member the assistant drafts too. */
+function partAsked(
+  form: Readonly<Record<string, string>>,
+  { known }: LayoutTarget,
+  standing: readonly RecordPart['entries'][number][],
+): PartAsked {
+  const entries: RecordPart['entries'][number][] = [];
+  for (let at = 0; form[`entry:${String(at)}:source`]; at += 1) {
+    const name = `entry:${String(at)}`;
+    const id = form[`${name}:source`]!;
+    if (form[`${name}:off`] === 'yes') continue;
+    const source = known?.sources.find((one) => one.sourceId === id);
+    const stood = standing.find((one) => one.source === id);
+    if (!source) {
+      if (stood) entries.push(stood);
+      continue;
+    }
+    const show = PartShowSchema.safeParse(form[`${name}:show`]);
+    const heading = form[`${name}:heading`]?.trim();
+    entries.push({
+      source: id,
+      show: show.success ? show.data : 'table',
+      ...(heading && { heading }),
+      columns: source.columns
+        .filter(({ columnId }) => form[`${name}:column:${columnId}`] === 'yes')
+        .map(({ columnId }, k) => ({
+          columnId,
+          at: Number(form[`${name}:at:${columnId}`] ?? k + 1),
+          label: form[`${name}:label:${columnId}`]?.trim(),
+        }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ columnId, label }) => ({ columnId, ...(label && { label }) })),
+      ...waysAsked(form, name, source.ways ?? []),
+    });
+  }
+  const more = known?.sources.find(
+    ({ sourceId }) => sourceId === form.addSource,
+  );
+  if (more) entries.push(partOfSource(more));
+  return {
+    label: form.label,
+    entries,
+    when:
+      form.partAlways === 'yes'
+        ? null
+        : (conditionFromForm(form) as { conditions?: Condition }).conditions,
+  };
+}
 function layoutEditor(target: LayoutTarget) {
-  const { body } = target;
+  const { body, known } = target;
   const input = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const source =
@@ -5918,13 +6684,64 @@ function layoutEditor(target: LayoutTarget) {
         '',
       )}${rule ? `${start}<button class="secondary-action" name="edit" value="showWhen">Always show</button></form>` : ''}</details>`;
   };
+  const page = shownPage(target);
+  const partEditor = (
+    id: string,
+    title: string,
+    entries: readonly RecordPart['entries'][number][],
+    siblings: string[],
+    standing?: RecordPart,
+  ) => {
+    const stays = known?.sources.find(
+      (one) =>
+        one.stays && entries.some(({ source: its }) => its === one.sourceId),
+    )?.stays;
+    const more = (known?.sources ?? []).filter(
+      ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
+    );
+    return `<section data-layout-part="${escapeHtml(id)}"><h2>${escapeHtml(title)}</h2>${moveControls(id, title, siblings, false, false)}<details><summary>What it shows</summary><form method="post">${source}${input('member', id)}${partFields(target, title, entries, standing ?? { id })}${
+      more.length
+        ? `<label>Also show <select name="addSource"><option value="">Nothing more</option>${more.map((one) => `<option value="${escapeHtml(one.sourceId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label> `
+        : ''
+    }<button class="primary-action" name="edit" value="changePart">Save this part</button></form></details>${stays ? `<p data-part-stays>${escapeHtml(stays)}</p>` : `<form method="post">${source}${input('member', id)}<button class="secondary-action" name="edit" value="removePart">Take off this page</button></form>`}</section>`;
+  };
+  const addForms = known?.sources.length
+    ? `<section data-part-add><h2>Add what the system knows</h2>${known.sources
+        .map(
+          (one) =>
+            `<details><summary>${escapeHtml(one.label)}</summary><form method="post">${source}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
+        )
+        .join('')}</section>`
+    : '';
   return (
-    `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
+    `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}${target.closed ? '<p>The fields of this page stay as they are. What the system knows can be added, named, placed and taken off.</p>' : `<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>`}` +
     (body.mode === 'detail'
       ? ''
       : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
-    body.order
+    page.order
       .map((id) => {
+        const standing = page.defaults.get(id);
+        if (standing)
+          return partEditor(id, standing.title, standing.entries, [
+            ...page.order,
+          ]);
+        if (PAGE_MEMBER.test(id))
+          return moveControls(
+            id,
+            pageMemberLabel(id),
+            [...page.order],
+            false,
+            false,
+          );
+        const part = body.parts?.find((one) => one.id === id);
+        if (part)
+          return partEditor(
+            id,
+            part.label.text,
+            part.entries,
+            body.order,
+            part,
+          );
         const section = body.sections.find((s) => s.id === id);
         if (!section)
           return moveControls(
@@ -5934,6 +6751,8 @@ function layoutEditor(target: LayoutTarget) {
             false,
             false,
           );
+        if (target.closed)
+          return `<section><h2>${escapeHtml(section.label.text)}</h2></section>`;
         const fields = arrangeableLayoutFields(body, section);
         return `<section><h2>${escapeHtml(section.label.text)}</h2>${moveControls(id, section.label.text, body.order, false, true)}${fields
           .map(
@@ -5950,7 +6769,8 @@ function layoutEditor(target: LayoutTarget) {
           )
           .join('')}</section>`;
       })
-      .join('')
+      .join('') +
+    addForms
   );
 }
 function layoutSubmission(
@@ -5968,7 +6788,14 @@ function layoutSubmission(
     throw new Error(
       'The page has changed. Open its current layout and draft again.',
     );
+  const standing =
+    target.body.parts?.find((part) => part.id === form.member)?.entries ??
+    shownPage(target).defaults.get(form.member ?? '')?.entries ??
+    [];
   return layoutCommand(target, {
+    ...((form.edit === 'addPart' || form.edit === 'changePart') && {
+      part: partAsked(form, target, standing),
+    }),
     action: form.edit ?? '',
     member: form.member,
     destination: form.destination,
@@ -5982,21 +6809,138 @@ function layoutSubmission(
   });
 }
 
-function popupPicker(options: readonly PopupOption[]) {
-  if (!options.length) return '';
+/** TICK-ACT-1: the same button block, for the ticked rows of a list. */
+function tickedEditor(o: TickedButtonOffer, actionId: string | null) {
+  const prior = o.existing.find(
+    ({ revision }) => revision.actionId === actionId,
+  );
+  if (actionId && !prior)
+    return (
+      pageHeading('Customize a button') + '<p>Choose an available button.</p>'
+    );
+  const { revision, idle } = prior ?? {};
+  const own =
+    revision?.target.kind === 'tickedRows' ? revision.target : undefined;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const choice = (val: string, label: string, selected: boolean) =>
+    `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const { entries, figures } = o.type;
+  const asked = tickedFields(o.type);
+  const how = (id: string) =>
+    own?.asks.find((ask) => ask.fieldId === id)?.per ?? '';
+  return `${pageHeading(o.page + ' · over the ticked rows')}${idle ? `<p role="alert">${escapeHtml(idle)}</p>` : ''}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', tickedOptionId(o))}${hidden('predecessor', revision?.revisionId ?? '')}${hidden('button', revision?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(revision?.label.text ?? '')}"></label><label>What it does on each ticked row <select name="ticked:action" required>${choice('', 'Choose…', !own)}${entries
+    .map((entry) =>
+      choice(
+        entry.operationId,
+        entry.name +
+          (entry.ticked.together.length > 1
+            ? ''
+            : entry.ticked.together[0] === 'all'
+              ? ' (all or none)'
+              : ' (each by itself)'),
+        entry.operationId === own?.operationId,
+      ),
+    )
+    .join(
+      '',
+    )}</select></label><label>When one row is refused <select name="ticked:together" required>${choice('', 'Choose…', !own)}${choice('all', 'Nothing is done: all rows or none', own?.together === 'all')}${choice('each', 'The others are done: each row by itself', own?.together === 'each')}</select></label>${asked.length ? `<fieldset><legend>What the person types</legend>${asked.map((f) => `<label>${escapeHtml(f.label)} <select name="${escapeHtml(`ticked:ask:${f.fieldId}`)}">${choice('', 'Do not ask', how(f.fieldId) === '')}${choice('press', 'Once for all rows', how(f.fieldId) === 'press')}${choice('row', 'In each row', how(f.fieldId) === 'row')}</select></label>`).join('')}</fieldset>` : ''}${figures.length ? `<label>Add up this number of the rows <select name="ticked:addUp">${choice('', 'Nothing', !own?.figureFieldId)}${figures.map((f) => choice(f.fieldId, f.label, f.fieldId === own?.figureFieldId)).join('')}</select></label>` : ''}<button class="primary-action">Draft button</button>${revision ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+}
+
+function tickedSubmission(
+  lists: readonly TickedButtonOffer[],
+  form: CustomizeScreenSubmission,
+) {
+  const ask = (per: string) =>
+    Object.entries(form).flatMap(([name, value]) =>
+      name.startsWith('ticked:ask:') && value === per
+        ? [name.slice('ticked:ask:'.length)]
+        : [],
+    );
+  return popupCommand(
+    [],
+    {
+      option: form.popup,
+      label: form.label,
+      inputs: [],
+      ...(form.button ? { actionId: form.button } : {}),
+      ...(form.predecessor ? { predecessor: form.predecessor } : {}),
+      retire: form.retire === 'yes',
+      ...(form['ticked:action'] && form['ticked:together']
+        ? {
+            ticked: {
+              action: form['ticked:action'],
+              together: form['ticked:together'],
+              askOnce: ask('press'),
+              askInRow: ask('row'),
+              ...(form['ticked:addUp'] ? { addUp: form['ticked:addUp'] } : {}),
+            },
+          }
+        : {}),
+    },
+    lists,
+  );
+}
+const POPUP_PLACES = {
+  record: 'on the page',
+  line: 'beside each line',
+  row: 'beside each row',
+  list: 'above the list',
+  tickedRows: 'over the ticked rows',
+} as const;
+const popupPlace = ({ place }: PopupOption): string | undefined =>
+  place && (POPUP_PLACES as Readonly<Record<string, string>>)[place];
+
+function popupPicker(
+  options: readonly PopupOption[],
+  lists: readonly TickedButtonOffer[],
+) {
+  const link = (o: PopupOption, actionId: string) =>
+    `/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(actionId)}`;
   const edit = options.flatMap((o) =>
     o.existing
       .filter(
         (r) =>
           r.status === 'active' &&
-          r.target.contractVersion === o.target.contractVersion,
+          (o.target.kind === 'engineAction' ||
+            r.target.contractVersion === o.target.contractVersion),
       )
-      .map(
-        (r) =>
-          `<li><a href="/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a></li>`,
-      ),
+      .map((r) => {
+        const changed =
+          o.idle ??
+          (r.target.contractVersion === o.target.contractVersion
+            ? null
+            : 'What it does changed since, so it is not shown to anybody. Open it, read it and draft it again.');
+        return `<li><a href="${link(o, r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a>${changed ? ` <small data-button-idle>${escapeHtml(changed)}</small>` : ''}</li>`;
+      }),
   );
-  return `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${options.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  const ticked = lists.flatMap((o) =>
+    o.existing.map(
+      ({ revision: { actionId, label }, idle }) =>
+        `<li><a href="/?customize&amp;popup=${encodeURIComponent(tickedOptionId(o))}&amp;button=${encodeURIComponent(actionId)}">Edit ${escapeHtml(label.text)} over the ticked rows of ${escapeHtml(o.page)}</a>${idle ? ` <small data-button-idle>It does nothing now. ${escapeHtml(idle)}</small>` : ''}</li>`,
+    ),
+  );
+  const choices = [
+    ...options
+      .filter(({ idle }) => !idle)
+      .map((o) => ({
+        id: popupOptionId(o),
+        words: `${o.page} — ${o.label}${popupPlace(o) ? ` (${popupPlace(o)!})` : ''}`,
+      })),
+    ...lists
+      .filter((o) => o.type.entries.length)
+      .map((o) => ({
+        id: tickedOptionId(o),
+        words: `${o.page} — one action (${POPUP_PLACES.tickedRows})`,
+      })),
+  ];
+  // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
+  // brings none by itself; here they are added in one press.
+  const without = actsWithoutButton(options);
+  const missing = without.length
+    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
+    : '';
+  return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
@@ -6017,18 +6961,40 @@ function popupEditor(
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-  const fields = o.fields.map((f) => {
-    const source = prior?.inputs.find((i) => i.binding === f.id)?.source;
-    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend><label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
+  const engine = o.engine?.button;
+  const retire = prior
+    ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>'
+    : '';
+  const head = `${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}`;
+  if (o.idle)
+    return `${pageHeading(`${o.page} · ${prior?.label.text ?? o.label}`)}<p data-button-idle>${escapeHtml(o.idle)}</p><form class="panel" method="post">${head}${hidden('label', prior?.label.text ?? o.label)}${retire}</form>${backLink()}`;
+  const placeOf = (id: string, at: number) => {
+    const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
+    return found < 0 ? at + 1 : found + 1;
+  };
+  const fields = o.fields.map((f, at) => {
+    const input = prior?.inputs.find((i) => i.binding === f.id);
+    const source = input?.source;
+    const group = f.within && o.fields.find(({ id }) => id === f.within);
+    // BUTTON-ACTS-1: what an act asks for, in the company's words and order.
+    const own = engine
+      ? `<label>What it is called <input name="words:${escapeHtml(f.id)}" maxlength="80" value="${escapeHtml(input?.label?.text ?? f.label)}"></label><label>Place on the form <input type="number" min="1" max="${String(o.fields.length)}" name="place:${escapeHtml(f.id)}" value="${String(placeOf(f.id, at))}"></label>`
+      : '';
+    const legend = `<legend>${escapeHtml(group ? `${group.label}: ${f.label}` : f.label)}</legend>`;
+    if (engine && !f.automatic)
+      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}</fieldset>`;
+    const fits = engine
+      ? o.sources.filter((s) => takesFrom(f, s))
+      : o.sources.filter(
+          (s) =>
+            (s.maximumLength ?? Infinity) <= (f.maximumLength ?? Infinity) &&
+            (!f.required || s.required),
+        );
+    const fixed = engine ? 'Fixed value' : 'Fixed text';
+    return `<fieldset class="panel">${legend}${own}<label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
       f.automatic
-        ? choice('constant', 'Fixed text', source?.kind === 'constant') +
-          o.sources
-            .filter(
-              (s) =>
-                (s.maximumLength ?? Infinity) <=
-                  (f.maximumLength ?? Infinity) &&
-                (!f.required || s.required),
-            )
+        ? choice('constant', fixed, source?.kind === 'constant') +
+          fits
             .map((s) =>
               choice(
                 s.id,
@@ -6038,9 +7004,29 @@ function popupEditor(
             )
             .join('')
         : ''
-    }</select></label>${f.automatic ? `<label>Fixed text <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}</fieldset>`;
+    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>` : ''}</fieldset>`;
   });
-  return `${pageHeading(o.page + ' · ' + o.label)}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+  const words = engine
+    ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
+    : '';
+  return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${
+    o.parts?.length
+      ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part)}${o.parts.map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
+      : ''
+  }${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+}
+
+function plainButtonsSubmission(
+  options: readonly PopupOption[],
+  form: CustomizeScreenSubmission,
+) {
+  const change = addPlainButtons(
+    actsWithoutButton(options).filter(
+      (o) => form[`add:${popupOptionId(o)}`] === 'yes',
+    ),
+  );
+  if (!change) throw new Error('Tick at least one action.');
+  return change;
 }
 
 function popupSubmission(
@@ -6054,19 +7040,42 @@ function popupSubmission(
   );
   if (!o)
     throw new Error('The action contract changed. Reopen the button editor.');
-  const inputs = o.fields.flatMap(({ id }) => {
+  // The order of a button of a Task is the Task's own.
+  const place = (id: string, at: number) =>
+    (o.engine && Number(form['place:' + id])) || at + 1;
+  const ordered = o.fields
+    .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
+    .sort((a, b) => a.place - b.place || a.at - b.at);
+  const inputs = ordered.flatMap(({ id }) => {
     const source = form['source:' + id];
     if (!source) return [];
-    if (source === 'entry') return [{ binding: id, source }];
+    const label = form['words:' + id]?.trim();
+    const own = {
+      ...(label && { label }),
+      ...(source !== 'entry' && form['asked:' + id] === 'yes'
+        ? { asked: true }
+        : {}),
+    };
+    if (source === 'entry') return [{ binding: id, source, ...own }];
     return [
       source === 'constant'
-        ? { binding: id, source, value: form['constant:' + id] ?? '' }
-        : { binding: id, source: 'record', fieldId: source },
+        ? {
+            binding: id,
+            source,
+            value: form['constant:' + id] ?? '',
+            ...own,
+          }
+        : { binding: id, source: 'record', fieldId: source, ...own },
     ];
   });
   return popupCommand(options, {
     option: form.popup,
     label: form.label,
+    ...(o.engine && {
+      title: form.title,
+      yes: form.yes,
+      part: form.part,
+    }),
     contract: form.contract,
     actionId: form.button,
     predecessor: form.predecessor,
@@ -6782,6 +7791,54 @@ const hidden = (name: string, value: string) =>
 const option = (value: string, label: string, selected: boolean) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
+/** BOOKS-REPORT-1: the form of a report over what an engine lists, when the
+ * address asks for one, and otherwise the ways to it from this list. */
+function sourceReportPage(
+  { sources }: SourceReportTargets,
+  host: SourceReportHost,
+  asked: URLSearchParams,
+): { readonly form: string | null; readonly links: string } {
+  const reportId = asked.get('editReport');
+  const previous = host.reports.find(
+    (r) => r.revision.reportId === reportId && r.lifecycle === 'active',
+  );
+  const body = previous?.revision.body;
+  const engine = body?.version === SOURCE_REPORT_VERSION ? body.engine : null;
+  const reads = engine?.sourceId ?? asked.get('reads');
+  if (!reads)
+    return {
+      form: null,
+      links: reportId
+        ? ''
+        : sourceReportLinks(host, sources, READY_SOURCE_REPORTS),
+    };
+  const source = sources.of(reads);
+  if (!source && previous)
+    return {
+      form: `${pageHeading('Edit report')}${goneSourceReportForm(host, previous)}`,
+      links: '',
+    };
+  if (!source) throw new Error('What this report reads is not offered here.');
+  const start = READY_SOURCE_REPORTS.find(
+    (one) =>
+      !previous &&
+      one.id === asked.get('start') &&
+      one.choices.sourceId === reads,
+  );
+  const editor = sourceReportEditor(host, source, {
+    label: previous?.label ?? start?.label ?? '',
+    choices: engine ?? start?.choices,
+    ...(previous && {
+      reportId: previous.revision.reportId,
+      revisionId: previous.revision.revisionId,
+    }),
+  });
+  return {
+    form: `${pageHeading(previous ? 'Edit report' : 'Add report')}${editor}`,
+    links: '',
+  };
+}
+
 function reportEditor(target: ReportTarget, reportId: string | null) {
   const previous = target.reports.find(
     (r) => r.revision.reportId === reportId && r.lifecycle === 'active',
@@ -6845,7 +7902,20 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? COPY_REPORT + '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+}
+
+/** REPORT-OPENS-1: money of papers leaves void ones out, unless ticked. */
+function voidPapersChoice(
+  target: ReportTarget,
+  body: ReportTarget['reports'][number]['revision']['body'] | undefined,
+) {
+  if (!target.voidPapers) return '';
+  const counted =
+    body &&
+    !('voidPapers' in body && body.voidPapers) &&
+    body.operands.some((o) => o.currency);
+  return `<label><input type="checkbox" name="voidPapers"${counted ? ' checked' : ''}>Count void papers too</label><p>Without this tick, a report of money leaves void papers out and says so. Whoever reads it can still ask for them on its page.</p>`;
 }
 
 /** BUDGET-CHARTS-1: a chart beside the table, of one of its measures. */
@@ -7272,6 +8342,29 @@ function madeTotalForm(targets: CustomizationTargets): string {
 }
 
 /**
+ * FACTS-OF-DATES-1: "Time of a booking": months, weeks and days from hand-over
+ * to return, and what that time allows.
+ */
+function bookedTimeForm(targets: CustomizationTargets): string {
+  const offers = targets.bookedTimes ?? [];
+  if (!offers.length) return '';
+  const name = (label: string, field: string, value: string) =>
+    `<label>${label} <input name="${field}" maxlength="80" required value="${value}"></label>`;
+  const number = (label: string, field: string) =>
+    `<label>${label} <input name="${field}" inputmode="decimal" maxlength="14"></label>`;
+  return `<form method="post" data-customize-form="addBookedTime"><fieldset class="panel"><legend>Time of a booking</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookedTime"><label>Of what <select name="of">${offers
+    .flatMap(({ entityId, label, roles }) =>
+      roles.map(
+        (role) =>
+          `<option value="${escapeHtml(`${entityId}|${role.slotId}`)}">${escapeHtml(`${label}: ${role.label}`)}</option>`,
+      ),
+    )
+    .join(
+      '',
+    )}</select></label>${name('Name of the whole months', 'months', 'Months out')}${name('Name of the weeks left', 'weeks', 'Weeks out')}${name('Name of the days left', 'days', 'Days out')}<label>Name of what this time allows (leave empty for none) <input name="allowance" maxlength="80"></label>${number('Allowed for a month', 'perMonth')}${number('for a week', 'perWeek')}${number('for a day', 'perDay')}<p class="hint">Counted from hand-over to return on the company’s clock, as prices are: months by the calendar, then weeks, then days, and a started day is a day. From 3 June to 20 July is 1 month, 2 weeks and 3 days. It follows a corrected hand-over or return; what is already billed stays. Empty while it is still out. People who cannot see the bookings read Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this time</button></fieldset></form>`;
+}
+
+/**
  * LINE-HOST-1: "Hours of its lines", for each record whose lines people clock
  * on and which does not show those hours yet. Offered, never added by itself.
  */
@@ -7293,8 +8386,8 @@ export function timeTotalSentence(
   places: number,
 ): string {
   return count
-    ? `“${label}” on ${type} counts the time entries clocked on it that have ended. ${TIME_TOTAL_OPEN_NOTE}`
-    : `“${label}” on ${type} adds the hours clocked on it, from the entries that have ended, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
+    ? `“${label}” on ${type} counts the time entries clocked on it that have ended.`
+    : `“${label}” on ${type} adds the hours clocked on it, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
 }
 
 /** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */
@@ -7327,6 +8420,8 @@ export function ownWorkSubmission(
       ? target.files?.find((one) => one.fieldId === form.files)
       : undefined;
   if (files) return { kind: 'filesGiven', field: files.fieldId };
+  if (form.requires === 'whenThen' && target.facts)
+    return { kind: 'whenThen', ...whenThenSubmitted(form) };
   const credit = creditLimitSubmission(target, form);
   if (credit) return credit;
   if (form.requires === 'partsTaken' && target.parts)
@@ -7368,6 +8463,18 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
   ) =>
     `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${refuses ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
+    ...(target.facts
+      ? [
+          form(
+            `an action on ${target.label} asks for something first`,
+            `For example: when a choice has one option, a link must be filled in; when it has another, that link must be empty; or the linked record is in one of these stages.`,
+            'whenThen',
+            whenThenFields(target.facts, 'action'),
+            false,
+            true,
+          ),
+        ]
+      : []),
     ...(target.files ?? []).map((files) =>
       form(
         `an action on ${target.label} needs a file under “${files.label}”`,
@@ -7597,8 +8704,225 @@ function readyButtonForms(buttons: readonly ReadyButton[]): string {
   return buttons
     .map(
       (one) =>
-        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list “Ready to bill” then holds the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. You make that list under “Save a list view”. Tick none to take them off it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
     )
+    .join('');
+}
+
+/** FACTS-OF-DATES-1: one form for each button that makes something. */
+function conditionButtonForms(buttons: readonly ConditionButton[]): string {
+  return buttons
+    .map(
+      (one) =>
+        `<form method="post"><fieldset class="panel"><legend>When a button is there: ${escapeHtml(one.description)}</legend><p>Say what must be so of the record itself. The page leaves “${escapeHtml(one.label)}” out otherwise, and a press by the assistant or another action is refused with the same words. Choose nothing to have it there always.${one.now ? ` Now: ${escapeHtml(one.now)}` : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="conditionButton" value="${escapeHtml(one.button)}">${factFields('only1', 'Only while', one.facts, 'action', 'Always')}${factFields('only2', 'and', one.facts, 'action', 'Nothing else')}${factFields('only3', 'and', one.facts, 'action', 'Nothing else')}<button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
+}
+/**
+ * STAGE-BILLS-1: what the lines of a live billing button are. Every answer is a
+ * listed value; one form for each choice of the line that can say it.
+ */
+const BILL_MEANINGS = [
+  ['', 'an ordinary line'],
+  ['agreed', 'the agreed total: it stands for everything on the record'],
+  ['extra', 'an extra on top of an agreed total'],
+  ['never', 'never billed'],
+] as const;
+const picked = (
+  entries: readonly (readonly [string, string])[],
+  now: string | undefined,
+) => options(entries, now ?? '');
+const WAIT_STAGES = 3;
+function billRuleForms(buttons: readonly BillRuleButton[]): string {
+  return buttons
+    .flatMap((one) => {
+      const { now } = one;
+      const amounts = (of: readonly { id: string; label: string }[]) => [
+        ['', 'Not charged on'] as const,
+        ...of.map(({ id, label }) => [id, label] as const),
+      ];
+      const rest = [
+        ...(one.costs.length > 1
+          ? [
+              `<fieldset><legend>A cost that comes in higher</legend><p>The difference is billed as a line of its own, once. Only where the line is billed at the expected cost plus the same percentage. The customer never reads a cost.</p><label>Expected cost <select name="differenceExpected">${picked(amounts(one.costs), now?.difference?.expectedFieldId)}</select></label><label>What it did cost <select name="differenceActual">${picked(amounts(one.costs), now?.difference?.actualFieldId)}</select></label><label>Percent on top <input name="differencePercent" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.difference?.percent ?? '')}"></label><label>Words on the bill, after the line’s own <input name="differenceWords" maxlength="40" placeholder="difference" value="${escapeHtml(now?.difference?.words ?? '')}"></label></fieldset>`,
+            ]
+          : []),
+        ...(one.deposits.length
+          ? [
+              `<label>A deposit that follows these lines <select name="deposit">${picked(
+                [
+                  ['', 'None'],
+                  ...one.deposits.map(
+                    (d) => [`${d.id} ${d.link ?? ''}`, d.label] as const,
+                  ),
+                ],
+                now?.deposit &&
+                  `${now.deposit.fieldId} ${now.deposit.relationId ?? ''}`,
+              )}</select></label>`,
+            ]
+          : []),
+        ...one.stages.map(
+          (stage) =>
+            `<label>An action that leads to “${escapeHtml(stage.label)}” bills up to <input name="upTo:${escapeHtml(stage.id)}" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.upTo?.find(({ stateId }) => stateId === stage.id)?.percent ?? '')}"> % of each line</label>`,
+        ),
+      ].join('');
+      const waits = [
+        ...(one.books
+          ? [['back', 'what is booked here is back'] as const]
+          : []),
+        ...one.waitsFor.flatMap((link) =>
+          link.stages.map(
+            (stage) =>
+              [
+                `${link.id} ${stage.id}`,
+                `the ${link.label} is ${stage.label}`,
+              ] as const,
+          ),
+        ),
+      ];
+      const form = (choice?: BillRuleButton['choices'][number]) => {
+        const marks =
+          choice && now?.marks?.fieldId === choice.id ? now.marks : undefined;
+        const rows = (choice?.options ?? []).map((option) => {
+          const is = (['agreed', 'extra', 'never'] as const).find((kind) =>
+            marks?.[kind]?.includes(option.id),
+          );
+          const until = marks?.waits?.find(
+            ({ optionId }) => optionId === option.id,
+          )?.until;
+          const chosen =
+            until?.kind === 'back'
+              ? ['back']
+              : until
+                ? until.stateIds.map((id) => `${until.relationId} ${id}`)
+                : [];
+          return `<fieldset><legend>${escapeHtml(option.label)}</legend><label>Such a line is <select name="is:${escapeHtml(option.id)}">${picked(
+            BILL_MEANINGS.filter(([kind]) => kind !== 'agreed' || one.mayTotal),
+            is,
+          )}</select></label>${
+            waits.length
+              ? Array.from(
+                  { length: WAIT_STAGES },
+                  (_, at) =>
+                    `<label>${at ? 'or once' : 'It is billed only once'} <select name="wait${String(at)}:${escapeHtml(option.id)}">${picked([['', at ? 'no other' : 'at any time'], ...waits], chosen[at])}</select></label>`,
+                ).join('')
+              : ''
+          }</fieldset>`;
+        });
+        return `<form method="post"><fieldset class="panel"><legend>What the lines of a bill are: ${escapeHtml(one.description)}${choice ? escapeHtml(` · ${choice.label}`) : ''}</legend><p>${choice ? `Say what each “${escapeHtml(choice.label)}” means for the bill. While a line is the agreed total, nothing else of its record is billed but the extras, by no button. ` : ''}Nothing is worked out from a name. What you leave out is taken off.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billRules" value="${escapeHtml(one.button)}">${choice ? `<input type="hidden" name="billChoice" value="${escapeHtml(choice.id)}">` : ''}${rows.join('')}${rest}<button type="submit">Preview change</button></fieldset></form>`;
+      };
+      return one.choices.length ? one.choices.map(form) : rest ? [form()] : [];
+    })
+    .join('');
+}
+/** The answers of that form as the rules it means; null when nothing is said. */
+export function billRulesSubmission(
+  buttons: readonly BillRuleButton[],
+  form: Readonly<Record<string, string>>,
+) {
+  const given = (name: string) => (form[name] ?? '').trim();
+  const button = buttons.find((one) => one.button === form.billRules);
+  const options =
+    button?.choices.find((one) => one.id === form.billChoice)?.options ?? [];
+  const kind = (is: string) => {
+    const of = options.filter((one) => given(`is:${one.id}`) === is);
+    return of.length ? { [is]: of.map((one) => one.id) } : {};
+  };
+  const waits = options.flatMap((option) => {
+    const once = Array.from({ length: WAIT_STAGES }, (_, at) =>
+      given(`wait${String(at)}:${option.id}`),
+    ).filter(Boolean);
+    if (!once.length) return [];
+    if (once.includes('back')) {
+      if (once.some((one) => one !== 'back'))
+        throw new Error(
+          `“${option.label}” waits for what is booked, or for another record: choose one of the two.`,
+        );
+      return [{ optionId: option.id, until: { kind: 'back' } }];
+    }
+    const links = new Set(once.map((one) => one.split(' ')[0]!));
+    if (links.size > 1)
+      throw new Error(
+        `“${option.label}” waits for one other record, in one of its stages: choose stages of the same record.`,
+      );
+    return [
+      {
+        optionId: option.id,
+        until: {
+          kind: 'linked',
+          relationId: [...links][0]!,
+          stateIds: [...new Set(once.map((one) => one.split(' ')[1]!))],
+        },
+      },
+    ];
+  });
+  const marks = {
+    ...kind('agreed'),
+    ...kind('extra'),
+    ...kind('never'),
+    ...(waits.length ? { waits } : {}),
+  };
+  const [expected, actual] = [
+    given('differenceExpected'),
+    given('differenceActual'),
+  ];
+  if (!expected !== !actual)
+    throw new Error(
+      'A difference needs both amounts: what a line was to cost, and what it did cost.',
+    );
+  const [fieldId, relationId] = given('deposit').split(' ');
+  const deposit = button?.deposits.find(
+    (one) => one.id === fieldId && (one.link ?? '') === (relationId ?? ''),
+  );
+  const upTo = (button?.stages ?? []).flatMap((stage) =>
+    given(`upTo:${stage.id}`)
+      ? [{ stateId: stage.id, percent: given(`upTo:${stage.id}`) }]
+      : [],
+  );
+  const rules = {
+    ...(Object.keys(marks).length
+      ? { marks: { fieldId: form.billChoice, ...marks } }
+      : {}),
+    ...(expected
+      ? {
+          difference: {
+            expectedFieldId: expected,
+            actualFieldId: actual,
+            percent: given('differencePercent') || '0',
+            ...(given('differenceWords')
+              ? { words: given('differenceWords') }
+              : {}),
+          },
+        }
+      : {}),
+    ...(deposit
+      ? {
+          deposit: {
+            fieldId: deposit.id,
+            ...(deposit.link ? { relationId: deposit.link } : {}),
+            ...(deposit.currency ? { currencyFieldId: deposit.currency } : {}),
+          },
+        }
+      : {}),
+    ...(upTo.length ? { upTo } : {}),
+  };
+  return {
+    button: form.billRules,
+    rules: Object.keys(rules).length ? rules : null,
+  };
+}
+
+/** STAGE-BILLS-1: "When this stage is reached, prepare the bill". */
+function stageBillForms(targets: readonly StageBillTarget[]): string {
+  return targets
+    .map((target) => {
+      const backs = [
+        ...new Set(
+          target.actions.flatMap((one) => one.backs.map((back) => back.action)),
+        ),
+      ];
+      return `<form method="post"><fieldset class="panel"><legend>When this stage is reached, prepare the bill: ${escapeHtml(target.label)}</legend><p>Whoever confirms the action reads on the same page what is still to bill, and the same yes makes the draft. Nothing is issued and nothing is sent. From then on only a person on the page can confirm that action; an automation that presses it is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="stageBill" value="${escapeHtml(target.entity)}"><label>When a person confirms <select name="move">${options(target.actions.map((one) => [one.action, `${one.action} · ${one.from} → ${one.to}: ${one.bills.join(', ')}`]))}</select></label>${target.actions.flatMap((one) => one.leftOut.map((why) => `<p>${escapeHtml(why)}</p>`)).join('')}${backs.length ? `<label>Taken back by <select name="back">${options([['', 'no action'], ...backs.map((back) => [back, `${back}, while nobody issued the draft`] as const)])}</select></label>` : ''}<button type="submit">Preview change</button></fieldset></form>`;
+    })
     .join('');
 }
 
@@ -8292,7 +9616,37 @@ export function lineStockEditForms(
       const waits = t.waits
         ? `<input type="hidden" name="shown_waits_from" value="${escapeHtml(t.waits.from ?? '')}"><label>Its lines wait for stock from this step on <select name="waits_from"><option value="">Only where a move holds stock</option>${t.waits.steps.map((step) => `<option value="${escapeHtml(step)}"${step === t.waits!.from ? ' selected' : ''}>${escapeHtml(step)}</option>`).join('')}</select></label><p>Goods that come in for nobody are then held for the line that was made first. Leave it as it is where a first step is an offer: an offer takes no stock.</p>`
         : '';
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // LINES-FOLLOW-1: three answers about a line that changes later.
+      const follow = Object.values(t.mayFollow).includes(true)
+        ? `<fieldset><legend>When a line is changed later</legend><input type="hidden" name="follow_shown" value="1">${(
+            [
+              [
+                'held',
+                'Its held stock follows it: lowered, the rest is free; raised, more is held as far as it is free',
+              ],
+              [
+                'putBack',
+                'Lowered below what was taken, the page asks what goes back and where, and one yes does both',
+              ],
+              [
+                'help',
+                'Lines of the same record help each other before anybody else gets the stock',
+              ],
+            ] as const
+          )
+            .map(([key, words]) =>
+              t.mayFollow[key] || t.follow[key]
+                ? `${t.follow[key] ? `<input type="hidden" name="shown_follow:${key}" value="1">` : ''}<label><input type="checkbox" name="follow:${key}" value="1"${t.follow[key] ? ' checked' : ''}> ${escapeHtml(words)}</label>`
+                : '',
+            )
+            .join('')}</fieldset>`
+        : '';
+      const later = `<fieldset><legend>Lines without an item</legend>${
+        t.itemLater === null
+          ? '<label><input type="checkbox" name="item_later" value="1"> A line may be written in words alone, and its item chosen later. This is not taken back.</label>'
+          : `<p>A line may be written in words alone (“${escapeHtml(t.itemLater)}”), and its item chosen later.</p>`
+      }</fieldset>`;
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -8321,6 +9675,14 @@ export function lineStockEditSubmission(
           key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
       )
       .map((key) => key.slice(prefix.length));
+  const followTicks = (prefix: string) => {
+    const keys = ticked(prefix);
+    return {
+      held: keys.includes('held'),
+      putBack: keys.includes('putBack'),
+      help: keys.includes('help'),
+    };
+  };
   const takeIn = ticked('take_in:');
   const takeShown = form.take_shown === '1';
   return {
@@ -8333,6 +9695,11 @@ export function lineStockEditSubmission(
       waitsFrom: form.waits_from || null,
       shownWaitsFrom: String(form.shown_waits_from ?? '') || null,
     }),
+    ...(form.follow_shown === '1' && {
+      linesFollow: followTicks('follow:'),
+      shownLinesFollow: followTicks('shown_follow:'),
+    }),
+    ...(form.item_later === '1' && { itemLater: true }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),
@@ -9174,6 +10541,27 @@ function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
     .join('');
 }
 
+/** RENT-STOPS-1: whether what a role books is collected before its return, and
+ * what the company calls the places it can be. */
+function bookingSlotMomentsForms(
+  targets: readonly SlotMomentsTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.allowed && t.problem)
+        return `<fieldset class="panel"><legend>It is collected before it is back: ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const hidden = (action: string) =>
+        `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="momentsAction" value="${action}">`;
+      if (t.allowed)
+        return `<form method="post"><fieldset class="panel"><legend>No more collection before the return: ${name}</legend><p>${escapeHtml(slotMomentsRemovedSentence(t))}</p>${hidden('removeCollection')}<button>Review removal</button></fieldset></form>`;
+      const input = (field: string, words: string, value: string) =>
+        `<label>${words} <input name="${field}" maxlength="60" required value="${escapeHtml(value)}"></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>It is collected before it is back: ${name}</legend><p>${escapeHtml(slotMomentsSentence(t, BOOKING_PLACES))}</p>${hidden('allowCollection')}${input('placeOut', 'While it is out, its page says', BOOKING_PLACES.out)}${input('placeOnTheWay', 'Once it is collected', BOOKING_PLACES.onTheWay)}${input('placeHome', 'Once it is back', BOOKING_PLACES.home)}<button>Review collection</button></fieldset></form>`;
+    })
+    .join('');
+}
+
 /** HIRE-CORRECT-1: whether the page changes the dates of a role's booking, and
  * which two dates of the record follow. */
 function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
@@ -9331,7 +10719,7 @@ export function logicBlockEditor(
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved) <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }
 
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */
@@ -9593,33 +10981,38 @@ export function renderChangeKindForm(
         return `<label${waiting(field)}>${h(field.label)} <input type="color" name="${h(field.name)}" value="${h(field.value?.(offer) ?? '')}"></label>`;
       // Nothing to choose from, and nothing that must be chosen.
       if (field.options && !options.length && !field.required) return '';
+      if (field.shown?.(offer) === false) return '';
+      const stands = field.now?.(offer) ?? '';
+      const ticked = field.chosen?.(offer) ?? [];
       if (field.control === 'checkboxes')
         return `<fieldset><legend>${h(field.label)}</legend>${options
           .map(
             (o) =>
-              `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"> ${h(o.label)}</label>`,
+              `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
       if (field.control === 'ordered') {
-        const now = field.chosen?.(offer) ?? [];
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
           { length: field.places ?? 0 },
           (_, at) =>
             `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
               .map(
                 (o) =>
-                  `<option value="${h(o.value)}"${o.value === now[at] ? ' selected' : ''}>${h(o.label)}</option>`,
+                  `<option value="${h(o.value)}"${o.value === ticked[at] ? ' selected' : ''}>${h(o.label)}</option>`,
               )
               .join('')}</select></label>`,
         ).join('')}</fieldset>`;
       }
       if (field.control === 'select')
         return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
-          .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)
+          .map(
+            (o) =>
+              `<option value="${h(o.value)}"${o.value === stands ? ' selected' : ''}>${h(o.label)}</option>`,
+          )
           .join('')}</select></label>`;
       if (field.control === 'textarea')
-        return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></textarea></label>`;
-      return `<label>${h(field.label)} <input name="${h(field.name)}"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
+        return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
+      return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
   return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;

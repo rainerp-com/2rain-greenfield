@@ -1,12 +1,18 @@
-import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import {
   dayInMonth,
+  repeatDayWords as dayWords,
   monthsOn,
+  monthWords,
+  repeatRefusalWords,
   spokenVersions,
   stopOf,
   undoneMonths,
+  REPEAT_DECIMALS,
+  repeatDebit,
+  repeatLineWords,
+  repeatNameOf,
+  repeatUnits,
   type RepeatedJournal,
-  type RepeatMonth,
   type RepeatVersion,
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import type {
@@ -17,17 +23,11 @@ import type {
   RepeatingJournals,
   RepeatWords,
 } from '../../../packages/postgres-provider/src/repeating-journals.js';
-import type { CashFlow } from '../../../packages/postgres-provider/src/cash-flow-read.js';
-import type {
-  OpenBill,
-  PaymentRun,
-  PaymentRunInput,
-} from '../../../packages/postgres-provider/src/payment-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { moneyText } from './list-declaration.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { refusalSentence } from './plain-refusals.js';
 
-export type { OpenBill };
+export { monthWords };
 
 /**
  * BOOKS-MONTH-1: the parts of a normal month a company added to its books.
@@ -37,17 +37,26 @@ export type { OpenBill };
 export const BOOKS = 'books';
 export const BOOKS_STEP = 'booksStep';
 export const REPEAT = 'repeat';
-export const PAY = 'pay';
-export const CASH = 'cash';
 /** Drafts one press makes. The next press makes the next ones. */
 export const MOST_MONTHS = 25;
 
 export interface BooksLink {
   readonly href: string;
   readonly label: string;
+  /** What the page says beside it. */
+  readonly note?: string;
 }
 
 export interface RepeatingJournalsGateway {
+  prepareByRun(
+    view: RequestRuntimeView,
+    company: string,
+    words: {
+      readonly repeatId: string;
+      readonly version: number;
+      readonly byRun: boolean;
+    },
+  ): Promise<boolean | 'withheld'>;
   beside(view: RequestRuntimeView): Promise<{
     readonly entityId: string;
     readonly createOperationIds: readonly string[];
@@ -73,94 +82,13 @@ export interface RepeatingJournalsGateway {
   ): Promise<MonthMade | 'withheld'>;
 }
 
-export interface CashFlowGateway {
-  mayRead(
-    view: RequestRuntimeView,
-    entityId: string,
-    company: string,
-  ): Promise<boolean>;
-  read(
-    view: RequestRuntimeView,
-    entityId: string,
-    company: string,
-    period: { readonly from?: string; readonly through?: string },
-  ): Promise<CashFlow | 'narrow' | null>;
-}
-
-export interface PaymentRunGateway {
-  beside(
-    view: RequestRuntimeView,
-    entityId: string,
-  ): Promise<{
-    readonly supplierEntityId: string;
-    readonly operationIds: readonly string[];
-  } | null>;
-  bills(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-  ): Promise<
-    | {
-        readonly today: string;
-        readonly bills: readonly OpenBill[];
-        readonly total: number;
-      }
-    | 'withheld'
-  >;
-  review(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-    wanted: PaymentRunInput,
-  ): Promise<PaymentRun>;
-  pay(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-    key: string,
-    wanted: PaymentRunInput,
-    digest: string,
-  ): Promise<PaymentRun>;
-}
-
 type Submission = Readonly<Record<string, string>>;
-const MONTHS =
-  'January February March April May June July August September October November December'.split(
-    ' ',
-  );
-/** "January 2027". */
-export const monthWords = (month: string) =>
-  `${MONTHS[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
-const dayWords = (day: string) =>
-  `${String(Number(day.slice(8, 10)))} ${monthWords(day)}`;
-
-const FOUR = 4;
-const units = (amount: string) => {
-  const [whole = '0', part = ''] = amount.split('.');
-  return BigInt(whole + part.padEnd(FOUR, '0'));
-};
 /** What a journal moves: the sum of its debit lines, as money. */
-export function movedBy(journal: RepeatedJournal): string {
-  const total = journal.lines
-    .filter((line) => line.side === 'D')
-    .reduce((sum, line) => sum + units(line.amount), 0n);
-  const digits = String(total).padStart(FOUR + 1, '0');
-  const part = digits.slice(-FOUR).replace(/0{1,2}$/u, '');
-  return `${journal.currency} ${moneyText(`${digits.slice(0, -FOUR)}.${part}`)}`;
-}
-export const lineWords = (journal: RepeatedJournal) =>
-  journal.lines.map(
-    (line) =>
-      `${line.account} ${line.side === 'D' ? 'debit' : 'credit'} ${moneyText(line.amount.includes('.') ? line.amount.replace(/\.(\d)$/u, '.$10') : `${line.amount}.00`)}`,
-  );
-
-/** What it is called: its memo, or its accounts. */
-export function repeatName(repeat: RepeatingJournal): string {
-  const journal = [...repeat.versions]
-    .reverse()
-    .find((v) => v.journal)?.journal;
-  return journal?.memo || (journal ? lineWords(journal).join(', ') : 'Journal');
-}
+export const movedBy = (journal: RepeatedJournal): string =>
+  `${journal.currency} ${moneyText(repeatDebit(journal))}`;
+export const lineWords = repeatLineWords;
+export const repeatName = ({ versions }: RepeatingJournal): string =>
+  repeatNameOf(versions);
 
 /** What is set up, one sentence for each version that still says something, and
  * only for the months it still speaks for: a later one took the others. */
@@ -244,35 +172,56 @@ export const repeatsAlready = (
         repeat.months.some((m) => m.draftId === draftId)),
   );
 
-/** Months that lie before the books start, in one sentence for each journal. */
-export const beforeWords = (all: RepeatingJournals) =>
-  all.repeats.flatMap((repeat) => {
-    const months = repeat.months.filter((m) => m.state === 'before');
-    if (!months.length) return [];
-    const [first, last] = [months[0]!, months.at(-1)!];
-    return [
-      `${repeatName(repeat)}: ${monthWords(first.month)}${months.length > 1 ? ` to ${monthWords(last.month)} (${String(months.length)} months)` : ''}. ${all.booksStart ? `The books start on ${dayWords(all.booksStart)}` : 'The books have not started yet'}, so no journal is made.`,
-    ];
-  });
-
 export const dueMonths = (all: RepeatingJournals) =>
   all.repeats
     .flatMap((repeat) =>
       repeat.months
-        .filter((m) => m.state === 'due')
+        .filter((m) => m.state === 'due' && m.waits === undefined)
         .map((month) => ({ repeat, month })),
     )
     .sort((a, b) =>
       a.month.day < b.month.day ? -1 : a.month.day > b.month.day ? 1 : 0,
     );
 
-/** A month whose day the books are closed on: named, never made. */
-export const closedWords = (
-  repeat: RepeatingJournal,
-  month: RepeatMonth,
-  closedThrough: string,
-) =>
-  `${repeatName(repeat)}: ${monthWords(month.month)} is closed. The books are closed through ${dayWords(closedThrough)}, so its journal of ${movedBy(month.journal)}, dated ${dayWords(month.day)}, is not made. It stands ready again if the books are reopened.`;
+const somebody = (name: string | null) => name ?? 'somebody of this company';
+/** JOURNAL-READY-1: whether its drafts are prepared by themselves, and who said
+ * so; null while nobody ever did. */
+export function byRunWords({ byRun }: RepeatingJournal): string | null {
+  if (!byRun || byRun.state === 'off') return null;
+  const who = somebody(byRun.by);
+  return {
+    on: `The daily run prepares its draft on its day, from ${monthWords(byRun.from)} on. A month before that stays for a press. Set up by ${who} on ${dayWords(byRun.since)}. A person marks it ready and posts it.`,
+    changed:
+      'It is not prepared by itself any more: it was changed since somebody asked for that. Ask for it again below “Change or stop”.',
+    right: `It is not prepared by itself any more: ${who}, who asked for it, may not make journal drafts in this company now. Somebody who may has to ask for it again below “Change or stop”.`,
+  }[byRun.state];
+}
+/** What a draft says of itself when the daily run made it, or null. */
+export function repeatPreparedWords(
+  all: RepeatingJournals,
+  draftId: string,
+): string | null {
+  for (const repeat of all.repeats) {
+    const by = repeat.prepared[draftId];
+    const month = repeat.months.find((m) => m.draftId === draftId)?.month;
+    if (by)
+      return `Prepared by the daily run${month ? ` for ${monthWords(month)}` : ''}. Set up by ${somebody(by.by)}. Nothing is posted yet by that.`;
+  }
+  return null;
+}
+/** How the daily run stands, for a company that asked for it. */
+export function repeatRunWords(all: RepeatingJournals): string[] {
+  if (!all.repeats.some((r) => r.byRun?.state === 'on')) return [];
+  if (!all.run.runs.length)
+    return [
+      'No owner has given the daily run their permission yet, so nothing is prepared by itself. Each month stands ready here until then.',
+    ];
+  return all.run.runs.map(({ holder, stopped, days }) =>
+    stopped
+      ? `The daily run stands still. ${stopped}`
+      : `The daily run works with the permission of ${somebody(holder)}.${days[0] ? ` ${days[0].day}: ${days[0].words}` : ''}`,
+  );
+}
 
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 const AMOUNT = /^\d{1,14}(?:\.\d{1,4})?$/u;
@@ -316,7 +265,7 @@ export function typedRepeat(
     const amount = (submission[`repeatAmount_${String(at)}`] ?? line.amount)
       .trim()
       .replace(/^0+(?=\d)/u, '');
-    if (!AMOUNT.test(amount) || units(amount) === 0n)
+    if (!AMOUNT.test(amount) || repeatUnits(amount) === 0n)
       problems.push(
         `Type the amount of line ${String(at + 1)} (${line.account}) as a number above 0, with a point for cents.`,
       );
@@ -330,7 +279,7 @@ export function typedRepeat(
     const sum = (side: 'D' | 'C') =>
       lines
         .filter((l) => l.side === side)
-        .reduce((all, l) => all + units(l.amount), 0n);
+        .reduce((all, l) => all + repeatUnits(l.amount), 0n);
     if (sum('D') !== sum('C'))
       problems.push(
         `Debit and credit are not the same: ${movedBy({ ...base, lines })} against ${movedBy({ ...base, lines: lines.map((l) => ({ ...l, side: l.side === 'D' ? 'C' : 'D' })) })}.`,
@@ -356,48 +305,14 @@ export function cannotRepeat(found: JournalToRepeat): string | null {
 }
 
 /** The ledger's refusal of a set-up or of one month, in words. */
-export function repeatRefusal(
+export const repeatRefusal = (
   error: unknown,
   month?: string,
   changing = false,
-): string {
-  const said = error instanceof Error ? error.message : '';
-  const [, name = '', detail = ''] =
-    /\bledger\.([A-Za-z]+)(?:: (.+))?$/u.exec(said) ?? [];
-  switch (name) {
-    case 'repeatChanged':
-      return 'Somebody changed it since you looked. Look at it again.';
-    case 'repeatTwice':
-      return 'This journal is set up to repeat already. While that one runs, another one makes a second draft for each month. Say yes to that below, or change the one that stands.';
-    case 'repeatMonthMade':
-      return `The draft of ${monthWords(detail)} is made already, and what was made stays. Change that draft itself, and start from the month after it.`;
-    case 'repeatBeforeFirst':
-      return 'That month is before the journal began to repeat. Set up another one for the earlier months.';
-    case 'repeatNotDue':
-      return 'Its day has not come yet.';
-    case 'repeatAccount':
-      return `There is no active account ${detail} in this company. ${changing ? 'A change keeps the accounts: stop this one, and set up a new one from a journal with the right account.' : 'Correct the account on the journal first.'}`;
-    case 'repeatAmount':
-      return 'An amount has more decimal places than the currency, or is 0.';
-    case 'repeatUnbalanced':
-      return 'Debit and credit are not the same.';
-    case 'unknownCurrency':
-      return 'The books do not know this currency.';
-    case 'closedBooks':
-      return `${month ? `${monthWords(month)} is closed: the` : 'The'} books are closed through ${/^\d{4}-\d{2}-\d{2}$/u.test(detail) ? dayWords(detail) : 'that day'}. Nothing was made for it.`;
-    case 'beforeBooksStart':
-      return 'That day is before the books of this company start.';
-    case 'booksNotStarted':
-      return 'The books of this company have not started yet.';
-    case 'unavailable':
-      return 'You may not make a journal draft in this company.';
-    default:
-      return (
-        plainRefusalSentence(error) ??
-        'It was refused. Make the journal on its own form to see why.'
-      );
-  }
-}
+): string =>
+  repeatRefusalWords(error, month, changing) ??
+  refusalSentence(error) ??
+  'It was refused. Make the journal on its own form to see why.';
 
 /** What the page says of one month after a press. */
 export const madeWords = (name: string, month: string, made: MonthMade) =>
@@ -410,9 +325,7 @@ export const madeWords = (name: string, month: string, made: MonthMade) =>
 export const dayOfMonth = (day: string) => String(Number(day.slice(8, 10)));
 export { dayInMonth, dayWords };
 
-// ---- A payment run -----------------------------------------------------------
-export const BILL = 'bill_';
-const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+// ---- Days and amounts ---------------------------------------------------------
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 export const isDay = (value: string | undefined): value is string =>
   value !== undefined &&
@@ -420,23 +333,11 @@ export const isDay = (value: string | undefined): value is string =>
   !Number.isNaN(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
 
-/** The bills a form names, each with the revision that was read. */
-export const tickedBills = (submission: Submission) =>
-  Object.entries(submission).flatMap(([name, value]) => {
-    const match = new RegExp(`^${BILL}(${UUID})$`, 'u').exec(name);
-    return match && /^[1-9]\d{0,8}$/u.test(value)
-      ? [{ billId: match[1]!, revision: Number(value) }]
-      : [];
-  });
-
-/** The day a bill is due by: its due date, else its own date. */
-export const dueBy = (bill: OpenBill) => bill.due ?? bill.date;
-export const billName = (bill: OpenBill) =>
-  bill.number ? `${bill.number}, ${bill.name}` : bill.name;
-
 const cents = (amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
-  return BigInt(whole + part.padEnd(FOUR, '0').slice(0, FOUR));
+  return BigInt(
+    whole + part.padEnd(REPEAT_DECIMALS, '0').slice(0, REPEAT_DECIMALS),
+  );
 };
 export const money = (currency: string, amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
@@ -452,134 +353,11 @@ export function sumWords(
   return [...sums]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([currency, sum]) => {
-      const digits = String(sum).padStart(FOUR + 1, '0');
+      const digits = String(sum).padStart(REPEAT_DECIMALS + 1, '0');
       return money(
         currency,
-        `${digits.slice(0, -FOUR)}.${digits.slice(-FOUR)}`,
+        `${digits.slice(0, -REPEAT_DECIMALS)}.${digits.slice(-REPEAT_DECIMALS)}`,
       );
     })
     .join(' and ');
 }
-
-const AFTER_TODAY =
-  'the payment date is after today. Choose today or an earlier day, or pay on that day.';
-/** What is wrong with the day a person typed, or null. */
-export const payDateProblem = (day: string | undefined, today: string) =>
-  !isDay(day)
-    ? 'Give the payment date first.'
-    : day > today
-      ? `Nothing was paid: ${AFTER_TODAY}`
-      : null;
-
-/** Why nothing was paid, for a refusal of one payment of the run. */
-export function runRefusal(error: unknown): string {
-  const said = error instanceof Error ? error.message : '';
-  const code = (error as { code?: unknown } | null)?.code;
-  const closed = /\bledger\.closedBooks(?:: (\d{4}-\d{2}-\d{2}))?/u.exec(said);
-  if (closed)
-    return `the books are closed through ${closed[1] ? dayWords(closed[1]) : 'that day'}. Choose a later payment date.`;
-  if (/\bledger\.beforeBooksStart/u.test(said))
-    return 'the payment date is before the books start.';
-  if (/\bledger\.booksNotStarted/u.test(said))
-    return 'the books of this company have not started yet.';
-  if (/\bopenItemPost\.forwardDate/u.test(said)) return AFTER_TODAY;
-  if (code === MOVE_APPROVAL_REQUIRED)
-    return 'this payment needs an approval first. Make it on its own form.';
-  return (
-    plainRefusalSentence(error) ??
-    'it was refused. Make this payment on its own form to see why.'
-  );
-}
-
-// ---- The cash flow statement -------------------------------------------------
-const KINDS: readonly (readonly [string, string])[] = [
-  ['customers', 'Customers and sales'],
-  ['suppliers', 'Suppliers and costs owed'],
-  ['costs', 'Costs paid directly'],
-  ['tax', 'Sales tax'],
-  ['assets', 'Equipment and other fixed assets'],
-  ['loans', 'Loans'],
-  ['owner', 'Owner'],
-  ['otherIncome', 'Other income'],
-  ['held', 'Money held and other debts'],
-  ['opening', 'Opening balances entered in this period'],
-];
-const minor = (value: bigint, unit: number) => {
-  const digits = String(value < 0n ? -value : value).padStart(unit + 1, '0');
-  const whole = unit ? digits.slice(0, -unit) : digits;
-  return `${value < 0n ? '-' : ''}${moneyText(unit ? `${whole}.${digits.slice(-unit)}` : whole)}`;
-};
-const kindName = (kind: string) =>
-  KINDS.find(([key]) => key === kind)?.[1] ??
-  (kind === 'mixed'
-    ? 'Not sorted: one entry for several kinds'
-    : `Not sorted: ${kind.replace(/^account /u, '')}`);
-
-export interface CashFlowTable {
-  readonly currency: string;
-  readonly kinds: readonly (readonly string[])[];
-  readonly accounts: readonly (readonly string[])[];
-  readonly check: string;
-  readonly balanced: boolean;
-}
-/** One statement for each currency, and the check that ties it to the books:
- * the kinds and the accounts were summed apart from each other. */
-export function cashFlowTables(flow: CashFlow): CashFlowTable[] {
-  const currencies = [
-    ...new Set([...flow.accounts, ...flow.kinds].map((one) => one.currency)),
-  ].sort();
-  return currencies.map((currency) => {
-    const accounts = flow.accounts.filter((a) => a.currency === currency);
-    const kinds = flow.kinds.filter((k) => k.currency === currency);
-    const unit = (accounts[0] ?? kinds[0])!.minorUnit;
-    const sum = (values: readonly string[]) =>
-      values.reduce((all, one) => all + BigInt(one), 0n);
-    const words = (value: bigint) => minor(value, unit);
-    const opening = sum(accounts.map((a) => a.opening));
-    const closing = sum(accounts.map((a) => a.closing));
-    const came = sum(kinds.map((k) => k.came));
-    const went = sum(kinds.map((k) => k.went));
-    const place = (kind: string) => {
-      const at = KINDS.findIndex(([key]) => key === kind);
-      return at < 0 ? KINDS.length : at;
-    };
-    const balanced = opening + came - went === closing;
-    return {
-      currency,
-      kinds: [
-        ...[...kinds]
-          .sort((a, b) => place(a.kind) - place(b.kind))
-          .map((k) => [
-            kindName(k.kind),
-            words(BigInt(k.came)),
-            words(BigInt(k.went)),
-            words(BigInt(k.came) - BigInt(k.went)),
-          ]),
-        ['Movement', words(came), words(went), words(came - went)],
-      ],
-      accounts: [
-        ...accounts.map((a) => [
-          `${a.code} ${a.label}`,
-          words(BigInt(a.opening)),
-          words(BigInt(a.closing) - BigInt(a.opening)),
-          words(BigInt(a.closing)),
-        ]),
-        ['Together', words(opening), words(closing - opening), words(closing)],
-      ],
-      check: `${words(opening)} at the start, ${came - went < 0n ? 'less' : 'plus'} ${words(came - went < 0n ? went - came : came - went)} of movement, is ${words(opening + came - went)}. The accounts hold ${words(closing)}${balanced ? ', the same.' : ': the two do not agree. Tell whoever keeps the books.'}`,
-      balanced,
-    };
-  });
-}
-/** Entries nobody could sort, by their number, and how many are not listed. */
-export const mixedWords = (flow: CashFlow) => [
-  ...flow.mixed.map(
-    (m) =>
-      `Journal entry ${m.entry} of ${m.day}: ${m.currency} ${minor(BigInt(m.amount), m.minorUnit)}`,
-  ),
-  ...(flow.mixedTotal > flow.mixed.length
-    ? [
-        `These are the first ${String(flow.mixed.length)} of ${String(flow.mixedTotal)}: ${String(flow.mixedTotal - flow.mixed.length)} more ${flow.mixedTotal - flow.mixed.length === 1 ? 'is' : 'are'} counted above and not listed. Choose a shorter period to read them.`,
-      ]
-    : []),
-];

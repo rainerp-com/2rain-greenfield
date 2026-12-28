@@ -664,7 +664,17 @@ function scanForBypass(
     // LINK-SET-LATER-S3: the "Change customer" page of a record's link, imported
     // by surface-runtime.ts (app-server.ts takes only its parameter's name); no
     // surface authority of its own.
+    // BUTTON-ACTS-1: the one form and review of every act behind a company's own
+    // button, drawn by the kind of part.
+    'apps/web/src/step-button.ts',
+    // TICK-ACT-1: the one review of every action on ticked rows, imported only
+    // by surface-runtime.ts; it writes values with the interpreter's own words.
+    'apps/web/src/tick-actions.ts',
     'apps/web/src/link-change.ts',
+    // IMPORT-FILE-1: the page that brings a file into a list and the line that
+    // names the file on a record's page, imported only by surface-runtime.ts and
+    // component-registry.ts; no surface authority of its own.
+    'apps/web/src/file-import-page.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface
@@ -688,6 +698,16 @@ function scanForBypass(
     // STARTER-2's panel of the starter app, imported only by
     // customize-screen.ts; the same.
     'apps/web/src/customize-starter.ts',
+    // BOOKS-REPORT-1's report form and its conditions, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-source-report.ts',
+    'apps/web/src/customize-source-condition.ts',
+    // BOOKS-REPORT-1: the tables of a report over a source, for the one report
+    // page of SurfaceRuntime (and its address, by grouped-report.ts); no
+    // surface authority of its own.
+    'apps/web/src/source-report.ts',
+    // LINES-MOVE-1's form, the same.
+    'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { StorageTransitionElement } from '@north-star/compiler';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
+import { sourceChoicesOf } from '../../runtime/src/source-report.js';
 import { reportIndexReady } from './grouped-report.js';
 
 type AccessPath = RegisteredReport['accessPath'];
@@ -41,6 +42,8 @@ export async function previewReportIndexes(
   elements: readonly StorageTransitionElement[],
 ): Promise<string | null> {
   for (const report of reports) {
+    // BOOKS-REPORT-1: an engine reads its own rows with its own indexes.
+    if (sourceChoicesOf(report)) continue;
     const path = report.accessPath;
     if (await reportIndexReady(client, path.table, path.index, path.keys))
       continue;

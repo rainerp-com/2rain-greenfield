@@ -29,6 +29,7 @@ import {
 import {
   applyOne,
   customPermissionBindings,
+  settleApplied,
   type AppliedCustomization,
 } from './apply.js';
 import {
@@ -122,10 +123,16 @@ function referencedIds(
     if ((value as { kind?: unknown }).kind === 'declareFirstPage')
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    const { kind } = value as { kind?: unknown };
+    // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
+    // and a brought one whose page went is left out: neither stops an upgrade.
+    if (kind === 'engineAction') return out;
     const keys =
-      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+      kind === 'saveLogicBlock'
         ? logicBlockProseKeys
-        : skipped;
+        : changeKindDescriptor(kind)?.brings
+          ? [...skipped, 'buttons']
+          : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }
@@ -345,11 +352,25 @@ function applyRefusal(
         observed: problem.message,
       };
   }
-  if (patch.kind === 'addPopupActionRevision') {
+  // A button of a catalogue's entry is idle where the entry went or changed; it
+  // never stops an upgrade.
+  if (
+    patch.kind === 'addPopupActionRevision' &&
+    patch.target.kind !== 'engineAction'
+  ) {
     const model = normalizeApplicationPackage(
       target,
     ) as unknown as LayoutDefinition;
     const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+    // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+    // refused is only one that has no list to stand under.
+    if (patch.target.kind === 'tickedRows')
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.surface,
+        expected: patch.surface,
+        observed: outcome.message,
+      };
     const option =
       surface && boundPopupOption(popupOptions(model, surface), patch);
     if (
@@ -652,7 +673,10 @@ function applyRefusal(
               ]
             : patch.target.kind === 'words' ||
                 patch.target.kind === 'ready' ||
-                patch.target.kind === 'takeBack'
+                patch.target.kind === 'condition' ||
+                patch.target.kind === 'takeBack' ||
+                patch.target.kind === 'moveLines' ||
+                patch.target.kind === 'rules'
               ? []
               : patch.target.sources.flatMap((src) => [
                   src.entity,
@@ -987,6 +1011,8 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
+      // Made as recorded, or passed over where that is no longer possible
+      // (`madeAsRecorded`): here it only never is a conflict.
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
@@ -1015,6 +1041,7 @@ export function replayCustomizationPatches(
         });
         return report;
       }
+      if (original) settleApplied(original);
       const created =
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
@@ -1115,7 +1142,9 @@ export function replayCustomizationPatches(
             });
         }
         for (const id of created) {
+          // One taken off later is passed over where its place is taken.
           if (
+            !retiredBooking &&
             target.has(id) &&
             !(
               patch.kind === 'addRecordType' &&
@@ -1144,6 +1173,8 @@ export function replayCustomizationPatches(
             members.slice(0, memberIndex),
           );
           if (outcome) {
+            const subject =
+              ('subject' in outcome && outcome.subject) || outcome.message;
             if (board?.problem?.conflicts.length)
               conflicts.push(...board.problem.conflicts);
             else if (
@@ -1151,15 +1182,15 @@ export function replayCustomizationPatches(
               patch.kind === 'addMeasureRevision'
             )
               conflicts.push({
-                code: target.has(outcome.message)
+                code: target.has(subject)
                   ? 'INCOMPATIBLE_TYPE'
                   : 'RETIRED_TARGET',
-                subject: outcome.message,
+                subject,
                 expected:
                   patch.kind === 'addReportRevision'
                     ? patch.reportId
                     : patch.measureId,
-                observed: target.get(outcome.message) ?? null,
+                observed: target.get(subject) ?? null,
               });
             else if (
               layout &&
@@ -1178,6 +1209,7 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            settleApplied(trial);
             if (
               original &&
               patch.kind === 'addRecordType' &&
