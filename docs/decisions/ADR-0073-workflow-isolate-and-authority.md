@@ -1155,7 +1155,7 @@ admitted for. Three calls are added; a definition has them only with `grants.pro
 and one without it keeps its bytes, its declarations and its digests.
 
 **A proposal is a prepared press, never an approval.** `propose(act, input, says)` writes a
-row (migration 0393) and nothing else. The act is an operation whose entry in `STEP_CATALOG`
+row (migration 0394) and nothing else. The act is an operation whose entry in `STEP_CATALOG`
 has `workflowMayPrepare`; it is done whole in one transaction. A person reads the act's own
 run, rolled back at its end, and their yes is that run again, committed, through the ordinary
 door and with their own rights. The robot has no part in it. An act that needs an approval, a

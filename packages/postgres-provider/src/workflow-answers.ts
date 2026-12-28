@@ -12,7 +12,7 @@
  *    (`workflow_take_proposal`) and says how it stands if it was answered;
  * 3. the act, under the proposal's one request key, and everything read worked
  *    out again and compared with what was shown;
- * 4. the act's own receipt marks it done in the database (0393). Nothing here
+ * 4. the act's own receipt marks it done in the database (0394). Nothing here
  *    can say so.
  *
  * It knows no act, no engine and no record type by name.

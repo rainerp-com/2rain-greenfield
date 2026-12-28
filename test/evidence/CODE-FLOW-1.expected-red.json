@@ -173,7 +173,7 @@
     {
       "name": "code-flow-empty-yes",
       "claim": "A yes that did nothing is refused at the commit (point 1): the run would go on as if the unit had been moved.",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "  IF p.status <> 'done' THEN RAISE EXCEPTION 'workflow.nothingDone'; END IF;\n",
       "replacement": "",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "code-flow-stop-right",
       "claim": "Only who may retry or cancel a run may stop one (point 5c).",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),false) THEN RETURN false; END IF;",
       "replacement": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),true) THEN RETURN false; END IF;",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "code-flow-other-company",
       "claim": "A workflow of one company never proposes an act on a record of another.",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "  IF NOT FOUND OR own.archived OR own.company IS DISTINCT FROM i.legal_entity_id THEN RETURN false; END IF;",
       "replacement": "  IF NOT FOUND OR own.archived THEN RETURN false; END IF;",
       "test": {
@@ -224,7 +224,7 @@
     {
       "name": "code-flow-changed-at-commit",
       "claim": "What a proposal rests on is compared again at the commit (point 6): a charge for 260 hours would go through after they were put right to 206.",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "    THEN RAISE EXCEPTION 'workflow.changedMeanwhile'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -324,7 +324,7 @@
     {
       "name": "code-flow-design-approver-stops-none",
       "claim": "Whoever may approve designs alone stops no run, as they retry and cancel none (0192).",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "  IF north_star_internal.staff_design_review_only(t,person) THEN RETURN false; END IF;\n",
       "replacement": "",
       "test": {
@@ -341,7 +341,7 @@
     {
       "name": "code-flow-signed-in-rows-closed",
       "claim": "In a signed-in store no person is given the rows of proposals by the database, which leaves their rights to the application.",
-      "file": "db/migrations/0393_workflow_proposals.sql",
+      "file": "db/migrations/0394_workflow_proposals.sql",
       "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND CASE WHEN only_proposal",
       "replacement": "     AND CASE WHEN only_proposal",
       "test": {

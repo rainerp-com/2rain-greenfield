@@ -108,7 +108,7 @@
         "db/migrations/0046_workflow_approval_target_scope.sql",
         "db/migrations/0054_workflow_retry_authority.sql",
         "db/migrations/0067_workflow_start_limits.sql",
-        "db/migrations/0393_workflow_proposals.sql",
+        "db/migrations/0394_workflow_proposals.sql",
         "packages/canonical-model/src/workflow-flow.ts",
         "packages/canonical-model/src/workflow-sources.ts",
         "packages/canonical-model/src/workflows.ts",

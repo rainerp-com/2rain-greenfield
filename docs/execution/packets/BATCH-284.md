@@ -1,20 +1,20 @@
 # BATCH-284 — a company's own code: queries, view-only screens, workflows
 
-Status: BUILDING (all three pieces are joined; the wide suites run; `packet/BATCH-283` is merged once more when its record says BUILT)
+Status: BUILDING (all pieces and batch 283 at `b3fdd18bc` are joined; the wide suites run on that tree)
 CI tier: pull request
 Branch `packet/BATCH-284` from `packet/BATCH-283` d11d42a25. Integrator lane: no new feature. Critical: rights, sandbox walls, workflows. Into the queue only after the OWNER's yes; the owner is told of the three grants below.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The logic block (a query, a drawing), the saved view, the workflow, the part and the button, each over the shared catalogues; yes. `company-code-together-clicks` does it by clicking, on a type no code names.
 
 ## Where this stands
-__STANDS__
+All three pieces are joined; the two blocking points of the join review and F1, F3, F6 are cured at `06f804347`; batch 283 is merged at its closed code `b3fdd18bc`. The wide suites run on that tree. Left: their reds, the figures below, the last merge from main when 283 (and SCREENS-JOIN-1) are there.
 
 ## Pieces, and what each means for the owner
 | Piece | Joined at | Migration, reader | In plain words |
 |---|---|---|---|
 | CODE-READ-1 `4f2150d89` | `a6743a4eb` | none | A company asks its own question of its own records, and the answer stands in lists, parts and reports like any other list. Every page says that the company's own program worked it out, and from whose records. |
 | CODE-SCREEN-1 `880d3aaf5` | `41d45ca7e` | none | A company draws a list its own way, such as a plan of the yard, and each shape opens its record. A drawing can change nothing, and the table is one press away. |
-| CODE-FLOW-1 `9ee71b4fe` | `08c2ac507` | 0393, pages 277 | A company's own workflow looks things up, asks a person, waits and goes on with the answer. Nothing it asks for is done before that person's own yes. |
+| CODE-FLOW-1 `9ee71b4fe` | `08c2ac507` | 0394, pages 277 | A company's own workflow looks things up, asks a person, waits and goes on with the answer. Nothing it asks for is done before that person's own yes. |
 
 ## What the join changed (product code that no lane wrote)
 - **What engines declare stands in no release since 283.** A workflow reads it from the live design (`engines-in-use.ts`, `pinnedReads`), and a release that is checked works it out from its own stored design (`release-verification-service.ts`): without that no workflow over a query went live.
