@@ -1,107 +1,19 @@
 import type { TrustedRequestContext } from '@north-star/runtime/request-context';
 import type { SurfaceMessageRef } from './message-render.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { RecordReadState } from '../../../packages/runtime/src/record-read-state.js';
 import {
-  recordReadState,
-  type RecordReadState,
-} from '../../../packages/runtime/src/record-read-state.js';
+  workflowStepReadState,
+  type ApprovalPlan,
+  type WorkflowApprovalsService,
+} from '../../../packages/runtime/src/workflow-plans.js';
 
 export const WORKFLOW_APPROVALS_HREF = '/?approvals';
 
-interface ApprovalSelection {
-  readonly runId: string;
-  readonly cursor: number;
-  readonly fence: string;
-  readonly digest: string;
-}
-
-export interface ApprovalPlan extends ApprovalSelection {
-  readonly companyId: string | null;
-  readonly operationId: string;
-  readonly summary: string;
-  readonly input: unknown;
-  /** BATCH-250A: the operator may not read the record; no inputs, no Approve. */
-  readonly valuesHidden?: true;
-  /**
-   * BATCH-250A fix (review M2-b, M2-c, M2-d): why, when the page's read
-   * gateway refused it: `policy` may not read, `unavailable` could not be
-   * read. The summary is then hidden too.
-   */
-  readonly readRefused?: 'policy' | 'undeclared' | 'unavailable';
-  /**
-   * READ-SCOPE-1: the fields of the inputs that this person may not see. Their
-   * values are absent, and so is the summary, which may name one; no Approve.
-   */
-  readonly withheldFieldIds?: readonly string[];
-}
-
-const ownerBuilt = (id: string | null) =>
-  (id?.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') === true;
-
-/**
- * BATCH-250A fix (review M2-d, ruling): a waiting workflow step on an
- * owner-built record is shown and approved only if the operator may read that
- * record, asked of the same read gateway as the record page (the record
- * type's get query as this person, narrowed reads included). A step on a
- * record not written yet asks the type's read in the step's company. Null:
- * not a step on an owner-built record (no question asked, as built). An
- * operation the live release no longer has fails closed.
- */
-export async function workflowStepReadState(
-  view: RequestRuntimeView,
-  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
-  plan: Pick<ApprovalPlan, 'operationId' | 'companyId' | 'input'>,
-): Promise<RecordReadState | null> {
-  const operation = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find((candidate) => candidate.operationId === plan.operationId);
-  if (!operation) return ownerBuilt(plan.operationId) ? 'unavailable' : null;
-  if (operation.effect.kind === 'registeredCapabilityEffect') return null;
-  const recordType = operation.effect.entity.targetId;
-  if (!ownerBuilt(recordType)) return null;
-  // A create's input may carry the new record's ID before it exists; the
-  // type's read is asked for it, not the record.
-  const recordId =
-    operation.effect.kind === 'createRecordEffect'
-      ? null
-      : (plan.input as { recordId?: unknown } | null)?.recordId;
-  return recordReadState(queries, view, {
-    recordType,
-    recordId: typeof recordId === 'string' ? recordId : null,
-    companyId: plan.companyId,
-  });
-}
-
-export interface WorkflowApprovalsService {
-  worklist(actor: TrustedRequestContext): Promise<{
-    readonly approvals: readonly ApprovalPlan[];
-    readonly waitingStarts?: readonly {
-      readonly instanceId: string;
-      readonly workflowId: string;
-      readonly disposition: string;
-      readonly notBefore: Date;
-    }[];
-    readonly suspended: readonly {
-      readonly runId: string;
-      readonly workflowId: string;
-      readonly reason: string;
-    }[];
-  }>;
-  decide(
-    actor: TrustedRequestContext,
-    selection: ApprovalSelection,
-    decision: 'APPROVED' | 'DECLINED',
-  ): Promise<boolean>;
-  remedy(
-    actor: TrustedRequestContext,
-    runIds: readonly string[],
-    action: 'retry' | 'cancel',
-  ): Promise<
-    readonly { readonly runId: string; readonly outcome: string }[] | null
-  >;
-}
+export {
+  workflowStepReadState,
+  type ApprovalPlan,
+  type WorkflowApprovalsService,
+};
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 

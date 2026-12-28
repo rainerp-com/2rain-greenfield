@@ -188,6 +188,106 @@ test('SOURCES-MORE-1 clicks', { timeout: 900_000 }, async (t) => {
           await page.waitForLoadState('load');
           assert.match(await said(), /Big kiln/u);
         });
+
+        await t.test(
+          'answered beside its row, by buttons added here',
+          async () => {
+            await page.goto(`${app.baseUrl}/?customize`);
+            const missing = page.locator('form[data-acts-without-button]');
+            await missing.evaluate((element) => {
+              for (let at: Element | null = element; at; at = at.parentElement)
+                if (at instanceof HTMLDetailsElement) at.open = true;
+            });
+            for (const act of ['Approve', 'Send back'])
+              await missing
+                .getByLabel(
+                  new RegExp(`To answer — ${act} \\(beside each row\\)`, 'u'),
+                )
+                .check();
+            const review = await ship('Add these buttons');
+            assert.match(review, /Behind it is “Approve”/u);
+            assert.match(
+              review,
+              /The button gives nobody a right\. Only whoever the company named to approve/u,
+            );
+            const answer = async (
+              kiln: string,
+              act: string,
+              reason: string,
+            ) => {
+              await fromMenu('To answer');
+              await page
+                .locator('tr[data-record-id]', { hasText: kiln })
+                .getByRole('button', { name: `${act}: ${kiln}` })
+                .click();
+              await page.waitForLoadState('load');
+              assert.match(await said(), /What was asked Light Record Kiln/u);
+              await page.getByLabel('Reason').fill(reason);
+              await page.getByRole('button', { name: 'Review' }).click();
+              await page.waitForLoadState('load');
+              const read = await said();
+              assert.ok(read.includes(reason), read.slice(0, 900));
+              await page
+                .getByRole('button', { name: act, exact: true })
+                .last()
+                .click();
+              await page.waitForLoadState('load');
+              return said();
+            };
+            // The buttons are a change of the application, and what was asked
+            // before one is not approved after it.
+            assert.match(
+              await answer('Big kiln', 'Approve', 'The clay is dry'),
+              /or the application itself, changed after the request was made/u,
+            );
+            assert.match(
+              await answer('Big kiln', 'Send back', 'Ask once more'),
+              /It is sent back, with your reason\./u,
+            );
+            for (const recordId of [big, small])
+              await w.run('buyer', (view) =>
+                app.runtime.recordApprovals.submit(
+                  view,
+                  `${NS}:operation.${KILN}_action_light`,
+                  { recordId, expectedRevision: 1 },
+                  COMPANY,
+                ),
+              );
+            assert.match(
+              await answer('Big kiln', 'Approve', 'The clay is dry'),
+              /It is approved\./u,
+            );
+            assert.match(
+              await answer('Small kiln', 'Send back', 'The clay is wet'),
+              /It is sent back, with your reason\./u,
+            );
+            await fromMenu('To answer');
+            assert.deepEqual(await rows(), []);
+            const states = await w.run('buyer', async (view) =>
+              Promise.all(
+                [big, small].map(async (recordId) =>
+                  (
+                    await app.runtime.recordApprovals.history(view, {
+                      entityId: kiln,
+                      recordId,
+                      companyId: COMPANY,
+                    })
+                  ).map(({ status, decisionReason }) => [
+                    status,
+                    decisionReason,
+                  ]),
+                ),
+              ),
+            );
+            assert.deepEqual(states, [
+              [
+                ['DECLINED', 'Ask once more'],
+                ['APPROVED', 'The clay is dry'],
+              ],
+              [['DECLINED', 'The clay is wet']],
+            ]);
+          },
+        );
       } finally {
         await close();
         await world?.close();

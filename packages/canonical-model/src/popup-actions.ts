@@ -26,6 +26,9 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
+/** SOURCES-MORE-1: one that rests on no operation, or stands beside the rows of
+ * an engine's source; a lower runtime refuses the release. */
+export const OWN_RIGHT_ACTION_SURFACE_READER = 276;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 const MOST_IN_A_PLACE = 3;
@@ -85,8 +88,9 @@ export const EngineActionTarget = z.strictObject({
   schemaVersion: version,
   kind: z.literal('engineAction'),
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-  /** The operations it rests on; their rights are asked at every press. */
-  operationIds: z.array(id).min(1).max(8),
+  /** The operations it rests on; their rights are asked at every press. None:
+   * its engine alone says who may. */
+  operationIds: z.array(id).max(8),
   /** What the entry was when the company agreed to it. */
   contractVersion: digest,
 });
@@ -324,10 +328,7 @@ export function stepOptions(
   const slot = (surface.slots as { slot: string; slotId: string }[]).find(
     (s) => s.slot === (role === 'list' ? 'title' : 'commandBar'),
   )?.slotId;
-  // A list whose rows an engine gives has no record type: SMART-LIST-1 says
-  // which source it is over.
-  const over = entity ?? (surface.list as Row | undefined)?.sourceId;
-  if (typeof over !== 'string' || !slot) return [];
+  if (!entity || !slot) return [];
   const surfaceId = String(surface.surfaceId);
   const buttons = ((surface.popupActions ?? []) as PopupRevision[]).filter(
     (r) => r.target.kind === 'engineAction',
@@ -342,9 +343,20 @@ export function stepOptions(
     slot,
     sources: [] as Field[],
   };
-  const there = (offers.get(over) ?? []).filter(
-    ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
-  );
+  const { source } = (surface.list ?? {}) as {
+    readonly source?: { readonly sourceId?: string };
+  };
+  const there = [
+    ...(offers.get(entity) ?? []).filter(
+      ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
+    ),
+    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row.
+    ...(role === 'list' && source?.sourceId
+      ? (offers.get(source.sourceId) ?? []).filter(
+          ({ entry }) => placeOf(entry.button.on) === 'row',
+        )
+      : []),
+  ];
   const sources =
     withSources && role === 'record' && there.length
       ? def.fields
@@ -894,6 +906,15 @@ export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
   surfaces.some((surface) =>
     ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
       ({ target }) => target.kind === 'engineAction',
+    ),
+  );
+
+/** Whether any of them rests on no operation of the design. */
+export const hasOwnRightButton = (surfaces: readonly unknown[]): boolean =>
+  surfaces.some((surface) =>
+    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
+      ({ target }) =>
+        target.kind === 'engineAction' && target.operationIds.length === 0,
     ),
   );
 

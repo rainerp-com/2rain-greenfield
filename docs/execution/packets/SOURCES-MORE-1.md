@@ -36,10 +36,16 @@ of its records, person by person. 3 one builder of bindings (`approvalBindings`)
 `viewerMayDecide`. 4 the same, before a day is summed. 5 a whole day's clock is in neither entries, days nor sums. 6 "on no job" is empty and says why, also for time in
 another company. 7 Sent is a choice, empty for a draft. 8 a source of its own; see open points. 9 and 10 below.
 
-## Before slice 2 (point 9)
-The version of a request is its status, its step, the record's revision and image; the yes sends it back, and another one is shown again. The review
-shows for each row what today's card shows (values old and new, line, amount and amount now, linked steps, warnings and stops, who else gives a step); what may not be
-read offers only Send back. The refusals of `decide` stay the engine's. A proposed change is applied by the yes: the entry says so, each row by itself.
+## Slice 2: answered from a list
+Entries `approveRequest`, `sendBackRequest` (approvals) and `approvePlan`, `sendBackPlan` (automations), beside the rows of the source; the two of
+approvals also over ticked rows, each by itself. New in the shared blocks: an entry may rest on no operation (its engine alone says who may, `whoMay` says it
+in words, rung 276), it stands beside the rows of a list over its source, and a ticked row carries the row of its source.
+The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act: what was asked, record, line, amount and amount now, every value,
+linked steps with figures, warnings and stops, "comes in as", who else gives a step. What may not be read offers only Send back, with the reason in words.
+The yes covers the request (status, step, lapse) and every word of the card; the record's image, the right and the step are the engine's own comparison under its
+lock, and all its refusals are kept. A change is made by the yes that approves it: the entry says so. `did` is this person's own answer to this request.
+A plan sends its cursor, fence and digest as shown. The workflow engine keeps no reason, so none is asked; a plan may be to make a record that is not there yet, so it is not ticked.
+As today, a change of the application ends the requests made before it: they can only be sent back, and the act says so.
 ## Before slice 3 (point 10)
 "Due this week" and "Recent documents" are views with a condition on a day, on each list. The list is offered before a page goes. To carry: decline without
 approve, who can decide, "Reminders to send", and the addresses `?recordApprovals`, `?myTime`, `sending=notSent`, `?approvals`.
@@ -55,11 +61,13 @@ approve, who can decide, "Reminders to send", and the addresses `?recordApproval
 - Hours are rounded once to two decimals for each row, as the Time list writes them, so a list's total adds up what is shown. The sum of a day is rounded once from its seconds.
 - A type every company shares is in no company's list; a request on one is decided on its record.
 - The approval engine compares each waiting request with every request ever made (`move_approval_other_step`): slower with a long history. Filed.
-- Red on the base, not of this packet: `learn-tour`, `standing-authority` 13 (`file_imports.principal_id`).
+- Red on the base, not of this packet: `learn-tour`, `standing-authority` 13 (`file_imports.principal_id`), `block-pairs` 2, `refusal-words` 2, `test-lock-observability`,
+  `semantic-gateways` 15. Here only: files that need Docker, the pinned Node 22.22.2, or an idle machine.
 
 ## Measured on this machine, four files at a time
 10,000 clocked times and 3,200 days: a page 133 to 165 ms, days 182, whole days 272; the same 36 transactions as with three rows. Before the cure the same page took 20 s
 on tables without statistics.
 
 ## Where this stands
-Slice 1: time 11 and papers 5 green on PostgreSQL, approvals and automations running. Next: controls, a clicked test, then TICK-ACT-1 (code final) is merged for slice 2.
+Slices 1 and 2 are built. TICK-ACT-1 (built) and SMART-LIST-1 (code final) are merged. On PostgreSQL: approval-answers 7, approval-source 9, source-more-clicks 4 (made,
+renamed, turned round and answered by clicking), workflow-record-created-approval 1, all green. Next: the older files once more on this code, then slice 3.

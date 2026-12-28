@@ -1087,6 +1087,10 @@ export interface OwnRecordsPlan {
 /** What stands for a figure the company keeps from the person's role. */
 export const NOT_SHOWN_FOR_ROLE = 'not shown for your role';
 
+/** SHARED-LISTS-2: what stands where a linked record's name may not be read.
+ * Never the record's ID, and never a dash: a dash says there is no link. */
+export const NAME_NOT_SHOWN = 'not shown to you';
+
 /** What stands where a link leads to a record that is not the person's own. */
 export const NOT_VISIBLE_TO_YOU = 'not visible to you';
 

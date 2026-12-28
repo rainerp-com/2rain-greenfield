@@ -15,6 +15,7 @@ import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
+import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
@@ -339,6 +340,10 @@ export interface ComposedApplicationRuntime {
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
   readonly recordApprovals: RecordApprovalGateway;
+  /** SOURCES-MORE-1: the scheduler, once it runs: plans are answered through it. */
+  readonly workflowPlans: {
+    service?: Pick<WorkflowApprovalsService, 'worklist' | 'decide'>;
+  };
   /** TIME-CLOCK: the viewer's own clock (indicator, own clock-out). */
   readonly timeClock: TimeClockGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
@@ -686,6 +691,7 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       engines,
       stepButtons,
+      workflowPlans,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -754,6 +760,7 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       engines,
       stepButtons,
+      workflowPlans,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

@@ -206,7 +206,7 @@ $$;
 -- the history has for one record: to whoever may decide it, and to who asked while they still may ask.
 CREATE FUNCTION north_star_internal.move_approval_rows(p_bindings jsonb,p_company uuid,p_release uuid,p_fence bigint,p_zone text,p_since date)
 RETURNS TABLE (approval_id uuid,record_type text,record_id uuid,operation_id text,step integer,steps integer,
-  standing text,mine boolean,asked boolean,requested_by_name text,requested_at timestamptz,
+  standing text,mine boolean,can boolean,asked boolean,requested_by_name text,requested_at timestamptz,
   decided_by_name text,decided_at timestamptz,decision_reason text,image_digest text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   WITH me AS MATERIALIZED (SELECT nullif(current_setting('north_star.principal_id',true),'')::uuid AS id),
@@ -218,7 +218,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
       requester_permission text,requester_resource text,requester_excluded text[],
       approver_role text,step integer,steps integer)),
   waiting AS MATERIALIZED (SELECT w.approval_id,w.lapsed,
-      coalesce(w.viewer_basis <> 'selfRefused' AND w.instead IS NULL,false) AS mine
+      coalesce(w.viewer_basis <> 'selfRefused' AND w.instead IS NULL,false) AS mine,
+      -- Whoever had a part in another step may still say no to this one.
+      coalesce(w.viewer_basis <> 'selfRefused' AND (w.instead IS NULL OR w.approval_status = 'PENDING'),false) AS can
     FROM north_star_internal.move_approval_worklist(
       CASE WHEN p_zone IS NULL THEN p_bindings ELSE '[]'::jsonb END,NULL,NULL,p_release,p_fence) w),
   -- Which ones, before anything is worked out for each: a long history costs a look at its day alone.
@@ -230,7 +232,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
         AND CASE WHEN p_zone IS NULL THEN a.status = 'PENDING' AND a.requested_by = me.id
           ELSE a.status <> 'PENDING' AND a.decided_at >= (p_since::timestamp AT TIME ZONE p_zone) END),
   found AS MATERIALIZED (SELECT a.approval_id,b.approver_role,b.excluded,b.step AS at_step,w.lapsed,
-      coalesce(w.mine,false) AS mine,a.requested_by = me.id AS asked
+      coalesce(w.mine,false) AS mine,coalesce(w.can,false) AS can,a.requested_by = me.id AS asked
     FROM me CROSS JOIN few JOIN platform.record_move_approvals a ON (a.tenant_id,a.environment_id,a.approval_id)
       = (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),few.approval_id)
     JOIN bound b ON (a.operation_id,a.record_type,a.decider_permission_id,a.decider_resource_id)
@@ -245,7 +247,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
       CASE WHEN f.lapsed IS NOT NULL OR (a.status = 'APPROVED' AND a.approval_kind = 'move' AND f.approver_role IS NOT NULL
         AND ((a.release_id,a.pointer_fence) IS DISTINCT FROM (p_release,p_fence)
           OR NOT north_star_internal.move_approval_stands(a,f.excluded,f.approver_role))) THEN 'LAPSED' ELSE a.status END,
-      f.mine,f.asked,
+      f.mine,f.can,f.asked,
       (SELECT s.display_name FROM platform.staff_accounts s
         WHERE (s.tenant_id,s.environment_id,s.principal_id) = (a.tenant_id,a.environment_id,a.requested_by)),
       a.requested_at,
@@ -291,3 +293,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
     WHERE w.company_id = p_company $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_approval_rows(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.workflow_approval_rows(uuid) TO north_star_module_runtime;
+
+-- What this person answered to a plan themselves: said when an answer was lost, so that nobody answers twice.
+CREATE FUNCTION north_star_internal.workflow_plan_answered(p_run uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+  SELECT a.status FROM platform.workflow_pending_approvals a
+    WHERE (a.tenant_id,a.environment_id,a.run_id)
+        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p_run)
+      AND a.decided_by = nullif(current_setting('north_star.principal_id',true),'')::uuid AND a.status IN ('APPROVED','DECLINED')
+    ORDER BY a.decided_at DESC NULLS LAST LIMIT 1 $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_plan_answered(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.workflow_plan_answered(uuid) TO north_star_module_runtime;

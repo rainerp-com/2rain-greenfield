@@ -79,7 +79,7 @@ registerEngineSourceReader({
           ({ entityId, at: of, title, from, where }) => `
           SELECT a.approval_id::text AS row_id, a.record_type || ' ' || a.record_id::text AS of_record,
                  ${title} AS title, a.record_type AS type, a.operation_id AS what, a.step, a.steps,
-                 ${sqlOptions('a.standing', APPROVAL_STATES)} AS state, a.mine, a.asked,
+                 ${sqlOptions('a.standing', APPROVAL_STATES)} AS state, a.mine, a.can, a.asked,
                  a.requested_by_name AS asked_by, a.requested_at AS since,
                  a.decided_by_name AS decided_by, a.decided_at AS decided_on, a.decision_reason AS reason
             FROM asked a JOIN ${from} ON r.${of.id} = a.record_id
@@ -98,6 +98,7 @@ registerEngineSourceReader({
         steps: APPROVALS.steps,
         state: APPROVALS.state,
         mine: APPROVALS.mine,
+        ...(sourceId === APPROVAL_SOURCES.waiting && { can: APPROVALS.can }),
         asked: APPROVALS.asked,
         asked_by: APPROVALS.by,
         since: APPROVALS.since,

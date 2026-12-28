@@ -45,6 +45,11 @@ interface Context {
   readonly answers: TickAnswers;
 }
 
+/** A row, or any of a record type: whether the button is there at all. */
+type Asked = Pick<TickedRow, 'entityId' | 'rowId'> & {
+  readonly recordId: string | null;
+};
+
 const words = (value: StepValue): string =>
   typeof value === 'string' ? value : value.label;
 /** The general parts of an engine, as one result of a review shows them. */
@@ -109,12 +114,12 @@ export function resultOf(
 export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
   const thingOf = (
     { company }: Pick<Context, 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Asked,
   ): StepThing => ({
     entityId: row.entityId,
     company,
     recordId: row.recordId,
-    rowId: null,
+    rowId: row.rowId ?? null,
   });
   const refusal = ({ reason, sentence }: StepRefused) =>
     new TickRefusal(
@@ -130,7 +135,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     );
   const start = async (
     { view, company }: Pick<Context, 'view' | 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>,
     typed: StepAnswers = {},
   ): Promise<TickStart> => {
     const seen = await engine.read(view, thingOf({ company }, row), typed, {
@@ -186,7 +191,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
   };
   const may = (
     { view, company }: Pick<Context, 'view' | 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Asked,
   ) => engine.may(view, thingOf({ company }, row), {});
   return {
     may,

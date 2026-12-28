@@ -97,6 +97,10 @@ export function engineButtonSentences(
       ? `It asks for: ${asks.join('; ')}.`
       : 'It asks for nothing more.',
     `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
-    `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+    `The button gives nobody a right. Only ${
+      rights.length
+        ? `who holds ${[...new Set(rights)].join(' and ')}`
+        : (button.whoMay ?? 'who its engine lets do it')
+    } sees it and can use it, and that is asked again at the press.`,
   ];
 }

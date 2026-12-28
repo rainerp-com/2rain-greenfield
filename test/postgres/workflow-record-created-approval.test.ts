@@ -32,6 +32,7 @@ import {
   AUTOMATIONS_SOURCE,
 } from '../../packages/canonical-model/src/automation-source.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { engineGateway } from '../helpers/engine-press.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView } from '../helpers/source-lists.js';
 import {
@@ -278,7 +279,7 @@ test(
             ({ surfaceId }) => surfaceId === AUTOMATIONS_SOURCE,
           )?.ofSource?.ready?.[0];
           assert.ok(offered, 'Customize offers no list of waiting plans');
-          await activate(offered.patches[0]);
+          await activate({ kind: 'changeSet', patches: offered.patches });
 
           // Links a record with the trigger's ID through a relation whose
           // target is ANOTHER type: refused even though the ID matches.
@@ -642,14 +643,62 @@ test(
               )
             ).rows[0]!;
             await membership(COMPANY);
+            // SOURCES-MORE-1: answered beside its row in the company's list.
+            runtime.workflowPlans.service = new PostgresWorkflowWorker(
+              workerPool,
+              runtimePool,
+              INVENTORY_WRITE_INVARIANTS,
+            );
+            const press = engineGateway(runtime);
+            const own = await gateways.loadView(operator);
+            const at = async (does: string) => ({
+              surfaceId: `${NS}:surface.custom_automations_that_wait_list`,
+              actionId: (
+                await runtime.stepButtons.offered(own, {
+                  surfaceId: `${NS}:surface.custom_automations_that_wait_list`,
+                  company: COMPANY,
+                  recordId: null,
+                })
+              ).find(({ label }) => label === does)!.actionId,
+              company: COMPANY,
+              recordId: null,
+              rowId: declined,
+            });
+            const approving = await press.read(own, await at('Approve'), null);
+            assert.ok(approving?.kind === 'review', JSON.stringify(approving));
+            const told = JSON.stringify(approving.parts);
+            assert.match(told, /Create a follow-up/u);
+            assert.match(told, /Call back/u);
+            const back = await at('Send back');
+            const elsewhere = await press.read(
+              own,
+              { ...back, company: otherCompany },
+              null,
+            );
+            assert.ok(
+              elsewhere?.kind === 'refused' && elsewhere.reason === 'notFound',
+              JSON.stringify(elsewhere),
+            );
+            const seen = await press.read(own, back, null);
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            const key = randomUUID();
+            const no = await press.agree(own, back, {}, seen, key);
+            assert.equal(no?.kind, 'done', JSON.stringify(no));
+            const again = await press.agree(own, back, {}, seen, key);
+            assert.ok(
+              again?.kind === 'done' &&
+                /Nothing was done a second time/u.test(again.says.join(' ')),
+              JSON.stringify(again),
+            );
             assert.equal(
               await decide(
                 declined,
                 northPlan.fence,
                 northPlan.plan_digest,
-                'DECLINED',
+                'APPROVED',
               ),
-              true,
+              false,
+              'the plan was still open',
             );
             await membership(null);
             assert.equal(await settle(declined), 'COMPLETED');

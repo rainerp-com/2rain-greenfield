@@ -9,11 +9,7 @@ import {
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 
-/**
- * SHARED-LISTS-2: what stands where a linked record's name may not be read.
- * Never the record's ID, and never a dash: a dash says there is no link.
- */
-export const NAME_NOT_SHOWN = 'not shown to you';
+export { NAME_NOT_SHOWN } from '../../../packages/canonical-model/src/role-reads.js';
 /** SMART-LIST-1: said beside every answer that is only a part of the whole,
  * because the rest is not this person's to see; never what is left out. */
 export const NOT_ALL_SHOWN = 'Not everything is shown to you';

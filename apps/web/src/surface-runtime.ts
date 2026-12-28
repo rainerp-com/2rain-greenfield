@@ -1,3 +1,4 @@
+import { WORKFLOW_READ_REFUSALS } from '../../../packages/runtime/src/workflow-plans.js';
 import {
   compiledTickActions,
   type CompiledTickAction,
@@ -3156,6 +3157,15 @@ async function renderSurfaceRuntimeWithDataInContext(
           gateways.stepButtons,
         );
         if (stepButtons) data = { ...data, stepButtons };
+        const beside = await rowStepButtons(
+          view,
+          selection.selected,
+          url.pathname + url.search,
+          compositionScope ?? null,
+          data.records,
+          gateways.stepButtons,
+        );
+        if (beside) data = { ...data, beside };
       }
       if (
         ofRecords &&
@@ -12855,6 +12865,55 @@ async function pageStepButtons(
     .join('');
 }
 
+/** SOURCES-MORE-1: the buttons beside each row an engine gives, by the row;
+ * undefined where this person has none on any row of this page. */
+async function rowStepButtons(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  url: string,
+  company: string | null,
+  records: readonly SemanticRecordDto[],
+  actions: SurfaceRuntimeGateways['stepButtons'],
+): Promise<ReadonlyMap<string, (described: string) => string> | undefined> {
+  const source = sourceOfList(view, surface.list);
+  // The engine itself keeps some rows from every act, and says why.
+  const open = records.filter(
+    ({ values }) =>
+      source &&
+      (!source.actsWhen || values[source.actsWhen.columnId] === 'true'),
+  );
+  if (
+    !source ||
+    !actions ||
+    !open.length ||
+    !surface.popupActions?.some(({ revision }) => revision.place === 'row')
+  )
+    return undefined;
+  const buttons = (
+    await actions
+      .offered(view, {
+        surfaceId: surface.surfaceId,
+        company,
+        recordId: null,
+      })
+      // The list itself still shows.
+      .catch(() => [])
+  ).filter((one) => one.place === 'row' && one.source === source.sourceId);
+  return buttons.length
+    ? new Map(
+        open.map(({ recordId }) => [
+          recordId,
+          (described: string) =>
+            buttons
+              .map((button) =>
+                stepButton(url, button, { rowId: recordId, described }),
+              )
+              .join(' '),
+        ]),
+      )
+    : undefined;
+}
+
 async function recordPopupButtons(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -19950,55 +20009,7 @@ async function openAccountsCompanies(
   }
 }
 
-/**
- * BOOKING-EDGES-1: whoever is asked to approve a move reads the warning the
- * owner put on it, for a record they may read. Nothing said is not a "yes":
- * a warning that could not be worked out is said as that.
- */
-export async function recordApprovalWarnings(
-  view: RuntimeViewContract.RequestRuntimeView,
-  requests: readonly RecordApprovalRequest[],
-  gateway: Pick<
-    SemanticOperationGateway,
-    'previewMoveWarnings' | 'previewMoveStop'
-  >,
-): Promise<ReadonlyMap<string, string>> {
-  const found = new Map<string, string>();
-  for (const request of requests) {
-    if (
-      request.kind !== 'move' ||
-      request.valuesHidden ||
-      request.status !== 'PENDING'
-    )
-      continue;
-    const asked = [
-      view,
-      request.operationId,
-      request.recordId,
-      request.companyId,
-    ] as const;
-    // SELL-HOME-1: what a yes could not bring about is said in its place.
-    const said = await (
-      request.companyId
-        ? gateway.previewMoveStop(
-            view,
-            request.operationId,
-            request.recordId,
-            request.companyId,
-            'nobodyHas',
-          )
-        : Promise.resolve(null)
-    )
-      .then(async (stop) =>
-        stop ? [stop] : gateway.previewMoveWarnings(...asked),
-      )
-      .catch(() => [
-        'What the business wants looked at before this could not be read just now.',
-      ]);
-    if (said.length) found.set(request.approvalId, said.join(' '));
-  }
-  return found;
-}
+export { recordApprovalWarnings } from '../../../packages/runtime/src/approval-card.js';
 
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -20377,37 +20388,6 @@ export async function renderStockNumberPage(
     ),
   };
 }
-
-/**
- * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
- * operator may not read, or that could not be read. No owner is named: who
- * else may approve a workflow step is not known here.
- */
-export const WORKFLOW_READ_REQUIRED_SENTENCE =
-  'You may not read this record, so you cannot approve this step. You can decline it; another person who may read the record and approve workflow steps approves it.';
-export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
-  'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
-
-/** READ-RIGHT-1: nothing in the release reads a record of that type. */
-export const WORKFLOW_READ_UNDECLARED_SENTENCE =
-  'This application has nothing that reads a record of this type for a person, so nobody can approve this step. You can decline it.';
-const WORKFLOW_READ_REFUSALS = {
-  policy: [
-    'A step on a record you may not read',
-    'you may not read this record',
-    WORKFLOW_READ_REQUIRED_SENTENCE,
-  ],
-  undeclared: [
-    'A step on a record nobody can read here',
-    'nobody can read this record here',
-    WORKFLOW_READ_UNDECLARED_SENTENCE,
-  ],
-  unavailable: [
-    'A step on a record that could not be read just now',
-    'this record could not be read just now',
-    WORKFLOW_READ_UNAVAILABLE_SENTENCE,
-  ],
-} as const;
 
 function renderApprovalPlan(plan: ApprovalPlan): string {
   const [title, hidden, refusal] =

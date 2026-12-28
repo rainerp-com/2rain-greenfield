@@ -5,6 +5,8 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   hasEngineButton,
+  hasOwnRightButton,
+  OWN_RIGHT_ACTION_SURFACE_READER,
   popupOperationId,
   POPUP_READER,
 } from '../../canonical-model/src/popup-actions.js';
@@ -29,6 +31,8 @@ export function popupDeclarationProblem(
   )
     return 'The pop-up declaration and reader floor disagree.';
   if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
+    return 'The button of an engine action needs a newer reader.';
+  if (hasOwnRightButton(declared) && floor < OWN_RIGHT_ACTION_SURFACE_READER)
     return 'The button of an engine action needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
@@ -89,7 +93,14 @@ export function popupBindingsProblem(
       if (r.target.kind === 'engineAction') {
         // Nothing is compiled from the entry it names: the button is idle where
         // that went, and the right is asked at every press.
-        if (task || (buttonPlace(r) === 'list') !== (s.surfaceRole === 'list'))
+        const place = buttonPlace(r);
+        // Beside the rows of a list only where an engine gives them.
+        if (
+          task ||
+          (place === 'list' ||
+            (place === 'row' && 'source' in object(s.list))) !==
+            (s.surfaceRole === 'list')
+        )
           return 'The button of an engine action stands in no place of this page.';
         continue;
       }

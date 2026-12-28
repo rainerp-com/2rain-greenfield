@@ -125,6 +125,10 @@ registerEngineSourceProvider({
                 sort: [{ column: AUTOMATIONS.since, direction: 'ascending' }],
               },
             ],
+            buttons: [
+              { label: 'Approve', does: 'approvePlan' },
+              { label: 'Send back', does: 'sendBackPlan' },
+            ],
           },
         ],
       },

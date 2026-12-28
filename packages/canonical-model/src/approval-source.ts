@@ -39,6 +39,7 @@ export const APPROVALS = {
   steps: `${P}:column.steps`,
   state: `${P}:column.state`,
   mine: `${P}:column.mine`,
+  can: `${P}:column.can`,
   asked: `${P}:column.asked_by_me`,
   by: `${P}:column.asked_by`,
   since: `${P}:column.since`,
@@ -171,6 +172,12 @@ registerEngineSourceProvider({
         label: 'Mine to decide',
         value: { kind: 'yesNo' },
       },
+      // Whoever had a part in another step may still say no to this one.
+      {
+        columnId: APPROVALS.can,
+        label: 'I can answer it',
+        value: { kind: 'yesNo' },
+      },
       {
         columnId: APPROVALS.asked,
         label: 'Asked by me',
@@ -241,6 +248,7 @@ registerEngineSourceProvider({
         label: 'Approvals that wait',
         row: 'One request on a record that waits for a yes, or whose yes no longer counts.',
         columns: [...columns, state, ...who],
+        actsWhen: { columnId: APPROVALS.can },
         order: [{ columnId: APPROVALS.since, direction: 'ascending' }],
         ready: [
           {
@@ -264,6 +272,20 @@ registerEngineSourceProvider({
                 sort: longest,
               },
             ],
+            buttons: [
+              { label: 'Approve', does: 'approveRequest' },
+              { label: 'Send back', does: 'sendBackRequest' },
+              {
+                label: 'Approve',
+                does: 'approveRequest',
+                together: 'each',
+              },
+              {
+                label: 'Send back',
+                does: 'sendBackRequest',
+                together: 'each',
+              },
+            ],
           },
         ],
       },
@@ -275,7 +297,10 @@ registerEngineSourceProvider({
         columns: [
           ...columns,
           state,
-          ...who.filter(({ columnId }) => columnId !== APPROVALS.mine),
+          ...who.filter(
+            ({ columnId }) =>
+              columnId !== APPROVALS.mine && columnId !== APPROVALS.can,
+          ),
           ...answer,
         ],
         order: [{ columnId: APPROVALS.decidedOn, direction: 'descending' }],

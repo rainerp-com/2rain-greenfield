@@ -77,7 +77,13 @@ test(
           lists.find(({ surfaceId }) => surfaceId === source)?.ofSource
             ?.ready?.[0]?.patches ?? [],
       );
-      assert.equal(ready.length, 6, 'Customize offers no lists of approvals');
+      assert.equal(
+        ready.filter(
+          (patch) => (patch as { kind: string }).kind === 'saveListView',
+        ).length,
+        6,
+        'Customize offers no lists of approvals',
+      );
       await c.publish([
         ...ready,
         {

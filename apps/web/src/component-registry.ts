@@ -993,6 +993,8 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
+      /** SOURCES-MORE-1: the buttons beside each row, by the row. */
+      readonly beside?: ReadonlyMap<string, (described: string) => string>;
       /** TICK-ACT-1: the buttons for ticked rows this person may press here,
        * and the rows of this page they may press them on. */
       readonly ticks?: {
@@ -1898,6 +1900,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           }),
           coverage: data.result.listCoverage,
           detailHref,
+          ...(context.data?.status === 'READY' && context.data.beside
+            ? { beside: context.data.beside }
+            : {}),
           ...(engine.length && {
             engine: {
               numbers: engineNumbers(engine),
@@ -9958,6 +9963,8 @@ export interface DeclaredListRenderInput {
   readonly presentation?: CompiledPresentation;
   readonly coverage: SharedListCoverage;
   readonly detailHref: (record: SemanticRecordDto) => string | null;
+  /** The company's buttons beside a row, named with the row they act on. */
+  readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
@@ -10477,12 +10484,15 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   };
   const rowActions =
-    (list.rowActions ?? []).length > 0 &&
-    input.records.some((record) => rowAction(record) !== null);
+    input.beside !== undefined ||
+    ((list.rowActions ?? []).length > 0 &&
+      input.records.some((record) => rowAction(record) !== null));
   // The row's one action -- the first whose condition holds -- as a link to
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
     if (!rowActions) return '';
+    if (input.beside)
+      return `<td data-column-label="Actions" data-cell-role="actions">${input.beside.get(record.recordId)?.(title) ?? '<span class="muted">—</span>'}</td>`;
     const chosen = rowAction(record);
     const action = chosen?.action;
     const href = chosen?.href;

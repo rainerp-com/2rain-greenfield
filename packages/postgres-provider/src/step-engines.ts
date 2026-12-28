@@ -649,6 +649,9 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
+    // One that rests on no operation is the engine's alone to allow.
+    if (target.operationIds.length === 0)
+      return engine.may(view, thing, answers);
     const { company } = entry.button;
     // The company answered, or before that any the person has.
     const asked = !company

@@ -156,10 +156,7 @@ import {
   renderChoice,
   renderSeries,
 } from './control-semantics.js';
-import {
-  offsetLabel,
-  SavedDateTimeSchema,
-} from '../../../packages/canonical-model/src/date-time-field.js';
+import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
   timeTotalNote,
   withRunningClocks,
@@ -399,20 +396,23 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
-  approvalAmountSentence,
   approvalFormOffered,
-  approvalOtherStepSentence,
-  APPROVAL_READ_CHANGE_SENTENCE,
-  APPROVAL_VALUE_HIDDEN_SENTENCE,
-  approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
+  approvalFactRows,
+  approvalFieldLabels as recordApprovalFieldLabels,
+  approvalFieldWords as stepFieldLabels,
+  approvalLabel as recordApprovalLabel,
+  approvalRefusal,
+  approvalTargetRows,
+  groupedAmount,
   nameApprovalSteps,
-  recordApprovalSteps,
-  recordApprovalStepRefusal,
-} from './approval-linked-step.js';
+  recordTypeWords,
+  type ApprovalRow,
+} from '../../../packages/runtime/src/approval-card.js';
+import { recordApprovalSteps } from './approval-linked-step.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -4508,8 +4508,7 @@ export function recordTypeLabel(
   view: RequestRuntimeView,
   entityId: string,
 ): string {
-  const label = resourceLabel(view, entityId);
-  return label === 'unit' ? 'linked record' : label;
+  return recordTypeWords(view, entityId) ?? 'linked record';
 }
 const bookingZone = (data: CompositionData) =>
   data.bookings?.status === 'ready' ? data.bookings.zone : null;
@@ -10559,186 +10558,30 @@ export function clockedTotalCells(
  * The Record approvals page and the record page's own rail share it, so
  * neither offers Approve without saying what is approved (OWNER-APPROVER-1).
  */
-/** The label the application's own screens give each field, by field ID. */
-export function recordApprovalFieldLabels(
-  view: RequestRuntimeView | undefined,
-): ReadonlyMap<string, string> {
-  type Placed = { fieldId?: unknown; label?: unknown };
-  const surfaces = (
-    view?.projections.surface.payload as
-      | {
-          surfaces?: readonly {
-            form?: { fields?: readonly Placed[] };
-            documentEditor?: { headerFields?: readonly Placed[] };
-            list?: {
-              columns?: readonly { field?: unknown; label?: unknown }[];
-            };
-          }[];
-        }
-      | undefined
-  )?.surfaces;
-  const labels = new Map<string, string>();
-  for (const surface of surfaces ?? [])
-    for (const { fieldId, label } of [
-      ...(surface.form?.fields ?? []),
-      ...(surface.documentEditor?.headerFields ?? []),
-      // A list's own column heading is how every page names the field.
-      ...(surface.list?.columns ?? []).map(({ field, label }) => ({
-        fieldId: field,
-        label,
-      })),
-    ])
-      if (typeof fieldId === 'string' && typeof label === 'string')
-        labels.set(fieldId, label);
-  return labels;
-}
+export {
+  groupedAmount,
+  recordApprovalFieldLabels,
+  recordApprovalLabel,
+  stepFieldLabels,
+};
 
-/** STEPS-2 (a): what the pages call a field, and each choice of one. */
-export function stepFieldLabels(
-  view: RequestRuntimeView | undefined,
-): (id: string) => string {
-  const labels = new Map(recordApprovalFieldLabels(view));
-  const surfaces = (
-    view?.projections.surface.payload as
-      { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
-  )?.surfaces;
-  for (const surface of surfaces ?? []) {
-    for (const field of surface.fields ?? [])
-      for (const { optionId, label } of 'options' in field ? field.options : [])
-        labels.set(optionId, label);
-    // BATCH-272: a field that only the lines of a document's form show.
-    for (const { fieldId, label } of surface.documentEditor?.lineFields ?? [])
-      if (!labels.has(fieldId)) labels.set(fieldId, label);
-  }
-  return (id) => labels.get(id) ?? stateLabelFromId(id);
-}
-
-const operationOf = (
-  operations: readonly RegisteredOperationDefinition[],
-  request: RecordApprovalRequest,
-) =>
-  operations.find((candidate) => candidate.operationId === request.operationId);
-
-export function recordApprovalLabel(
-  operations: readonly RegisteredOperationDefinition[],
-  request: RecordApprovalRequest,
-): string {
-  return (
-    operationOf(operations, request)?.label ??
-    (request.kind === 'move' ? 'Action' : 'Record change')
-  );
-}
-
-const row = (label: string, value: string, attribute = '') =>
-  `<div><dt>${h(label)}</dt><dd${attribute}>${h(value)}</dd></div>`;
+const cardRows = (rows: readonly ApprovalRow[]) =>
+  rows
+    .map(
+      ({ label, value, mark }) =>
+        `<div><dt>${h(label)}</dt><dd${mark ? ` ${mark.name}${mark.value === undefined ? '' : `="${h(mark.value)}"`}` : ''}>${h(value)}</dd></div>`,
+    )
+    .join('');
 
 /** The line a request is about, when it is not the record itself. */
-export function recordApprovalTarget(request: RecordApprovalRequest): string {
-  return request.reviewedLine
-    ? row('Line', request.reviewedLine.number) +
-        request.reviewedLine.references
-          .map(({ label, value }) => row(label, value))
-          .join('')
-    : request.targetRecordId && request.targetRecordId !== request.recordId
-      ? row('Target record', request.targetRecordId)
-      : '';
-}
+export const recordApprovalTarget = (request: RecordApprovalRequest): string =>
+  cardRows(approvalTargetRows(request));
 
 /** Who asked, and every proposed value (or why none is shown). */
-export function recordApprovalFacts(
+export const recordApprovalFacts = (
   request: RecordApprovalRequest,
   labels: ReadonlyMap<string, string>,
-): string {
-  const values =
-    request.kind === 'change' ? request.input?.patch : request.input;
-  const inputs =
-    values && typeof values === 'object' && !Array.isArray(values)
-      ? Object.entries(values)
-          .map(([field, value]) => {
-            const label =
-              request.reviewedLine?.fieldLabels?.[field] ??
-              labels.get(field) ??
-              field.split(':field.').at(-1)!.replaceAll('_', ' ');
-            const dateTime = SavedDateTimeSchema.safeParse(
-              request.resolvedDateTimes?.[field],
-            ).data;
-            const display = dateTime
-              ? `${dateTime.civil.replace('T', ' ')} ${dateTime.zone} (${dateTime.instant})`
-              : typeof value === 'string'
-                ? value
-                : value === null
-                  ? '—'
-                  : JSON.stringify(value);
-            return row(label, display, ` data-approval-field="${h(field)}"`);
-          })
-          .concat(
-            (request.withheldFieldIds ?? []).map((field) =>
-              row(
-                request.reviewedLine?.fieldLabels?.[field] ??
-                  labels.get(field) ??
-                  field.split(':field.').at(-1)!.replaceAll('_', ' '),
-                request.hiddenFromRole?.includes(field)
-                  ? NOT_SHOWN_FOR_ROLE
-                  : NAME_NOT_SHOWN,
-                ' data-approval-field-withheld',
-              ),
-            ),
-          )
-          .join('')
-      : request.valuesHidden
-        ? row(
-            'Proposed values',
-            request.readRefused === 'policy'
-              ? 'Not shown: you may not read this record.'
-              : request.readRefused === 'undeclared'
-                ? 'Not shown: nobody can read this record here.'
-                : 'Not shown: this record could not be read just now.',
-            ' data-approval-values-hidden',
-          )
-        : '';
-  // APPROVE-BY-AMOUNT-1: what is approved, and which of the steps this is.
-  const { amountStep } = request;
-  const amount = amountStep
-    ? (amountStep.amount === null
-        ? row(
-            'Amount',
-            request.amountUnread === 'missing'
-              ? 'The amount is missing.'
-              : request.amountUnread
-                ? 'Not shown: it could not be read just now.'
-                : 'Not shown: you may not see it.',
-            ' data-approval-amount-hidden',
-          )
-        : row(
-            'Amount',
-            `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
-            ' data-approval-amount',
-          )) +
-      (request.amountNow
-        ? row(
-            'Changed since',
-            `Approved at ${groupedAmount(amountStep.amount ?? '')}, now ${request.amountNow.amount === null ? 'without an amount' : groupedAmount(request.amountNow.amount)}. Ask for the approval again before a bill or an order is made from this.`,
-            ' data-approval-amount-now',
-          )
-        : '') +
-      (amountStep.of > 1
-        ? row('Step', `${String(amountStep.step)} of ${String(amountStep.of)}`)
-        : '')
-    : '';
-  return (
-    row('Requested by', request.requestedByName ?? request.requestedBy) +
-    amount +
-    inputs
-  );
-}
-
-/** An exact amount with cents and thousands, never through a float. */
-export function groupedAmount(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '').padEnd(2, '0');
-  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
-}
+): string => cardRows(approvalFactRows(request, labels));
 
 /** What the request says about who decides or decided it, or nothing. */
 export function recordApprovalDecider(request: RecordApprovalRequest): string {
@@ -10756,35 +10599,13 @@ export function recordApprovalForm(
   request: RecordApprovalRequest,
   attribute = '',
 ): string {
-  type MayDecide = { readonly requesterMayDecide?: boolean };
-  const operation = operationOf(operations, request);
-  const requesterMayDecide =
-    (operation as { readonly changeApproval?: MayDecide } | undefined)
-      ?.changeApproval?.requesterMayDecide ??
-    (operation?.effect as { readonly approval?: MayDecide } | undefined)
-      ?.approval?.requesterMayDecide ??
-    false;
   const replacement = request.status === 'APPROVED';
-  const stepRefusal = recordApprovalStepRefusal(request);
-  // READ-RIGHT-1: only where a right is what is missing, on a waiting request.
-  const readChange =
-    request.status === 'PENDING' &&
-    (request.valuesHidden
-      ? request.readRefused === 'policy'
-      : request.linkedSteps?.some(({ access }) => access === 'policy'));
-  const unseen = request.withheldFieldIds?.length
-    ? APPROVAL_VALUE_HIDDEN_SENTENCE
-    : null;
-  // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
-  const amountRefusal =
-    approvalAmountSentence(request) ?? approvalOtherStepSentence(request);
+  const refusal = approvalRefusal(operations, request);
   const buttons = `${
-    // READ-SCOPE-1 with APPROVE-BY-AMOUNT-1: a value this person may not see is
-    // said first; the sentence about the amount would tell of it.
-    amountRefusal && !request.valuesHidden && !unseen
-      ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`
-      : request.valuesHidden || stepRefusal || unseen
-        ? `<p data-approval-read-required>${h(stepRefusal ?? unseen ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+    refusal?.for === 'amount'
+      ? `<p data-approval-amount-refused>${h(refusal.sentence)}</p>`
+      : refusal
+        ? `<p data-approval-read-required>${h(refusal.sentence)}</p>${refusal.change ? `<p data-approval-read-change>${h(refusal.change)}</p>` : ''}`
         : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;

@@ -384,7 +384,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ...[...buttonOffers(def).values()].flat().flatMap(({ entry, offer }) =>
       entry.ticked?.by === 'row' &&
       entry.family === 'engine' &&
-      entry.button.on === 'record'
+      // Of a source: on its rows, whatever records they stand for.
+      (entry.button.on === 'record' || offer.sourceId !== undefined)
         ? [
             {
               kind: entry.kind,
@@ -409,8 +410,14 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ),
   ];
   for (const { kind, ticked, offer, label, version, all } of acts) {
-    const [operationId] = offer.operationIds;
-    if (offer.entityId === undefined || operationId === undefined) continue;
+    const on = offer.entityId ?? offer.sourceId;
+    // An act that rests on no operation is named by itself.
+    const operationId =
+      offer.operationIds[0] ??
+      (offer.sourceId === undefined
+        ? undefined
+        : `${on.split(':')[0]!}:act.${kind.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}`);
+    if (operationId === undefined) continue;
     const ownAsks = all.flatMap((ask): TickOwnAsk[] =>
       ask.type === 'lines'
         ? []
@@ -420,11 +427,11 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     const contractVersion = layoutDigest({
       entry: { kind, by: ticked.by, together: ticked.together },
       version,
-      entityId: offer.entityId,
+      entityId: on,
       operationIds: offer.operationIds,
       asks: ownAsks.map(({ ask }) => [ask.id, ask.type, ask.required]),
     });
-    of(offer.entityId).entries.push({
+    of(on).entries.push({
       operationId,
       kind,
       ticked,
@@ -440,7 +447,7 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       same: kind,
       on: [
         {
-          entityId: offer.entityId,
+          entityId: on,
           operationId,
           contractVersion,
           operationIds: offer.operationIds,
@@ -474,6 +481,8 @@ export interface TickList {
   readonly label: string;
   /** The record types its rows stand for: one, or what a source declares. */
   readonly entityIds: readonly string[];
+  /** The source whose rows they are, where an engine gives them. */
+  readonly sourceId?: string;
   readonly slotId: string;
   readonly surface: Json;
 }
@@ -518,6 +527,7 @@ export function tickLists(def: unknown): ReadonlyMap<string, TickList> {
               {
                 label: String(surface.label),
                 entityIds,
+                ...(hasSource(list) && { sourceId: list.source.sourceId }),
                 slotId: String(slot.slotId),
                 surface,
               },
@@ -532,11 +542,31 @@ export function tickLists(def: unknown): ReadonlyMap<string, TickList> {
  * What can be ticked under a list. Where its rows are of several record types,
  * the same action of each is one entry, which runs each row's own operation; a
  * row of a type without it has no box. What is typed belongs to one type, so
- * there only an action that asks for nothing is offered.
+ * there only an action that asks for nothing is offered. An act on a row of the
+ * list's own source is there for every row.
  */
 export function tickedTypeOf(
   types: ReadonlyMap<string, TickedType>,
-  { entityIds }: Pick<TickList, 'entityIds'>,
+  { entityIds, sourceId }: Pick<TickList, 'entityIds' | 'sourceId'>,
+): TickedType | undefined {
+  const ofRecords = tickedRecords(types, entityIds);
+  const ofRows = (sourceId ? types.get(sourceId) : undefined)?.entries.map(
+    (entry): OfferedEntry => ({
+      ...entry,
+      on: entityIds.map((entityId) => ({ ...entry.on[0]!, entityId })),
+    }),
+  );
+  return ofRows?.length
+    ? {
+        entries: [...ofRows, ...(ofRecords?.entries ?? [])],
+        fields: ofRecords?.fields ?? [],
+        figures: ofRecords?.figures ?? [],
+      }
+    : ofRecords;
+}
+function tickedRecords(
+  types: ReadonlyMap<string, TickedType>,
+  entityIds: readonly string[],
 ): TickedType | undefined {
   if (entityIds.length === 1) return types.get(entityIds[0]!);
   const found = new Map<string, OfferedEntry>();

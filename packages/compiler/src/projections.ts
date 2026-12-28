@@ -302,6 +302,8 @@ import {
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  hasOwnRightButton,
+  OWN_RIGHT_ACTION_SURFACE_READER,
   hasEngineButton,
   POPUP_READER,
   compiledPopups,
@@ -2597,6 +2599,7 @@ function surfaceManifestPayload(
       : 0,
     // BUTTON-ACTS-1: a button that starts an engine's action.
     hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
+    hasOwnRightButton(original.surfaces) ? OWN_RIGHT_ACTION_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),

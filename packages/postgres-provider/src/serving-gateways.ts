@@ -93,7 +93,12 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
+import {
+  approvalAnswerEngines,
+  planAnswerEngines,
+} from './approval-answers.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -939,7 +944,26 @@ export function composeServingGateways(
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  // The scheduler starts after the server: until it does, and where none runs, no
+  // plan of an automation is answered.
+  const workflowPlans: {
+    service?: Pick<WorkflowApprovalsService, 'worklist' | 'decide'>;
+  } = {};
   const engines = stepEngines([
+    ...approvalAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      operationGateway,
+      landing: (view, documents) =>
+        recordMerges.landing(view as never, documents),
+    }),
+    ...planAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      plans: () => workflowPlans.service,
+    }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
@@ -1003,6 +1027,7 @@ export function composeServingGateways(
     linkChanges,
     engines,
     stepButtons,
+    workflowPlans,
     operationGateway,
     queryGateway,
     recordApprovals,

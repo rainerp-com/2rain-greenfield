@@ -324,6 +324,7 @@ export async function startComposedApplication(
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
+      runtime.workflowPlans.service = workflows.worker;
     }
     if (options.prepareBills && runtime.identityMode === 'LOCAL_DEMO')
       bills = await startPreparingBills(options.prepareBills, runtime, () => {
