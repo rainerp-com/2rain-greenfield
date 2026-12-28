@@ -316,6 +316,7 @@ const askedSteps = (
   createAsked<RequestRuntimeView>({
     ...askedReads({
       mayReadEngine: () => Promise.resolve(null),
+      mayReadThen: () => Promise.resolve(true),
       queries: w.world.runtime.queryGateway,
       readStep: async (view, step) =>
         (await w.world.runtime.recordApprovals.readStep!(view, step)) ?? null,
@@ -334,6 +335,7 @@ const stepOf = (
   input: unknown,
 ): AskedRow => ({
   run_id: randomUUID(),
+  release_id: randomUUID(),
   cursor: 0,
   fence: '7',
   digest: 'a'.repeat(64),
@@ -533,6 +535,7 @@ test('CODE-FLOW-1: nor is he told what a workflow proposes, says or was answered
       readStep: async (view, step) =>
         (await runtime.recordApprovals.readStep!(view, step)) ?? null,
       mayReadEngine: () => Promise.resolve(null),
+      mayReadThen: () => Promise.resolve(true),
     });
     const seen = (who: Person) =>
       w.run(who.actor, async (view) => ({

@@ -12,15 +12,16 @@ import {
   OPEN_DOCUMENTS_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import { compiledQuery } from './company-query-fixture.js';
-import { entity, field, operation } from './workflow-flow-world.js';
+import { entity, field, operation, query } from './workflow-flow-world.js';
 
 export const WHO_OWES = 'who-owes';
 const columns = [
   { key: 'who', label: 'Who', type: 'text', optional: true },
   { key: 'bill', label: 'Document', type: 'text' },
 ];
-/** Every open document with whom it is with, and how many there are. */
-export const whoOwes = () =>
+/** Every open document with whom it is with, and how many there are. `narrowed`:
+ * saved again under its own name, over nothing but the company's quillons. */
+export const whoOwes = (narrowed = false) =>
   compiledQuery({
     logicBlockId: WHO_OWES,
     label: 'Who owes us',
@@ -45,11 +46,21 @@ export const whoOwes = () =>
       reads: [
         {
           port: 'open',
-          from: { kind: 'source', sourceId: OPEN_DOCUMENTS_SOURCE },
-          columns: [
-            { key: 'who', of: OPEN_DOCUMENT.partyName },
-            { key: 'bill', of: OPEN_DOCUMENT.title },
-          ],
+          ...(narrowed
+            ? {
+                from: { kind: 'records', queryId: query('quillon_list') },
+                columns: [
+                  { key: 'who', of: field('quillon_name') },
+                  { key: 'bill', itself: true },
+                ],
+              }
+            : {
+                from: { kind: 'source', sourceId: OPEN_DOCUMENTS_SOURCE },
+                columns: [
+                  { key: 'who', of: OPEN_DOCUMENT.partyName },
+                  { key: 'bill', of: OPEN_DOCUMENT.title },
+                ],
+              }),
           most: 500,
         },
       ],

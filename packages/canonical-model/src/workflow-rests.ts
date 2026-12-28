@@ -169,6 +169,6 @@ export function workflowRestsBecause(
   // What stands under a list it reads can grow without anybody touching it.
   const kept = keptFromRole(design, reads, known);
   return kept
-    ? `What it reads tells ${kept}, and it could pass that on. It goes on by itself when that is not so any more.`
+    ? `What it reads may tell ${kept}, and it could pass that on. It goes on by itself when that is not so any more.`
     : null;
 }

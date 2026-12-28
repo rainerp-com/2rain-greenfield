@@ -21,7 +21,10 @@ import {
   type EngineRests,
   type WorkedOutMark,
 } from '../../packages/canonical-model/src/index.js';
-import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
+import {
+  fieldsThere,
+  roleReadsProblem,
+} from '../../packages/canonical-model/src/role-reads.js';
 import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
@@ -226,12 +229,12 @@ test('a workflow that reads a list through a query is refused beside a role that
   for (const [kept, told, words] of [
     [
       hideWorth,
-      /What this workflow reads tells “Worth” of Skiffs, which “Technician” does not see/u,
+      /What this workflow reads may tell “Worth” of Skiffs, which “Technician” does not see/u,
       /“Worth” cannot be hidden from “Technician”: an automatic step/u,
     ],
     [
       ownSkiffs,
-      /What this workflow reads tells the records of others of Skiffs, and “Technician” is kept to its own/u,
+      /What this workflow reads may tell the records of others of Skiffs, and “Technician” is kept to its own/u,
       /“Technician” cannot be kept to its own records of Skiffs/u,
     ],
   ] as const) {
@@ -259,7 +262,7 @@ test('a workflow that reads a list through a query is refused beside a role that
     assert.equal(roleReadsProblem(live, 'recorded'), null);
     assert.match(
       String(workflowRestsBecause(live, step(WORTH_SOURCE))),
-      /^What it reads tells .*Skiff.*It goes on by itself/u,
+      /^What it reads may tell .*Skiff.*It goes on by itself/u,
     );
     const later = saving(
       { authored: live },
@@ -318,7 +321,7 @@ test('a source that grows by itself refuses no other change: what reads it rests
   assert.equal(grown.status, 'applied', grown.message);
   assert.match(
     String(workflowRestsBecause(grown.authored, step(DUE))),
-    /tells “Hours used” of Outings?, which “Desk” does not see/u,
+    /may tell “Hours used” of Outings?, which “Desk” does not see/u,
   );
   // It compiles, names the one that rests, and has nothing of it to run.
   assert.deepEqual(
@@ -417,4 +420,26 @@ test('a query hands on every member of what stands under it', () => {
     readName(authored, WHO_OWES_SOURCE, 'Who owes us'),
     /through it “Open documents”.*“Customers and suppliers”|“Part/u,
   );
+});
+
+test('a field, a total, a link or a stage that is gone counts as not there, so what rested on it is told to nobody', () => {
+  const { authored } = flowRelease();
+  const outing = entity('outing');
+  const [hours, link, stage] = [
+    field('outing_hours_used'),
+    'northstar.app:relation.custom_outing_zibbet',
+    'northstar.app:derived_state_field.machine.custom_outing',
+  ];
+  const there = fieldsThere(authored, outing);
+  for (const id of [hours, link, stage]) assert.ok(there.has(id), id);
+  assert.ok(!there.has(field('quillon_weight')));
+  assert.ok(fieldsThere(authored).has(field('quillon_weight')));
+  const retired = (section: string, key: string, id: string) => ({
+    ...authored,
+    [section]: (authored[section] as Record<string, unknown>[]).map((row) =>
+      row[key] === id ? { ...row, lifecycle: 'retired' } : row,
+    ),
+  });
+  assert.ok(!fieldsThere(retired('fields', 'fieldId', hours)).has(hours));
+  assert.ok(!fieldsThere(retired('relations', 'relationId', link)).has(link));
 });

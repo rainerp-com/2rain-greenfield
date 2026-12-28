@@ -7,7 +7,7 @@ Branch `packet/BATCH-284` from `packet/BATCH-283` d11d42a25. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The logic block (a query, a drawing), the saved view, the workflow, the part and the button, each over the shared catalogues; yes. `company-code-together-clicks` does it by clicking, on a type no code names.
 
 ## Where this stands
-All three pieces are joined; the two blocking points of the join review and F1, F3, F6 are cured at `06f804347`; batch 283 is merged at its closed code `b3fdd18bc`. The wide suites run on that tree. Left: their reds, the figures below, the last merge from main when 283 (and SCREENS-JOIN-1) are there.
+CODE FINAL for the difference since `45f1e0972`: B3, F7, F8 and F9 of the second join read, and batch 283 merged at its closed code `b3fdd18bc`. B1, B2, F1, F3 and F6 stand at `06f804347`. Now: the wide suites on this tree. Left: their reds, the figures below, the last merge from main when 283 (and SCREENS-JOIN-1) are there.
 
 ## Pieces, and what each means for the owner
 | Piece | Joined at | Migration, reader | In plain words |

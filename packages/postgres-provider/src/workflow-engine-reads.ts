@@ -12,6 +12,7 @@ import type { Pool } from 'pg';
 import {
   narrowsTo,
   type EngineCatalogue,
+  type EngineRests,
   type EngineValue,
   type ProvidedFigure,
   type ProvidedSource,
@@ -185,6 +186,41 @@ export const assertReadInput = (
   input: Input,
 ): void => void askedOf(reads, id, input);
 
+/** All that one read rests on, every part and column of it; null: it is no
+ * engine's read. */
+export function restsOfRead(
+  { sources, figures }: WorkflowReads,
+  id: string,
+): readonly EngineRests[] | null {
+  const source = sources.get(id);
+  const figure = figures.get(id);
+  return source
+    ? [
+        ...source.parts.map(({ rests }) => rests),
+        ...source.columns.flatMap(({ rests }) => (rests ? [rests] : [])),
+      ]
+    : figure
+      ? [figure.rests]
+      : null;
+}
+
+/** Whether a reader may be told all of these: nothing of it, no name and no
+ * record of it, is kept from them. */
+export async function mayReadRestsWhole(
+  asker: RestsAsker,
+  view: RequestRuntimeView,
+  all: readonly EngineRests[],
+  company: string,
+): Promise<boolean> {
+  const ask = restsAsker(asker, view, company);
+  for (const rests of all) {
+    const may = await ask(rests);
+    if (!may || may.hidden.size) return false;
+    for (const plans of may.own.values()) if (plans.length) return false;
+  }
+  return true;
+}
+
 /**
  * Whether a reader may be told ALL that a read can give in one company: every
  * part, column and name of it, and of every record. A body is never given a
@@ -197,23 +233,8 @@ export async function mayReadEngine(
   id: string,
   company: string,
 ): Promise<boolean | null> {
-  const { sources, figures } = pinnedReads(view);
-  const source = sources.get(id);
-  const figure = figures.get(id);
-  if (!source && !figure) return null;
-  const ask = restsAsker(asker, view, company);
-  const all = source
-    ? [
-        ...source.parts.map(({ rests }) => rests),
-        ...source.columns.flatMap(({ rests }) => (rests ? [rests] : [])),
-      ]
-    : [figure!.rests];
-  for (const rests of all) {
-    const may = await ask(rests);
-    if (!may || may.hidden.size) return false;
-    for (const plans of may.own.values()) if (plans.length) return false;
-  }
-  return true;
+  const all = restsOfRead(pinnedReads(view), id);
+  return all && mayReadRestsWhole(asker, view, all, company);
 }
 
 /** `withheld`: the robot or whoever approved it may not be told all of it. */

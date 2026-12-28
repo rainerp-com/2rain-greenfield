@@ -449,10 +449,10 @@ $$;
 -- The runs of a company's workflows, newest first, each with its steps. A read is named by its
 -- query alone: no value and no count of what it gave ever leaves here. The application decides who is told what.
 CREATE FUNCTION platform.workflow_run_rows(only_company uuid, only_record uuid, only_run uuid, most integer)
-RETURNS TABLE (run_id uuid, workflow_id text, company_id uuid, status text, reason text, began_at timestamptz,
+RETURNS TABLE (run_id uuid, release_id uuid, workflow_id text, company_id uuid, status text, reason text, began_at timestamptz,
   record_type text, record_id uuid, waits_until timestamptz, waits_day date, steps jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT r.run_id,r.workflow_id,i.legal_entity_id,r.status,r.reason,r.created_at,north_star_internal.workflow_started_type(i),i.trigger_record_id,w.due_at,w.due_day,
+  SELECT r.run_id,r.release_id,r.workflow_id,i.legal_entity_id,r.status,r.reason,r.created_at,north_star_internal.workflow_started_type(i),i.trigger_record_id,w.due_at,w.due_day,
       (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('cursor',q.cursor,'at',q.recorded_at,'kind',call.body->>'kind',
           'id',coalesce(call.body->>'id',call.body->>'act',call.body->>'operationId'),
           'says',coalesce(call.body->>'says',call.body->>'summary'),'milliseconds',call.body->'milliseconds',
@@ -502,7 +502,7 @@ $$;
 -- What a workflow asked a yes for that it then does itself (`requestApproval`, 0041): the same list tells of it. Who may
 -- decide is the very function that decides; one that this person decided is told to them again, for a lost answer.
 CREATE FUNCTION platform.workflow_asked_rows(only_run uuid, only_company uuid, only_record uuid)
-RETURNS TABLE (run_id uuid, cursor integer, fence bigint, digest text, workflow_id text, company_id uuid, act text, record_type text,
+RETURNS TABLE (run_id uuid, release_id uuid, cursor integer, fence bigint, digest text, workflow_id text, company_id uuid, act text, record_type text,
   record_id uuid, input jsonb, says text, status text, asked_at timestamptz, reads jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH found AS (
@@ -513,7 +513,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      WHERE only_run IS NOT NULL AND (x.tenant_id,x.environment_id,x.run_id)
          =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),only_run)
        AND x.status IN ('APPROVED','DECLINED') AND x.decided_by=nullif(current_setting('north_star.principal_id',true),'')::uuid)
-  SELECT f.run_id,f.cursor,f.fence,f.plan_digest,r.workflow_id,i.legal_entity_id,plan.body#>>'{request,operationId}',
+  SELECT f.run_id,r.release_id,f.cursor,f.fence,f.plan_digest,r.workflow_id,i.legal_entity_id,plan.body#>>'{request,operationId}',
       north_star_internal.workflow_started_type(i),i.trigger_record_id,
       plan.body#>'{request,input}',plan.body#>>'{request,summary}',f.stands,q.recorded_at,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('call',call.body) ORDER BY j.cursor),'[]'::jsonb) FROM platform.workflow_journal j

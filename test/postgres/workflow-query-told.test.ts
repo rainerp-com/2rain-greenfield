@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 380 s)
+// postgres-suite: postgres-842 (estimate 480 s)
 /**
  * BATCH-284 on PostgreSQL: a workflow that reads a company's own query is told
  * of to nobody who may not read everything under it, also what only NAMES a row
@@ -73,8 +73,37 @@ test(
             async (answers, view) =>
               (await answers.open(view, { record })).rows,
           );
-        const manager = <T>(act: Parameters<typeof desk.as<T>>[1]) =>
+        const manager: Awaited<ReturnType<typeof desk.person>> = (act) =>
           desk.as('manager', act);
+        /** The words of the runs on a record, at every door that tells them:
+         * its list of runs, and what was proposed by itself. */
+        const words = async (
+          who: Awaited<ReturnType<typeof desk.person>>,
+          record: string,
+          workflowId: string,
+        ) =>
+          who(async (answers, view) => {
+            const { runs } = await answers.runs(view, { record });
+            const run = runs.find((one) => one.workflowId === workflowId);
+            const step = run?.steps.find(({ kind }) => kind === 'propose');
+            const alone =
+              step?.about &&
+              (
+                await pool.query<{ id: string }>(
+                  'SELECT proposal_id AS id FROM platform.workflow_proposals WHERE run_id=$1',
+                  [run!.runId],
+                )
+              ).rows[0];
+            return {
+              listed: run !== undefined,
+              says: step?.says ?? null,
+              alone: alone
+                ? ((await answers.told(view, alone.id))?.shown.says ?? null)
+                : null,
+            };
+          });
+        const WHOLE = { listed: true, says: CALLS, alone: CALLS };
+        const NO_WORDS = { listed: true, says: null, alone: null };
         const proposed = async (record: string) => {
           const { rows } = await pool.query<{ id: string; digest: string }>(
             `SELECT proposal_id AS id, plan_digest AS digest FROM platform.workflow_proposals
@@ -130,6 +159,37 @@ test(
           );
 
           await t.test(
+            'the query is saved again without the customers: what was said of them before stays untold, and the owner still reads it',
+            async () => {
+              const quillon = await make('Said before');
+              await desk.work();
+              const without = await desk.person('reader', CALLER);
+              const whole = await desk.person('reader-too', [
+                ...CALLER,
+                ['party', 'read'],
+              ]);
+              const by = (who: typeof without) =>
+                words(who, quillon, 'call-by-query');
+              assert.deepEqual(await by(without), NO_WORDS);
+              assert.deepEqual(await by(whole), WHOLE);
+              await desk.publish({
+                kind: 'saveLogicBlock',
+                block: whoOwes(true),
+              });
+              assert.deepEqual(await by(without), NO_WORDS);
+              assert.deepEqual(await by(whole), WHOLE);
+              assert.deepEqual(await by(manager), WHOLE);
+              // What it says from now on rests on quillons alone.
+              const later = await make('Said after');
+              await desk.work();
+              assert.deepEqual(
+                await words(without, later, 'call-by-query'),
+                WHOLE,
+              );
+            },
+          );
+
+          await t.test(
             'outings get a day to be done by: that goes live, what reads the days rests and does nothing, and goes on when the role sees all',
             async () => {
               await desk.automate(callThem('call-by-day', DUE), [query]);
@@ -154,9 +214,10 @@ test(
               };
               assert.match(
                 String(await rests()),
-                /tells “Hours used” of Outings?, which “Desk” does not see/u,
+                /may tell “Hours used” of Outings?, which “Desk” does not see/u,
               );
-              // What it proposed before is told to nobody and cannot be answered.
+              // What it proposed before cannot be answered, and its words are told only
+              // to who may read all of it.
               await desk.work();
               const [old] = (
                 await pool.query<{ id: string; digest: string }>(
@@ -173,6 +234,18 @@ test(
                 'done',
                 JSON.stringify(yes),
               );
+              const outings = await desk.person('outings', [
+                ...CALLER,
+                ['outing', 'read'],
+              ]);
+              const quillons = await desk.person('quillons', CALLER);
+              // It had read quillons alone; today the days tell outings too.
+              for (const [who, told] of [
+                [quillons, NO_WORDS],
+                [outings, WHOLE],
+                [manager, WHOLE],
+              ] as const)
+                assert.deepEqual(await words(who, before, 'call-by-day'), told);
               const after = await make('After');
               await desk.work();
               assert.deepEqual(
@@ -191,6 +264,20 @@ test(
               const again = await make('Again');
               await desk.work();
               assert.deepEqual(await mine(again), ['WAITING']);
+              // The day comes off the outings: what was said while it stood
+              // there stays untold to who may not read them.
+              await desk.publish({
+                kind: 'declareStepDeadline',
+                entity: entity('outing'),
+                state: state('outing_out'),
+                remove: 'yes',
+              });
+              for (const [who, told] of [
+                [quillons, NO_WORDS],
+                [outings, WHOLE],
+                [manager, WHOLE],
+              ] as const)
+                assert.deepEqual(await words(who, again, 'call-by-day'), told);
             },
           );
         } finally {

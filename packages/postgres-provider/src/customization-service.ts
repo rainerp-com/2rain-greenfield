@@ -288,6 +288,7 @@ import {
   offeredReads,
   unreadWords,
 } from './workflow-engine-reads.js';
+import { workflowBesideRoleProblem } from '../../canonical-model/src/role-reads.js';
 import {
   WORKFLOW_EXAMPLES_FAIL,
   WORKFLOW_LOST_ITS_GROUND,
@@ -4691,7 +4692,13 @@ export class PostgresCustomizationService {
     // The release pins only what is read already; this one's may be new.
     const catalogue = engineCatalogue(definition);
     // Asked with force here alone: later it rests, and stops no other change.
-    const problem = workflowRestsBecause(definition, workflow, catalogue);
+    // What a role is kept from first: nothing rests yet, so nothing goes on.
+    const problem =
+      workflowBesideRoleProblem(
+        { ...definition, workflows: [workflow] },
+        { workflowIds: [workflow.workflowId], roles: [] },
+        new Set(),
+      )?.rule ?? workflowRestsBecause(definition, workflow, catalogue);
     if (problem) throw new Error(problem);
     const bundle = await withTrustedRequestTransaction(
       this.connection.runtimePool,

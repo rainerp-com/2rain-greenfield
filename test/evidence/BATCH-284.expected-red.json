@@ -49,7 +49,7 @@
         {
           "file": "test/unit/company-code-joined.test.ts",
           "name": "a workflow that reads a list through a query is refused beside a role that is kept from it, where one of the two is saved",
-          "expected": "What it reads tells"
+          "expected": "What it reads may tell"
         },
         {
           "file": "test/unit/company-code-joined.test.ts",
@@ -76,6 +76,28 @@
         {
           "file": "test/postgres/workflow-query-told.test.ts",
           "name": "without the customers: not told and no yes, by the query as by the engine itself",
+          "expected": "Tidewater"
+        }
+      ]
+    },
+    {
+      "name": "company-code-told-as-read",
+      "claim": "Words of an older run are told only to who may read all that its reads rested on in the release of that run.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "      : mayReadThen(view, id, company, release);",
+      "replacement": "      : now === true;",
+      "test": {
+        "files": ["test/postgres/workflow-query-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-query-told.test.ts",
+          "name": "the query is saved again without the customers: what was said of them before stays untold, and the owner still reads it",
+          "expected": "Tidewater"
+        },
+        {
+          "file": "test/postgres/workflow-query-told.test.ts",
+          "name": "outings get a day to be done by: that goes live, what reads the days rests and does nothing, and goes on when the role sees all",
           "expected": "Tidewater"
         }
       ]

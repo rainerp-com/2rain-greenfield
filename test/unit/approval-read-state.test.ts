@@ -131,6 +131,7 @@ test('review M2-a, M2-c: the sentence names the owner only where the owner can a
 /** One waiting step, and how a person may read it (`written`, `asRead`). */
 const waiting: AskedRow = {
   run_id: '00000000-0000-4000-8000-000000000001',
+  release_id: '00000000-0000-4000-8000-000000000004',
   cursor: 0,
   fence: '7',
   digest: 'a'.repeat(64),

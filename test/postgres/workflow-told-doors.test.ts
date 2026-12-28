@@ -146,7 +146,10 @@ const at = '2026-12-01T10:00:00Z';
 const digest = 'a'.repeat(64);
 
 /** What the database says of the workflow, by the function that says it. */
-const heldOf = (one: Kept): Readonly<Record<string, readonly object[]>> => {
+const heldOf = (
+  one: Kept,
+  release: string,
+): Readonly<Record<string, readonly object[]>> => {
   const reads = one.reads.map((id) => ({ call: { kind: 'query', id } }));
   const step = {
     at,
@@ -159,6 +162,7 @@ const heldOf = (one: Kept): Readonly<Record<string, readonly object[]>> => {
   };
   const row = {
     run_id: runId,
+    release_id: release,
     workflow_id: 'made-up',
     company_id: COMPANY,
     record_type: entity(one.type),
@@ -172,7 +176,7 @@ const heldOf = (one: Kept): Readonly<Record<string, readonly object[]>> => {
         proposal_id: proposalId,
         cursor: 7,
         act: one.act,
-        plan: { input: one.input, says: one.says, seen: [] },
+        plan: { release, input: one.input, says: one.says, seen: [] },
         digest,
         status: 'open',
         proposed_at: at,
@@ -288,7 +292,11 @@ async function shop() {
   }
   const hold = async (one: Kept) => {
     await w.admin.query('TRUNCATE public.held, public.done');
-    for (const [name, rows] of Object.entries(heldOf(one)))
+    const { rows: live } = await w.admin.query<{ id: string }>(
+      'SELECT release_id AS id FROM platform.active_release_pointers WHERE tenant_id=$1',
+      [w.tenant],
+    );
+    for (const [name, rows] of Object.entries(heldOf(one, live[0]!.id)))
       await w.admin.query('INSERT INTO public.held VALUES ($1,$2)', [
         name,
         J(rows),

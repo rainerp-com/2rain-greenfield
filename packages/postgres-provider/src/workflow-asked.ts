@@ -26,6 +26,7 @@ import type {
 
 export interface AskedRow {
   readonly run_id: string;
+  readonly release_id: string;
   readonly cursor: number;
   readonly fence: string;
   readonly digest: string;
@@ -51,6 +52,9 @@ export interface ToldRow {
   /** What it does, as it would be done; null: it does nothing. */
   readonly act: string | null;
   readonly input: ImmutableJsonValue;
+  /** The release the run is pinned to: its reads are judged by it too. Where it
+   * is not known, no word of what they gave is told. */
+  readonly release_id?: string;
   /** All that the run had read by then. */
   readonly reads: readonly { readonly call: { readonly id: string } }[];
   /** The record is one that the act made: the types of its lines. */

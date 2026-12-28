@@ -91,6 +91,14 @@ type MayReadEngine = (
   id: string,
   company: string,
 ) => Promise<boolean | null>;
+/** And whether they may be told all that it rested on in the release of the
+ * run (`workflow-read-then.ts`). */
+type MayReadThen = (
+  view: RequestRuntimeView,
+  id: string,
+  company: string,
+  releaseId: string | null,
+) => Promise<boolean>;
 
 export interface FlowRecordNamed {
   readonly recordTypeId: string;
@@ -191,6 +199,7 @@ interface Row {
   readonly record_type: string;
   readonly record_id: string;
   readonly plan: {
+    readonly release: string;
     readonly input: Values;
     readonly says: string;
     readonly seen: readonly (FlowRecordNamed & { readonly revision: number })[];
@@ -268,6 +277,7 @@ export interface FlowWaitingStart {
 }
 interface RunRow {
   readonly run_id: string;
+  readonly release_id: string;
   readonly workflow_id: string;
   readonly company_id: string;
   readonly status: string;
@@ -333,11 +343,17 @@ interface FlowReadOptions {
   /** What this person may read of what a step writes. */
   readonly readStep: ToldHost<RequestRuntimeView>['readStep'];
   readonly mayReadEngine: MayReadEngine;
+  readonly mayReadThen: MayReadThen;
 }
 
 /** What one person may read of a workflow's records, and with it what
  * `mayBeTold` asks. */
-function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
+function flowReads({
+  queries,
+  readStep,
+  mayReadEngine,
+  mayReadThen,
+}: FlowReadOptions) {
   const recordQuery = (
     view: RequestRuntimeView,
     recordTypeId: string,
@@ -414,15 +430,26 @@ function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
     queries.previewOwnRecordsOnly(view as never, id, [company]);
 
   /** All that a run had read by one of its reads. Whoever is kept to their own
-   * records is not told: the run had read other people's too. */
+   * records is not told: the run had read other people's too. Of a run of an
+   * older release both are asked: what the read rested on then, and what it
+   * rests on now, if it is still there. */
   const readShown = async (
     view: RequestRuntimeView,
     id: string,
     company: string,
-  ) =>
-    (await mayReadEngine(view, id, company)) ??
-    (!(await ownOnly(view, id, company)) &&
-      (await nothingKept(view, id, company)));
+    release: string | null,
+  ) => {
+    const now =
+      (await mayReadEngine(view, id, company)) ??
+      (registeredSemanticQueryFromPinnedView(view, id)
+        ? !(await ownOnly(view, id, company)) &&
+          (await nothingKept(view, id, company))
+        : null);
+    if (now === false) return false;
+    return release === view.release.releaseId
+      ? now === true
+      : mayReadThen(view, id, company, release);
+  };
 
   /** All that a record holds that an act made, and its lines: by its type, and
    * as this very record comes back to them. Its lines are theirs as it is. */
@@ -485,8 +512,15 @@ function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
       mayReadRests: async (view, row: ToldRow) => {
         for (const { call } of row.reads)
           if (
-            !(await once(`read ${call.id} ${row.company_id}`, () =>
-              readShown(view, call.id, row.company_id),
+            !(await once(
+              `read ${call.id} ${row.company_id} ${String(row.release_id)}`,
+              () =>
+                readShown(
+                  view,
+                  call.id,
+                  row.company_id,
+                  row.release_id ?? null,
+                ),
             ))
           )
             return false;
@@ -522,6 +556,7 @@ export function createWorkflowAnswers(options: {
   /** What this person may read of a step a workflow does itself. */
   readonly readStep: AskedHost<RequestRuntimeView>['readStep'];
   readonly mayReadEngine: MayReadEngine;
+  readonly mayReadThen: MayReadThen;
 }) {
   const { pool, operations, mediation } = options;
   const { recordFor, hostOf } = flowReads(options);
@@ -630,6 +665,7 @@ export function createWorkflowAnswers(options: {
     const told = await mayBeTold(view, hostOf(known), {
       ...row,
       input: row.plan.input,
+      release_id: row.plan.release,
     });
     return (
       told && {
@@ -1143,6 +1179,7 @@ export function createWorkflowAnswers(options: {
         const told = (step?: RunRow['steps'][number]) =>
           mayBeTold(view, host, {
             company_id: row.company_id,
+            release_id: row.release_id,
             record_type: step?.about?.recordTypeId ?? row.record_type,
             record_id: step?.about?.recordId ?? row.record_id,
             act: step?.input ? (step.id ?? null) : null,

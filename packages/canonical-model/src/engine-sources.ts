@@ -177,15 +177,25 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     ),
   };
 }
+/** By every member, the lists it names; held to all of them as above. */
+const LISTS_OF = {
+  queryIds: (rests) => rests.queryIds,
+  wholeQueryIds: (rests) => rests.wholeQueryIds ?? [],
+  readQueryIds: (rests) => rests.readQueryIds ?? [],
+  names: (rests) => (rests.names ?? []).map(({ queryId }) => queryId),
+  links: (rests) => (rests.links ?? []).map(({ queryId }) => queryId),
+  fieldIds: () => [],
+  nameFieldIds: () => [],
+  operationIds: () => [],
+  permissionIds: () => [],
+} satisfies {
+  readonly [K in keyof Required<EngineRests>]: (
+    rests: EngineRests,
+  ) => readonly string[];
+};
 /** Every list of which something is told: opened, read through or named. */
 export const listsTold = (rests: EngineRests): readonly string[] => [
-  ...new Set([
-    ...rests.queryIds,
-    ...(rests.readQueryIds ?? []),
-    ...[...(rests.names ?? []), ...(rests.links ?? [])].map(
-      ({ queryId }) => queryId,
-    ),
-  ]),
+  ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
 ];
 
 /** One value beside each record of a type. */

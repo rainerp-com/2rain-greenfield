@@ -1,3 +1,4 @@
+import { derivedStateFieldId } from './board.js';
 import {
   engineCatalogue,
   listsTold,
@@ -1127,7 +1128,7 @@ export function workflowBesideRoleProblem(
       return {
         subject: found.entry.entityId,
         rule: itself
-          ? `What this workflow reads tells ${found.tells}, and it could pass that on. Give that role back what is kept from it, or let the workflow read something else.`
+          ? `What this workflow reads may tell ${found.tells}, and it could pass that on. Give that role back what is kept from it, or let the workflow read something else.`
           : found.refused(
               partName(definition, {
                 section: 'workflows',
@@ -1336,6 +1337,31 @@ const typesOfFields = (definition: unknown): ReadonlyMap<string, string> =>
       target(row.entity) || String(row.entityId),
     ]),
   );
+
+/** Every field, total and link that is there, and the stage of each type: of
+ * the whole design, or of one type. */
+export function fieldsThere(
+  definition: unknown,
+  entityId?: string,
+): ReadonlySet<string> {
+  const of = (type: string) => entityId === undefined || type === entityId;
+  return new Set([
+    ...['fields', ...WORKED_OUT].flatMap((section) =>
+      rowsOf(definition, section)
+        .filter(
+          (row) =>
+            active(row) && of(target(row.entity) || String(row.entityId)),
+        )
+        .map((row) => String(row.fieldId)),
+    ),
+    ...rowsOf(definition, 'relations')
+      .filter((row) => active(row) && of(target(row.sourceEntity)))
+      .map((row) => String(row.relationId)),
+    ...rowsOf(definition, 'stateMachines')
+      .filter((row) => active(row) && of(target(row.entity)))
+      .map((row) => derivedStateFieldId(String(row.machineId))),
+  ]);
+}
 
 export function compiledRoleReads(
   definition: unknown,

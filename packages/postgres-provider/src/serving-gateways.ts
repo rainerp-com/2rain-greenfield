@@ -70,6 +70,7 @@ import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
+import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -1055,6 +1056,10 @@ export function composeServingGateways(
     operationMediation,
   );
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.
+  const restsAskerOf = async (releaseId: string) => ({
+    gateway: queryGateway,
+    policy: (await servingFor(releaseId)).policy,
+  });
   const workflowAnswers = createWorkflowAnswers({
     pool: runtimePool,
     operations: operationGateway,
@@ -1062,14 +1067,14 @@ export function composeServingGateways(
     queries: queryGateway,
     mayReadEngine: async (view, id, company) =>
       mayReadEngine(
-        {
-          gateway: queryGateway,
-          policy: (await servingFor(view.release.releaseId)).policy,
-        },
+        await restsAskerOf(view.release.releaseId),
         view,
         id,
         company,
       ),
+    mayReadThen: workflowReadsThen(runtimePool, (view) =>
+      restsAskerOf(view.release.releaseId),
+    ),
     readStep: async (view, step) =>
       (await recordApprovals.readStep!(view as never, step)) ?? null,
   });
