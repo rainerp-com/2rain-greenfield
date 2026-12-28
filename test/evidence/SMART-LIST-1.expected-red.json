@@ -74,8 +74,8 @@
       "name": "sl1-links-need-the-right-to-send",
       "claim": "Who may not send customer links is told of none that ended (silent harm: customers and records told without the right).",
       "file": "packages/runtime/src/engine-rests.ts",
-      "original": "        ).decision !== 'ALLOW'\n      )\n        return null;\n    const names",
-      "replacement": "        ).decision === undefined\n      )\n        return null;\n    const names",
+      "original": "        ).decision !== 'ALLOW'\n      )\n        return null;\n    // Where a link leads",
+      "replacement": "        ).decision === undefined\n      )\n        return null;\n    // Where a link leads",
       "test": {
         "files": ["test/postgres/read-link-clicks.test.ts"]
       },

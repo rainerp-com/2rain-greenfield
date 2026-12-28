@@ -203,8 +203,8 @@
       "name": "br1-last-link-alone",
       "claim": "A field two links away is told with the right to every list on the way. The mutant asks the last one.",
       "file": "packages/canonical-model/src/record-sources.ts",
-      "original": "...wholeLists([...new Set(lists)])",
-      "replacement": "...wholeLists(lists.slice(-1))",
+      "original": "...wholeLists([...new Set([...lists, offer.source.queryId])])",
+      "replacement": "...wholeLists([...lists.slice(-1), offer.source.queryId])",
       "test": {
         "files": ["test/unit/source-report-rights.test.ts"]
       },
