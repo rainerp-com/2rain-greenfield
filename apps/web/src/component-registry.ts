@@ -9759,7 +9759,24 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const onlyThese = state.only?.length
     ? `<span class="muted" role="status" data-only-these>Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose. <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
     : '';
+  // And a file with a gap says so before it is sent to another program.
+  const gaps = activeView?.file
+    ? columns.flatMap((column) => {
+        const empty = columnNameWithheld(column, labelsWithheld)
+          ? 0
+          : input.records.filter((record) => !cellText(column, record)).length;
+        return empty
+          ? [
+              `${column.label} (${empty === 1 ? '1 row' : `${String(empty)} rows`})`,
+            ]
+          : [];
+      })
+    : [];
+  const fileGaps = gaps.length
+    ? `<p role="status" data-file-gaps>Nothing stands on this page in: ${escapeHtml(gaps.join(', '))}. The file has empty places there.</p>`
+    : '';
   const notes =
+    fileGaps ||
     onlyThese ||
     viewerNotice ||
     linkedPins ||
@@ -9767,7 +9784,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${onlyThese}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${onlyThese}${fileGaps}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut = input.engine?.day

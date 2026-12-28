@@ -126,7 +126,7 @@ test(
             const before = await written();
             assert.equal(
               await download(first),
-              HEAD + row(A, '150.25') + row(B, '25'),
+              HEAD + row(A, '150.25') + row(B, '25.00'),
             );
             assert.equal(
               await written(),
@@ -141,10 +141,10 @@ test(
           async () => {
             const done = await payRun(await issued(b, 'Four', '10'));
             const second = linkIn(done.html)!;
-            assert.equal(await download(second), HEAD + row(B, '10'));
+            assert.equal(await download(second), HEAD + row(B, '10.00'));
             assert.equal(
               await download(first),
-              HEAD + row(A, '150.25') + row(B, '25'),
+              HEAD + row(A, '150.25') + row(B, '25.00'),
               'BILL-CONTROL-1 file: another press is in it',
             );
             const list = await w.visit(payments);
@@ -174,15 +174,23 @@ test(
             await w.askFor(waits);
             assert.deepEqual(await w.waiting(payer, waits), []);
             const decided = await w.waiting(w.people.hana, waits);
-            await assert.rejects(
-              payer((view) =>
-                w.app.runtime.recordApprovals.decide(
-                  view,
-                  decided[0]!.approvalId,
-                  'APPROVED',
-                  'By myself',
-                ),
+            const said = await payer((view) =>
+              w.app.runtime.recordApprovals.decide(
+                view,
+                decided[0]!.approvalId,
+                'APPROVED',
+                'By myself',
               ),
+            );
+            assert.notEqual(said, 'decided');
+            assert.equal(
+              (await w.waiting(w.people.hana, waits)).length,
+              1,
+              'BILL-CONTROL-1 pay: who only pays gave the yes',
+            );
+            assert.match(
+              (await w.pressIssue(waits)).text,
+              /waiting for approval/u,
             );
             const pressed = async (...ids: string[]) => {
               const open = await w.visitAs(payer, bills);
@@ -205,15 +213,22 @@ test(
             });
             assert.match(done.html, /Done: 1 row, CAD 30\.00/u);
             const link = linkIn(done.html)!;
-            const page = await w.visitAs(payer, link);
-            const file = await w.visitAs(payer, `${link}&export=csv`);
-            for (const said of [page.html, file.file ?? file.html])
-              assert.ok(
-                !said.includes(A),
-                'BILL-CONTROL-1 file: an account number is shown to who may not read it',
-              );
-            // Who may read it finds it on the very same payment.
-            assert.equal(await download(link), HEAD + row(A, '30'));
+            // The payments somebody else made have their account numbers.
+            for (const at of [first, link]) {
+              const page = await w.visitAs(payer, at);
+              const file = await w.visitAs(payer, `${at}&export=csv`);
+              assert.equal(page.status, 200);
+              for (const said of [page.html, file.file ?? file.html])
+                assert.ok(
+                  !said.includes(A) && !said.includes(B),
+                  'BILL-CONTROL-1 file: an account number is shown to who may not read it',
+                );
+            }
+            // Paid by who may not read the number: it is not on the payment, and
+            // the page of the file says so to who may.
+            const gap = await w.visit(new URL(link, w.app.baseUrl).toString());
+            assert.match(gap.text, /Pay to account \(1 row\)/u);
+            assert.equal(await download(link), HEAD + row('', '30.00'));
           },
         );
         assert.ok(PAY_TO.startsWith(NS));
