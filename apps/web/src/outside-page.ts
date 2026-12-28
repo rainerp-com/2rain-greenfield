@@ -38,6 +38,7 @@ export interface OutsideRecordsPageGateway {
       readonly company: string;
       readonly links: BoundOutsideLinks;
       readonly recordIds: readonly string[];
+      readonly customer: string | null;
       readonly withinMs: number;
     },
   ): Promise<OutsideLinked>;

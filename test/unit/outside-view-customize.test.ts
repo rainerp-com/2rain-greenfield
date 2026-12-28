@@ -1160,6 +1160,41 @@ test('a former cost is refused in a view, also of a linked record, and a standin
   );
 });
 
+test('a view for the customer says whose the records are that its links name', () => {
+  const earlier = {
+    ...usedMachine,
+    entity: entity(JOB),
+    label: 'Earlier job',
+    target: entity(JOB),
+  };
+  const shown = (now: Json) => ({
+    ...withLinks(now),
+    fields: [
+      field(`${JOB}_name`),
+      through(`${JOB}_earlier_job`, field(`${JOB}_name`)),
+      `${CUSTOMER}>${field('party_name')}`,
+      through(MACHINE_OF_JOB, NAME),
+    ],
+  });
+  const steps = [usedMachine, earlier, shown];
+  const [view] = pageManifest(...steps).payload.outsideViews as {
+    links: { whose: Json };
+    lines: { links: object };
+  }[];
+  // A machine names no customer, so nothing is asked of it.
+  assert.deepEqual(view!.links.whose, {
+    [relation(`${JOB}_earlier_job`)]: {
+      [CUSTOMER]: 'northstar.app:query.party_list',
+    },
+    [CUSTOMER]: 'itself',
+  });
+  assert.ok(!('whose' in view!.lines.links));
+  assert.match(
+    outsideViewSentences(made(usedMachine, earlier), made(...steps)).join(' '),
+    /; only in the stages Done; a linked record of another customer is not shown\./u,
+  );
+});
+
 test('a cost that is copied on is offered nowhere, however often it is passed on', () => {
   // A cost starts a value of a line; a step copies that onto a record, a button
   // from there into a line, and a fill once more. They stand in the order that

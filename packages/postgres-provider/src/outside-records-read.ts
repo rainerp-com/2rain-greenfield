@@ -89,7 +89,8 @@ export interface OutsideRecordsGateway {
   /** What held an item's cost in any release that was live, this one too. */
   formerCosts(view: RequestRuntimeView): Promise<FormerCosts>;
   /** The records that the links of these records name, read as for a paper: by
-   * the person's own rights and a hundred at once. Whatever goes wrong, or
+   * the person's own rights and a hundred at once. One that names another
+   * customer than this one, or should name one and does not, is `kept`. Whatever goes wrong, or
    * takes longer than `withinMs`, is thrown. */
   linked(
     view: RequestRuntimeView,
@@ -97,6 +98,8 @@ export interface OutsideRecordsGateway {
       readonly company: string;
       readonly links: BoundOutsideLinks;
       readonly recordIds: readonly string[];
+      /** Whose page it is; null for one that everyone sees. */
+      readonly customer: string | null;
       readonly withinMs: number;
     },
   ): Promise<OutsideLinked>;
@@ -198,7 +201,7 @@ export function createOutsideRecordsGateway(options: {
 
   const linked: OutsideRecordsGateway['linked'] = async (
     view,
-    { company, links, recordIds, withinMs },
+    { company, links, recordIds, customer, withinMs },
   ) => {
     const scoped = registeredQueryFromPinnedView(
       view,
@@ -244,17 +247,44 @@ export function createOutsideRecordsGateway(options: {
       const ids = [...new Set(named.values())].filter(
         (id): id is string => id !== null && id !== 'hidden',
       );
+      const whose = links.whose?.[relationId];
+      const naming = [];
+      for (const [by, queryId] of Object.entries(
+        list && typeof whose === 'object' ? whose : {},
+      )) {
+        const to =
+          queryId !== null && list!.link(by)
+            ? await reads.access(queryId)
+            : null;
+        const fieldId = to ? linkAskedBy(to) : undefined;
+        naming.push(
+          queryId !== null && fieldId
+            ? { relationId: by, queryId, fieldId }
+            : null,
+        );
+      }
+      const askable = naming.filter((one) => one !== null);
+      // A link that cannot be asked could name another customer.
       const found =
-        list && ids.length > 0
-          ? await reads.records(list, ids)
+        list && ids.length > 0 && askable.length === naming.length
+          ? await reads.records(list, ids, askable)
           : new Map<string, SemanticRecordDto>();
+      /** Every link to a customer that is filled names this one, and one is. */
+      const theirs = (row: SemanticRecordDto): boolean => {
+        if (whose === undefined) return true;
+        if (whose === 'itself') return row.recordId === customer;
+        const named = askable
+          .map((one) => linkedRecordId(row, one.relationId))
+          .filter((id) => id !== null);
+        return named.length > 0 && named.every((id) => id === customer);
+      };
       answer.set(
         relationId,
         new Map(
-          [...named].map(([id, to]) => [
-            id,
-            to === null ? null : (found.get(to) ?? 'kept'),
-          ]),
+          [...named].map(([id, to]) => {
+            const row = to === null ? undefined : found.get(to);
+            return [id, to === null ? null : row && theirs(row) ? row : 'kept'];
+          }),
         ),
       );
     }

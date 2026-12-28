@@ -59,6 +59,12 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       only
         ? `; only records that say yes in “${name('yes', only.fieldId)}”`
         : '',
+      audience.kind === 'customer' &&
+      [...outsideRecordParts(one), ...(lines?.parts ?? [])].some(
+        ({ kind }) => kind === 'linked',
+      )
+        ? '; a linked record of another customer is not shown'
+        : '',
       '.',
     ].join('');
   };

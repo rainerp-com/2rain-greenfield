@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { relationLinkLabel } from './link-label.js';
 import {
   linkedChoices,
+  linksFrom,
   placeToken,
   recordNumberFieldIds,
 } from './linked-names.js';
@@ -378,6 +379,29 @@ function asReleased(def: unknown): PaperDefinition {
     relations: with_('relations', active),
     surfaces: rows(def, 'surfaces'),
   } as unknown as PaperDefinition;
+}
+
+/** By which links the records of a type name one of another type, each with the
+ * list that says whom; null where no list of this design can. */
+export function linksNaming(
+  def: unknown,
+  entityId: string,
+  typeId: string,
+): Readonly<Record<string, string | null>> {
+  const released = asReleased(def);
+  const owned = rows(def, 'entities').some(
+    (e) => e.entityId === entityId && e.companyOwnership === 'entityOwned',
+  );
+  const lists = new Map(
+    linkedChoices(released, entityId, owned, (id) => id, 1).map(
+      ({ via: [link] }) => [link!.relationId, link!.queryId] as const,
+    ),
+  );
+  return Object.fromEntries(
+    linksFrom(released, entityId, 0)
+      .filter(({ targetEntity }) => targetEntity.targetId === typeId)
+      .map(({ relationId }) => [relationId, lists.get(relationId) ?? null]),
+  );
 }
 
 /** Every record type that can be shown outside, and what may be chosen of it.

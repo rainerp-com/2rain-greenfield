@@ -1,4 +1,5 @@
 import {
+  linksNaming,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
@@ -25,6 +26,13 @@ const active = (row: Row) => row.lifecycle !== 'retired';
 export interface BoundOutsideLinks {
   readonly queryId: string;
   readonly lists: Readonly<Record<string, string>>;
+  /** Of a view for the customer, by link: whose the record it names must be.
+   * `itself`: it is a customer, so it must be this one. Else by which links it
+   * names a customer, each with the list that says whom. None for a type that
+   * names no customer, as an item or a place. */
+  readonly whose?: Readonly<
+    Record<string, 'itself' | Readonly<Record<string, string | null>>>
+  >;
 }
 
 /** A view with what a reader needs to answer it, resolved once. */
@@ -62,9 +70,18 @@ const linksOf = (
   parts: readonly OutsideRecordPart[],
   linked: readonly OutsideLinkedChoice[],
   queryId: string | undefined,
+  whoseOf: (
+    relationId: string,
+  ) => NonNullable<BoundOutsideLinks['whose']>[string] | null,
 ): { readonly links?: BoundOutsideLinks } => {
   const shown = linked.filter(({ id }) =>
     parts.some((part) => placeOf(part) === id),
+  );
+  const whose = Object.fromEntries(
+    shown.flatMap(({ relationId }) => {
+      const one = whoseOf(relationId);
+      return one ? [[relationId, one] as const] : [];
+    }),
   );
   return queryId && shown.length > 0
     ? {
@@ -73,6 +90,7 @@ const linksOf = (
           lists: Object.fromEntries(
             shown.map((one) => [one.relationId, one.queryId]),
           ),
+          ...(Object.keys(whose).length > 0 && { whose }),
         },
       }
     : {};
@@ -93,6 +111,16 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
       audience.kind === 'customer'
         ? type.owners.find((o) => o.id === audience.relationId)
         : undefined;
+    const whoseOf: Parameters<typeof linksOf>[3] = (relationId) => {
+      if (!owner) return null;
+      const to = ref(
+        rows(def, 'relations').find((r) => r.relationId === relationId)
+          ?.targetEntity,
+      );
+      if (to === owner.typeId) return 'itself';
+      const by = linksNaming(def, to, owner.typeId);
+      return Object.keys(by).length > 0 ? by : null;
+    };
     const who =
       owner && (recordReadQuery(def as object, owner.typeId) as Row | null);
     const part = outsideLinesPart(one);
@@ -123,10 +151,15 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
           queryId: lines.queryId,
           ...(lines.numberFieldId && { numberFieldId: lines.numberFieldId }),
           parts: part.parts,
-          ...linksOf(part.parts, lines.linked, lines.queryId),
+          ...linksOf(part.parts, lines.linked, lines.queryId, whoseOf),
         },
       }),
-      ...linksOf(outsideRecordParts(one), type.linked, type.linkQueryId),
+      ...linksOf(
+        outsideRecordParts(one),
+        type.linked,
+        type.linkQueryId,
+        whoseOf,
+      ),
       labels: Object.fromEntries(
         [...outsideRecordParts(one), ...(part?.parts ?? [])]
           .map(placeOf)

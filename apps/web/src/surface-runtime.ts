@@ -22144,6 +22144,7 @@ export async function renderOutsidePreview(
           company: company.recordId,
           links,
           recordIds: records.map(({ recordId }) => recordId),
+          customer,
           withinMs: end - performance.now(),
         })
       : new Map();
