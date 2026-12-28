@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Pool } from 'pg';
 
 import {
   companyQuerySourceId,
@@ -16,8 +17,16 @@ import {
   offeredReads,
   unreadWords,
 } from '../../packages/postgres-provider/src/workflow-engine-reads.js';
+import { workflowReadsThen } from '../../packages/postgres-provider/src/workflow-read-then.js';
+import type { RestsAsker } from '../../packages/runtime/src/engine-rests.js';
 import { QUERIES, trades } from '../helpers/company-query-fixture.js';
-import { flowRelease } from '../helpers/workflow-flow-world.js';
+import {
+  entity,
+  field,
+  flowRelease,
+  flowView,
+  query,
+} from '../helpers/workflow-flow-world.js';
 
 test('every source and figure a workflow may read has its reader in the process that runs it', () => {
   const read = new Set<string>();
@@ -87,4 +96,68 @@ test('what the assistant is not offered to read is said by name, and what is ask
     /“19” and 3 more\. To use/u,
   );
   assert.deepEqual(offeredReads({ sources, figures }, '').left, []);
+});
+
+/** What the database says of the login the application has. */
+const RUNTIME_LOGIN = {
+  role: 'north_star_runtime',
+  session_role: 'north_star_runtime',
+  bypass_rls: false,
+  can_login: true,
+  create_database: false,
+  create_role: false,
+  inherits_privileges: false,
+  replication: false,
+  superuser: false,
+};
+test('a read of an older run whose own query is gone since is told to nobody, though its type and its fields are there', async () => {
+  const live = flowRelease();
+  const view = await flowView(live.compiled);
+  const [there, gone] = [query('outing_get'), query('outing_booking_detail')];
+  const design = live.authored as { queries: { queryId: string }[] };
+  const itself = design.queries.find(({ queryId }) => queryId === there)!;
+  /** The release of the run had one more query, and a workflow that read both. */
+  const then = {
+    ...design,
+    queries: [...design.queries, { ...itself, queryId: gone }],
+    workflows: [{ grants: { operations: [], queries: [there, gone] } }],
+  };
+  const designs = new Map<unknown, unknown>([
+    ['then', then],
+    [view.release.releaseId, design],
+  ]);
+  const client = {
+    query: (text: string, values?: readonly unknown[]) =>
+      Promise.resolve({
+        rows: /desired_state/u.test(text)
+          ? [...(designs.has(values![2]) ? [values![2]] : [])].map((id) => ({
+              design: Buffer.from(JSON.stringify(designs.get(id))),
+            }))
+          : [RUNTIME_LOGIN],
+      }),
+    release: () => undefined,
+    on: () => undefined,
+    off: () => undefined,
+  };
+  const asked: string[] = [];
+  const mayReadThen = workflowReadsThen(
+    { connect: () => Promise.resolve(client) } as unknown as Pool,
+    () => {
+      asked.push('person');
+      return Promise.resolve({ gateway: {}, policy: {} } as RestsAsker);
+    },
+  );
+  const company = '00000000-0000-4000-8000-000000000001';
+  assert.ok(JSON.stringify(itself).includes(field('outing_hours_used')));
+  assert.ok(JSON.stringify(itself).includes(entity('outing')));
+  assert.equal(await mayReadThen(view, there, company, 'then'), true);
+  assert.equal(asked.length, 1);
+  assert.equal(await mayReadThen(view, gone, company, 'then'), false);
+  // Nor of a release whose design is not there, or a read it never had.
+  assert.equal(await mayReadThen(view, there, company, 'lost'), false);
+  assert.equal(await mayReadThen(view, there, company, null), false);
+  assert.equal(
+    await mayReadThen(view, query('levy_get'), company, 'then'),
+    false,
+  );
 });

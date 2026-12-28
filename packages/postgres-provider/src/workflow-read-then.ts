@@ -28,10 +28,14 @@ import {
   restsOfRead,
 } from './workflow-engine-reads.js';
 
-/** What the reads of a design's workflows rest on there. A read of one record or
- * a sum stands for the same type for good and is asked about as it is today, by
- * whoever asks this; here only its own fields can have gone, or be kept back. */
-type RestsThen = ReadonlyMap<string, readonly EngineRests[]>;
+/** What the reads of a design's workflows rest on there. `asItself`: a list, a
+ * record or a sum named by itself. It stands for the same type for good and is
+ * asked about as it is today, by whoever asks this; here only its own fields can
+ * have gone, or be kept back. */
+type RestsThen = ReadonlyMap<
+  string,
+  { readonly rests: readonly EngineRests[]; readonly asItself?: true }
+>;
 
 interface Design {
   readonly workflows?: readonly {
@@ -58,7 +62,7 @@ function restsThen(design: Design): RestsThen {
   return new Map([
     ...engines.flatMap((id) => {
       const rests = restsOfRead(catalogue!, id);
-      return rests ? [[id, rests] as const] : [];
+      return rests ? [[id, { rests }] as const] : [];
     }),
     ...[...named('queries')].flatMap((id) => {
       const query = design.queries?.find(({ queryId }) => queryId === id);
@@ -70,7 +74,9 @@ function restsThen(design: Design): RestsThen {
       const fieldIds = [...fieldsThere(design, type)].filter(
         (fieldId) => !plain.has(fieldId) || text.includes(`"${fieldId}"`),
       );
-      return [[id, [{ queryIds: [], fieldIds }]] as const];
+      return [
+        [id, { rests: [{ queryIds: [], fieldIds }], asItself: true }] as const,
+      ];
     }),
   ]);
 }
@@ -147,7 +153,13 @@ export function workflowReadsThen(
       designOf(view, live, (design) => fieldsThere(design)),
     );
     if (!was || !now) return false;
-    for (const one of was)
+    // Gone from the live design: nobody asked today's question of it.
+    if (
+      was.asItself &&
+      !registeredSemanticQueryFromPinnedView(view as never, id)
+    )
+      return false;
+    for (const one of was.rests)
       if (
         listsTold(one).some(
           (queryId) =>
@@ -161,6 +173,6 @@ export function workflowReadsThen(
         ].some((fieldId) => !now.has(fieldId))
       )
         return false;
-    return mayReadRestsWhole(await asker(view), view, was, company);
+    return mayReadRestsWhole(await asker(view), view, was.rests, company);
   };
 }

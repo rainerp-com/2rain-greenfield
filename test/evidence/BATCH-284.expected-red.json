@@ -119,13 +119,25 @@
       "kills": [
         {
           "file": "test/postgres/workflow-words-kept.test.ts",
-          "name": "a field it had read is kept from a role now: it is told nothing of it, and the owner still all",
-          "expected": "It ran more than 250 hours"
-        },
-        {
-          "file": "test/postgres/workflow-words-kept.test.ts",
           "name": "it read a sum: who may not ask for the sum has no words, before and after a change",
           "expected": "Tidewater"
+        }
+      ]
+    },
+    {
+      "name": "company-code-gone-read-untold",
+      "claim": "The words of an older run whose own query is gone from the design are told to nobody.",
+      "file": "packages/postgres-provider/src/workflow-read-then.ts",
+      "original": "      was.asItself &&\n",
+      "replacement": "      (false as boolean) &&\n",
+      "test": {
+        "files": ["test/unit/workflow-engine-readers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-engine-readers.test.ts",
+          "name": "a read of an older run whose own query is gone since is told to nobody, though its type and its fields are there",
+          "expected": "false"
         }
       ]
     },
