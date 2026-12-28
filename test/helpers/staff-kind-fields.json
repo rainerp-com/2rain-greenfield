@@ -60,7 +60,7 @@
   "declareKeptLinks": "entity links",
   "declareKeptWhile": "actions entity link linkedStates states",
   "declareFirstPage": "parts roleKey",
-  "declareOutsideView": "audience audience=customer audience=everyone entity fields onlyWhen ownBy stages title view",
+  "declareOutsideView": "audience audience=customer audience=everyone entity fields lines onlyWhen ownBy stages title view",
   "declareOutsidePage": "audience audience=customer audience=everyone opensFirst opensFirst=yes page parts texts title",
   "declareStepDeadline": "closedFrom closedTo dayField days entity remove remove=yes state weekdays weekdays=1 weekdays=2 weekdays=3 weekdays=4 weekdays=5 weekdays=6 weekdays=7",
   "declareRoleReads": "entity hiddenFields ownBy roleKey shownPrices",
