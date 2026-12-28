@@ -264,8 +264,8 @@
       "name": "code-flow-own-records-only",
       "claim": "Whoever is kept to their own records is told no word, reason or yes of a run that read everybody's (code review, point 1).",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "    (!(await ownOnly(view, id, company)) &&\n      (await nothingKept(view, id, company)));",
-      "replacement": "    (await nothingKept(view, id, company));",
+      "original": "        ? !(await ownOnly(view, id, company)) &&\n          (await nothingKept(view, id, company))",
+      "replacement": "        ? await nothingKept(view, id, company)",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"]
       },
