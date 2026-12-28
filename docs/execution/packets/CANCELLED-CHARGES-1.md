@@ -1,6 +1,6 @@
 # CANCELLED-CHARGES-1 — A cancelled record charges for no time after it was cancelled
 
-Status: BUILDING (gates running)
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/CANCELLED-CHARGES-1` from `d11d42a25` (packet/BATCH-283). Critical: money. No migration, permission, grant, role, account, tax rule, setting or reader number.
 
@@ -51,7 +51,12 @@ Branch `packet/CANCELLED-CHARGES-1` from `d11d42a25` (packet/BATCH-283). Critica
 `cc-goes-on`, `cc-time-between`, `cc-before-its-start`, `cc-ahead-not-billed`, `cc-least-time-kept`, `cc-its-own-bill`, `cc-lines-too`, `cc-billed-ahead-kept`, `cc-closing-stage`, `cc-working-stage`, `cc-moved-line`. Re-pointed, same meaning: `credit-ahead-down-time-once`, `pr1-correction-lost-between-bills`, `pr1-costless-period-hides-the-next`.
 
 ## Where this stands
-The code is accepted by the orchestrator (62c1bce80..f5d4f92e0). The wide gates are running; their counts come here.
+Finished; nothing is open for the lane. The orchestrator accepted 62c1bce80..f5d4f92e0; after it only this record and one declared kill in the evidence file changed. packet/BATCH-283 is merged at b3fdd18bcb, not later.
+- Whole-tree typecheck, eslint, boundaries, regen, shard packing, app, demo and lineage checks: clean. Expected-red: 8,550 entries valid; all 11 controls and the 3 re-pointed ones red and restored.
+- Unit, every file: green. Two whole-chain compiles passed their 90 seconds beside other work (`fab-project-discovery`, `logistics-discovery`); alone 56 and 90 of 90 pass. Integration: 484 pass, 30 files.
+- PostgreSQL: own files 13 and 5; 59 neighbour files, 401 pass, 0 fail. Largest database 135 MB.
+- Architecture: 6 reds, all need real Docker or a user other than root (three "matrix pre-lock/refuses to start", "matrix lock and legacy-process waits", two "cannot record its lease").
+- Not verified: GitHub's own run, clicking in a browser, check:schema, check:reachability, check:language-coverage (they need the full run). `tasks-rental`, tasks 31 and 37, was red on the untouched base too.
 
 ## Review
 First read (`claude/review-CANCELLED-CHARGES-1-code`): REVISE at d053093d1; rulings A to D are built. Second read (`claude/review-CANCELLED-CHARGES-1-diff`): REVISE at 62c1bce80, one point; B1 and F1 to F10 are cured or named above. To be read again: the difference since 62c1bce80.
