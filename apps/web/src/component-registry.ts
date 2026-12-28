@@ -7332,7 +7332,10 @@ function renderRelationContent(
   if (record) {
     return {
       controls: '',
-      freeze: renderRelationFreeze(context, authority.relationInputs),
+      // A link this person's tick leaves out is not named here either.
+      freeze: context.surface.tickPress
+        ? ''
+        : renderRelationFreeze(context, authority.relationInputs),
       refusal: '',
     };
   }

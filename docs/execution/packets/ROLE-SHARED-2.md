@@ -1,7 +1,7 @@
 # ROLE-SHARED-2 — The ordinary form of a shared record, as the company designed it, is pressed by a role's tick
 
-Status: BUILDING (slice 1 of 4 built; slice 2 waits for the joined tip of batch 283)
-CI tier: pending full
+Status: BUILDING (slices 1 and 2 of 4 built)
+CI tier: pull request
 Branch `packet/ROLE-SHARED-2` from `packet/ROLE-SHARED-1` a55b89103 (its wall, accepted at 815bfd2cf); `packet/BATCH-281` 35da529c5 merged. Batch 284. Design read `claude/review-ROLE-SHARED-2` c410ffb76: ACCEPT, its points are in the text below. Critical: permissions, company separation. Trades: a hire desk that takes a new client, a workshop that keeps a shared list of insurers.
 **RULE ZERO, which blocks make this, and can a company build it itself?** Yes: the form, its fields, order, words and rules are the record type's own form of Customize; the right is a tick on a role. No page, address or button of ours.
 
@@ -37,10 +37,20 @@ Branch `packet/ROLE-SHARED-2` from `packet/ROLE-SHARED-1` a55b89103 (its wall, a
 - 1 the wall made general, its controls following. 2 form, company part, Tasks (on the joined tip of 283). 3 duplicates. 4 the tick offered, sign-in name `rolePartiesAdd`, menu asks `adds_parties`, one test with ROLE-SEND-1. Nothing is offered before 4.
 
 ## Slice 1, built: the wall is general
-- `CONTACT_PRESS_LIST` (`role-choices.ts`) and `role_press_list()` (migration 0379, provisional) hold the same list by type, effect, field and option; a test compares them. `pressOfOperation` reads type and effect from the release; policy, gateway and the role form use it. The gateway asks for no tick by name, `askRolePress` knows no field.
+- `CONTACT_PRESS_LIST` (`role-choices.ts`) and `role_press_list()` (migration 0393, provisional) hold the same list by type, effect, field and option; a test compares them. `pressOfOperation` reads type and effect from the release; policy, gateway and the role form use it. The gateway asks for no tick by name, `askRolePress` knows no field.
 - `role_shared_press` takes the press whole, reads type and effect itself, and asks `shared_of_one_company` under 0378's locks, for a record with all its parts. Four tables more are asked than in 0378 (spread costs, supplied lines, custody, labour rates). `role-shared-tables` reads the schema and fails when a table that names a record is neither asked nor explained.
 - Second lock, `role_press_never`: credit limit of any design, the contact's credit, currency, terms, tax and salesperson, standard costs, the email address on a record that stands; and no record a sign-in could be linked to. The design names more by meaning than this lock knows (tax on documents, numbers given out): they are off the list, and slice 2 widens the lock before any other list exists.
 - The made-up type of the test is the fixture's `custom_account`, listed only inside the test's transaction: refused unlisted, added, refused while nobody uses it, corrected when only this company does, refused when the other does. "Insurer" with "Branch" through Customize comes with slice 2.
 - **Nothing is offered:** `addParties` is in no list, no name opens it.
-- **Gates here:** types, eslint, prettier, `regen-shared --check`, `expected-red validate`, snapshot of 379 migrations. `role-shared-parties` 14/14, `role-shared-month` 11/11, `role-choices` 12, `role-choices-role` 1 (the real sign-in, by clicking), current-policy 2, migrations 10, merge-records 15, party-runtime 2; units `role-shared` 6, `role-shared-tables` 1, `role-choices` 6, `line-host`, `company-rule`; press law, page seam and the gateway file. Four matrix tests need Docker. Not run: the other unit, compiler and architecture files on this base.
-- **Controls:** all 22 of ROLE-SHARED-1 on the new text and two new ones, `role-shared-meant-fields-refused` and `role-shared-unlisted-type-refused`: red and restored with the repository's runner.
+- **Gates of slice 1** at 26cb7f4f2: in the history of this file.
+
+## Where this stands (28 December)
+- d11d42a25 merged; the wall's migration is 0393. The last texts of `staff_choice_grants` and `staff_part_waits` (0379) hold the rows of this packet, and `closed-parts-kept.test.ts` now asks both for every earlier row. 283 brought one table more that names a contact: `intercompany_parties` is asked.
+- **Controls, all 24 again** on the merged wall: red and restored. Two name the text as it stands now.
+- Slice 2 is built, slice 3 is next.
+
+## Slice 2, built: the form and the Tasks
+- `previewTickPress` (gateway) answers a page with one decision out of the rights it has read: nobody's tick, or the companies. The database is asked (`role_shared_offer`, new in 0393, reads only) for who holds a tick and nobody else, so the question to the release ("does any role have it") was not needed: the owner's list, form and record cost not one statement more, by a test.
+- `tick-press.ts` knows no record type. Fields, links, options and sections the tick may not write are out of the form before a lookup; "For which company?"; the stop said before anybody types; after saving, the page of the record. A Task is offered when all its steps write is on the list; for several companies it asks the same as a choice of its own.
+- The second lock knows two meanings more: a number the system gives out, and what a paper is taxed by.
+- A form with lines (`documentEditor`) is none a tick presses: no "New" there. Contacts have none.

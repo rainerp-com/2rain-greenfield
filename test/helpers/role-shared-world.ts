@@ -16,7 +16,10 @@ import {
   renderSurfaceRuntimeWithData,
   submitSurfaceRuntimeIntent,
 } from '../../apps/web/src/surface-runtime.js';
-import type { RoleChoice } from '../../packages/canonical-model/src/index.js';
+import type {
+  RoleChoice,
+  SharedPressList,
+} from '../../packages/canonical-model/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
@@ -44,7 +47,19 @@ export const ledgerRole = (name: string) => `northstar.ledger:role.${name}`;
 
 export type RoleSharedWorld = Awaited<ReturnType<typeof open>>;
 
-async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
+/** A company that made more in Customize, and what a tick may write of it: the
+ * gateway and the database get the same list, as they have the contacts'. */
+interface MadeByCompany {
+  readonly design: readonly unknown[];
+  readonly list: SharedPressList;
+}
+
+async function open(
+  c: pg.PoolConfig,
+  pool: pg.Pool,
+  tenantSlug: string,
+  made?: MadeByCompany,
+) {
   const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
   const app = await createComposedApplicationRuntime({
     capabilityOperationExecutorFactories: [
@@ -57,7 +72,9 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
       posting: true,
       payable: true,
       spreadCosts: 'prepaid_expense',
+      ...(made && { extraPatches: made.design }),
     }),
+    ...(made && { sharedPressList: made.list }),
     databaseUrl,
     tenantSlug,
     migrationsDirectory,
@@ -66,6 +83,11 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
   });
+  if (made)
+    await pool.query(
+      `CREATE OR REPLACE FUNCTION north_star_internal.role_press_list() RETURNS jsonb
+         LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $list$ SELECT '${JSON.stringify(made.list)}'::jsonb $list$`,
+    );
   const world = worldOver(app, String(c.database), databaseUrl, tenantSlug);
   const { rows: tenants } = await pool.query<{ t: string; e: string }>(
     'SELECT p.tenant_id AS t,p.environment_id AS e FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id=p.tenant_id WHERE tn.slug=$1',
@@ -157,12 +179,15 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
     companyId: string,
     rights: readonly string[],
     choices: readonly RoleChoice[],
+    /** Beside what she holds in another company. */
+    beside = false,
   ) => {
-    await pool.query(
-      `UPDATE platform.current_policy_memberships SET revoked_at=now()
+    if (!beside)
+      await pool.query(
+        `UPDATE platform.current_policy_memberships SET revoked_at=now()
         WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
-      [...scope, priyaId],
-    );
+        [...scope, priyaId],
+      );
     const roleId = randomUUID();
     await pool.query(
       `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
@@ -189,6 +214,25 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
       [...scope, priyaId, roleId, companyId],
     );
     return roleId;
+  };
+  /** Priya also reads these types, by a right of her own that names no
+   * company. It presses nothing. */
+  const alsoReads = async (types: readonly string[]) => {
+    const roleId = randomUUID();
+    await pool.query(
+      `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
+      [...scope, roleId, `role-${roleId}`],
+    );
+    await pool.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT $1,$2,$3,'${NS}permission.'||t||'_read','${NS}entity.'||t FROM unnest($4::text[]) t`,
+      [...scope, roleId, types],
+    );
+    await pool.query(
+      `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+         VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+      [...scope, priyaId, roleId],
+    );
   };
   /** The tick is taken off: its grants, and no other, are gone. */
   const untick = (roleId: string, mark: string) =>
@@ -314,6 +358,7 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
     company,
     giveRole,
     untick,
+    alsoReads,
     press,
     read,
     page,
@@ -325,9 +370,10 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
 export function withRoleSharedWorld(
   name: string,
   work: (world: RoleSharedWorld) => Promise<void>,
+  made?: MadeByCompany,
 ): Promise<void> {
   return withEphemeralPostgres(name, async ({ connection, pool }) => {
-    const world = await open(connection, pool, name);
+    const world = await open(connection, pool, name, made);
     try {
       await work(world);
     } finally {

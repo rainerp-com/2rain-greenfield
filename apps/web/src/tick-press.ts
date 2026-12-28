@@ -14,7 +14,7 @@ import {
   COMPANY_LIST_QUERY,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import { escapeHtml as h } from './html.js';
 import { workspaceList } from './workspace-entry.js';
 import type {
@@ -170,7 +170,7 @@ export async function tickedForm(
   const stop = missing.length
     ? `This form needs ${missing.map((one) => `“${one}”`).join(' and ')}, which your role does not fill in. Ask the owner to add this one.`
     : offer.companyIds.length === 0
-      ? plainRefusalSentence(new Error('rolePress.usedElsewhere'))
+      ? refusalWords(new Error('rolePress.usedElsewhere'))!.sentence
       : companies.length === 0
         ? 'Your role has this in more than one company and does not see what they are called, so it cannot be said here for which one this is. Ask the owner.'
         : null;

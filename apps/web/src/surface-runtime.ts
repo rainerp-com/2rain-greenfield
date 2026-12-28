@@ -2337,6 +2337,12 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection.selected.surfaceRole === 'list' &&
         !selection.selected.report &&
         !selection.selected.openItemAccount,
+      // ROLE-SHARED-2: a form with lines is no form a tick presses.
+      !selection.surfaces.some(
+        (surface) =>
+          surface.documentEditor &&
+          surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+      ),
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -4965,6 +4971,7 @@ export async function offeredSurfaceOperations(
     Partial<Pick<SemanticOperationGateway, 'previewTickPress'>>,
   legalEntitySelection: readonly string[],
   previewListCreate = false,
+  formByTick = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   // Payment applications require the balance picker and a signed review.
   operations = operations.filter((operation) => !operation.paymentApplication);
@@ -4992,7 +4999,8 @@ export async function offeredSurfaceOperations(
           company,
         )) === 'eligible' ||
           // ROLE-SHARED-2: "New" on the list, for whom a tick opens the form.
-          (operation.intent === 'create' &&
+          (formByTick &&
+            operation.intent === 'create' &&
             (await gateway.previewTickPress?.(
               view,
               operation.operationId,
@@ -8997,7 +9005,10 @@ async function submitSurfaceRuntimeIntentInContext(
   );
   // ROLE-SHARED-2: only the form that asked for a company is pressed by a
   // tick, so nobody else's Save asks anything more.
-  const selection = Object.hasOwn(submission, PRESS_COMPANY)
+  const byTick =
+    shown.selected.surfaceRole === 'form' &&
+    Object.hasOwn(submission, PRESS_COMPANY);
+  const selection = byTick
     ? await withTickPress(
         view,
         gateways,
@@ -9007,6 +9018,9 @@ async function submitSurfaceRuntimeIntentInContext(
           : (submission.recordId ?? ''),
       )
     : shown;
+  // Drawn while the tick was there, and sent after it was taken off.
+  if (byTick && selection === shown)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
