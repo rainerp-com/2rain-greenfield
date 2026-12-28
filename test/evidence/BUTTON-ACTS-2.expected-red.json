@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "BUTTON-ACTS-2",
+  "entries": [
+    {
+      "name": "ba2-right-of-the-answer",
+      "claim": "An act whose right hangs on the answer asks it of the engine every time: who may change one link of a record changes no other one.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "    if (target.needs === 'any' || readsOnly)\n      return engine.may(view, thing, answers);\n",
+      "replacement": "    if (target.needs === 'any' || readsOnly)\n      return true || engine.may(view, thing, answers);\n",
+      "test": {
+        "files": ["test/postgres/change-link-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-link-button.test.ts",
+          "name": "a button gives nobody a right",
+          "expected": "This link cannot be changed on a saved record"
+        }
+      ]
+    },
+    {
+      "name": "ba2-another-companys-record-offered",
+      "claim": "A form offers no record of another company, not even one whose ID was sent by hand. The mutant keeps what was chosen, whatever it is.",
+      "file": "packages/postgres-provider/src/record-choices.ts",
+      "original": "      if (label !== UNOPENABLE_RECORD) found.set(id, label);\n",
+      "replacement": "      found.set(id, label);\n",
+      "test": {
+        "files": ["test/postgres/link-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later.test.ts",
+          "name": "a unit without a home shop gets one, of its company",
+          "expected": "a record of another company was offered"
+        }
+      ]
+    },
+    {
+      "name": "ba2-paper-yes-sent-again",
+      "claim": "A yes to an email that is sent again is told that it was given. The mutant never finds it, so the person is asked to send the paper a second time.",
+      "file": "packages/postgres-provider/src/send-paper.ts",
+      "original": "      return sent.length && (await options.receipts(view, sent, requestKey))\n",
+      "replacement": "      return sent.length > 99 &&\n        (await options.receipts(view, sent, requestKey))\n",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "the person reads the address, the words and the PDF; the yes puts exactly that in the outbox",
+          "expected": "a yes sent again was not told that it was given"
+        }
+      ]
+    },
+    {
+      "name": "ba2-paper-to-somebody-not-shown",
+      "claim": "The review names the very address the paper goes to. The mutant names the customer, so a wrong address is never seen.",
+      "file": "packages/postgres-provider/src/send-paper.ts",
+      "original": "            { label: 'To', value: to },\n",
+      "replacement": "            { label: 'To', value: name },\n",
+      "test": {
+        "files": ["test/postgres/document-emails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "the person reads the address, the words and the PDF; the yes puts exactly that in the outbox",
+          "expected": "the address it goes to was not shown"
+        }
+      ]
+    },
+    {
+      "name": "ba2-expired-stock-on-one-yes-twice",
+      "claim": "One form gives one yes to an expired lot, however often it arrives. The mutant forgets which form it was, so stock leaves past its day twice.",
+      "file": "db/migrations/0393_expired_lot_keys.sql",
+      "original": "item,named,shown,amount,btrim(why),who,form)",
+      "replacement": "item,named,shown,amount,btrim(why),who,gen_random_uuid())",
+      "test": {
+        "files": ["test/postgres/lot-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-buttons.test.ts",
+          "name": "a day, then one form sent twice gives one yes",
+          "expected": "one form gave two yeses to an expired lot"
+        }
+      ]
+    }
+  ]
+}

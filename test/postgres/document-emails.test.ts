@@ -87,6 +87,7 @@ test(
               assert.match(
                 review.html,
                 /<dt>To<\/dt><dd>accounts@harbour\.test</u,
+                'the address it goes to was not shown',
               );
               assert.match(review.html, /From “Email” of Harbour Clinic\./u);
               assert.match(
@@ -130,7 +131,11 @@ test(
                 /Waiting to be handed over/u,
               );
               // The same press again answers, and writes nothing.
-              assert.equal((await w.page(at, confirm)).sent, true);
+              assert.equal(
+                (await w.page(at, confirm)).sent,
+                true,
+                'a yes sent again was not told that it was given',
+              );
               assert.equal((await w.outbox(id)).length, 1);
               await w.work();
               assert.deepEqual(

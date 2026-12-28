@@ -159,6 +159,11 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
             http.post(itemPage(paint), form),
           ]);
           assert.ok(both.some(({ html }) => / data-step-done/u.test(html)));
+          assert.equal(
+            (await yeses()).length,
+            1,
+            'one form gave two yeses to an expired lot',
+          );
           const third = await http.post(itemPage(paint), form);
           assert.match(
             words(third.html),
@@ -202,7 +207,10 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
             });
             assert.equal(engineForm(html, 'review').stepDigest, undefined);
           }
-          assert.equal((await yeses()).length, 1);
+          assert.deepEqual(
+            (await yeses()).filter(({ quantity }) => quantity === '1'),
+            [],
+          );
         },
       );
 

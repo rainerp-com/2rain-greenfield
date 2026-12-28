@@ -28,6 +28,9 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
+/** BUTTON-ACTS-2: one whose engine asks the whole right itself, or more buttons
+ * in one place than three; a lower runtime refuses the release. */
+export const OWN_RIGHT_ACTION_SURFACE_READER = 280;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 export const MOST_IN_A_PLACE = 16;
@@ -921,10 +924,27 @@ const startsTask = ({ kind }: PopupRevision['target']): boolean =>
   kind !== 'engineAction' && kind !== 'tickedRows';
 
 /** Whether any page has, or had, a button of an engine's action. */
-export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
-  surfaces.some((surface) =>
-    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
-      ({ target }) => target.kind === 'engineAction',
+/** The reader the engine buttons of one page need; 0 where it has none. */
+export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
+  const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
+  if (!acts.length) return 0;
+  const places = new Map<string, number>();
+  for (const one of buttons)
+    if (one.status === 'active' && one.target.kind !== 'tickedRows')
+      places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
+  return acts.some(
+    ({ target }) => target.kind === 'engineAction' && target.needs,
+  ) || [...places.values()].some((count) => count > 3)
+    ? OWN_RIGHT_ACTION_SURFACE_READER
+    : ENGINE_ACTION_SURFACE_READER;
+};
+export const engineButtonsReader = (surfaces: readonly unknown[]): number =>
+  Math.max(
+    0,
+    ...surfaces.map((surface) =>
+      engineButtonReader(
+        ((surface as Row).popupActions as PopupRevision[] | undefined) ?? [],
+      ),
     ),
   );
 

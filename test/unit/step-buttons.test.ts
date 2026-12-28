@@ -20,6 +20,10 @@ import {
   allPopupOptions,
   buttonContract,
   compiledPopups,
+  ENGINE_ACTION_SURFACE_READER,
+  engineButtonReader,
+  engineButtonsReader,
+  OWN_RIGHT_ACTION_SURFACE_READER,
   popupOptions,
   type PopupOption,
   type PopupRevision,
@@ -48,6 +52,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { popupDeclarationProblem } from '../../packages/postgres-provider/src/popup-admission.js';
 import {
   createStepButtonGateway,
   stepEngines,
@@ -1721,6 +1726,49 @@ const REACHES: readonly (readonly [StepEffect, RegExp])[] = [
   ['books', /resource_assignments|booking-commitments/u],
   ['givesAccess', /customer_access|staff-identity|role_assignments/u],
 ];
+test('an act whose engine asks the whole right, and a fourth button in a place, need a reader of their own', () => {
+  const withOne = (entry: StepButtonEntry) => {
+    const { authored, option } = placeOf(entry);
+    const { needs } = option.target as { readonly needs?: 'any' };
+    const after = applied(authored, popupCommand([option], command(option)));
+    return { after, needs, option };
+  };
+  for (const kind of ['removeTime', 'dateLot'] as const) {
+    const { after, needs } = withOne(buttonEntry(kind)!);
+    assert.equal(needs, kind === 'dateLot' ? 'any' : undefined);
+    const reader = engineButtonsReader(defOf(after).surfaces);
+    assert.equal(
+      reader,
+      needs ? OWN_RIGHT_ACTION_SURFACE_READER : ENGINE_ACTION_SURFACE_READER,
+    );
+    // An older program is told so; it never shows a button it cannot judge.
+    assert.match(
+      popupDeclarationProblem(
+        defOf(after),
+        {
+          surfaces: defOf(after).surfaces.filter(
+            (surface) => 'popupActions' in surface,
+          ),
+        },
+        reader - 1,
+      )!,
+      /needs a newer reader/u,
+    );
+  }
+  const { after } = withOne(buttonEntry('removeTime')!);
+  const [one] = defOf(after).surfaces.flatMap(
+    (surface) =>
+      (surface as { popupActions?: readonly PopupRevision[] }).popupActions ??
+      [],
+  );
+  const many = (count: number) =>
+    engineButtonReader(Array.from({ length: count }, () => one!));
+  assert.deepEqual(
+    [many(0), many(3), many(4)],
+    [0, ENGINE_ACTION_SURFACE_READER, OWN_RIGHT_ACTION_SURFACE_READER],
+  );
+});
+
 /** An answer of type `record` is read for its shape only; that this person could
  * have been offered it is the engine's to ask. Where each one is proved: an ask
  * that is not here has no proof yet. */
