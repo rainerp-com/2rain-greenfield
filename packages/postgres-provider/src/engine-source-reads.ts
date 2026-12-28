@@ -80,6 +80,8 @@ export interface EnginePrepareAsk
   readonly sourceId: string;
   readonly partIds: readonly string[];
   readonly only?: EngineOnly;
+  /** FIND-AND-NOTICE-1: what was typed, for a source that answers it. */
+  readonly text?: string;
   /** What the person answered to the questions a source asks, if it has any. */
   readonly answers?: Readonly<Record<string, string>>;
 }
@@ -114,6 +116,11 @@ export type EngineRelation =
     })
   | (Said & {
       readonly kind: 'rows';
+      /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
+       * words; any other gives all there is or `tooMany`. */
+      readonly more?: true;
+      /** The only row there is, and exactly what was typed: it may open at once. */
+      readonly sure?: true;
       readonly rows: readonly {
         /** The same for the same row in every read. */
         readonly rowId: string;

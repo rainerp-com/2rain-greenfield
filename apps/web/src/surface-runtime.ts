@@ -3205,6 +3205,31 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         gateways.documentSends,
       );
+      // FIND-AND-NOTICE-1: typed on any page, the one record that is exactly
+      // this opens at once.
+      const [only] =
+        url.searchParams.get('go') === '1' &&
+        data.status === 'READY' &&
+        data.result?.listCoverage?.sure
+          ? data.records
+          : [];
+      const source = sourceOfList(view, declaredList.list);
+      const opens = only && source ? standsForRecord(source, only) : null;
+      const page =
+        opens &&
+        selection.surfaces.find(
+          (surface) =>
+            surface.surfaceRole === 'record' &&
+            surfaceSourceEntityId(view, surface) === opens.entityId,
+        );
+      if (opens && page)
+        return {
+          html: '',
+          statusCode: 303,
+          location: scopedSurfaceHref(view, page, workspaceContext, {
+            record: opens.recordId,
+          }),
+        };
       if (
         data.status === 'READY' &&
         data.declaredList &&
@@ -19880,7 +19905,7 @@ function shellDocument(
       <div class="workspace">
         <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
-          ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
+          ${renderShellSearch(view, surfaces, launcher, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
@@ -19959,13 +19984,23 @@ function renderWorkQueues(
  */
 function renderShellSearch(
   view: RuntimeViewContract.RequestRuntimeView,
-  launcher: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  launcher: CompiledSurfaceDefinition | null,
   workspaceContext: WorkspaceContextBar | null,
 ): string {
-  const scan = launcher.launcher?.scan;
-  if (!scan) return '';
+  // FIND-AND-NOTICE-1: a list of the company that answers typed words takes the
+  // box of every page; without one the box is the start page's, as before.
+  const answers = surfaces.find(
+    (surface) =>
+      surface.lifecycle !== 'retired' &&
+      sourceOfList(view, surface.list)?.answersText &&
+      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
+  );
+  const scan = answers ? { label: answers.label } : launcher?.launcher?.scan;
+  const page = answers ?? launcher;
+  if (!scan || !page) return '';
   const href = new URL(
-    scopedSurfaceHref(view, launcher, workspaceContext, {}),
+    scopedSurfaceHref(view, page, workspaceContext, answers ? { go: '1' } : {}),
     'http://shell.local',
   );
   const hidden = [...href.searchParams.entries()]
@@ -19974,7 +20009,7 @@ function renderShellSearch(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="${answers ? 'q' : 'scan'}" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
 }
 
 /**

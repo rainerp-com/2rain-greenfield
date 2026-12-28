@@ -237,12 +237,17 @@ export const asksAnEngine = (list: unknown): boolean =>
   list !== null &&
   (list as { readonly source?: unknown }).source !== undefined;
 
+/** `nearly` (FIND-AND-NOTICE-1): each word is there, or differs in one letter:
+ * one too many, one missing, another one, or two that changed places. It goes by
+ * the stored search key alone, so by the texts of a record. */
+export type SharedListMatchMode = 'prefix' | 'substring' | 'nearly';
+
 export interface SharedListQueryRequest {
   readonly sumField?: string;
   readonly cursor: string | null;
   readonly effectivePageSize: number;
   readonly includeArchived: boolean;
-  readonly matchMode: 'prefix' | 'substring';
+  readonly matchMode: SharedListMatchMode;
   readonly pageOffset: number;
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
@@ -367,7 +372,7 @@ export interface SharedListCoverage {
   readonly effectivePageSize: number;
   readonly hasMore: boolean;
   readonly includeArchived: boolean;
-  readonly matchMode: 'prefix' | 'substring';
+  readonly matchMode: SharedListMatchMode;
   readonly nextCursor: string | null;
   readonly pageOffset: number;
   /**
@@ -400,6 +405,10 @@ export interface SharedListCoverage {
   /** Something this list can show is left out: the person may not have all of
    * what it comes from. What it is, is not said. */
   readonly partly?: true;
+  /** FIND-AND-NOTICE-1: typed words found more than the best that are here. */
+  readonly more?: true;
+  /** The only row, and exactly what was typed. */
+  readonly sure?: true;
   /** The company's own day the rows of a source were worked out for. */
   readonly on?: { readonly day: string; readonly zone: string };
   /** Rows a condition leaves out only because their amount is in another
@@ -593,8 +602,12 @@ export function parseSharedListArguments(
   ) {
     throw malformed('list search must be at most 240 characters');
   }
-  if (list.matchMode !== 'substring' && list.matchMode !== 'prefix') {
-    throw malformed('list matchMode must be prefix or substring');
+  if (
+    list.matchMode !== 'substring' &&
+    list.matchMode !== 'prefix' &&
+    list.matchMode !== 'nearly'
+  ) {
+    throw malformed('list matchMode must be prefix, substring or nearly');
   }
   const sort = parseSort(list.sort);
   const relationLabels = parseRelationLabels(list.relationLabels);

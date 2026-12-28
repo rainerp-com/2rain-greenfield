@@ -208,6 +208,7 @@ import {
 import {
   buildSearchKeyPredicate,
   keyReads,
+  nearlyTextSql,
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
@@ -24167,16 +24168,25 @@ function searchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | 'prefix' | 'substring' | 'nearly',
   values: unknown[],
 ): string {
-  const keyed = matchMode === 'substring' && searchKeyServesText(text);
+  const nearly = matchMode === 'nearly';
+  const keyed =
+    (nearly || matchMode === 'substring') && searchKeyServesText(text);
   const key = keyed ? entity.searchKey : undefined;
   const terms: string[] = [];
   const legacy: string[] = [];
   const readable = new Set<string>();
   for (const column of selectedColumns) {
     if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
+    // An amount, a day or a choice is what it is: nothing is nearly it.
+    if (
+      nearly &&
+      column.fieldContract.fieldKind !== 'textFieldType' &&
+      !hasAddress(entity, column.canonicalFieldId)
+    )
+      continue;
     const physical = hasAddress(entity, column.canonicalFieldId)
       ? Object.values(addressColumns(entity, column.canonicalFieldId)).filter(
           (name): name is string => typeof name === 'string',
@@ -24201,10 +24211,12 @@ function searchPredicate(
       readable,
       text,
       values,
+      nearly,
     );
     if (own) terms.push(own.sql);
   }
   const legacyMatch = (expressions: readonly string[]): string => {
+    if (matchMode === 'nearly') return nearlyTextSql(expressions, text, values);
     const match = buildFoldedExpressionMatchPredicate(
       expressions,
       text,
@@ -24225,6 +24237,7 @@ function searchPredicate(
         new Set([label]),
         text,
         values,
+        nearly,
       );
       if (linked) terms.push(linked.sql);
     }
@@ -24266,6 +24279,7 @@ function searchPredicate(
           new Set([column]),
           text,
           values,
+          nearly,
         )?.sql ?? 'false',
       );
     }
@@ -24301,7 +24315,7 @@ function mergedSearchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | 'prefix' | 'substring' | 'nearly',
   merged: ReadonlyMap<string, string>,
   values: unknown[],
 ): string {

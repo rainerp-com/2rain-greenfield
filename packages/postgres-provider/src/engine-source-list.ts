@@ -392,9 +392,10 @@ export function createSourceListReader(options: {
         const at = { view, company, pool, queryGateway };
         const reader = engineSourceReader(may.source.provider);
         try {
+          const text = may.source.answersText ? query.search.trim() : undefined;
           const prepared = await once(
             view,
-            JSON.stringify([query.source, company, may.partIds]),
+            JSON.stringify([query.source, company, may.partIds, text]),
             async () =>
               (await reader.prepare?.({
                 ...at,
@@ -403,6 +404,7 @@ export function createSourceListReader(options: {
                 own: may.own,
                 hidden: may.hidden,
                 remaining,
+                ...(text !== undefined && { text }),
               })) ?? null,
           );
           if (prepared) remaining = clock();
@@ -648,9 +650,9 @@ async function listRows(
       : 'true';
   const searched = (bind: Bind): string => {
     const wanted = query.search.trim();
-    if (wanted === '') return 'true';
+    if (wanted === '' || source.answersText) return 'true';
     const like = bind(
-      `${query.matchMode === 'substring' ? '%' : ''}${wanted.replaceAll(/[\\%_]/gu, '\\$&')}%`,
+      `${query.matchMode !== 'prefix' ? '%' : ''}${wanted.replaceAll(/[\\%_]/gu, '\\$&')}%`,
     );
     const found = columns.flatMap((column) => {
       if (!knownForAll(column)) return [];
@@ -659,7 +661,7 @@ async function listRows(
       if (column.value.kind !== 'choice') return [];
       // A person searches for what they read, not for an option's ID.
       const options = column.value.options.filter(({ label }) =>
-        query.matchMode === 'substring'
+        query.matchMode !== 'prefix'
           ? label.toLowerCase().includes(wanted.toLowerCase())
           : label.toLowerCase().startsWith(wanted.toLowerCase()),
       );
@@ -846,6 +848,12 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(relation.kind === 'rows' && relation.more
+      ? { more: true as const }
+      : {}),
+    ...(relation.kind === 'rows' && relation.sure && totalCount === 1
+      ? { sure: true as const }
+      : {}),
     ...(query.viewCounts
       ? {
           viewCounts: query.viewCounts.map((one, index) => ({

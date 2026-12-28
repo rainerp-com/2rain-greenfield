@@ -69,6 +69,7 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
 import './links-again-read.js';
+import './find-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
 import './reminders-read.js';
