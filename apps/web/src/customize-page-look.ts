@@ -115,7 +115,7 @@ export function lookPicker(targets: readonly PresentationTarget[]): string {
           ['Record pages', options(true)],
           ['Lists', options(false)],
         ],
-      )} <button class="primary-action">Choose page</button></fieldset></form>`
+      )} <button class="primary-action">Choose its looks</button></fieldset></form>`
     : '';
 }
 

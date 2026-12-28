@@ -11,6 +11,7 @@ import {
 } from '../../apps/web/src/page-look.js';
 import {
   lookEditor,
+  lookPicker,
   lookSubmission,
 } from '../../apps/web/src/customize-page-look.js';
 import {
@@ -341,6 +342,14 @@ test('a page puts its field names beside or above, whatever the application does
   const html = lookEditor(order);
   assert.match(html, /Where each field’s name stands/u);
   assert.match(html, /<option value="standard" selected>As the application/u);
+});
+
+// Both forms stand on one page of Customize: "Arrange a form or record page"
+// has the button "Choose page", and two buttons of one name tell nobody apart.
+test('SCREENS-JOIN-1: the choice of a page for its looks has a button of its own name', () => {
+  const html = lookPicker(targets);
+  assert.match(html, /<button class="primary-action">Choose its looks</u);
+  assert.doesNotMatch(html, /Choose page/u);
 });
 
 test('the Customize form drafts what the assistant would, and refuses a page that changed', () => {
