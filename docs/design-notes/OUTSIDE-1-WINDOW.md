@@ -188,7 +188,9 @@ Sizes are estimates, code and tests apart. One read by somebody else after each 
 - Slice 6 can put an address before pieces 3 to 5, and slice 7 a sign-in before 6 and 7. The link from contact to customer is a new sentence of the design and comes with slice 7; in piece 6 the contact is the customer.
 - **What batch 283 changes for this.** Its migrations end at `0393`; ours take their numbers at the join. Nothing here changes the functions that judge a customer's link, which it repeats. `0245` and the services are the same.
 
-## 12. For the owner
+## 12. For the owner: answered on 28 December 2026, "yes to all"
+
+It is built and tested behind a closed door; no real site opens.
 
 1. **May strangers read live, instead of from a copy?** You were told they read only a copy. What you take off is then gone at once. But whatever staff type into a shown field, or mark as shown, is public at once, without a passkey. *Advice: yes.*
 2. **May we build two new logins to the database** for the outside, without a table, and the passkey step "Open the site"? *Advice: yes, built and tested, not used.*
