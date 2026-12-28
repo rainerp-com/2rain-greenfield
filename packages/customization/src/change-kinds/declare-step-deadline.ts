@@ -113,7 +113,7 @@ export const stepDeadlineKind = defineChangeKind({
     code: 'CUSTOMIZE_STEP_DEADLINE_INVALID',
     repairable: true,
     rules: [
-      'declareStepDeadline names a listed record type and one of its listed stages. Give dayField (a listed date of that record) or days (0 to 366 after the stage began), not both. weekdays goes with days only and needs at least 1 day; closedFrom and closedTo go with weekdays only and are two dates of one other listed record type, closedTo alone is refused. remove: "yes" takes the day of that stage off again, unless a first page would then show nothing under Late. It is refused when it changes nothing.',
+      'declareStepDeadline names a listed record type and one of its listed stages. Give dayField (a listed date of that record) or days (0 to 366 after the stage began), not both. weekdays goes with days only and needs at least 1 day; closedFrom and closedTo go with weekdays only and are two dates of one other listed record type, closedTo alone is refused. remove: "yes" takes the day of that stage off again, unless a first page still shows a list of it. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -122,7 +122,7 @@ export const stepDeadlineKind = defineChangeKind({
   drafter: {
     input: StepDeadlinePatch,
     guidance:
-      'Use declareStepDeadline when the owner says by when something must be done ("a quote goes out within 2 working days", "a job must be finished by its promised date"). entity and state are listed; the stage is the one the record waits in until it is done. dayField: the record’s own date. days: so many days after the stage began, written as text. weekdays: only when the owner counts working days, for example ["1","2","3","4","5"]; closedFrom, with closedTo for stretches, names the date on a record type that lists holidays; if there is none, add that record type first. Stating a stage again changes its day; remove: "yes" takes it off. What is late is worked out when somebody looks; nothing is sent, moved or stored, and publishing adds no permissions. To show it on a role’s first page add the part late with declareFirstPage.',
+      'Use declareStepDeadline when the owner says by when something must be done ("a quote goes out within 2 working days", "a job must be finished by its promised date"). entity and state are listed; the stage is the one the record waits in until it is done. dayField: the record’s own date. days: so many days after the stage began, written as text. weekdays: only when the owner counts working days, for example ["1","2","3","4","5"]; closedFrom, with closedTo for stretches, names the date on a record type that lists holidays; if there is none, add that record type first. Stating a stage again changes its day; remove: "yes" takes it off. What is late is worked out when somebody looks; nothing is sent, moved or stored, and publishing adds no permissions. To see it make a list with saveListView over the source of what is due by a day; a role’s first page can then show that list.',
     examples: [
       {
         kind: 'declareStepDeadline',

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { dueWords } from '../../apps/web/src/due-again.js';
+import { dueWords } from '../../packages/canonical-model/src/due-again-words.js';
 import type { DueRow } from '../../packages/canonical-model/src/due-again.js';
 import { DUE } from '../helpers/due-fixture.js';
 import { plusDays, withDueWorld } from '../helpers/due-world.js';

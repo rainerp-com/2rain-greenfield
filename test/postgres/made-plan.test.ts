@@ -7,7 +7,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
+import {
+  withBuyingList,
+  buyingPages,
+  type Page,
+} from '../helpers/buying-orders-pages.js';
 import { PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { companyDay, JOB } from '../helpers/part-for-record-designs.js';
@@ -25,8 +29,7 @@ test(
       'made-plan',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          withoutPlan(),
-          PLANNING_DAYS,
+          ...withBuyingList(withoutPlan(), PLANNING_DAYS, 'plan'),
           'made-plan',
           connection,
           pool,
@@ -46,10 +49,6 @@ test(
               row['Order or start by'],
             ];
           };
-          assert.match(
-            (await p.list()).html,
-            /order=plan">Plan for made parts</u,
-          );
           const frame = await w.item('FRAME', { lead_time_days: '5' });
           const part = await w.item('PART', {
             preferred_supplier_id: w.supplier,
@@ -62,7 +61,8 @@ test(
           await w.order('Order 2', [{ item: part, quantity: '2', rate: '2' }]);
           const nothing = await p.open();
           assert.equal(nothing.status, 200, nothing.text.slice(-900));
-          assert.match(nothing.text, /Nothing is missing for the open orders/u);
+          // Nothing has a box: nothing is missing for the open orders.
+          assert.doesNotMatch(nothing.html, /name="tick_/u);
 
           await m.sale('Sale 1', [[frame, '4']], companyDay(30));
           const page = await p.open();
@@ -93,30 +93,43 @@ test(
             );
           });
 
-          const review = await p.review(page, { [frame]: null, [part]: null });
+          assert.equal(p.row(page, 'FRAME').How, 'Make');
+          assert.equal(p.row(page, 'PART').How, 'Buy');
+          const asked = await p.ask(page, [frame, part]);
+          assert.equal(asked.status, 200, asked.text.slice(-900));
+          assert.equal(asked.fields[`quantity_${frame}`], '4');
+          // What is made has no supplier.
+          assert.equal(asked.fields[`supplier_${frame}`], undefined);
+          assert.equal(asked.fields[`supplier_${part}`], w.supplier);
+          assert.equal(asked.fields[`quantity_${part}`], '5');
+          const before = await p.count();
+          assert.deepEqual(await m.jobs(pool), []);
+          // The business has several places: nobody guesses one.
+          const nowhere = await p.read(asked);
+          assert.equal(nowhere.status, 422);
+          assert.match(
+            nowhere.text,
+            /Sample FRAME: choose the place where it is made/u,
+          );
+          assert.equal(await p.count(), before);
+          const place = { madeAt: w.main };
+          const review = await p.read(asked, place);
           assert.equal(review.status, 200, review.text.slice(-900));
-          assert.equal(review.fields[`work_${frame}_quantity`], '4');
-          assert.equal(review.fields[`work_${frame}_due`], companyDay(30));
-          assert.equal(review.fields[`line_${part}_quantity`], '5');
           assert.match(review.text, /Sample PART 12 EA/u);
           assert.match(
             review.text,
-            /Confirm makes 2 drafts, all of them or none of “Jobs” and “Orders”/u,
+            new RegExp(
+              `Make 4 EA: a draft “Sample FRAME ${companyDay()}”, needed by ${companyDay(30)}`,
+              'u',
+            ),
           );
-          const before = await p.count();
-          assert.deepEqual(await m.jobs(pool), []);
-          const second = await p.review(page, { [frame]: null, [part]: null });
+          assert.match(review.text, /All of it is done, or none/u);
+          const second = await p.read(await p.ask(page, [frame, part]), place);
           // Another form that only makes: no order of it says what was made.
-          const third = await p.review(page, { [frame]: null });
-          const place = { [`work_${frame}_place`]: w.main };
-          // The business has several places: nobody guesses one.
-          const nowhere = await p.confirm(review);
-          assert.equal(nowhere.status, 422);
-          assert.match(nowhere.text, /Sample FRAME: choose the place/u);
-          assert.equal(await p.count(), before);
-          const made = await p.confirm(review, place);
+          const third = await p.read(await p.ask(page, [frame]), place);
+          const made = await p.confirm(review);
           assert.equal(made.status, 200, made.text.slice(-900));
-          assert.match(made.text, /Drafts made/u);
+          assert.match(made.text, /Done: 2 rows/u);
           const [job, ...others] = await m.jobs(pool);
           assert.deepEqual(others, []);
           const jobId = String(job?.id);
@@ -138,12 +151,12 @@ test(
           await t.test('pressed twice makes nothing twice', async () => {
             const count = await p.count();
             assert.notEqual(count, before);
-            const again = await p.confirm(review, place);
-            assert.match(again.text, /Made before/u);
-            const other = await p.confirm(second, place);
+            const again = await p.confirm(review);
+            assert.match(again.text, /Done before/u);
+            const other = await p.confirm(second);
             assert.equal(other.status, 422, other.text.slice(-600));
-            assert.match(other.text, /Nothing was made/u);
-            const only = await p.confirm(third, place);
+            assert.match(other.text, /Nothing was done/u);
+            const only = await p.confirm(third);
             assert.equal(
               (await m.jobs(pool)).length,
               1,
@@ -152,13 +165,12 @@ test(
             assert.equal(only.status, 422);
             assert.equal(await p.count(), count);
             assert.equal((await m.jobs(pool)).length, 1);
-            // What it would make now is nothing.
-            assert.equal(other.fields[`work_${frame}_quantity`], '0');
-            assert.equal(other.fields[`line_${part}_quantity`], '0');
+            // What it would make now is nothing, so there is no yes to give.
+            assert.equal(other.sent.tickKey, undefined);
           });
 
           const after = await p.open();
-          assert.match(after.text, /Nothing is missing for the open orders/u);
+          assert.doesNotMatch(after.html, /name="tick_/u);
           assert.deepEqual(figures(after, 'PART').slice(0, 6), [
             '12 EA',
             '5 EA',
@@ -200,8 +212,8 @@ test(
           await t.test('two people at one moment: one makes it', async () => {
             const now = await p.open();
             const forms = [
-              await p.review(now, { [frame]: null }),
-              await p.review(now, { [frame]: null }),
+              await p.read(await p.ask(now, [frame]), place),
+              await p.read(await p.ask(now, [frame]), place),
             ];
             const jobs = (await m.jobs(pool)).length;
             // The key of the item is held until both presses wait for it, so
@@ -212,7 +224,7 @@ test(
               "SELECT pg_advisory_xact_lock(hashtextextended('northstar.buying-order:' || $1, 0))",
               [JSON.stringify([...w.scope, frame])],
             );
-            const pressed = forms.map((form) => p.confirm(form, place));
+            const pressed = forms.map((form) => p.confirm(form));
             let waiting = 0;
             for (let turn = 0; turn < 600 && waiting < 2; turn += 1) {
               const { rows } = await pool.query<{ n: number }>(

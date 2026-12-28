@@ -17,6 +17,7 @@ import {
 import { N } from '../helpers/proof-names.js';
 import { said, withRepairWorld } from '../helpers/proof2-repair-world.js';
 import { ORDER, TRADES } from '../helpers/ready-lines-fixture.js';
+import { READY_LIST } from '../helpers/ready-list.js';
 
 test('an owner sets the four up by clicking', { timeout: 900_000 }, () =>
   withRepairWorld('small-gaps-clicks', [...TRADES, RENTALS], async (w) => {
@@ -131,6 +132,25 @@ test('an owner sets the four up by clicking', { timeout: 900_000 }, () =>
         /Customer.*Active/u,
       );
 
+      // The list itself, by one press.
+      await o.visit(`${w.app.baseUrl}/?customize`);
+      const picker = page.locator('[data-customize-form="saveListView"]');
+      await picker.evaluate((element) => {
+        for (let at: Element | null = element; at; at = at.parentElement)
+          if (at instanceof HTMLDetailsElement) at.open = true;
+      });
+      await picker
+        .locator('select')
+        .selectOption({ label: 'New list: Ready to bill' });
+      await Promise.all([
+        page.waitForEvent('load'),
+        picker.getByRole('button', { name: 'Set up view' }).click(),
+      ]);
+      await o.press('Draft “Ready to bill”', 240_000);
+      assert.match(await o.text(), /A new list, "Ready to bill", in the menu/u);
+      await o.press('Approve', 240_000);
+      await o.press('Activate now', 300_000);
+
       const order = await w.create(
         ORDER,
         { name: 'Job Click', currency: 'CAD' },
@@ -145,16 +165,18 @@ test('an owner sets the four up by clicking', { timeout: 900_000 }, () =>
       await w.move(ORDER, order, 'finish');
       await o.visit(
         `${w.app.baseUrl}/?${new URLSearchParams({
-          surface: `${N}surface.${ORDER}_list`,
+          surface: READY_LIST,
           [`${N}parameter.${ORDER}_list_legal_entity_scope`]: w.company,
         }).toString()}`,
       );
-      await o.open('Ready to bill');
       assert.match(
         await o.text(),
-        /Job Click Birch Dairy \(C-1\) CAD 1,250\.00/u,
+        /Job Click Birch Dairy \(C-1\) 1,250\.00 CAD/u,
       );
-      await o.open('Job Click');
+      await page
+        .getByRole('link', { name: 'Open Ready to bill Job Click' })
+        .click();
+      await page.waitForLoadState('load');
       assert.equal(await o.heading(), 'Job Click');
 
       const contract = await w.create(

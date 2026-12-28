@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 
 import { firstPageChoices } from '../../packages/canonical-model/src/first-page.js';
-import type { LateAnswer } from '../../packages/canonical-model/src/step-deadline.js';
+import {
+  STEP_DUE,
+  STEP_GAPS,
+} from '../../packages/canonical-model/src/step-deadline-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   CALL,
@@ -21,6 +24,8 @@ import {
   PART,
   ROUND,
   TRADES,
+  LATE_LIST,
+  lateList,
   byPromise,
   helperReads,
   helperRole,
@@ -43,6 +48,7 @@ import {
   TECHNICIAN,
 } from './role-reads-fixture.js';
 import { roleReadsWorldOf } from './role-reads-world.js';
+import { readSourceView, type ReadRow } from './source-lists.js';
 import type { Person } from './time-clock-world.js';
 
 const listColumns = (authored: Record<string, unknown>, list: string) =>
@@ -96,7 +102,94 @@ const callsPart = (authored: Record<string, unknown>): string =>
 
 /** A role the shipped application has. */
 export const DRIVER = 'mechanic-driver';
+/** The list “Late” as one answer: its three views, as this person reads them. */
+interface LateRow {
+  readonly entityId: string | undefined;
+  readonly recordId: string | undefined;
+  readonly title: string;
+  readonly stage: string | null;
+  readonly dueOn: string | null;
+  readonly daysLate: number | null;
+  readonly began: string | null;
+  readonly gap: 'noDate' | 'noBegin' | 'noDay' | null;
+  /** The date a row lacks, as the page calls it. */
+  readonly fieldLabel?: string;
+  readonly place?: string;
+}
+type LateAnswer =
+  | {
+      readonly kind: 'late';
+      readonly counts: Readonly<Record<'late' | 'today' | 'unknown', number>>;
+      readonly late: readonly LateRow[];
+      readonly dueToday: readonly LateRow[];
+      readonly unknown: readonly LateRow[];
+      /** The page says that something is left out. */
+      readonly withheld: boolean;
+    }
+  | { readonly kind: 'unavailable' | 'narrow' };
 export type LateList = Extract<LateAnswer, { kind: 'late' }>;
+const lateRow = ({ entityId, recordId, values, text }: ReadRow): LateRow => {
+  const said = (columnId: string) =>
+    (values[columnId] as string | null | undefined) ?? null;
+  const gap = said(STEP_DUE.gap);
+  const fieldLabel = /^“(.+?)” is empty/u.exec(text[STEP_DUE.gap] ?? '')?.[1];
+  const place = said(STEP_DUE.place);
+  const late = said(STEP_DUE.late);
+  return {
+    entityId,
+    recordId,
+    title: said(STEP_DUE.title) ?? '',
+    stage: text[STEP_DUE.stage] ?? null,
+    dueOn: said(STEP_DUE.due),
+    daysLate: late === null ? null : Number(late),
+    began: said(STEP_DUE.since),
+    gap:
+      gap === null
+        ? null
+        : gap === STEP_GAPS.noBegin
+          ? 'noBegin'
+          : gap === STEP_GAPS.noDay
+            ? 'noDay'
+            : 'noDate',
+    ...(fieldLabel && { fieldLabel }),
+    ...(place && { place }),
+  };
+};
+/** What is late in a company, read from the list by whoever holds the view. */
+export async function readLate(
+  gateway: Parameters<typeof readSourceView>[0],
+  view: Parameters<typeof readSourceView>[1],
+  company: string,
+): Promise<LateAnswer> {
+  const read = (label: string) =>
+    readSourceView(gateway, view, LATE_LIST, label, company);
+  try {
+    const late = await read('Late');
+    const today = await read('Due today');
+    const unknown = await read('Not known');
+    return {
+      kind: 'late',
+      counts: {
+        late: late.total,
+        today: today.total,
+        unknown: unknown.total,
+      },
+      late: late.rows.map(lateRow),
+      dueToday: today.rows.map(lateRow),
+      unknown: unknown.rows.map(lateRow),
+      withheld: late.partly,
+    };
+  } catch (error) {
+    const { name, code } = error as { name?: string; code?: string };
+    if (code === 'SOURCE_LIST_TOO_MANY') return { kind: 'narrow' };
+    if (
+      name === 'SemanticQueryPolicyDeniedError' ||
+      name === 'MalformedLegalEntityScopeArgumentError'
+    )
+      return { kind: 'unavailable' };
+    throw error;
+  }
+}
 let made: unknown;
 /** Once: a report gets an ID of its own each time it is drafted. */
 export const firstPageRelease = () =>
@@ -110,6 +203,7 @@ export const firstPageRelease = () =>
     byPromise,
     roundsInTwo,
     roundsOut,
+    lateList,
     technicianPage,
     officePageWithReport,
   ));
@@ -170,7 +264,18 @@ export async function firstPageWorld(
   };
   const late = (who: Person, company: string = COMPANY): Promise<LateAnswer> =>
     w.run(who.actor, (view) =>
-      w.world.runtime.stepLate.read(view, { company }),
+      readLate(w.world.runtime.queryGateway, view, company),
+    );
+  /** The first page of what is late, as one request reads it. */
+  const latePage = (who: Person, company: string = COMPANY) =>
+    w.run(who.actor, (view) =>
+      readSourceView(
+        w.world.runtime.queryGateway,
+        view,
+        LATE_LIST,
+        'Late',
+        company,
+      ),
     );
   const lateList = async (who: Person, company?: string): Promise<LateList> => {
     const answer = await late(who, company);
@@ -278,6 +383,7 @@ export async function firstPageWorld(
     changedOn,
     late,
     lateList,
+    latePage,
     round,
     storedAt,
     copies,
@@ -298,7 +404,7 @@ export const widerRelease = () => {
       PART.machines,
       PART.jobs,
       PART.jobsList,
-      'late',
+      PART.late,
     ],
   });
   return (more ??= roleReadsRelease(
@@ -314,6 +420,7 @@ export const widerRelease = () => {
     roundsInTwo,
     roundsOut,
     ...MORE_DAYS,
+    lateList,
     technicianPage,
     page(OFFICE),
     page(HELPER),

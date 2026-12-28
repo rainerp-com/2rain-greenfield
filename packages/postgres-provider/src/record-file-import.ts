@@ -14,16 +14,21 @@ import {
   chosenFields,
   equal,
   IMPORT_FIELD_KINDS,
+  NUMERIC_KINDS,
   proposeColumns,
   sumAmounts,
   toDecimalString,
+  typedNumber,
   ZERO,
   type CellRefusal,
+  type ColumnProposal,
   type ExactDecimal,
   type ImportField,
 } from '../../runtime/src/import-profile/plan.js';
 import {
   ISO_4217_CODES,
+  negated,
+  normalize,
   parseStoredNumber,
 } from '../../runtime/src/import-profile/exact-decimal.js';
 import {
@@ -32,6 +37,8 @@ import {
   type FileImportFile,
   type FileImportFilled,
   type FileImportGivenBack,
+  type FileImportReplaced,
+  type FileImportStart,
   type FileImportState,
   type FileImportTarget,
   type FileImportTotal,
@@ -39,7 +46,7 @@ import {
 } from '../../runtime/src/record-file-import.js';
 import {
   fileImportOf,
-  type BoundFileImport,
+  importIdOf,
 } from '../../canonical-model/src/file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import {
@@ -48,9 +55,11 @@ import {
   LegalEntityReadScopePolicyDeniedError,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
+  type ImmutableJsonValue,
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   parsePinnedOperationCatalog,
@@ -67,6 +76,10 @@ import {
 import { currentPolicyVersionOf } from './current-policy.js';
 import { RecordImportInputError } from './record-import-csv.js';
 import {
+  importRecordValues,
+  type ScalarImportField,
+} from './record-import-mapping.js';
+import {
   boundedFileRead,
   FileReadBusy,
   FileReadExpired,
@@ -75,29 +88,43 @@ import {
 } from './record-file-read.js';
 import {
   loadPinnedStorageTarget,
+  ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import {
   boundedImportAttempt,
   publicImportFailure,
 } from './record-import-jobs.js';
-import type { ScalarImportField } from './record-import-mapping.js';
 import {
   evaluateScalarRecordRows,
   importRecordReader,
 } from './record-import-rehearsal.js';
 import {
+  commitConfirmedSteps,
   commitRecordWrites,
   FILE_IMPORT_ATTEMPT_LIMITS,
   recordWriterRequestKey,
+  rehearseConfirmedSteps,
   rehearseRecordWrites,
+  withConfirmedStepRequest,
+  withRecordWrite,
   withRecordWriterChildRequest,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
+import type { StepEngines, StepPart } from './step-engines.js';
+import {
+  cleanWords,
+  comparedAs,
+  foldedKey,
+  recordsOfKeys,
+  takenIds,
+  type KeyColumn,
+} from './row-matches.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { fileImportReturns } from './file-import-return.js';
+import { servedFileImport, type ServedFileImport } from './file-import-part.js';
+import { fileImportReturns, type StoodBefore } from './file-import-return.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -127,18 +154,48 @@ interface Target {
   readonly readBackQueryId: string;
   readonly owned: boolean;
   readonly provisional: readonly (readonly string[])[];
-  readonly part: BoundFileImport;
+  readonly part: ServedFileImport;
   /** What the create writes, joined to the form's labels. */
   readonly fields: readonly (ImportField & {
     /** Null: a link, resolved by name and given to the create beside it. */
     readonly scalar: ScalarImportField | null;
   })[];
+  /** A currency field no column names takes what the person said for all. */
+  readonly currencies: readonly ImportField[];
+  /** The type's own Edit, where a row may replace what stands on a record and
+   * this person may do it by hand. */
+  readonly edit?: {
+    readonly operationId: string;
+    readonly confirmation: string;
+  };
 }
+/** A row that a step follows, before it is tried. */
+interface Planned {
+  readonly row: number;
+  readonly cells: readonly string[];
+  readonly recordId: string;
+  readonly links: Readonly<Record<string, string>>;
+}
+type Tried =
+  | {
+      readonly values: Readonly<Record<string, unknown>>;
+      /** Everything the step said it would do. */
+      readonly agreed: string;
+      readonly parts: readonly StepPart[];
+    }
+  | { readonly reason: string; readonly cause?: unknown };
 interface Checked {
+  readonly planned?: readonly Planned[];
+  readonly tried?: ReadonlyMap<number, Tried>;
   readonly state: Extract<FileImportState, { stage: 'check' }>;
   /** Everything the person was shown and everything that would be written. */
   readonly terms: unknown;
-  readonly ids: readonly { readonly id: string; readonly row: number }[];
+  readonly ids: readonly {
+    readonly id: string;
+    readonly row: number;
+    /** What stood there before, for a record that a row changed. */
+    readonly before?: readonly StoodBefore[];
+  }[];
 }
 type Links = (
   column: number,
@@ -167,6 +224,8 @@ export function recordFileImport(
   policy: CurrentPolicyGateway,
   options: {
     readonly key: Buffer;
+    /** The engine halves of the step catalogue, by kind. */
+    readonly engines: StepEngines;
     readonly field?: RecordFileImportGateway['field'];
     readonly storage: (
       releaseId: string,
@@ -178,7 +237,14 @@ export function recordFileImport(
     view: RequestRuntimeView,
     input: Omit<FileImportTarget, 'company'>,
   ) {
-    const part = fileImportOf(view.projections.surface.payload, input.entityId);
+    const part = servedFileImport(
+      view,
+      fileImportOf(
+        view.projections.surface.payload,
+        input.entityId,
+        input.page,
+      ),
+    );
     if (!part) return null;
     const creates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -201,10 +267,12 @@ export function recordFileImport(
     )
       return null;
     const shown = new Map(input.fields.map((field) => [field.fieldId, field]));
+    const written = new Set(part.step?.writes);
     const fields = contract.fields.flatMap((field) => {
       const form = shown.get(field.fieldId);
       if (
         !form ||
+        written.has(field.fieldId) ||
         form.kind !== field.fieldKind ||
         !contract.writableFieldIds.includes(field.fieldId) ||
         !IMPORT_FIELD_KINDS.has(field.fieldKind)
@@ -253,8 +321,34 @@ export function recordFileImport(
       )
     )
       return null;
-    return fields.length
-      ? { create, contract, part, fields: [...fields, ...links] }
+    if (!fields.length) return null;
+    const asked = (part.step?.asks ?? []).map((ask) => ({
+      fieldId: ask.column,
+      label: ask.label,
+      kind: ask.kind,
+      required: true,
+      ...(ask.currencyFieldId && {
+        currency: null,
+        currencyFieldId: ask.currencyFieldId,
+      }),
+      scalar: null,
+    }));
+    const needed = new Set(part.step?.needs);
+    const all = [...asked, ...links, ...fields].map((field) =>
+      needed.has(field.fieldId) ? { ...field, required: true } : field,
+    );
+    const currencies = all.filter(({ fieldId }) =>
+      all.some((field) => field.currencyFieldId === fieldId),
+    );
+    if (!part.columns)
+      return { create, contract, part, fields: all, currencies };
+    // The company's own columns, in its order and under its names.
+    const chosen = part.columns.flatMap(({ column, label, month }) => {
+      const field = all.find((one) => one.fieldId === column);
+      return field ? [{ ...field, label, ...(month && { month }) }] : [];
+    });
+    return chosen.length === part.columns.length
+      ? { create, contract, part, fields: chosen, currencies }
       : null;
   }
 
@@ -265,7 +359,7 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part } = found;
+    const { create, contract, fields, part, currencies } = found;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
     const role =
@@ -274,7 +368,11 @@ export function recordFileImport(
       (part.companion && !role) ||
       (await operations.previewTaskEligibility(
         view,
-        [create.operationId, ...(role ? [role] : [])],
+        [
+          create.operationId,
+          ...(role ? [role] : []),
+          ...(part.step ? [part.step.operationId] : []),
+        ],
         owner,
       )) !== 'eligible' ||
       (await queries.previewEligibility(view, input.listQueryId, owner)) !==
@@ -322,23 +420,82 @@ export function recordFileImport(
       companyName,
       owned,
       part,
+      currencies,
+      ...(await editing(view, input, part, owner)),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
       fields: fields.map((field) => ({
         ...field,
         formLabel: field.label,
-        label: labels.get(field.fieldId) ?? field.label,
+        label: part.columns
+          ? field.label
+          : (labels.get(field.fieldId) ?? field.label),
       })),
     };
   }
+
+  /** Only a row that replaces something asks for the right to edit. */
+  async function editing(
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+    part: ServedFileImport,
+    owner: string | null,
+  ): Promise<Pick<Target, 'edit'>> {
+    if (part.same?.then !== 'replace') return {};
+    const [edit, ...more] = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      (o) =>
+        o.effect.kind === 'updateRecordEffect' &&
+        o.lifecycle === 'active' &&
+        o.effect.entity.targetId === input.entityId,
+    );
+    return edit &&
+      !more.length &&
+      (await operations.previewTaskEligibility(
+        view,
+        [edit.operationId],
+        owner,
+      )) === 'eligible'
+      ? {
+          edit: {
+            operationId: edit.operationId,
+            confirmation: edit.confirmation,
+          },
+        }
+      : {};
+  }
+
+  /** The columns whose values make two rows the same, or null: the whole row. */
+  const keyOf = (
+    t: Target,
+  ): readonly (KeyColumn & { column: string })[] | null =>
+    t.part.same?.columns.map((column) => {
+      const field = t.fields.find((f) => f.fieldId === column)!;
+      const asked = t.part.step?.asks.find((ask) => ask.column === column);
+      return {
+        column,
+        stored: asked?.keptIn ?? column,
+        as: field.month
+          ? ('month' as const)
+          : NUMERIC_KINDS.has(field.kind)
+            ? ('number' as const)
+            : field.kind === 'textFieldType'
+              ? ('text' as const)
+              : ('plain' as const),
+      };
+    }) ?? null;
 
   /** The whole read, plan included, off this thread and under a time limit. */
   const read = (file: FileImportFile, t: Target): Promise<FileRead> =>
     boundedFileRead({
       bytes: file.bytes,
-      limits: FILE_IMPORT_LIMITS,
+      limits: { ...FILE_IMPORT_LIMITS, records: rowsAtOnce(t.part) },
       fields: t.fields.map((field) => ({ ...field, scalar: undefined })),
+      filled: t.currencies.map(({ fieldId }) => fieldId),
+      ...(file.style ? { style: file.style } : {}),
+      ...acrossOf(t),
       ...(file.choices ? { choices: file.choices } : {}),
       ...(file.currencies ? { currencies: file.currencies } : {}),
     });
@@ -490,6 +647,20 @@ export function recordFileImport(
       );
       if (result.outcome === 'unsupported') return none;
       records = result.records.filter((record) => !record.archived);
+      // A code counts whatever its capitals, a name only as it is written. So
+      // the list is asked for the name too: two that differ in capitals or
+      // spaces only are two of one name.
+      const alike = await sameName(view, entityId, company, name);
+      if (alike === 'unread')
+        return {
+          reason: `The list was not read to its end, so there may be more than one ${field.label} called "${shown}". Write its code.`,
+        };
+      records = [
+        ...records,
+        ...alike.filter(
+          (one) => !records.some(({ recordId }) => recordId === one.recordId),
+        ),
+      ];
     } catch {
       // A read that is refused tells nothing about what is there.
       return none;
@@ -503,6 +674,60 @@ export function recordFileImport(
     };
   }
 
+  /** The live records whose name is this one, capitals and spaces aside. */
+  async function sameName(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string,
+    name: string,
+  ): Promise<readonly SemanticRecordDto[] | 'unread'> {
+    const queryId = `${entityId.replace(':entity.', ':query.')}_list`;
+    const query = registeredQueryFromPinnedView(view, queryId);
+    const fields = recordLabelFields(view, entityId);
+    const title = fields.name ?? fields.title;
+    if (query?.sourceEntityId !== entityId || !title) return [];
+    const scope = query.legalEntityScope;
+    const wanted = foldedKey(name);
+    const found: SemanticRecordDto[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < NAME_PAGES; page++) {
+      const result: Awaited<ReturnType<typeof queries.invoke>> =
+        await queries.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              includeArchived: false,
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor,
+                matchMode: 'substring',
+                pageSize: query.maximumResultCount,
+                relationLabels: [],
+                search: cleanWords(name),
+                sort: [],
+              },
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
+            },
+          },
+          { acceptNamesOnly: true },
+        );
+      if (result.outcome !== 'exact') return [];
+      for (const record of result.records) {
+        const value = record.displayValues?.[title] ?? record.values[title];
+        if (typeof value === 'string' && foldedKey(value) === wanted)
+          found.push(record);
+      }
+      cursor = result.listCoverage?.nextCursor ?? null;
+      if (cursor === null) return found;
+    }
+    return 'unread';
+  }
+
   /** The whole check, in one writer transaction; the mode decides its end. */
   async function evaluate(
     client: PoolClient,
@@ -514,8 +739,12 @@ export function recordFileImport(
     file: FileImportFile,
     { already, ids: all }: Awaited<ReturnType<typeof addedBefore>>,
     links: Links,
+    storage: StorageTargetPayloadV1 | null,
     attemptId: string,
     onEvaluated: (row: number) => void,
+    /** IMPORT-BOOKS-1: where a step follows, how each row went when it was
+     * tried in a transaction of its own; absent, the rows are only planned. */
+    tried?: ReadonlyMap<number, Tried>,
   ): Promise<Checked> {
     // The release and the person's rights as this request read them, held to
     // the end; then one import of this record type at a time, so two presses
@@ -537,21 +766,21 @@ export function recordFileImport(
       t.scope.policyVersion !== view.entryPolicyVersion
     )
       throw new RecordImportRefusal('import.reviewChanged');
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-      ['file-import', view.tenantId, view.environmentId, t.input.entityId].join(
-        ':',
-      ),
-    ]);
+    await lockType(client, view, t);
     const { headers } = csv;
     const plan = csv.plan!;
     const { repeats } = file;
     const before = new Set(already);
-    const { copies, repeated } = repeatsOf(plan.repeated, before, repeats);
+    const keyed = keyOf(t);
+    // Rows with a key are never asked about: two of one key are named.
+    const { copies, repeated } = keyed
+      ? { copies: new Map<number, number>(), repeated: [] }
+      : repeatsOf(plan.repeated, before, repeats);
     const refused: CellRefusal[] = plan.read.refused.filter(
       ({ row }) => !before.has(row) && !copies.has(row),
     );
     const linked = new Map<number, Record<string, string>>();
-    const rows = plan.read.rows.filter(({ row }) => {
+    const good = plan.read.rows.filter(({ row }) => {
       if (before.has(row) || copies.has(row)) return false;
       const own: Record<string, string> = {};
       let ok = true;
@@ -572,11 +801,65 @@ export function recordFileImport(
       if (ok) linked.set(row, own);
       return ok;
     });
-    const ids = rows.map(({ row }) => all[row - 2]!);
+    const typed = typedTotals(t, csv, choices, file);
+    const stops = [...plan.read.stops, ...typed.stops];
+    const sorted =
+      keyed && !stops.length
+        ? await againstRecords(
+            client,
+            view,
+            t,
+            csv,
+            keyed,
+            choices,
+            file,
+            good,
+            linked,
+            storage,
+          )
+        : null;
+    if (t.part.step && !tried)
+      return {
+        ...NOTHING_CHECKED,
+        // Without what makes two rows the same, a row goes by its own content.
+        planned: (stops.length ? [] : (sorted?.rows ?? good)).map(
+          ({ row, cells }) => ({
+            row,
+            cells,
+            recordId: sorted?.ids.get(row) ?? all[row - 2]!,
+            links: linked.get(row) ?? {},
+          }),
+        ),
+      };
+    refused.push(...(sorted?.refused ?? []));
+    const there = sorted?.already ?? already;
+    const replaces = sorted?.replaces ?? [];
+    const rows = sorted?.rows ?? good;
+    const idOf = (row: number) => sorted?.ids.get(row) ?? all[row - 2]!;
+    const ids = rows.map(({ row }) => idOf(row));
     const stored = new Map<number, Readonly<Record<string, unknown>>>();
     let digest: string | null = null;
     // Nothing of a file that is wrong as a whole is tried.
-    if (rows.length && !plan.read.stops.length) {
+    const outcomes: unknown[] = [];
+    if (t.part.step) {
+      for (const { row } of stops.length ? [] : rows) {
+        const one = tried?.get(row);
+        if (one && 'values' in one) {
+          stored.set(row, one.values);
+          outcomes.push([row, idOf(row), one.agreed]);
+        } else if (tried)
+          refused.push({
+            row,
+            header: null,
+            reason:
+              one?.reason ?? 'It changed while it was read. Read it again.',
+            ...(one?.cause !== undefined && { cause: one.cause }),
+          });
+      }
+      digest = createHash('sha256')
+        .update(canonicalize(outcomes as never))
+        .digest('hex');
+    } else if (rows.length && !stops.length) {
       const artifact = Buffer.from(
         [headers, ...rows.map((r) => r.cells)]
           .map((cells) =>
@@ -606,6 +889,8 @@ export function recordFileImport(
               field?.scalar ? field.fieldId : null,
             ),
             links: (row) => linked.get(rows[row - 1]!.row) ?? {},
+            more: saidCurrencies(t, choices, file),
+            limits: { records: rowsAtOnce(t.part) },
             ...(t.part.companion && {
               beside: (row: number, recordId: string) =>
                 addKinds(view, t, file, mode, jobId, row, recordId),
@@ -650,6 +935,17 @@ export function recordFileImport(
             ),
           });
       }
+    }
+    const changed: Replacing[] = [];
+    for (const one of stops.length ? [] : replaces) {
+      const answer = await replace(client, mode, view, t, one);
+      if (typeof answer === 'string')
+        refused.push({ row: one.row, header: null, reason: answer });
+      else {
+        stored.set(one.row, answer);
+        changed.push(one);
+      }
+      onEvaluated(one.row);
     }
     refused.sort((a, b) => a.row - b.row);
     // The file's own cells against what the records hold, read back through
@@ -717,11 +1013,10 @@ export function recordFileImport(
         };
       });
     });
-    const { stops } = plan.read;
     const state = {
       stage: 'check' as const,
-      toAdd: stored.size,
-      already,
+      toAdd: stored.size - changed.length,
+      already: there,
       leftOut: [
         ...plan.read.leftOut,
         ...[...copies].map(([row, first]) => ({
@@ -736,24 +1031,79 @@ export function recordFileImport(
       ignored: headers.filter((_, i) => !choices[i]),
       totals,
       ...(filled.length ? { filled } : {}),
+      ...(typed.typed.length
+        ? {
+            typed: typed.typed.map(({ fieldId, field, ...one }) => {
+              const cells = plan.amounts.find((a) => a.fieldId === fieldId)!;
+              const out = [...new Set(refused.map(({ row }) => row))]
+                .flatMap((row) => cells.rows.get(row)?.value ?? [])
+                .reduce(add, ZERO);
+              return {
+                ...one,
+                ...(out.units !== 0n && {
+                  notSaved: cellWords(field, toDecimalString(out)),
+                }),
+              };
+            }),
+          }
+        : {}),
+      ...(changed.length
+        ? {
+            replaces: changed.map(
+              ({ row, name, changes }): FileImportReplaced => ({
+                row,
+                name,
+                changes,
+              }),
+            ),
+          }
+        : {}),
+      ...(csv.notes.length ? { notes: csv.notes } : {}),
+      read: {
+        columns: choices.flatMap((field) => (field ? [field.label] : [])),
+        rows: [
+          ...rows.filter(({ row }) => stored.has(row)),
+          ...good.filter(({ row }) => changed.some((one) => one.row === row)),
+        ]
+          .sort((a, b) => a.row - b.row)
+          .map(({ row, cells }) => ({
+            row,
+            cells: choices.flatMap((field, at) =>
+              field ? [cellWords(field, cells[at]!)] : [],
+            ),
+            ...(changed.some((one) => one.row === row) && {
+              replaces: true as const,
+            }),
+          })),
+      },
     };
     return {
       state,
-      ids: rows.flatMap(({ row }, i) =>
-        stored.has(row) ? [{ id: ids[i]!, row }] : [],
-      ),
+      ids: [
+        ...rows.flatMap(({ row }, i) =>
+          stored.has(row) ? [{ id: ids[i]!, row }] : [],
+        ),
+        ...changed.map(({ row, id, before: words }) => ({
+          id,
+          row,
+          before: words,
+        })),
+      ],
       // Rows that are wrong are named and stay out; a file that is wrong as a
       // whole, an open question or a figure that changed on the way stops all.
       terms:
         stops.length === 0 &&
         stored.size > 0 &&
         (!repeated.length || repeats !== undefined) &&
-        digest !== null &&
+        (digest !== null || !rows.length) &&
         totals.every((total) => total.agrees)
           ? {
               ...state,
               ids,
               digest,
+              page: importIdOf(t.part),
+              // Which record, as it stood, and what it takes.
+              replaced: changed.map((one) => [one.id, one.revision, one.patch]),
               file: csv.sha256,
               name: file.name,
               currencies: file.currencies ?? [],
@@ -784,6 +1134,331 @@ export function recordFileImport(
       )
       .digest();
 
+  /** Every row against the records that are there, by the columns that make two
+   * rows the same. Under the lock of the type, inside the writing transaction:
+   * of two people with one list, the second finds what the first has saved. */
+  async function againstRecords(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    csv: FileRead,
+    keyed: NonNullable<ReturnType<typeof keyOf>>,
+    choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
+    good: readonly {
+      readonly row: number;
+      readonly cells: readonly string[];
+    }[],
+    linked: ReadonlyMap<number, Readonly<Record<string, string>>>,
+    storage: StorageTargetPayloadV1 | null,
+  ) {
+    if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
+    const labelOf = (column: string) =>
+      t.fields.find((f) => f.fieldId === column)?.label ?? column;
+    const names = keyed.map(({ column }) => labelOf(column)).join(' and ');
+    const refused: CellRefusal[] = [];
+    const refuse = (
+      row: number,
+      reason: string,
+      header: string | null = null,
+    ) => refused.push({ row, header, reason });
+    const keys = new Map<number, string>();
+    const first = new Map<string, number>();
+    for (const { row, cells } of good) {
+      const parts = keyed.map(({ column, as }) => {
+        const at = choices.findIndex((field) => field?.fieldId === column);
+        return choices[at]?.linkTo
+          ? (linked.get(row)?.[column] ?? '')
+          : comparedAs(as, cells[at] ?? '');
+      });
+      const empty = parts.findIndex((part) => part === '');
+      if (empty >= 0) {
+        const { column } = keyed[empty]!;
+        refuse(
+          row,
+          `Without it nobody can tell whether this row is there already.`,
+          csv.headers[choices.findIndex((f) => f?.fieldId === column)] ??
+            labelOf(column),
+        );
+        continue;
+      }
+      const key = JSON.stringify(parts);
+      const other = first.get(key);
+      if (other === undefined) {
+        first.set(key, row);
+        keys.set(row, key);
+      } else
+        refuse(
+          row,
+          `The same ${names} as row ${String(seatOf(csv, other))}. One of the two is too many.`,
+        );
+    }
+    const links = choices.flatMap((field) =>
+      field?.linkTo ? [field.fieldId] : [],
+    );
+    const found = await recordsOfKeys(
+      client,
+      storage,
+      {
+        entityId: t.input.entityId,
+        company: t.owned ? t.input.company : null,
+        columns: keyed,
+        ...(t.part.step?.gone && { gone: t.part.step.gone }),
+      },
+      new Set(keys.values()),
+      links,
+    );
+    const reader = importRecordReader(
+      queries,
+      view,
+      t.scope,
+      t.readBackQueryId,
+      t.owned,
+    );
+    const already: number[] = [];
+    const replaces: Replacing[] = [];
+    const rows: { readonly row: number; readonly cells: readonly string[] }[] =
+      [];
+    const scalars = choices.map((field) => field?.scalar ?? null);
+    const said = Object.entries(saidCurrencies(t, choices, file));
+    for (const one of good) {
+      const { row, cells } = one;
+      const key = keys.get(row);
+      if (key === undefined) continue;
+      const matches = found.get(key) ?? [];
+      if (!matches.length) {
+        rows.push(one);
+        continue;
+      }
+      const seen = [];
+      for (const { id } of matches) {
+        const { outcome, records } = await reader(id);
+        if (outcome === 'exact') seen.push(records[0]!);
+      }
+      // What a person may not open is not told, not by its place in a list.
+      if (seen.length !== matches.length) {
+        refuse(row, 'This row cannot be brought in.');
+        continue;
+      }
+      if (seen.length > 1) {
+        refuse(
+          row,
+          `${String(seen.length)} records have this ${names} already. Archive all but one of them first.`,
+        );
+        continue;
+      }
+      const [record] = seen as [SemanticRecordDto];
+      const changes: Replacing['changes'][number][] = [];
+      const stood: StoodBefore[] = [];
+      const patch: Record<string, ImmutableJsonValue> = {};
+      let kept: string | null = null;
+      const values = importRecordValues(scalars, cells, row, t.input.company);
+      for (const [at, field] of choices.entries()) {
+        const cell = cells[at]!;
+        if (!field || keyed.some(({ column }) => column === field.fieldId))
+          continue;
+        if (field.linkTo) {
+          const to = linked.get(row)?.[field.fieldId];
+          if (to && matches[0]!.links[field.fieldId] !== to)
+            kept = `its ${field.label} is another one. A row never changes a link.`;
+          continue;
+        }
+        const asked = t.part.step?.asks.find(
+          (ask) => ask.column === field.fieldId,
+        );
+        const at_ = asked?.keptIn ?? field.fieldId;
+        if (cell === '' || (asked && !asked.keptIn)) continue;
+        if (record.withheldFieldIds?.includes(at_) || !(at_ in record.values)) {
+          kept = 'you may not see all that stands on it.';
+          continue;
+        }
+        const now = record.values[at_];
+        if (sameValue(field, now, cell)) continue;
+        changes.push({
+          label: field.label,
+          from: cellWords(
+            field,
+            typeof now === 'string' ? now : String(now ?? ''),
+          ),
+          to: cellWords(field, cell),
+        });
+        stood.push({
+          f: at_,
+          l: field.label,
+          v: changes.at(-1)!.from.slice(0, 200),
+        });
+        if (field.scalar) patch[field.fieldId] = values[field.fieldId]!;
+      }
+      // The currency said once for all rows is no column, and counts as one:
+      // the same amount in another currency is another amount.
+      for (const [fieldId, value] of said) {
+        const now = record.values[fieldId];
+        if (record.withheldFieldIds?.includes(fieldId) || now === undefined)
+          kept = 'you may not see all that stands on it.';
+        else if (now !== value) {
+          const code = (stored: unknown) =>
+            typeof stored === 'string' && stored
+              ? currencyStored(t, fieldId, stored)
+              : 'empty';
+          kept = `its currency is ${code(now)}, not ${code(value)}. It is not brought in, and nothing is converted.`;
+        }
+      }
+      const differs = changes
+        .map(
+          ({ label, from, to }) =>
+            `its ${label} is ${from || 'empty'}, not ${to}`,
+        )
+        .join('; ');
+      if (kept)
+        refuse(row, `A record with this ${names} is there, and ${kept}`);
+      else if (!changes.length) already.push(row);
+      else if (t.part.same!.then === 'refuse')
+        refuse(
+          row,
+          `A record with this ${names} is there already, and ${differs}. It is not brought in a second time.`,
+        );
+      else if (!t.edit)
+        refuse(
+          row,
+          `A record with this ${names} is there already, and ${differs}. You may not edit it.`,
+        );
+      else
+        replaces.push({
+          row,
+          id: record.recordId,
+          revision: record.revision,
+          name: recordLabel(record, recordLabelFields(view, t.input.entityId)),
+          changes,
+          patch,
+          before: stood,
+        });
+    }
+    // The record a row stands for goes by its key as the row says it, so the
+    // primary key refuses a second one. One that was archived or undone keeps
+    // its ID, and the row may come again. One that stands was only given other
+    // words since: the row is in, and never comes a second time.
+    const ids = new Map<number, string>();
+    const became = new Set<number>();
+    let open = rows.map(({ row }) => row);
+    for (let again = 0; open.length; again++) {
+      const next = new Map(
+        open.map((row) => [
+          row,
+          derivedUuid([
+            'northstar.file-import.key/v1',
+            view.tenantId,
+            view.environmentId,
+            t.owned ? t.input.company : null,
+            t.input.entityId,
+            t.part.same!.columns,
+            keys.get(row)!,
+            again,
+          ]),
+        ]),
+      );
+      const taken = await takenIds(
+        client,
+        storage,
+        t.input.entityId,
+        [...next.values()],
+        t.part.step?.gone,
+      );
+      for (const [row, id] of next) {
+        const now = taken.get(id);
+        if (now === undefined) ids.set(row, id);
+        else if (now === 'stands') {
+          became.add(row);
+          const { outcome, records } = await reader(id);
+          refuse(
+            row,
+            outcome === 'exact'
+              ? `This row was brought in before. Its record is there as “${recordLabel(records[0]!, recordLabelFields(view, t.input.entityId))}”, and somebody changed its ${names} since. It is not brought in a second time.`
+              : 'This row cannot be brought in.',
+          );
+        }
+      }
+      open = open.filter((row) => !ids.has(row) && !became.has(row));
+    }
+    return {
+      rows: rows.filter(({ row }) => !became.has(row)),
+      ids,
+      already,
+      replaces,
+      refused,
+    };
+  }
+
+  /** The type's own Edit on the revision that was read; or why it refuses. */
+  async function replace(
+    client: PoolClient,
+    mode: RecordWriterMode,
+    view: RequestRuntimeView,
+    t: Target,
+    one: Replacing,
+  ): Promise<Readonly<Record<string, unknown>> | string> {
+    const input = {
+      recordId: one.id,
+      expectedRevision: one.revision,
+      patch: one.patch,
+    };
+    const { operationId, confirmation } = t.edit!;
+    try {
+      const done = await withRecordWriterChildRequest(view, (child) =>
+        operations.invoke(
+          child,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input,
+            confirmationGrant:
+              confirmation === 'humanRequired'
+                ? mediation.issueOrdinaryGrant(child, operationId, input)
+                : null,
+            idempotencyKey: recordWriterRequestKey(
+              mode,
+              derivedUuid([
+                'northstar.file-import.replace/v1',
+                one.id,
+                one.revision,
+                canonicalize(one.patch),
+              ]),
+              1,
+              one.row,
+              1,
+            ),
+          },
+          mediation.issueInvocation(
+            child,
+            'IMPORT',
+            t.owned ? t.input.company : null,
+          ),
+        ),
+      );
+      if (done.outcome !== 'succeeded')
+        return 'The record could not be changed.';
+    } catch (error) {
+      if (
+        !(error instanceof ModuleRuntimeInterpreterError) ||
+        error.providerMetadata
+      )
+        throw error;
+      return error.code === 'MODULE_REVISION_CONFLICT'
+        ? 'Somebody changed the record meanwhile. Check the rows again.'
+        : rowReason(error.code, error.message);
+    }
+    await client.query('SELECT 1');
+    const { outcome, records } = await importRecordReader(
+      queries,
+      view,
+      t.scope,
+      t.readBackQueryId,
+      t.owned,
+    )(one.id);
+    if (outcome !== 'exact')
+      throw new RecordImportRefusal('import.targetUnavailable');
+    return records[0]!.values;
+  }
+
   const refusedFile = (
     csv: FileRead,
     file: FileImportFile,
@@ -799,7 +1474,7 @@ export function recordFileImport(
   ): Extract<FileImportState, { stage: 'check' }> {
     return {
       ...companyOf(t),
-      ...state,
+      ...seated(csv, state),
       ...refusedFile(csv, file, state.refused),
       ...(terms ? { token: token(view, t, terms).toString('hex') } : {}),
     };
@@ -869,7 +1544,10 @@ export function recordFileImport(
     problem?: string,
   ): FileImportState {
     const { choices, currencies } = file;
-    const proposals = proposeColumns(csv.profile.columns, t.fields);
+    const proposals = byPlace(
+      t.part,
+      proposeColumns(csv.profile.columns, t.fields),
+    );
     const matched = new Set(
       proposals.flatMap((p) => (p.kind === 'field' ? [p.fieldId] : [])),
     );
@@ -880,6 +1558,9 @@ export function recordFileImport(
       money: t.fields.filter(asksCurrency).map(({ fieldId }) => fieldId),
       ...(t.part.companion && { kinds: t.part.companion.kinds }),
       rows: csv.rows.length,
+      ...(csv.plan?.asksStyle || file.style
+        ? { asksStyle: true as const }
+        : {}),
       columns: csv.headers.map((header, i) => {
         const column = csv.profile.columns[i]!;
         return {
@@ -913,7 +1594,7 @@ export function recordFileImport(
           state: {
             ...companyOf(t),
             stage: 'file' as const,
-            problem: fileProblem(error),
+            problem: fileProblem(error, rowsAtOnce(t.part)),
           },
         };
       if (error instanceof FileReadBusy)
@@ -948,32 +1629,425 @@ export function recordFileImport(
     file: FileImportFile,
   ) {
     const attempt = randomUUID();
-    const before = await addedBefore(view, t, csv);
-    const links = await linksOf(view, t, csv, choices);
-    return boundedImportAttempt(
-      (onEvaluated) =>
-        rehearseRecordWrites(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          attempt,
-          (client) =>
-            evaluate(
-              client,
-              'rehearsal',
-              view,
-              t,
-              csv,
-              choices,
-              file,
-              before,
-              links,
-              attempt,
-              onEvaluated,
-            ),
-          FILE_IMPORT_ATTEMPT_LIMITS,
-        ),
-      FILE_IMPORT_ATTEMPT_LIMITS.totalMs,
+    const { before, links, storage } = await beforehand(view, t, csv, choices);
+    const context = trustedContextForRequestRuntimeView(view);
+    const once = (tried?: ReadonlyMap<number, Tried>) =>
+      boundedImportAttempt(
+        (onEvaluated) =>
+          rehearseRecordWrites(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            attempt,
+            (client) =>
+              evaluate(
+                client,
+                'rehearsal',
+                view,
+                t,
+                csv,
+                choices,
+                file,
+                before,
+                links,
+                storage,
+                attempt,
+                onEvaluated,
+                tried,
+              ),
+            limitsOf(csv),
+          ),
+        limitsOf(csv).totalMs,
+      );
+    const first = await once();
+    if (!first.planned) return first;
+    // Every row is tried whole, its record and its step, each in a transaction
+    // of its own that is undone: the ledger takes one opening entry in each.
+    const tried = new Map<number, Tried>();
+    for (const one of first.planned)
+      tried.set(
+        one.row,
+        await rehearseConfirmedSteps(pool, context, randomUUID(), () =>
+          stepRow(view, t, file, choices, one, null),
+        ).catch(refusalOf),
+      );
+    const now = await once(tried);
+    const good = first.planned.filter(({ row }) =>
+      now.ids.some((id) => id.row === row),
     );
+    return {
+      ...now,
+      planned: good,
+      tried,
+      state: {
+        ...now.state,
+        ...followsOf(
+          good.map(({ row }) => ({
+            row: seatOf(csv, row),
+            parts: (tried.get(row) as { parts: readonly StepPart[] }).parts,
+          })),
+        ),
+      },
+    };
+  }
+  /** Why a row is refused; what is no refusal of the row is thrown. */
+  const refusalOf = (cause: unknown): Tried => {
+    if (cause instanceof RowRefused) return { reason: cause.message };
+    if (cause instanceof RecordImportInputError)
+      return { reason: rowReason(cause.code, cause.message) };
+    if (
+      cause instanceof ModuleRuntimeInterpreterError &&
+      !cause.providerMetadata
+    )
+      return { reason: rowReason(cause.code, cause.message) };
+    const { sentence } = cause as { sentence?: unknown };
+    return typeof sentence === 'string'
+      ? { reason: sentence }
+      : {
+          reason: 'Something changed since you read it. Read it again.',
+          cause,
+        };
+  };
+
+  /** The person's yes to rows a step follows. All of them were just tried once
+   * more and are what was read; then each is written with its entry, whole or
+   * not at all. The first one that is refused now stops the rest. */
+  async function writeRows(
+    view: RequestRuntimeView,
+    t: Target,
+    csv: FileRead,
+    choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
+    checked: Checked,
+  ): Promise<FileImportState> {
+    const step = t.part.step!;
+    const context = trustedContextForRequestRuntimeView(view);
+    const importId = randomUUID();
+    const reader = importRecordReader(
+      queries,
+      view,
+      t.scope,
+      t.readBackQueryId,
+      t.owned,
+    );
+    const wrote: Planned[] = [];
+    let stopped: { row: number; reason: string; cause?: unknown } | undefined;
+    for (const one of checked.planned!) {
+      try {
+        const { agreed } = checked.tried!.get(one.row) as { agreed: string };
+        await commitConfirmedSteps(pool, context, randomUUID(), async () => {
+          await withRecordWrite(pool, context, (client) =>
+            lockType(client, view, t),
+          );
+          await stepRow(view, t, file, choices, one, agreed);
+          await withRecordWrite(pool, context, (client) =>
+            client.query(
+              'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+              [
+                importId,
+                t.input.entityId,
+                t.owned ? t.input.company : null,
+                file.name,
+                csv.sha256,
+                JSON.stringify([
+                  {
+                    e: t.input.entityId,
+                    r: one.recordId,
+                    n: seatOf(csv, one.row),
+                  },
+                ]),
+                importIdOf(t.part),
+                step.operationId,
+                step.undo,
+              ],
+            ),
+          );
+        });
+        wrote.push(one);
+      } catch (error) {
+        const answer = refusalOf(error) as { reason: string; cause?: unknown };
+        stopped = { row: seatOf(csv, one.row), ...answer };
+        break;
+      }
+    }
+    // Read back what stands there now, also where the last answer was lost.
+    let added = 0;
+    const there = new Set<number>();
+    for (const one of checked.planned!)
+      if ((await reader(one.recordId)).outcome === 'exact') {
+        added++;
+        there.add(one.row);
+      }
+    const { state } = checked;
+    // A fault is no refusal: its answer may have been lost on the way, and the
+    // row may still go in. So it is not counted as not in; the page
+    // says of a fault what is known.
+    const lost =
+      stopped?.cause === undefined
+        ? undefined
+        : checked.planned!.find(
+            ({ row }) => seatOf(csv, row) === stopped!.row && !there.has(row),
+          )?.row;
+    // One form pressed twice at one moment: the other press brought them in, so
+    // nothing stopped. That is said only because all of them were just read.
+    if (stopped && !wrote.length && there.size === checked.planned!.length)
+      return {
+        ...companyOf(t),
+        stage: 'done',
+        before: true,
+        added: 0,
+        already: state.already.length + there.size,
+        leftOut: state.leftOut,
+        refused: seated(csv, state).refused,
+        ...refusedFile(csv, file, state.refused),
+        totals: [],
+        ...(await saysNow(view, t)),
+      };
+    const sums = csv.plan!.amounts.map(({ fieldId, rows }) => {
+      const field = t.fields.find((f) => f.fieldId === fieldId)!;
+      const sum = (is: boolean) =>
+        cellWords(
+          field,
+          toDecimalString(
+            checked
+              .planned!.filter(({ row }) => there.has(row) === is)
+              .flatMap(({ row }) => rows.get(row)?.value ?? [])
+              .reduce(add, ZERO),
+          ),
+        );
+      return {
+        label: field.label,
+        currency: file.currencies?.[choices.indexOf(field)] ?? null,
+        in: sum(true),
+        out: sum(false),
+      };
+    });
+    const mine = seated(csv, state);
+    return {
+      ...companyOf(t),
+      stage: 'done',
+      added,
+      already: state.already.length,
+      leftOut: state.leftOut,
+      totals: stopped ? [] : state.totals,
+      ...(state.typed && !stopped ? { typed: state.typed } : {}),
+      refused: mine.refused,
+      ...refusedFile(csv, file, state.refused),
+      ...(wrote.length ? { importId } : {}),
+      ...(stopped
+        ? {
+            stopped: {
+              ...stopped,
+              notIn: checked
+                .planned!.filter(({ row }) => !there.has(row) && row !== lost)
+                .map(({ row }) => seatOf(csv, row)),
+              sums,
+            },
+          }
+        : {}),
+      ...(await saysNow(view, t)),
+    };
+  }
+  /** The step as its form opens: what follows from it, and how things stand. */
+  const opened = async (view: RequestRuntimeView, t: Target) =>
+    t.part.step
+      ? options.engines.of(t.part.step.kind)?.read(
+          view,
+          {
+            entityId: t.input.entityId,
+            company: t.input.company,
+            recordId: null,
+            rowId: null,
+          },
+          { operation: t.part.step.operationId },
+          { filled: false, search: {} },
+        )
+      : undefined;
+  const standingOf = (reading: Awaited<ReturnType<typeof opened>>) => {
+    const says =
+      reading?.kind === 'ask'
+        ? reading.parts.flatMap((part) =>
+            part.kind === 'facts'
+              ? part.rows.map(({ label, value }) => {
+                  const words = typeof value === 'string' ? value : value.label;
+                  return label ? `${label}: ${words}` : words;
+                })
+              : [],
+          )
+        : [];
+    return says.length ? { says } : {};
+  };
+  const saysNow = async (view: RequestRuntimeView, t: Target) =>
+    standingOf(await opened(view, t));
+  const lockType = (client: PoolClient, view: RequestRuntimeView, t: Target) =>
+    client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      ['file-import', view.tenantId, view.environmentId, t.input.entityId].join(
+        ':',
+      ),
+    ]);
+  /** What is read before the timed transaction. */
+  async function beforehand(
+    view: RequestRuntimeView,
+    t: Target,
+    csv: FileRead,
+    choices: readonly (Target['fields'][number] | null)[],
+  ) {
+    return {
+      before: t.part.same
+        ? { already: [], ids: [] }
+        : await addedBefore(view, t, csv),
+      links: await linksOf(view, t, csv, choices),
+      storage: t.part.same
+        ? await options.storage(view.release.releaseId)
+        : null,
+    };
+  }
+
+  /** One row: its record through the type's own create, then the step, in the
+   * one transaction of the caller. With `agreed` it is the person's yes to
+   * exactly that; without, it is only tried. */
+  async function stepRow(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+    choices: readonly (Target['fields'][number] | null)[],
+    one: Planned,
+    agreed: string | null,
+  ): Promise<Extract<Tried, { values: unknown }>> {
+    const step = t.part.step!;
+    const engine = options.engines.of(step.kind);
+    if (!engine) throw new RowRefused('This step is not available here.');
+    const { company } = t.input;
+    const said = saidCurrencies(t, choices, file);
+    const cellOf = (column: string) =>
+      one.cells[choices.findIndex((f) => f?.fieldId === column)] ?? '';
+    const answers = Object.fromEntries(
+      step.asks.map((ask) => [ask.name, cleanWords(cellOf(ask.column))]),
+    );
+    const filled = Object.fromEntries(
+      step.asks.flatMap((ask) =>
+        ask.fills.map((field) => [field, answers[ask.name]!]),
+      ),
+    );
+    const mode = agreed === null ? 'try' : 'yes';
+    const keyOfPart = (part: string) =>
+      derivedUuid(['northstar.file-import.step/v1', one.recordId, mode, part]);
+    const create = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(({ operationId }) => operationId === t.operationId)!;
+    const system =
+      'inputContract' in create ? create.inputContract?.systemInput : undefined;
+    const made = await withConfirmedStepRequest(
+      view,
+      keyOfPart('create request'),
+      (child) =>
+        operations.invoke(
+          child,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: t.operationId,
+            input: {
+              recordId: one.recordId,
+              values: {
+                ...importRecordValues(
+                  choices.map((field) => field?.scalar ?? null),
+                  one.cells,
+                  one.row,
+                  company,
+                ),
+                ...said,
+                ...filled,
+              },
+              relations: one.links,
+              ...(system ? { [system.argumentKey]: company } : {}),
+            },
+            confirmationGrant: null,
+            idempotencyKey: keyOfPart('create'),
+          },
+          mediation.issueInvocation(child, 'IMPORT', t.owned ? company : null),
+        ),
+    );
+    if (made.outcome !== 'succeeded' || !made.readBack)
+      throw new RowRefused('The record could not be made.');
+    const revision = String(made.readBack.revision);
+    const money = step.asks.find((ask) => ask.currencyFieldId);
+    const currency = money
+      ? currencyStored(
+          t,
+          money.currencyFieldId!,
+          said[money.currencyFieldId!] ?? cellOf(money.currencyFieldId!),
+        )
+      : '';
+    const thing = {
+      entityId: t.input.entityId,
+      company,
+      recordId: one.recordId,
+      rowId: null,
+    };
+    const { parts, now } = await withConfirmedStepRequest(
+      view,
+      keyOfPart('step request'),
+      async (child) => {
+        const all = {
+          ...answers,
+          operation: step.operationId,
+          revision,
+          currency,
+        };
+        if (!(await engine.may(child, thing, all)))
+          throw new RowRefused('You do not have the right to do this here.');
+        const reading = await engine.read(child, thing, all, {
+          filled: true,
+          search: {},
+        });
+        if (reading.kind !== 'review')
+          throw new RowRefused(
+            reading.kind === 'nothing'
+              ? reading.says
+              : reading.kind === 'refused'
+                ? (reading.sentence ?? 'This step cannot be done here.')
+                : (reading.problem ?? 'This step asks for more.'),
+          );
+        const hash = (value: unknown) =>
+          createHash('sha256')
+            .update(canonicalize(value as never))
+            .digest('hex');
+        const read = hash(reading.agreed);
+        const done = await reading.run({
+          requestKey: keyOfPart('step'),
+          proof: null,
+          carry: null,
+          stillAgreed: (again) => hash(again) === (agreed ?? read),
+        });
+        if (done.kind === 'refused')
+          throw new RowRefused(
+            done.sentence ?? 'This step cannot be done here.',
+          );
+        return { parts: reading.parts, now: read };
+      },
+    );
+    const back = await importRecordReader(
+      queries,
+      view,
+      t.scope,
+      t.readBackQueryId,
+      t.owned,
+    )(one.recordId);
+    if (back.outcome !== 'exact')
+      throw new RecordImportRefusal('import.targetUnavailable');
+    const { values } = back.records[0]!;
+    return {
+      parts,
+      agreed: now,
+      // What a row brings for the step is compared where the record keeps it.
+      values: {
+        ...values,
+        ...Object.fromEntries(
+          step.asks.flatMap((ask) =>
+            ask.keptIn ? [[ask.column, values[ask.keptIn]]] : [],
+          ),
+        ),
+      },
+    };
   }
 
   const returns = fileImportReturns({
@@ -987,8 +2061,39 @@ export function recordFileImport(
   });
   return {
     supports: (view, input) => creating(view, input) !== null,
+    offers: async (view, input) => {
+      const found = creating(view, input);
+      if (!found) return false;
+      const { step } = found.part;
+      // Without a step it reads nothing: the list offers New to who may create.
+      return (
+        !step ||
+        (await operations.previewTaskEligibility(
+          view,
+          [found.create.operationId, step.operationId],
+          found.contract.systemInput ? input.company : null,
+        )) === 'eligible'
+      );
+    },
     async open(view, input) {
-      return companyOf(await target(view, input));
+      const t = await target(view, input);
+      const { step } = t.part;
+      const reading = await opened(view, t);
+      if (step && (!reading || reading.kind === 'refused'))
+        throw new FileImportUnavailable();
+      return {
+        ...companyOf(t),
+        start: {
+          ...startOf(t),
+          ...standingOf(reading),
+          ...(reading?.kind === 'nothing' && { closed: reading.says }),
+          ...(reading?.kind === 'ask' && {
+            follows: reading.parts.flatMap((part) =>
+              part.kind === 'follows' ? part.sentences : [],
+            ),
+          }),
+        },
+      };
     },
     async match(view, input, file) {
       const { t, csv, state } = await prepared(view, input, file);
@@ -999,7 +2104,7 @@ export function recordFileImport(
       if (state) return state;
       const choices = chosenFields(t.fields, file.choices, csv.headers.length);
       const problem = choices
-        ? (saidProblem(csv, choices, file) ?? kindsProblem(t, file))
+        ? (saidProblem(csv, choices, file, t) ?? kindsProblem(t, file))
         : 'Choose a different field for each column, or leave the column out. Match at least one.';
       if (!choices || problem) return matching(t, csv, file, problem);
       try {
@@ -1020,16 +2125,55 @@ export function recordFileImport(
       const choices = chosenFields(t.fields, file.choices, csv.headers.length);
       if (
         !choices ||
-        saidProblem(csv, choices, file) ||
+        saidProblem(csv, choices, file, t) ||
         kindsProblem(t, file) ||
         !/^[a-f0-9]{64}$/u.test(supplied)
       )
         throw new FileImportUnavailable();
+      if (t.part.step) {
+        let now: Checked;
+        try {
+          now = await rehearse(view, t, csv, choices, file);
+        } catch (error) {
+          return matching(t, csv, file, jobProblem(error));
+        }
+        // The same form sent twice: the first press brought them in.
+        if (
+          !now.state.toAdd &&
+          now.state.already.length &&
+          !now.state.stops.length
+        )
+          return {
+            ...companyOf(t),
+            stage: 'done',
+            before: true,
+            added: 0,
+            already: now.state.already.length,
+            leftOut: now.state.leftOut,
+            refused: seated(csv, now.state).refused,
+            ...refusedFile(csv, file, now.state.refused),
+            totals: [],
+            ...(await saysNow(view, t)),
+          };
+        if (
+          !now.terms ||
+          !timingSafeEqual(
+            Buffer.from(supplied, 'hex'),
+            token(view, t, now.terms),
+          )
+        )
+          return { ...shownState(view, t, csv, file, now), changed: true };
+        return writeRows(view, t, csv, choices, file, now);
+      }
       const attempt = randomUUID();
       let committed: Checked;
       try {
-        const before = await addedBefore(view, t, csv);
-        const links = await linksOf(view, t, csv, choices);
+        const { before, links, storage } = await beforehand(
+          view,
+          t,
+          csv,
+          choices,
+        );
         committed = await boundedImportAttempt(
           (onEvaluated) =>
             commitRecordWrites(
@@ -1047,6 +2191,7 @@ export function recordFileImport(
                   file,
                   before,
                   links,
+                  storage,
                   attempt,
                   onEvaluated,
                 );
@@ -1062,7 +2207,7 @@ export function recordFileImport(
                   throw new ConfirmedCheckChanged();
                 // Which file each record came from, kept with the records.
                 await client.query(
-                  'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6)',
+                  'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
                   [
                     attempt,
                     t.input.entityId,
@@ -1070,8 +2215,13 @@ export function recordFileImport(
                     file.name,
                     csv.sha256,
                     JSON.stringify(
-                      now.ids.flatMap(({ id, row }) => [
-                        { e: t.input.entityId, r: id, n: row },
+                      now.ids.flatMap(({ id, row, before: w }) => [
+                        {
+                          e: t.input.entityId,
+                          r: id,
+                          n: seatOf(csv, row),
+                          ...(w !== undefined && { w }),
+                        },
                         ...(file.kinds ?? []).map((kind) => ({
                           e: t.part.companion!.entityId,
                           r: kindRecordId(id, kind),
@@ -1079,13 +2229,16 @@ export function recordFileImport(
                         })),
                       ]),
                     ),
+                    importIdOf(t.part),
+                    null,
+                    null,
                   ],
                 );
                 return now;
               },
-              FILE_IMPORT_ATTEMPT_LIMITS,
+              limitsOf(csv),
             ),
-          FILE_IMPORT_ATTEMPT_LIMITS.totalMs,
+          limitsOf(csv).totalMs,
         );
       } catch (error) {
         try {
@@ -1093,6 +2246,7 @@ export function recordFileImport(
           // A double click's second press: the first one added them.
           if (
             !now.state.toAdd &&
+            !now.state.replaces?.length &&
             now.state.already.length &&
             !now.state.stops.length
           )
@@ -1103,7 +2257,7 @@ export function recordFileImport(
               added: 0,
               already: now.state.already.length,
               leftOut: now.state.leftOut,
-              refused: now.state.refused,
+              refused: seated(csv, now.state).refused,
               ...refusedFile(csv, file, now.state.refused),
               totals: [],
             };
@@ -1117,7 +2271,8 @@ export function recordFileImport(
           return matching(t, csv, file, jobProblem(again));
         }
       }
-      const { already, leftOut, totals, filled, refused } = committed.state;
+      const { already, leftOut, totals, filled, refused, typed, replaces } =
+        committed.state;
       const done = {
         ...companyOf(t),
         stage: 'done' as const,
@@ -1125,7 +2280,9 @@ export function recordFileImport(
         leftOut,
         totals,
         ...(filled ? { filled } : {}),
-        refused,
+        ...(typed ? { typed } : {}),
+        ...(replaces ? { replaced: replaces.length } : {}),
+        refused: seated(csv, committed.state).refused,
         ...refusedFile(csv, file, refused),
         importId: attempt,
       };
@@ -1139,12 +2296,13 @@ export function recordFileImport(
           t.owned,
         );
         let added = 0;
-        for (const { id } of committed.ids)
-          if ((await reader(id)).outcome === 'exact') added++;
+        for (const { id, before } of committed.ids)
+          if (before === undefined && (await reader(id)).outcome === 'exact')
+            added++;
         return { ...done, added };
       } catch {
         // They are committed: a failed count never reads as a refusal.
-        return { ...done, added: committed.ids.length, uncounted: true };
+        return { ...done, added: committed.state.toAdd, uncounted: true };
       }
     },
     ...returns,
@@ -1152,7 +2310,330 @@ export function recordFileImport(
   };
 }
 
+/** Pages of names one search is read through before it says it cannot tell. */
+const NAME_PAGES = 20;
 class ConfirmedCheckChanged extends Error {}
+/** The step of a row says no, in its engine's words. */
+class RowRefused extends Error {}
+const NOTHING_CHECKED: Checked = {
+  terms: null,
+  ids: [],
+  state: {
+    stage: 'check',
+    toAdd: 0,
+    already: [],
+    leftOut: [],
+    refused: [],
+    stops: [],
+    ignored: [],
+    totals: [],
+    repeated: [],
+  },
+};
+
+/** A record that is there and what a row changes on it. */
+interface Replacing {
+  readonly row: number;
+  readonly id: string;
+  readonly revision: number;
+  readonly name: string;
+  readonly changes: FileImportReplaced['changes'];
+  readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
+  /** What stood there, kept with the import. */
+  readonly before: readonly StoodBefore[];
+}
+
+function startOf(t: Target): FileImportStart {
+  const { part, fields } = t;
+  const label = (column: string) =>
+    fields.find((f) => f.fieldId === column)?.label ?? column;
+  return {
+    ...(part.title && { title: part.title }),
+    ...(part.button && { button: part.button }),
+    ...(part.columns && { columns: part.columns.map((one) => one.label) }),
+    known: fields.flatMap((f) => [
+      f.label,
+      ...(f.formLabel ? [f.formLabel] : []),
+    ]),
+    money: fields
+      .filter(asksCurrency)
+      .map((f) => ({ column: f.fieldId, label: f.label })),
+    totals: (part.totals ?? []).map(({ column, must }) => ({
+      column,
+      label: label(column),
+      must: must === true,
+    })),
+    ...(part.step && { step: true as const }),
+    ...(part.across && { across: label(part.across) }),
+    ...(part.same && {
+      same: { columns: part.same.columns.map(label), then: part.same.then },
+    }),
+    most: rowsAtOnce(part),
+  };
+}
+
+const rowsAtOnce = (part: ServedFileImport): number =>
+  part.step
+    ? FILE_IMPORT_LIMITS.stepRecords
+    : part.same
+      ? FILE_IMPORT_LIMITS.keyedRecords
+      : FILE_IMPORT_LIMITS.records;
+/** What the steps of all rows say together: sums for each currency, every
+ * sentence once, and the entries a person reads, by their row. */
+function followsOf(
+  rows: readonly {
+    readonly row: number;
+    readonly parts: readonly StepPart[];
+  }[],
+): Pick<Extract<FileImportState, { stage: 'check' }>, 'follows' | 'entries'> {
+  const sums = new Map<string, ExactDecimal>();
+  const sentences = new Set<string>();
+  const entries: {
+    row: number;
+    title: string;
+    columns: string[];
+    rows: string[][];
+  }[] = [];
+  for (const { row, parts } of rows)
+    for (const part of parts)
+      if (part.kind === 'totals')
+        for (const { label, amount, currency } of part.rows) {
+          const key = JSON.stringify([label, currency]);
+          sums.set(
+            key,
+            add(sums.get(key) ?? ZERO, parseStoredNumber(amount) ?? ZERO),
+          );
+        }
+      else if (part.kind === 'follows')
+        for (const one of part.sentences) sentences.add(one);
+      else if (part.kind === 'table')
+        entries.push({
+          row,
+          title: part.title ?? '',
+          columns: part.columns.map(({ label }) => label),
+          rows: part.rows.map((cells) =>
+            cells.map((cell) => (typeof cell === 'string' ? cell : cell.label)),
+          ),
+        });
+  const follows = [
+    ...[...sums].map(([key, sum]) => {
+      const [label, currency] = JSON.parse(key) as [string, string];
+      return `${label}: ${currency} ${cellWords({ kind: 'moneyFieldType', currency } as never, toDecimalString(sum))}.`;
+    }),
+    ...sentences,
+  ];
+  return {
+    ...(follows.length ? { follows } : {}),
+    ...(entries.length ? { entries } : {}),
+  };
+}
+/** A hundred rows took four seconds here: three hundred get three times as
+ * long. One statement waits no longer. */
+const limitsOf = (csv: FileRead) => ({
+  ...FILE_IMPORT_ATTEMPT_LIMITS,
+  totalMs:
+    FILE_IMPORT_ATTEMPT_LIMITS.totalMs *
+    Math.max(1, Math.ceil(csv.rows.length / FILE_IMPORT_LIMITS.records)),
+});
+
+/** Headings a company did not name, where the list has exactly its columns:
+ * each is offered the field of its place, for the person to read and change. */
+function byPlace(
+  part: ServedFileImport,
+  proposals: ColumnProposal[],
+): ColumnProposal[] {
+  const { columns } = part;
+  if (columns?.length !== proposals.length) return proposals;
+  const matched = new Set(
+    proposals.flatMap((one) => (one.kind === 'field' ? [one.fieldId] : [])),
+  );
+  return proposals.map((one, at) => {
+    const fieldId = columns[at]!.column;
+    return one.kind === 'field' ||
+      (one.kind === 'none' && one.reason === 'secret') ||
+      matched.has(fieldId)
+      ? one
+      : { kind: 'field', fieldId, by: 'place' };
+  });
+}
+
+/** One column for each month or choice: the heading names its value. */
+function acrossOf(t: Target) {
+  const field = t.fields.find((f) => f.fieldId === t.part.across);
+  const value = t.fields.find((f) => NUMERIC_KINDS.has(f.kind));
+  return field && value
+    ? {
+        across: {
+          label: field.label,
+          value: value.label,
+          ...(field.month
+            ? { month: true as const }
+            : { choices: field.options?.map(({ label }) => label) ?? [] }),
+        },
+      }
+    : {};
+}
+
+/** The line of the person's own list a row came from. */
+const seatOf = (csv: FileRead, row: number): number =>
+  csv.origins?.[row - 2]?.row ?? row;
+/** The rows as the person counts them, where one line is several of them. */
+function seated<S extends Extract<FileImportState, { stage: 'check' }>>(
+  csv: FileRead,
+  state: S,
+): S {
+  if (!csv.origins) return state;
+  const heading = (row: number, header: string | null) =>
+    [csv.origins![row - 2]?.heading, header].filter(Boolean).join(', ');
+  return {
+    ...state,
+    already: state.already.map((row) => seatOf(csv, row)),
+    refused: state.refused.map((one) => ({
+      ...one,
+      row: seatOf(csv, one.row),
+      header: heading(one.row, one.header),
+    })),
+    ...(state.replaces && {
+      replaces: state.replaces.map((one) => ({
+        ...one,
+        row: seatOf(csv, one.row),
+      })),
+    }),
+    ...(state.read && {
+      read: {
+        ...state.read,
+        rows: state.read.rows.map((one) => ({
+          ...one,
+          row: seatOf(csv, one.row),
+        })),
+      },
+    }),
+  };
+}
+
+/** A value as a person reads it: money and quantities with their thousands. */
+function cellWords(field: ImportField, cell: string): string {
+  if (cell === '') return '';
+  if (NUMERIC_KINDS.has(field.kind)) {
+    const value = parseStoredNumber(cell);
+    if (!value) return cell;
+    const plain = toDecimalString(normalize(value));
+    const [whole, part = ''] = plain.split('.') as [string, string?];
+    const cents = field.currency !== undefined ? part.padEnd(2, '0') : part;
+    const grouped = whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');
+    return cents ? `${grouped}.${cents}` : grouped;
+  }
+  if (field.month) return cell.slice(0, 7);
+  if (field.kind === 'booleanFieldType') return cell === 'true' ? 'Yes' : 'No';
+  return (
+    field.options?.find(({ optionId }) => optionId === cell)?.label ?? cell
+  );
+}
+function sameValue(field: ImportField, now: unknown, cell: string): boolean {
+  if (now === null || now === undefined) return cell === '';
+  const text = typeof now === 'string' ? now : String(now as number | boolean);
+  if (NUMERIC_KINDS.has(field.kind)) {
+    const [a, b] = [parseStoredNumber(text), parseStoredNumber(cell)];
+    return a !== null && b !== null && equal(a, b);
+  }
+  return field.month
+    ? text.slice(0, 7) === cell.slice(0, 7)
+    : text.trim() === cell.trim();
+}
+
+/** The currency a person said of the amounts goes onto each record, where no
+ * column of the list names it. */
+function saidCurrencies(
+  t: Target,
+  choices: readonly (ImportField | null)[],
+  file: FileImportFile,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    t.currencies.flatMap((currency) => {
+      if (choices.some((one) => one?.fieldId === currency.fieldId)) return [];
+      const at = choices.findIndex(
+        (one) => one?.currencyFieldId === currency.fieldId,
+      );
+      const code = file.currencies?.[at];
+      if (!code) return [];
+      const option = currency.options?.find(({ label }) =>
+        currenciesNamed(label).has(code),
+      );
+      return [[currency.fieldId, option?.optionId ?? code]];
+    }),
+  );
+}
+
+/** What a person typed as the total of their list, against every row of it:
+ * those that are there already and those that are refused count too. */
+function typedTotals(
+  t: Target,
+  csv: FileRead,
+  choices: readonly (ImportField | null)[],
+  file: FileImportFile,
+) {
+  const stops: string[] = [];
+  const typed: {
+    fieldId: string;
+    field: ImportField;
+    label: string;
+    currency: string | null;
+    typed: string;
+  }[] = [];
+  const { read, amounts } = csv.plan!;
+  const lines = new Set([
+    ...read.rows.map(({ row }) => row),
+    ...read.refused.map(({ row }) => row),
+  ]);
+  for (const { column } of t.part.totals ?? []) {
+    const text = (file.typed?.[column] ?? '').trim();
+    const at = choices.findIndex((field) => field?.fieldId === column);
+    if (!text || at < 0) continue;
+    const label = choices[at]!.label;
+    const profile = csv.profile.columns[at];
+    const style =
+      profile && !profile.secret && profile.numberStyle !== 'ambiguous'
+        ? profile.numberStyle
+        : (file.style ?? null);
+    const said = typedNumber(text, style);
+    if (said === null || said === 'ambiguous') {
+      stops.push(
+        `The total of ${label} “${text}” cannot be read one way. Write it without separators, for example 1500.00.`,
+      );
+      continue;
+    }
+    const cells = amounts.find(({ fieldId }) => fieldId === column)?.rows;
+    const unread = [...lines].find((row) => !cells?.get(row));
+    if (unread !== undefined) {
+      stops.push(
+        `Row ${String(seatOf(csv, unread))} has no ${label} that can be read, so the rows cannot be compared with the total. Nothing is saved.`,
+      );
+      continue;
+    }
+    const sum = [...lines]
+      .map((row) => cells!.get(row)!.value)
+      .reduce(add, ZERO);
+    const currency = file.currencies?.[at] ?? null;
+    const money = (value: ExactDecimal) =>
+      cellWords(choices[at]!, toDecimalString(value)) +
+      (currency ? ` ${currency}` : '');
+    if (equal(sum, said)) {
+      typed.push({
+        fieldId: column,
+        field: choices[at]!,
+        label,
+        currency,
+        typed: cellWords(choices[at]!, toDecimalString(said)),
+      });
+      continue;
+    }
+    const gap = add(said, negated(sum));
+    stops.push(
+      `The rows add up to ${money(sum)}, and the total you typed is ${money(said)}: ${money(gap.units < 0n ? negated(gap) : gap)} is ${gap.units < 0n ? 'too much' : 'missing'}. Nothing is saved.`,
+    );
+  }
+  return { stops, typed };
+}
 
 const companyOf = (t: Target) => ({
   ...(t.companyName ? { company: t.companyName } : {}),
@@ -1211,7 +2692,27 @@ function saidProblem(
   csv: FileRead,
   choices: readonly (ImportField | null)[],
   file: FileImportFile,
+  t: Target,
 ): string | undefined {
+  const label = (column: string) =>
+    `“${t.fields.find((f) => f.fieldId === column)?.label ?? column}”`;
+  const chosen = new Set(choices.map((field) => field?.fieldId));
+  const without = (t.part.same?.columns ?? []).filter(
+    (column) => !chosen.has(column),
+  );
+  if (without.length)
+    return `Match a column to ${without.map(label).join(' and ')}: by ${without.length === 1 ? 'it' : 'them'} a row is known again.`;
+  const untold = (t.part.totals ?? []).filter(
+    ({ column, must }) => must && !(file.typed?.[column] ?? '').trim(),
+  );
+  if (untold.length)
+    return `Type the total of ${untold.map(({ column }) => label(column)).join(' and ')} as your list has it. Nothing is saved unless the rows add up to it.`;
+  // A total that was typed is compared, or nothing goes on.
+  const uncounted = (t.part.totals ?? []).filter(
+    ({ column }) => (file.typed?.[column] ?? '').trim() && !chosen.has(column),
+  );
+  if (uncounted.length)
+    return `You typed the total of ${uncounted.map(({ column }) => label(column)).join(' and ')}, and no column goes to ${uncounted.length === 1 ? 'it' : 'them'}, so the rows cannot be compared with it. Match the column${uncounted.some(({ must }) => must) ? '' : ', or leave the total empty'}. Nothing is saved.`;
   const missing = csv.headers.filter(
     (_, i) =>
       asksCurrency(choices[i]) &&
@@ -1324,13 +2825,13 @@ const rowReason = (code: string, message: string) =>
         ? 'This value is required.'
         : message || `The record could not be created (${code}).`;
 
-function fileProblem(error: RecordImportInputError): string {
+function fileProblem(error: RecordImportInputError, most: number): string {
   const at = error.row > 0 ? ` (row ${String(error.row + 1)})` : '';
   switch (error.code) {
     case 'import.fileTooLarge':
       return 'The file is larger than 256 KB. Split it and import each part.';
     case 'import.tooManyRecords':
-      return 'The file has more than 100 rows. Split it and import each part; a row already added is not added again.';
+      return `The file has more than ${String(most)} rows. Split it and import each part; a row already added is not added again.`;
     case 'import.tooManyColumns':
       return 'The file has more than 64 columns.';
     case 'import.cellTooLarge':

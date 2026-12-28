@@ -208,8 +208,19 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
-    addPopupActionRevision: ['kind=engineAction'],
+    // TICK-ACT-1: one action on several rows with one yes.
+    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    // IMPORT-BOOKS-1: a step on every record of a list, which may post.
+    declareFileImport: ['step'],
+    declareBudget: ['step'],
+    declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -298,7 +309,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked'],
+    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -317,7 +328,20 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     declareFollower: ['stopOf'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
-    saveListView: ['link'],
+    // SMART-LIST-1: or by the values it compares.
+    // And a list of its own over rows an engine gives, a view that is changed
+    // or taken off, and what is added up under it.
+    // `written`: whatever a change takes over of an engine.
+    saveListView: [
+      'link',
+      'conditions',
+      'listLabel',
+      'view',
+      'off',
+      'totals',
+      'written',
+    ],
+    arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
     // FACTS-OF-DATES-1: and the months, weeks and days between two dates.

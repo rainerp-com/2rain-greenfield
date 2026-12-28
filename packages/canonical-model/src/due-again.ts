@@ -424,6 +424,15 @@ export const nameKey = (name: string) =>
   name.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 export const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
 export const sameMeter = sameName;
+/** The declared sources of one meter of one record type. */
+export const sourcesOfMeter = (
+  readings: readonly BoundMeterReading[],
+  ownerEntityId: string,
+  meter: string,
+) =>
+  readings.filter(
+    (r) => r.ownerEntityId === ownerEntityId && sameMeter(r.meter, meter),
+  );
 /**
  * A name as the last part of an ID. An ID holds plain letters only, so a name
  * it cannot spell whole (another script, a long one) carries its digest too:

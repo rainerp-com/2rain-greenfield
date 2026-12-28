@@ -17,6 +17,9 @@ import { withBookedNumbers } from '../helpers/booked-number-world.js';
 import {
   managerIsOwner,
   openDailyStock,
+  pickListUrl,
+  PICKS,
+  sheetRows,
 } from '../helpers/daily-stock-world.js';
 import {
   ent,
@@ -142,13 +145,9 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         await t.test(
           'the owner says once, from Customize, what the list is made of',
           async () => {
-            await page.goto(`${line.app.baseUrl}/?pickList=`);
-            await page
-              .getByRole('button', { name: /Add the pick list/u })
-              .click();
             await page.goto(`${line.app.baseUrl}/?customize`);
             await page
-              .getByRole('link', { name: 'What the pick list is made of' })
+              .getByRole('link', { name: 'What is to be taken from stock' })
               .click();
             const names = await page
               .locator('[data-pick-source] h2')
@@ -192,38 +191,51 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         await t.test(
           'today: the saw, its hire’s accessories and the repair’s parts, one place or all',
           async () => {
-            await page
-              .getByRole('link', { name: 'Back to the pick list' })
-              .click();
-            const blades = page.locator('[data-pick-item^="BLADE"]');
+            await page.goto(pickListUrl(line.app.baseUrl));
+            const blades = async () =>
+              sheetRows(await page.content()).filter(
+                ([, what]) => what === 'BLADE (BLADE)',
+              );
             // 4 and 3 needed, 5 there: the hire was entered first.
-            assert.deepEqual(await blades.locator('td').allInnerTexts(), [
+            const [row, ...others] = await blades();
+            assert.deepEqual(row!.slice(1), [
               'BLADE (BLADE)',
               `7 ${line.baseUnit}`,
               '5',
               '2',
               'Hire 9 takes 4; Repair 12 takes 1 of 3',
             ]);
-            const out = page.locator('[data-pick-unit="Saw 1"]');
+            assert.deepEqual(others, []);
+            const out = page
+              .locator('tr[data-report-line]')
+              .filter({ hasText: 'Saw 1' });
             assert.match(await out.innerText(), /Hire 9.*Booked from/su);
-            assert.equal(
-              await page.locator('[data-pick-unit="Saw 2"]').count(),
-              0,
-            );
+            assert.doesNotMatch(await said(), /Saw 2/u);
             assert.match(await said(), /1 record has no day/u);
-            const place = page.getByLabel('Place');
-            const name = await place.locator('option').nth(1).innerText();
-            await place.selectOption({ label: name });
+            await page.getByText('Only some: Place').click();
+            await page.getByLabel(row![0]!, { exact: true }).check();
             await page.getByRole('button', { name: 'Show' }).last().click();
-            assert.equal(await blades.count(), 1);
+            await page.locator('input[name="only0"]:checked').waitFor();
+            assert.equal((await blades()).length, 1);
             assert.equal(await out.count(), 0, 'the saw lies in the yard');
           },
         );
-        await t.test('the page to print has no buttons', async () => {
-          await page.getByRole('link', { name: 'Page to print' }).click();
-          assert.match(await said(), /Made \d{4}-\d\d-\d\d \d\d:\d\d/u);
-          assert.match(await said(), /7 EA|7 /u);
-          assert.equal(await page.locator('main form').count(), 0);
+        await t.test('what is printed has no buttons', async () => {
+          const paper = page.locator('[data-source-report]');
+          assert.match(
+            await paper.innerText(),
+            /Made \d{4}-\d\d-\d\d \d\d:\d\d/u,
+          );
+          assert.equal(await paper.locator('form,button,input').count(), 0);
+        });
+        await t.test('a name opens its record, where Take is', async () => {
+          await page
+            .getByRole('link', { name: 'Repair 12', exact: true })
+            .click();
+          await page
+            .getByRole('heading', { name: /Repair 12/u })
+            .first()
+            .waitFor();
         });
 
         await t.test(
@@ -306,6 +318,7 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
       more: [
         ACCESSORIES,
         lineStockMember({ label: 'Visit', noun: 'accessories' }),
+        PICKS,
       ],
     },
   );

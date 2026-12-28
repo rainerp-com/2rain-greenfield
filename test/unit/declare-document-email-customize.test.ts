@@ -426,5 +426,7 @@ test('no product code can choose another sender than the one that sends nothing'
   assert.deepEqual(found(/\bsender: ([A-Z_]{4,}|\w+\()/gu).sort(), [
     'apps/api/src/composition-root.ts: NO_MAIL_SERVICE',
     'apps/api/src/pilot-composition-root.ts: NO_MAIL_SERVICE',
+    // TICK-ACT-1: reminders of ticked rows, behind the same yes.
+    'packages/postgres-provider/src/serving-gateways.ts: NO_MAIL_SERVICE',
   ]);
 });

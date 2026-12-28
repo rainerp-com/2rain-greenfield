@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { orderedText } from '../helpers/record-part-pages.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { moveChange } from '../helpers/lines-move-change.js';
 import { linesMover } from '../helpers/lines-mover.js';
@@ -69,17 +70,10 @@ test('what was ordered for a line', { timeout: 900_000 }, (t) =>
               headers: { cookie: 'northstar-demo-actor=manager' },
             })
           ).text();
-          const at = html.indexOf('data-record-ordered=');
-          return at < 0
-            ? null
-            : (/CAD (\S+) (\S+) (\S+)/u
-                .exec(
-                  html
-                    .slice(at, html.indexOf('</div>', at))
-                    .replace(/<[^>]+>/gu, ' ')
-                    .replace(/\s+/gu, ' '),
-                )
-                ?.slice(1) ?? null);
+          return (
+            /CAD (\S+) (\S+) (\S+)/u.exec(orderedText(html) ?? '')?.slice(1) ??
+            null
+          );
         };
         /** Two draft jobs; the first has a line that something is ordered for. */
         const two = async (item: string, name: string, rate: string) => {

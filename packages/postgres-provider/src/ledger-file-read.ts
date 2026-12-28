@@ -195,17 +195,25 @@ const pinnedQueries = (view: RequestRuntimeView) =>
     }
   ).queries.filter((query) => query.lifecycle === 'active');
 
-/** Whether this person may open the application's own trial balance here. */
-async function mayOpenTrialBalance(
-  view: RequestRuntimeView,
-  gateway: SemanticQueryGateway,
-  company: string,
-): Promise<boolean> {
-  const found = pinnedQueries(view).find(
+const trialBalanceOf = (view: RequestRuntimeView) =>
+  pinnedQueries(view).find(
     (query) =>
       query.readModel?.binding === JOURNAL_INQUIRY_BINDING &&
       query.readModel.resultFields?.trialBalance !== undefined,
   );
+/** The record type whose books they are; null where this release has none. */
+export const ledgerOwnerType = (view: RequestRuntimeView): string | null =>
+  trialBalanceOf(view)?.sourceEntityId ?? null;
+
+/** Whether this person may open the application's own trial balance here: the
+ * journal inquiry right, asked of this person for this company. */
+export async function mayOpenTrialBalance(
+  view: RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  company: string,
+): Promise<boolean> {
+  if (!UUID.test(company)) return false;
+  const found = trialBalanceOf(view);
   const query = found && registeredQueryFromPinnedView(view, found.queryId);
   if (!query?.legalEntityScope) return false;
   try {
@@ -373,6 +381,8 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
     sink: LedgerFileSink,
     begun: () => void,
     limits: LedgerFileLimits,
+    /** Only whether it can be made, and of which days. */
+    look?: (head: LedgerFileHead) => void,
   ): Promise<LedgerFileAnswer> => {
     const { company, from, through, currency } = request;
     if (!UUID.test(company)) return { kind: 'unavailable' };
@@ -428,6 +438,10 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
           const found = accountsAnswer.parse(head);
           if (found.kind !== 'accounts') return found;
           const { accounts, ...facts } = found;
+          if (look) {
+            look(facts);
+            return { kind: 'sent' };
+          }
           const nameOf = documentNames(view, gateway, company);
           const waiting = [...accounts];
           let open:
@@ -702,9 +716,48 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
       { joinExisting: true },
     );
   };
-  let running = 0;
+  /** Whose files are being made: one at a time for each person. */
+  const running = new Set<string>();
+  /** In words, whatever kept a file that was not begun. */
+  const notBegun = (error: unknown): { readonly kind: 'slow' | 'failed' } => ({
+    kind:
+      error instanceof Error &&
+      (('code' in error && error.code === '57014') ||
+        error.name === 'TimeoutError' ||
+        error.message === 'Report deadline exceeded')
+        ? 'slow'
+        : 'failed',
+  });
   return {
     detail,
+    /** What `whole` would say of these days, and the days it would hold. */
+    async head(
+      view: RequestRuntimeView,
+      request: LedgerFileRequest,
+      limits = LIMITS,
+    ): Promise<
+      | { readonly kind: 'head'; readonly head: LedgerFileHead }
+      | Exclude<LedgerFileAnswer, { kind: 'sent' }>
+    > {
+      let head: LedgerFileHead | undefined;
+      const nothing = { start: () => undefined, rows: () => undefined };
+      try {
+        const answer = await send(
+          view,
+          request,
+          nothing,
+          () => undefined,
+          limits,
+          (found) => {
+            head = found;
+          },
+        );
+        if (answer.kind !== 'sent') return answer;
+      } catch (error) {
+        return notBegun(error);
+      }
+      return head ? { kind: 'head', head } : { kind: 'failed' };
+    },
     /**
      * Answers `sent` when the whole file went into `sink`, or why nothing did.
      * Throws when it was begun and could not be finished.
@@ -715,9 +768,11 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
       sink: LedgerFileSink,
       limits = LIMITS,
     ): Promise<LedgerFileAnswer> {
-      if (running >= AT_ONCE) return { kind: 'busy' };
+      const { tenantId, principalId } = view;
+      const who = `${tenantId} ${principalId}`;
+      if (running.size >= AT_ONCE || running.has(who)) return { kind: 'busy' };
       let started = false;
-      running += 1;
+      running.add(who);
       try {
         return await send(
           view,
@@ -730,17 +785,9 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
         );
       } catch (error) {
         if (started) throw error;
-        return {
-          kind:
-            error instanceof Error &&
-            (('code' in error && error.code === '57014') ||
-              error.name === 'TimeoutError' ||
-              error.message === 'Report deadline exceeded')
-              ? 'slow'
-              : 'failed',
-        };
+        return notBegun(error);
       } finally {
-        running -= 1;
+        running.delete(who);
       }
     },
   };

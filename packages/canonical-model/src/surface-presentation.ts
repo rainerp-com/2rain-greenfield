@@ -11,6 +11,10 @@ import {
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
+import type {
+  EngineCatalogue,
+  EngineColumnDeclaration,
+} from './engine-sources.js';
 import { bindLineTotals } from './line-totals.js';
 import {
   CONTEXT_OPERANDS,
@@ -54,9 +58,13 @@ interface ListColumnLike {
   readonly label?: string;
   /** TOTALS-SHOWN-1: a total, read once for each row that is shown. */
   readonly total?: unknown;
+  /** SMART-LIST-1: a figure an engine gives beside each record. */
+  readonly figure?: unknown;
   readonly columnId: string;
 }
 interface ListLike {
+  /** SMART-LIST-1: its rows are those of an engine. */
+  readonly source?: { readonly sourceId: string };
   readonly columns: readonly ListColumnLike[];
   readonly views: readonly { readonly viewId: string }[];
 }
@@ -142,6 +150,9 @@ export interface PresentationOperand {
   readonly fieldId: string;
   readonly label: string;
   readonly type: PresentationOperandType;
+  /** SMART-LIST-1: a value of an engine: it is compared with a value a person
+   * types, which says of what type it is. */
+  readonly engine?: true;
   /** For a choice or lifecycle state: the option IDs it may equal. */
   readonly options?: readonly { readonly id: string; readonly label: string }[];
 }
@@ -154,7 +165,15 @@ export interface PresentationOperand {
 export function presentationOperands(
   def: PresentationSource,
   surface: Row,
+  /** What the engines of this design declare, for whoever offers a rule. A
+   * stored design is read without it (`typedByRule`). */
+  engines?: () => EngineCatalogue,
 ): PresentationOperand[] {
+  const over = (surface.list as ListLike | undefined)?.source;
+  if (over)
+    return (engines?.().sources.get(over.sourceId)?.columns ?? []).flatMap(
+      engineOperand,
+    );
   const query = def.queries.find(
     (q) => q.queryId === target(surface.dataSource),
   );
@@ -246,6 +265,17 @@ export function presentationOperands(
       type: { kind: 'decimal', ...result },
     });
   }
+  for (const { field, figure, label: name } of list?.columns ?? []) {
+    const of = figure ? engines?.().figures.get(field) : undefined;
+    if (of)
+      out.push(
+        ...engineOperand({
+          columnId: of.figureId,
+          label: String(name ?? of.label),
+          value: of.value,
+        }),
+      );
+  }
   // SMALL-GAPS-275: "hours run ahead of the plan" is a rule on a total.
   const totals = (list?.columns ?? []).filter((column) => column.total);
   if (totals.length) {
@@ -273,6 +303,113 @@ export function presentationOperands(
     }
   }
   return out;
+}
+
+/**
+ * SMART-LIST-1: the values of an engine a stored rule reads, each of the type of
+ * the literal it is compared with: what the engine declares today is no part of
+ * a stored design. A value that is of another type by then shows no colour.
+ */
+export function typedByRule(
+  surface: Row,
+  when: ValidationPredicate,
+): PresentationOperand[] {
+  const list = surface.list as ListLike | undefined;
+  const engine = (fieldId: string) =>
+    !!list?.source ||
+    !!list?.columns.some((column) => column.figure && column.field === fieldId);
+  const found: PresentationOperand[] = [];
+  const walk = (term: ValidationPredicate): void => {
+    if (term.kind === 'all' || term.kind === 'any') term.terms.forEach(walk);
+    else if (term.kind === 'not') walk(term.term);
+    else if (term.kind === 'comparison')
+      for (const [side, other] of [
+        [term.left, term.right],
+        [term.right, term.left],
+      ] as const) {
+        if (
+          side.kind !== 'field' ||
+          other.kind !== 'literal' ||
+          other.scalar.kind === 'dateTime' ||
+          !engine(side.fieldId)
+        )
+          continue;
+        const { value, ...type } = other.scalar;
+        void value;
+        found.push({
+          fieldId: side.fieldId,
+          label: side.fieldId,
+          type: type as PresentationOperandType,
+          engine: true,
+        });
+      }
+  };
+  walk(when);
+  return found;
+}
+
+/** SMART-LIST-1: a value of an engine as a colour rule reads it. A moment, a
+ * record and an amount whose currency each row stores have no one value to
+ * compare with. */
+function engineOperand({
+  columnId: fieldId,
+  label,
+  value,
+}: Pick<
+  EngineColumnDeclaration,
+  'columnId' | 'label' | 'value'
+>): PresentationOperand[] {
+  const number = (scale: number, currency: string | null = null) => [
+    {
+      fieldId,
+      label,
+      engine: true as const,
+      type: {
+        kind: 'decimal' as const,
+        precision: 38,
+        scale,
+        currency,
+        unit: null,
+      },
+    },
+  ];
+  const text = (options?: PresentationOperand['options']) => [
+    {
+      fieldId,
+      label,
+      engine: true as const,
+      type: { kind: 'text' as const },
+      ...(options && { options }),
+    },
+  ];
+  switch (value.kind) {
+    case 'date':
+      return [{ fieldId, label, engine: true, type: { kind: 'date' } }];
+    case 'count':
+      return number(0);
+    case 'quantity':
+      return typeof value.unit === 'string' ? number(6) : [];
+    case 'money':
+      return typeof value.currency === 'string'
+        ? number(4, value.currency)
+        : [];
+    case 'choice':
+      return text(
+        value.options.map(({ optionId, label: name }) => ({
+          id: optionId,
+          label: name,
+        })),
+      );
+    case 'yesNo':
+      return text([
+        { id: 'true', label: 'Yes' },
+        { id: 'false', label: 'No' },
+      ]);
+    case 'text':
+      return text();
+    default:
+      return [];
+  }
 }
 
 function sameType(
@@ -465,7 +602,11 @@ export function compilePresentation(
           rule.target.kind === 'listCell' ? rule.target.fieldId : rule.ruleId,
           'The tone targets a placement this surface does not have',
         );
-      bound[rule.ruleId] = bindToneCondition(operands, rule.ruleId, rule.when);
+      bound[rule.ruleId] = bindToneCondition(
+        [...operands, ...typedByRule(surface, rule.when)],
+        rule.ruleId,
+        rule.when,
+      );
     });
   const sized = new Set<string>();
   for (const entry of revision.sizing) {

@@ -16,10 +16,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Pool } from 'pg';
-
-import { pickListRead } from '../../packages/postgres-provider/src/pick-list-read.js';
-import { COMPANY } from '../agent/agent-world.js';
+import { takesFromStock, takesOf } from '../helpers/daily-stock-world.js';
 import {
   countBooks,
   openStockDifferences,
@@ -148,62 +145,36 @@ test(
               ]);
               await w.receive(arrival);
               assert.deepEqual(await held(first, second), [4, 2]);
-              // As the page reads it: without the rights of the test's login.
-              const reader = new Pool({
-                ...pool.options,
-                user: 'north_star_runtime',
-                max: 4,
-              });
+              await takesFromStock({ app: w } as never, pool, entity(JOB));
               const list = () =>
-                w.runtime.entry.run(w.manager, async (view) => {
-                  const read = pickListRead(reader, w.runtime.queryGateway);
-                  const type = (await read.types(view, COMPANY)).find(
-                    ({ entityId }) => entityId === entity(JOB),
-                  )!;
-                  const { rows } = await read.list(view, COMPANY, {
-                    type,
-                    dayField: null,
-                    day: null,
-                    recordIds: [first.recordId, second.recordId],
-                  });
-                  return rows.map(({ record, take, here, short }) => [
-                    record.name,
-                    take,
-                    here,
-                    short,
-                  ]);
-                });
-              try {
-                assert.deepEqual(
-                  await list(),
-                  [
-                    ['Hoist 1', '4', '4', '0'],
-                    ['Hoist 2', '5', '2', '3'],
-                  ],
-                  'a pick list gives one job what is held for another',
-                );
-                // Printed; then 3 go back to the supplier: the youngest gives
-                // way first, and the first job for the one that is missing.
-                const slip = await w.takeSlip(first.recordId);
-                const back = await w.sendBack(arrival, order.lines, ['3']);
-                await d.confirm(SEND_BACK, await d.review(SEND_BACK, back));
-                assert.deepEqual(await held(first, second), [3, 0]);
-                assert.deepEqual(await list(), [
-                  ['Hoist 1', '4', '3', '1'],
-                  ['Hoist 2', '5', '0', '5'],
-                ]);
-                assert.notEqual(
-                  await w.tryTake(slip).then(
-                    (done) => done.outcome,
-                    (error: Error) => error.message,
-                  ),
-                  'succeeded',
-                  'goods that gave way were taken by an old list',
-                );
-                assert.equal(await d.onHand(item), 3);
-              } finally {
-                await reader.end();
-              }
+                takesOf({ app: w } as never, [first.recordId, second.recordId]);
+              assert.deepEqual(
+                await list(),
+                [
+                  ['Hoist 1', '4', '4', '0'],
+                  ['Hoist 2', '5', '2', '3'],
+                ],
+                'a pick list gives one job what is held for another',
+              );
+              // Printed; then 3 go back to the supplier: the youngest gives
+              // way first, and the first job for the one that is missing.
+              const slip = await w.takeSlip(first.recordId);
+              const back = await w.sendBack(arrival, order.lines, ['3']);
+              await d.confirm(SEND_BACK, await d.review(SEND_BACK, back));
+              assert.deepEqual(await held(first, second), [3, 0]);
+              assert.deepEqual(await list(), [
+                ['Hoist 1', '4', '3', '1'],
+                ['Hoist 2', '5', '0', '5'],
+              ]);
+              assert.notEqual(
+                await w.tryTake(slip).then(
+                  (done) => done.outcome,
+                  (error: Error) => error.message,
+                ),
+                'succeeded',
+                'goods that gave way were taken by an old list',
+              );
+              assert.equal(await d.onHand(item), 3);
               await agrees();
             },
           );

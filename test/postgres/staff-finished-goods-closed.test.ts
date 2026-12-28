@@ -233,16 +233,41 @@ test('finished goods are refused in words until the installer opens them by name
       await command('open-kinds');
       const open = await drafted('Gates');
       assert.equal(await wall(open), true);
-      // This finished app was installed in one go, on which no storage can be
-      // prepared; `owner-clicks-finish` takes such a change live, and closes
-      // the part while it waits. Here: the kind is no longer what refuses it.
+      // This app was installed in one go. Its storage once had columns no live
+      // design explained, so nothing could be prepared on it; since
+      // ROLLBACK-DRIFT-2 a design that was live before explains what it left.
       await review.drafting.requestStaffReview(open, owner, base);
       assert.deepEqual(
-        (await review.prepareRequested()).map(({ code }) => code),
-        ['STORAGE_REFUSED'],
+        (await review.prepareRequested()).map(({ status }) => status),
+        ['PREPARED'],
       );
+      const { rows } = await pool.query<{ id: string }>(
+        `SELECT preparation_id::text AS id FROM platform.staff_customize_review_requests
+          WHERE patch_id=$1 AND preparation_id IS NOT NULL`,
+        [open],
+      );
+      assert.equal(rows.length, 1);
+      /** What an approver reads of it; nothing, and nobody can approve it. */
+      const terms = async () =>
+        (
+          await pool.query<{ terms: unknown }>(
+            `SELECT to_jsonb(t) AS terms FROM north_star_internal.staff_release_terms($1,$2,$3,'customize') t`,
+            [tenantId, environmentId, rows[0]!.id],
+          )
+        ).rows[0]?.terms ?? null;
+      assert.match(JSON.stringify(await terms()), /Gates/u);
       await command('close-kinds');
       assert.equal(await wall(open), false);
+      assert.equal(
+        await terms(),
+        null,
+        'finished goods that were closed again can still be approved',
+      );
+      await assert.rejects(
+        review.approve(rows[0]!.id as never, owner.principalId),
+        /pending field missing from reviewer choices/u,
+      );
+      assert.deepEqual(await review.activations(), []);
     },
     {
       drafts: true,

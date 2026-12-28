@@ -1,0 +1,37 @@
+{
+  "packet": "BOOKS-REPORT-1",
+  "rationale": {
+    "unobserved": "A report over a source of an engine, or over any list, is made by a company; no first-party package declares one. test/unit/source-report.test.ts and source-report-form.test.ts observe each optional key present and absent and every refusal; test/postgres/source-report-books, -stock, -clicks and cash-flow publish such reports and serve them on PostgreSQL. The keys of a saved view (source, conditions, totals) came with SMART-LIST-1's contract commit, whose own tests observe them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.source.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.currencies.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.links.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].totals.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.balance.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.compare",
+    "authoredLanguage:$.surfaces[].report.body.engine.compare.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.csv",
+    "authoredLanguage:$.surfaces[].report.body.engine.day.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.figures[].show",
+    "authoredLanguage:$.surfaces[].report.body.engine.keep.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.keep.currencies.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.keep.links.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.opens",
+    "authoredLanguage:$.surfaces[].report.body.engine.opens.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.against",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.ask.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.columns[].label.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.kind",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].kind",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].turned",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].turned.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].when.currencies.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].when.links.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.onlyFilled",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.restBy.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.sums.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.total.$presence"
+  ]
+}

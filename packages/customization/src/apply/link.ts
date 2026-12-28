@@ -148,6 +148,7 @@ export function checkCreateTimeLinks(
         lineTableEntityId(
           member.entity,
           headers.has(member.entity) ? member.label : undefined,
+          member.key,
         ),
       );
       headers.add(member.entity);

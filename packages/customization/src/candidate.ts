@@ -39,6 +39,7 @@ import {
   type ChangeSetPreview,
 } from './change-set-preview.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
+import { authoredOfStored } from './stored-design.js';
 import {
   renderReleaseDiff,
   type DiffDefinition,
@@ -105,6 +106,19 @@ function draftProfile(input: {
     : MODULE_COMPILER_PROFILE.compilerSemanticProfileVersion;
 }
 
+/**
+ * WRITTEN-AT-APPLY-1: asked at every start, here in the isolated worker: the
+ * design the change is applied to is the stored one, to the byte. Null: not.
+ */
+function startOf(stored: Uint8Array): Readonly<Record<string, unknown>> | null {
+  const authored = authoredOfStored(stored);
+  return Buffer.from(
+    canonicalizeNormalized(normalizeApplicationPackage(authored)),
+  ).equals(stored)
+    ? authored
+    : null;
+}
+
 export function compileCustomizationCandidate(input: {
   readonly acknowledgement: AcknowledgementInput;
   readonly upgradeReplay?: boolean;
@@ -119,7 +133,8 @@ export function compileCustomizationCandidate(input: {
    * adopted one.
    */
   readonly compilerSemanticProfileVersion?: CompilerSemanticProfileVersion;
-  readonly base: Readonly<Record<string, unknown>>;
+  /** WRITTEN-AT-APPLY-1: `'tip'`, the parent as it is stored (`SandboxRequest`). */
+  readonly base: Readonly<Record<string, unknown>> | 'tip';
   readonly chain: readonly CustomizationPatch[];
   readonly parent: CompiledCustomization;
   /**
@@ -140,6 +155,20 @@ export function compileCustomizationCandidate(input: {
   readonly changeSetPreview?: boolean;
 }): CustomizationCandidateResult {
   const last = input.chain.at(-1);
+  const stored = input.base === 'tip';
+  if (stored && input.upgradeReplay)
+    throw new TypeError('an upgrade is replayed on the new base');
+  const base =
+    input.base === 'tip'
+      ? startOf(input.parent.normalizedDefinitionBytes)
+      : input.base;
+  if (!base)
+    return Object.freeze({
+      diagnostics: [],
+      message:
+        'Your live design cannot be opened for a change: read back, it is not the design that was stored. Nothing was changed. Tell whoever runs your application.',
+      status: 'rejected' as const,
+    });
   const preview =
     input.changeSetPreview && !input.upgradeReplay && last?.kind === 'changeSet'
       ? changeSetPreviewBuilder(
@@ -151,29 +180,40 @@ export function compileCustomizationCandidate(input: {
       : undefined;
   const applied = input.upgradeReplay
     ? replayCustomizationPatches(
-        input.base,
+        base,
         input.chain,
         input.origins,
         input.activeRoleKeys,
       )
     : applyCustomizationPatches(
-        input.base,
+        base,
         input.chain,
         input.origins,
         !input.historical,
         undefined,
-        input.applier,
+        stored ? undefined : input.applier,
         preview?.add,
         input.recorded,
+        stored ? input.chain.length - 1 : 0,
       );
   if (applied.status !== 'applied')
     // PAIRS-FIX-1: the code stays; the person reads the sentence.
     return 'message' in applied
       ? {
           ...applied,
-          message: plainWords(applied.message, { definition: input.base }),
+          message: plainWords(applied.message, { definition: base }),
         }
       : applied;
+  // SMART-LIST-1: what is compiled for keeping holds what it took over of an
+  // engine. One that does not would be another design the next time.
+  if (!input.upgradeReplay && applied.settled && applied.settled !== last)
+    return Object.freeze({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIST_VIEW_INVALID' as const,
+      message:
+        'What this change shows of another part of the design could not be written down with it. Nothing was saved. Make the change once more, by itself.',
+      patchIndex: input.chain.length - 1,
+    });
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(

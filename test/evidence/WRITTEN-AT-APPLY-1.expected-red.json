@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "WRITTEN-AT-APPLY-1",
+  "entries": [
+    {
+      "name": "altered-stored-release-is-refused",
+      "file": "packages/postgres-provider/src/stored-release-proof.ts",
+      "claim": "The next change starts only from the very design the live release was made from: were the stored design taken with the digest beside it, somebody who alters both could give themselves rights that every later change then carries on.",
+      "original": "    design !== manifest.normalizedDefinitionDigest ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/stored-release-proof.test.ts"],
+        "namePattern": "an altered stored release"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-release-proof.test.ts",
+          "name": "an altered stored release is refused, whichever part of it was altered",
+          "expected": "the design with its digest was altered and believed"
+        }
+      ]
+    },
+    {
+      "name": "altered-stored-change-is-refused",
+      "file": "packages/postgres-provider/src/stored-release-proof.ts",
+      "claim": "A recorded change is the one its approval named, to the byte: were its digest not compared, a change altered together with its own digest would be replayed at the next platform upgrade, with other rights or other money in it.",
+      "original": "  return change.payloadDigest === digest\n",
+      "replacement": "  return change.payloadDigest\n",
+      "test": {
+        "files": ["test/unit/stored-release-proof.test.ts"],
+        "namePattern": "a recorded change is the live one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-release-proof.test.ts",
+          "name": "a recorded change is the live one only if the approval names it, with these bytes",
+          "expected": "an altered change was taken for the approved one"
+        }
+      ]
+    },
+    {
+      "name": "another-companys-release-is-no-start",
+      "file": "packages/postgres-provider/src/stored-release-proof.ts",
+      "claim": "No company starts from another company's release: its design, rights and prices would become this company's.",
+      "original": "    stored.tenantId !== asked.tenantId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/stored-release-proof.test.ts"],
+        "namePattern": "another company's release"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-release-proof.test.ts",
+          "name": "another company's release is never a starting point",
+          "expected": "a release of another company was a starting point"
+        }
+      ]
+    },
+    {
+      "name": "a-publish-that-differs-is-refused",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "What is published is what was reviewed: were the result of the second making not compared, a draft that gives other rights by now, or a worker that lied once, would go live unseen.",
+      "original": "    if (step?.release.releaseRoot !== record.resultingReleaseRoot)\n",
+      "replacement": "    if (!step)\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply.test.ts"],
+        "namePattern": "a company whose live design"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply.test.ts",
+          "name": "a company whose live design carries our older words saves, reviews and publishes as before, and an altered row is refused",
+          "expected": "a draft whose result differs was shown for review"
+        }
+      ]
+    },
+    {
+      "name": "the-live-root-is-the-approved-one",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The live release is the one its approval names: were the roots not compared, another whole and honest release of the company, one nobody approved here, could be put in its place.",
+      "original": "          if (step.approved_root !== step.content_hash)\n",
+      "replacement": "          if (step.approved_root === null)\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply.test.ts"],
+        "namePattern": "a company whose live design"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply.test.ts",
+          "name": "a company whose live design carries our older words saves, reviews and publishes as before, and an altered row is refused",
+          "expected": "a release nobody approved here was built on"
+        }
+      ]
+    },
+    {
+      "name": "an-upgrade-leaves-nothing-out",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A platform upgrade carries every change of the live design: the ERP's login may write a prepared upgrade, and one that leaves out a narrowed right would give it back.",
+      "original": "      canonicalize(state.chain.map((record) => record.patchId)) !==\n      canonicalize(upgrade.patchIds)\n",
+      "replacement": "      upgrade.patchIds.length === 0\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply-upgrade.test.ts"],
+        "namePattern": "a company with our older words"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply-upgrade.test.ts",
+          "name": "a company with our older words takes the platform upgrade, reads the newer ones, and saves again after it",
+          "expected": "an upgrade that leaves out a narrowed right was approved"
+        }
+      ]
+    },
+    {
+      "name": "a-plan-taken-off-ends-overbooking",
+      "file": "packages/customization/src/booking-take-off.ts",
+      "claim": "Taking a plan off retires its Overbook action: were it left standing, the people who hold its right would go on booking more than there is.",
+      "original": "      operation.lifecycle = 'retired';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/stored-start-removals.test.ts"],
+        "namePattern": "the owner takes a plan off"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-start-removals.test.ts",
+          "name": "the owner takes a plan off, and nobody can overbook any more",
+          "expected": "people go on overbooking after the plan was taken off"
+        }
+      ]
+    },
+    {
+      "name": "a-removal-without-effect-is-refused",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A removal that takes nothing off is refused: said to be done, it would leave a rule or a right standing that the owner believes gone.",
+      "original": "              ? removalSentence\n",
+      "replacement": "              ? null\n",
+      "test": {
+        "files": ["test/unit/stored-start-removals.test.ts"],
+        "namePattern": "a removal that takes nothing off"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-start-removals.test.ts",
+          "name": "a removal that takes nothing off is refused in words, never done",
+          "expected": "a removal that took nothing off was done"
+        }
+      ]
+    },
+    {
+      "name": "signed-terms-decide-at-the-migration",
+      "file": "db/migrations/0390_approved_changes.sql",
+      "claim": "What an older approval named is taken over only if it is what people signed: a change altered before the migration ran would otherwise count as approved for ever.",
+      "original": "    approved_changes = CASE WHEN j.fits THEN j.list END,\n    customization_reconciliation_required = a.customization_reconciliation_required OR NOT j.fits\n",
+      "replacement": "    approved_changes = j.list\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply-signed.test.ts"],
+        "namePattern": "a change people signed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply-signed.test.ts",
+          "name": "a change people signed before the migration goes on when it is what they signed, and waits when it is not",
+          "expected": "an altered change was taken for the one people signed"
+        }
+      ]
+    },
+    {
+      "name": "what-is-live-names-the-changes-it-came-from",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The live upgrade carries every change of the design it came from: its approval copies the list from a row the ERP's login may write, so a list that lost a narrowed right would give it back at the next platform upgrade.",
+      "original": "      canonicalize(source.chain.map((record) => record.patchId)) !==\n      canonicalize(upgrade.patchIds)\n",
+      "replacement": "      source.chain.length < 0\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply-upgrade.test.ts"],
+        "namePattern": "a company with our older words"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply-upgrade.test.ts",
+          "name": "a company with our older words takes the platform upgrade, reads the newer ones, and saves again after it",
+          "expected": "the narrowed right was lost from the history behind the upgrade"
+        }
+      ]
+    },
+    {
+      "name": "a-class-is-not-taken-off-with-its-block",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A reservable class is not taken off while a rule that blocks its units stands on it: the rule would go with it, and a unit in repair could be booked.",
+      "original": "            : stillStands(\n",
+      "replacement": "            : ((..._asked: unknown[]): string | null => null)(\n",
+      "test": {
+        "files": ["test/unit/stored-start-removals.test.ts"],
+        "namePattern": "stands on it: declareResourceBlock"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-start-removals.test.ts",
+          "name": "a class is not taken off while a later change stands on it: declareResourceBlock",
+          "expected": "the class was taken off with what stands on it"
+        }
+      ]
+    }
+  ]
+}

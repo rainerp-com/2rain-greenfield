@@ -85,12 +85,16 @@ test(
                   held: 6,
                   free: 0,
                 });
-                const [short] = await w.runtime.entry.run(w.manager, (view) =>
-                  w.runtime.orderedFor.heldInPart(view, w.scope[2]!, {
-                    entityId: entity(type),
-                    recordId: a.recordId,
-                  }),
+                const shortLines = await w.runtime.entry.run(
+                  w.manager,
+                  (view) =>
+                    w.runtime.orderedFor.heldInPart(view, w.scope[2]!, {
+                      entityId: entity(type),
+                      recordId: a.recordId,
+                    }),
                 );
+                assert.ok(shortLines !== 'withheld');
+                const [short] = shortLines;
                 assert.deepEqual(
                   [short?.needs, short?.held, short?.open],
                   ['7', '5', '2'],

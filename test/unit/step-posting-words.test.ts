@@ -41,7 +41,8 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import { stepActionRefusal } from '../../apps/web/src/step-actions.js';
-import { stepUndoHtml } from '../../apps/web/src/surface-composition.js';
+import { undoAnswer } from '../../apps/web/src/engine-answers/presses.js';
+import { drawnByDefault } from '../helpers/record-part-pages.js';
 import { docgenBillPosting } from '../helpers/docgen-fixture.js';
 import {
   billOp,
@@ -483,10 +484,12 @@ test('a job whose lines are all free has a way on, and an approver who sees no l
   );
 });
 
+const undoHtml = (postings: Parameters<typeof undoAnswer>[0]) =>
+  drawnByDefault([undoAnswer(postings)!]);
 test('how to undo it names what was posted, the last one first, and is silent when nothing of it stands', () => {
-  assert.equal(stepUndoHtml([]), '');
+  assert.equal(undoAnswer([]), null);
   assert.match(
-    stepUndoHtml([
+    undoHtml([
       {
         action: 'Finish',
         posted: [
@@ -495,11 +498,11 @@ test('how to undo it names what was posted, the last one first, and is silent wh
         ],
       },
     ]),
-    /<li>Void the invoice you cannot see, on its own page, or credit it\.<\/li><li>Put the parts back that are still out, from the Slip S-1\.<\/li>/u,
+    /<h2>How to undo it<\/h2>.*<p>1\. Void the invoice you cannot see, on its own page, or credit it\.<\/p><p>2\. Put the parts back that are still out, from the Slip S-1\.<\/p>/u,
   );
   // LOST-UNIT-1B: where the owner made an action that takes it all back.
   assert.match(
-    stepUndoHtml([
+    undoHtml([
       {
         action: 'Finish',
         takenBackBy: 'Reopen',

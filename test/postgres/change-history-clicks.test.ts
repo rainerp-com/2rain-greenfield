@@ -57,12 +57,14 @@ test(
           );
         });
         await expect(
-          page.locator('[data-record-changes="shown"]'),
+          page.locator('[data-known="northstar.history:source.changes"]'),
         ).toBeVisible();
       };
       const cells = (page: Page) =>
         page
-          .locator('[data-record-change]')
+          .locator(
+            '[data-known="northstar.history:source.changes"] tr[data-known-row]',
+          )
           .evaluateAll((rows) =>
             rows.map((row) =>
               [...row.children].slice(1).map((cell) => cell.textContent ?? ''),
@@ -81,7 +83,9 @@ test(
         // The other person, on opening it again, reads the same.
         await anna.reload();
         assert.deepEqual(await cells(anna), await cells(ben));
-        await expect(ben.locator('[data-older-changes]')).toHaveCount(0);
+        await expect(
+          ben.locator('a[data-way-on]:has-text("Show older changes")'),
+        ).toHaveCount(0);
 
         // More than one page of changes: the older ones are one click away.
         let at = await w.edit(
@@ -98,12 +102,26 @@ test(
             'buyer',
           );
         await ben.reload();
-        await expect(ben.locator('[data-record-change]')).toHaveCount(25);
-        await ben.locator('[data-older-changes]').click();
-        await expect(ben.locator('[data-record-change]')).toHaveCount(29);
-        await expect(ben.locator('[data-record-change]').last()).toContainText(
-          'Created',
-        );
+        await expect(
+          ben.locator(
+            '[data-known="northstar.history:source.changes"] tr[data-known-row]',
+          ),
+        ).toHaveCount(25);
+        await ben
+          .locator('a[data-way-on]:has-text("Show older changes")')
+          .click();
+        await expect(
+          ben.locator(
+            '[data-known="northstar.history:source.changes"] tr[data-known-row]',
+          ),
+        ).toHaveCount(29);
+        await expect(
+          ben
+            .locator(
+              '[data-known="northstar.history:source.changes"] tr[data-known-row]',
+            )
+            .last(),
+        ).toContainText('Created');
 
         // An item's cost, changed, is told to nobody without the cost reads.
         await w.edit(
@@ -116,7 +134,9 @@ test(
         await give({ company: null, without: ['vendor_bill_read'] });
         const item = `${w.f.app.baseUrl}/?surface=${encodeURIComponent(`${NS}:surface.item_detail`)}&record=${ITEM}`;
         await anna.goto(item);
-        const panel = anna.locator('[data-record-changes="shown"]');
+        const panel = anna.locator(
+          '[data-known="northstar.history:source.changes"]',
+        );
         await expect(panel).toContainText('Something is left out');
         assert.doesNotMatch(await anna.content(), /7\.31/u);
         await give({ company: null });

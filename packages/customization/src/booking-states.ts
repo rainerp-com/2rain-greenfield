@@ -426,7 +426,8 @@ export function applyBookingStates(
     for (const popup of rows(surface, 'popupActions')) {
       const aim = popup.target as Row | undefined;
       const op = targets.find((o) => o.operationId === aim?.operationId);
-      if (popup.status !== 'retired' && op)
+      // TICK-ACT-1: a button over ticked rows holds no contract of a condition.
+      if (popup.status !== 'retired' && aim?.kind !== 'tickedRows' && op)
         return {
           cause: 'placedButton',
           subject: String(popup.actionId),

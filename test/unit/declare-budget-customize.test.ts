@@ -21,6 +21,7 @@ import {
   budgetField,
   budgetType,
   isBudget,
+  newBudget,
   noBudget,
 } from '../helpers/company-budget-fixture.js';
 
@@ -45,6 +46,62 @@ test('declareBudget names the budget and changes nothing else', () => {
     amountFieldId: budgetField('amount'),
   });
   assert.deepEqual(authoredWith([budgetType(), isBudget, noBudget]), before);
+});
+
+test('a new budget writes the page of its rows as saved design', () => {
+  const { fileImports } = authoredWith([budgetType(), newBudget]);
+  assert.deepEqual(fileImports, [
+    {
+      entityId: BUDGET,
+      title: 'Paste rows',
+      columns: [
+        { column: budgetField('account') },
+        { column: budgetField('month'), month: true },
+        { column: budgetField('amount') },
+      ],
+      across: budgetField('month'),
+      same: {
+        columns: [budgetField('account'), budgetField('month')],
+        then: 'replace',
+      },
+    },
+  ]);
+  // The company changes it like a page of its own; without what makes two rows
+  // the same, a month pasted twice would show no budget at all.
+  const page = {
+    kind: 'declareFileImport',
+    entity: BUDGET,
+    take: true,
+    page: BUDGET,
+  };
+  assert.deepEqual(
+    authoredWith([
+      budgetType(),
+      newBudget,
+      {
+        ...page,
+        title: 'Our plan',
+        same: [budgetField('account'), budgetField('month')],
+      },
+    ]).fileImports,
+    [
+      {
+        entityId: BUDGET,
+        title: 'Our plan',
+        same: {
+          columns: [budgetField('account'), budgetField('month')],
+          then: 'refuse',
+        },
+      },
+    ],
+  );
+  const without = applyChain([
+    budgetType(),
+    newBudget,
+    { ...page, title: 'Our plan' },
+  ]);
+  assert.equal(without.status, 'refused');
+  assert.match(JSON.stringify(without), /read as figures/u);
 });
 
 test('declareBudget refuses a record type the owner did not build', () => {

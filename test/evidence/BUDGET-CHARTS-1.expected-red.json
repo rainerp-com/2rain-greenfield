@@ -250,68 +250,68 @@
     {
       "name": "paste-two-readings-asked",
       "claim": "A number that can be read two ways is asked about.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "return dot?.plain !== comma?.plain;",
-      "replacement": "return dot === comma;",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "if (style === 'ambiguous') return 'ambiguous' as const;",
+      "replacement": "if (style === 'ambiguous') return parseAmount(text, 'dot');",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
+          "file": "test/unit/pasted-rows.test.ts",
           "name": "a number that can be read two ways is asked about, never guessed",
-          "expected": "true"
+          "expected": "true|false"
         }
       ]
     },
     {
       "name": "paste-month-two-readings-refused",
       "claim": "“Jan-27” is refused, never taken for a month.",
-      "file": "apps/web/src/budget-paste.ts",
+      "file": "packages/runtime/src/import-profile/month.ts",
       "original": "if (word[2]!.length === 2)",
-      "replacement": "if (word[2]!.length === 3)",
+      "replacement": "if (word[2]!.length === 9)",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
+          "file": "test/unit/pasted-rows.test.ts",
           "name": "a month that can be read two ways is refused with its way out",
-          "expected": "27-01|match"
+          "expected": "did not match|deep-equal|2027-01"
         }
       ]
     },
     {
       "name": "paste-never-rounds",
       "claim": "An amount with more decimals than the currency is refused.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "?.length ?? 0) > budget.scale)",
-      "replacement": "?.length ?? 0) > budget.scale + 9)",
+      "file": "packages/postgres-provider/src/record-import-mapping.ts",
+      "original": "      fraction.length > scale ||",
+      "replacement": "      fraction.length > 99 ||",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "nothing is rounded, converted or added twice",
-          "expected": "10\\.005"
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "nothing is rounded or converted",
+          "expected": "an amount was rounded|Missing expected exception"
         }
       ]
     },
     {
       "name": "paste-never-converts",
       "claim": "An amount that names another currency is refused.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "if (parsed.currency && parsed.currency !== budget.currencyCode)",
-      "replacement": "if (parsed.currency && !budget.currencyCode)",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "    if (code !== stated) differs(code);\n  // \"$\"",
+      "replacement": "    if (code === '') differs(code);\n  // \"$\"",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "nothing is rounded, converted or added twice",
-          "expected": "4100"
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "nothing is rounded or converted",
+          "expected": "deep-equal|did not match"
         }
       ]
     },
@@ -531,60 +531,60 @@
     {
       "name": "paste-corrected-amount-not-called-saved",
       "claim": "An amount that was not saved is never called saved.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "one.recordId === id && sameAmount(one.amount, row.amount)",
-      "replacement": "one.recordId === id",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        if (sameValue(field, now, cell)) continue;",
+      "replacement": "        if (sameValue(field, now, cell) || cell) continue;",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/postgres/import-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "a budget that is stored already is named; the same press is not",
-          "expected": "called saved"
+          "file": "test/postgres/import-rows.test.ts",
+          "name": "rows pasted, typed and compared with their total, on a type nobody knows",
+          "expected": "Added before, not added again 1"
         }
       ]
     },
     {
       "name": "paste-foreign-sign-refused",
       "claim": "A sign that is not of the budget’s currency is refused.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "      !parsed.currency &&\n",
-      "replacement": "      parsed.currency &&\n",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "!DOLLAR_CODES.has(stated)",
+      "replacement": "!stated",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "a sign of another currency, an empty heading and an impossible day are named",
-          "expected": "EUR"
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "nothing is rounded or converted",
+          "expected": "deep-equal|did not match"
         }
       ]
     },
     {
       "name": "paste-column-without-heading-named",
       "claim": "An amount under an empty heading is named.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "if (column > 0 && !head && filled)",
-      "replacement": "if (column > 99 && !head && filled)",
+      "file": "packages/runtime/src/import-profile/pasted-table.ts",
+      "original": "    } else if (filled)",
+      "replacement": "    } else if (filled && column > 99)",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "a sign of another currency, an empty heading and an impossible day are named",
-          "expected": "column 3"
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "an empty heading over an amount is named, and a cell in quotes is one cell",
+          "expected": "did not match"
         }
       ]
     },
     {
       "name": "paste-needs-the-right-to-add",
       "claim": "Who may not add a row of the budget does not reach the page.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "  const stored = mayAdd ? await readStored() : null;",
-      "replacement": "  const stored = mayAdd || !mayAdd ? await readStored() : null;",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      )) !== 'eligible' ||",
+      "replacement": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      ).then(() => 'eligible')) !== 'eligible' ||",
       "test": {
         "files": ["test/postgres/company-budget-limits.test.ts"]
       },
@@ -592,7 +592,7 @@
         {
           "file": "test/postgres/company-budget-limits.test.ts",
           "name": "pasting asks for the right to read and to add",
-          "expected": "without custom_budget_row_create"
+          "expected": "the page opened without custom_budget_row_create"
         }
       ]
     },
@@ -617,8 +617,8 @@
       "name": "chart-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a chart until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
-      "replacement": "    addReportRevision: ['raised', 'booked'],\n",
+      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],\n",
+      "replacement": "    addReportRevision: ['raised', 'booked', 'sourceId'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -638,7 +638,7 @@
     {
       "name": "chart-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0382_engine_buttons_closed.sql",
+      "file": "db/migrations/0392_closed_parts_together.sql",
       "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
       "replacement": "",
       "test": {
@@ -672,34 +672,17 @@
     {
       "name": "paste-dash-is-named",
       "claim": "A “-” that is not taken is named with its month.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "      else if (account)\n        bare.push(",
-      "replacement": "      else if (!account)\n        bare.push(",
+      "file": "packages/runtime/src/import-profile/pasted-table.ts",
+      "original": "        if ((cells[0] ?? '') !== '')",
+      "replacement": "        if ((cells[0] ?? '') === 'x')",
       "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
+        "files": ["test/unit/pasted-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "one column for each month; other columns, totals and empty cells are left out and said",
-          "expected": "without a word"
-        }
-      ]
-    },
-    {
-      "name": "paste-count-near-the-limit",
-      "claim": "Rows that were stored are never counted as none.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "stored === 'many'\n    ? saved",
-      "replacement": "stored === 'many'\n    ? 0",
-      "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "what stands stored is counted, or what was saved where that is too much to read",
-          "expected": "read as none"
+          "file": "test/unit/pasted-rows.test.ts",
+          "name": "one column for each month; totals and empty cells are left out and said",
+          "expected": "was dropped without a word"
         }
       ]
     },

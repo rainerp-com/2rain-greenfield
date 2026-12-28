@@ -75,13 +75,17 @@ export function popupBindingsProblem(
         !rows(s.slots).some(
           (slot) =>
             slot.slot ===
-              (r.target.kind === 'engineAction' && s.surfaceRole === 'list'
-                ? 'title'
-                : 'commandBar') && slot.slotId === r.slot,
+              (r.target.kind === 'tickedRows'
+                ? 'bulkActions'
+                : r.target.kind === 'engineAction' && s.surfaceRole === 'list'
+                  ? 'title'
+                  : 'commandBar') && slot.slotId === r.slot,
         )
       )
         return 'The record action has no bound page or slot.';
       if (r.status === 'retired' && !task) continue;
+      // TICK-ACT-1: no Task of a record page; one whose action went is idle.
+      if (r.target.kind === 'tickedRows' && !task) continue;
       if (r.target.kind === 'engineAction') {
         // Nothing is compiled from the entry it names: the button is idle where
         // that went, and the right is asked at every press.

@@ -1,3 +1,4 @@
+import { mainLinesOf } from '../../canonical-model/src/main-lines.js';
 import { billedReturns } from './supplier-credits-waiting.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -298,7 +299,7 @@ export function staffChargeSources(
       header.archived ||
       selected.archived ||
       !header.entityId.includes(':entity.custom_') ||
-      selected.entityId !== header.entityId + '_lines'
+      !selected.entityId.startsWith(header.entityId + '_')
     )
       return null;
     const definition = await withTrustedRequestRead(
@@ -338,6 +339,7 @@ export function staffChargeSources(
     );
     if (!definition) return null;
     const model = parseNormalizedApplicationPackageJson(definition);
+    if (selected.entityId !== mainLinesOf(model, header.entityId)) return null;
     const binding = chargeSourceView(model, header.entityId);
     if (!binding) return null;
     const { terms, requestRelationId } = binding;

@@ -8,7 +8,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { renderLabourCost } from '../../apps/web/src/component-registry.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
+import { drawnByDefault, knownText } from '../helpers/record-part-pages.js';
 import {
   journalReadBack,
   renderPayRates,
@@ -46,25 +47,33 @@ const posted = {
   ],
 } as unknown as NonNullable<SemanticRecordDto['costObjectProfitAndLoss']>;
 
+/** What the page says of labour; null when it says nothing. */
+const labourText = (of: SemanticRecordDto) =>
+  knownText(
+    drawnByDefault(
+      costAnswers({
+        record: of,
+        typeLabel: () => undefined,
+        linkLabel: () => undefined,
+        ownLabel: 'Job',
+      }),
+    ),
+    'northstar.costing:source.labour',
+  );
+
 test('the panel says labour is not shown when the server withholds it', () => {
-  const html = renderLabourCost(
+  const html = labourText(
     record({
       costObjectProfitAndLoss: posted,
       labourCost: { status: 'withheld' },
     }),
   );
-  assert.equal(
-    html,
-    '<p class="labour-cost">Labour cost is not shown to you.</p>',
-  );
-  assert.equal(
-    renderLabourCost(record({ costObjectProfitAndLoss: posted })),
-    '',
-  );
+  assert.equal(html, 'Labour cost is not shown to you.');
+  assert.equal(labourText(record({ costObjectProfitAndLoss: posted })), null);
 });
 
 test('labour (not posted) stands without a margin of its own', () => {
-  const html = renderLabourCost(
+  const html = labourText(
     record({
       costObjectProfitAndLoss: posted,
       labourCost: {
@@ -76,15 +85,12 @@ test('labour (not posted) stands without a margin of its own', () => {
       },
     }),
   );
-  assert.match(
-    html,
-    /<th>Labour \(not posted\)<\/th><\/tr>.*<td>CAD<\/td><td>70\.25<\/td><\/tr>/u,
-  );
-  assert.doesNotMatch(html, /margin|309\.75/iu);
+  assert.equal(html, 'Labour Currency Labour (not posted) CAD 70.25');
+  assert.doesNotMatch(html!, /margin|309\.75/iu);
 });
 
 test('a missing rate is stated with a count, and that the margin is not shown', () => {
-  const html = renderLabourCost(
+  const html = labourText(
     record({
       costObjectProfitAndLoss: posted,
       labourCost: {
@@ -96,9 +102,9 @@ test('a missing rate is stated with a count, and that the margin is not shown', 
       },
     }),
   );
-  assert.match(html, /<td>30\.00<\/td><\/tr>/u);
+  assert.match(html!, /CAD 30\.00/u);
   assert.match(
-    html,
+    html!,
     /2 time entries on this record have no pay rate on their work day: labour leaves them out, and the margin is not shown\./u,
   );
 });
@@ -140,7 +146,7 @@ test('a calculated value cannot read pay rates or labour', () => {
 
 test('a clock that still runs is said beside labour', () => {
   assert.match(
-    renderLabourCost(
+    labourText(
       record({
         costObjectProfitAndLoss: posted,
         labourCost: {
@@ -151,7 +157,7 @@ test('a clock that still runs is said beside labour', () => {
           totals: [{ currency: 'JPY', amount: '1200', entries: 1 }],
         },
       }),
-    ),
+    )!,
     /1 clock is still running on this record: its time is not in labour or in the margin yet\./u,
   );
 });

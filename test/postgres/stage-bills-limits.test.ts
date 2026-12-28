@@ -290,11 +290,10 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
             ).documentGenerations.find(
               ({ label }) => label === 'Bill what was taken',
             )!,
-            null,
           );
           assert.equal(read.status, 'read');
           return read.status === 'read'
-            ? read.rows.find(({ record }) => record.recordId === id)
+            ? read.rows.find(({ recordId }) => recordId === id)
             : undefined;
         });
       const row = await listed();
