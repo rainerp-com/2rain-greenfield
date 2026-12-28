@@ -49,6 +49,7 @@ import {
 import {
   boughtCosts,
   boughtReads,
+  boughtUnread,
   differenceOf,
   type BoughtRule,
 } from './bought-cost-read.js';
@@ -743,17 +744,21 @@ export async function executeBill(
   const creditTypes = taken
     ? creditTypesOf(r.view.projections.operation.payload)
     : [];
-  const readable = await readableRecordTypes(
-    r.view,
-    ctx.queryGateway,
-    company,
-    [
-      ...toldBillLines,
-      ...toldBought,
-      ...[...otherTypes, ...creditTypes].flatMap(draftReads),
-      ...pressStopReads(r.view, storage, source.entityId),
-    ],
-  );
+  const mayRead = await readableRecordTypes(r.view, ctx.queryGateway, company, [
+    ...toldBillLines,
+    ...toldBought,
+    ...[...otherTypes, ...creditTypes].flatMap(draftReads),
+    ...pressStopReads(r.view, storage, source.entityId),
+  ]);
+  const unread = boughtRule
+    ? await boughtUnread(
+        r.view,
+        ctx.queryGateway,
+        company,
+        boughtReads({ storage, view: r.view }, boughtRule),
+      )
+    : [];
+  const readable = new Set([...mayRead].filter((id) => !unread.includes(id)));
   const partyTypeOf = storage.entities.find(
     (e) =>
       e.entityId ===
@@ -1938,11 +1943,33 @@ export async function executeBill(
                   typed: BILL_RULE_WORDS.typedWins,
                   shared: BILL_RULE_WORDS.shared,
                   currency: BILL_RULE_WORDS.otherCurrency,
+                  unit: BILL_RULE_WORDS.otherUnit,
                 }[came.why](nameOf(line)),
                 'What a line of this record did cost needs a look.',
                 toldBought,
               ),
             );
+          if (held && !leftOut.has(line.record_id)) {
+            if (priced && came.toCome)
+              notes.push(
+                ofTaken(
+                  BILL_RULE_WORDS.toCome(
+                    nameOf(line),
+                    `${currency ?? ''} ${centsText(came.toCome)}`.trim(),
+                  ),
+                  'A part of what a line of this record costs is still to come.',
+                  toldBought,
+                ),
+              );
+            if (costs?.get(line.record_id)?.passedOver)
+              notes.push(
+                ofTaken(
+                  BILL_RULE_WORDS.passedOver(nameOf(line)),
+                  'A supplier’s bill is a cost of another record and is not counted here.',
+                  toldBought,
+                ),
+              );
+          }
           if (
             held &&
             !priced &&
@@ -1981,7 +2008,8 @@ export async function executeBill(
               company: now.company,
             });
           if (row && !stands) withdraw.push(row.line_id);
-          if (open < 0n) {
+          // Where only a person can say what it did cost, it is not lower.
+          if (open < 0n && (!came.why || came.why === 'typed')) {
             const why = ofTaken(
               BILL_RULE_WORDS.less(
                 nameOf(line),

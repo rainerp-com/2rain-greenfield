@@ -7,6 +7,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { REQUEST_RUNTIME_PROJECTION_FAMILIES } from '../../packages/runtime/src/request-runtime-view.js';
 import { billRulesSubmission } from '../../apps/web/src/customize-screen.js';
 import {
   billRulesProblem,
@@ -36,12 +40,16 @@ import {
   BY_ERRAND,
   BY_WISH,
   FIXED,
+  NOTE,
   TRIP_BEFORE,
   tripRules,
   tripSteps,
   WISH,
 } from '../helpers/bought-cost-steps.js';
-import { differenceOf } from '../../packages/postgres-provider/src/bought-cost-read.js';
+import {
+  boughtUnread,
+  differenceOf,
+} from '../../packages/postgres-provider/src/bought-cost-read.js';
 
 const authored = composeSteps(SHOP_BEFORE).authored as Record<string, never>;
 const buttons = billRuleButtons(authored);
@@ -316,7 +324,12 @@ test('LAST-RULES-1: whose figure counts, and what is owed by it', () => {
     price: 14_400n,
     expected: 12_000n,
     typed: null,
-    bought: { cents: 13_500n, currency: 'CAD' },
+    bought: {
+      cents: 13_500n,
+      currency: 'CAD',
+      toCome: 0n,
+      passedOver: false,
+    },
     agreed: false,
     currency: 'CAD',
   } as const;
@@ -331,8 +344,53 @@ test('LAST-RULES-1: whose figure counts, and what is owed by it', () => {
   assert.deepEqual(of({ typed: 13_500n }), [1_800n, null]);
   assert.deepEqual(of({ typed: 0n }), [-14_400n, 'typed']);
   assert.deepEqual(of({ bought: undefined }), [null, null]);
-  assert.deepEqual(of({ bought: { byHand: 'shared' } }), [null, 'shared']);
+  assert.deepEqual(of({ bought: { byHand: 'shared', passedOver: false } }), [
+    null,
+    'shared',
+  ]);
   assert.deepEqual(of({ currency: 'USD' }), [null, 'currency']);
+  assert.deepEqual(of({ bought: { byHand: 'unit', passedOver: false } }), [
+    null,
+    'unit',
+  ]);
+  assert.deepEqual(of({ bought: { nothing: true, passedOver: true } }), [
+    null,
+    null,
+  ]);
   assert.deepEqual(of({ agreed: true }), [null, null]);
   assert.deepEqual(of({ price: 15_000n }), [null, null]);
+});
+
+test('LAST-RULES-1: a list one sees only one’s own records of is not read', async () => {
+  const { compiled } = parseCompiledApplication(
+    initialOf(composeSteps(tripSteps(BY_ERRAND))).compiled,
+  ).application;
+  const of = (family: string) => projectionBinding(compiled, family);
+  const view = {
+    projections: {
+      operation: of(PROJECTION_FAMILY_IDS.operationCatalog),
+      query: {
+        ...of(PROJECTION_FAMILY_IDS.queryCatalog),
+        familyId: REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+        payloadSchemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+      },
+    },
+  };
+  const types = [NOTE, `${NOTE}_lines`, WISH].map((one) => entity(one));
+  const get = (type: string) => `${type.replace(':entity.', ':query.')}_get`;
+  const unread = (own: string | null, denied: string | null) =>
+    boughtUnread(
+      view as never,
+      {
+        previewEligibility: (_: unknown, queryId: string) =>
+          Promise.resolve(queryId === denied ? 'ineligible' : 'eligible'),
+        previewOwnRecordsOnly: (_: unknown, queryId: string) =>
+          Promise.resolve(queryId === own),
+      } as never,
+      'a company',
+      types,
+    );
+  assert.deepEqual(await unread(null, null), []);
+  assert.deepEqual(await unread(get(types[0]!), null), [types[0]]);
+  assert.deepEqual(await unread(null, get(types[2]!)), [types[2]]);
 });

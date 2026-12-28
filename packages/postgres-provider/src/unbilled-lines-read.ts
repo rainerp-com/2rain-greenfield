@@ -2,6 +2,8 @@ import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import { needsNoItem, standingOf } from './bill-rules-read.js';
 import {
   boughtCosts,
+  boughtReads,
+  boughtUnread,
   dearerThanExpected,
   differenceOf,
 } from './bought-cost-read.js';
@@ -420,6 +422,8 @@ export interface ReadyLine {
   readonly amount: string | null;
   /** What is left to bill cannot be told to this person here. */
   readonly untold?: true;
+  /** LAST-RULES-1: beside `untold`: there is something to bill. */
+  readonly open?: true;
   /** LINES-FOLLOW-1: the lines no bill takes before their item is chosen. */
   readonly unchosen?: readonly string[];
   /** STAGE-BILLS-1: what of it waits, and for what. */
@@ -569,19 +573,32 @@ async function maybeOpen(
     : costs.every((name) => name !== undefined)
       ? `coalesce(${identifier(costs[1]!)} > ${identifier(costs[0]!)}, false)`
       : 'true';
-  // LAST-RULES-1: also by what its supplier billed, where nobody typed it.
+  // LAST-RULES-1: also by what its supplier billed, where nobody typed it; asked
+  // of the lines of these records alone.
   const billedDearer = difference?.bought
-    ? await withModuleRuntimeRole(client, () =>
-        dearerThanExpected(
+    ? await withModuleRuntimeRole(client, async () => {
+        const { rows: theirs } = await client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(line)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+              AND ${identifier(parent.relationColumn.physicalName)}=ANY($3::uuid[])
+              AND record_id=ANY($4::uuid[])`,
+          [
+            view.tenantId,
+            view.environmentId,
+            records.map(({ recordId }) => recordId),
+            whole.map(({ id }) => id),
+          ],
+        );
+        return dearerThanExpected(
           { client, storage, view, company },
           {
             sourceEntityId: button.sourceEntityId,
             linesRelationId: relationId,
             rules: button.rules,
           },
-          whole.map(({ id }) => id),
-        ),
-      )
+          theirs.map(({ id }) => id),
+        );
+      })
     : [];
   const billedWhole = new Set(whole.map(({ id }) => id));
   for (const id of billedDearer) billedWhole.delete(id);
@@ -701,7 +718,10 @@ function openTaken(
  */
 export function unbilledLinesRead(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
 ) {
   const reading = async <T>(
     view: RequestRuntimeView,
@@ -1134,6 +1154,7 @@ export function unbilledLinesRead(
               ),
             )
           : undefined;
+        let byBill = false;
         const more = lines.reduce((sum, line) => {
           const { difference } = rules ?? {};
           if (
@@ -1146,10 +1167,11 @@ export function unbilledLinesRead(
             const value = cell(line, id);
             return value === null ? null : minorOf(value);
           };
+          const typed = of(difference.actualFieldId);
           const { owed } = differenceOf(difference, {
             price: of(amountFieldId),
             expected: of(difference.expectedFieldId),
-            typed: of(difference.actualFieldId),
+            typed,
             bought: costs?.get(line.recordId),
             agreed: standing?.lines.get(line.recordId)?.mark === 'agreed',
             currency,
@@ -1161,8 +1183,31 @@ export function unbilledLinesRead(
                 : cents,
             0n,
           );
-          return owed !== null && owed > done ? sum + owed - done : sum;
+          if (owed === null || owed <= done) return sum;
+          byBill ||= typed === null;
+          return sum + owed - done;
         }, 0n);
+        // LAST-RULES-1: as at the press: who may not read what suppliers billed
+        // is not told what it makes, only that there is something.
+        if (
+          byBill &&
+          (
+            await boughtUnread(
+              view,
+              queries,
+              company,
+              await reading(view, (_, storage) =>
+                Promise.resolve(
+                  boughtReads(
+                    { storage, view },
+                    { sourceEntityId, linesRelationId: relationId, rules },
+                  ),
+                ),
+              ),
+            )
+          ).length
+        )
+          return { status: 'withheld', open: true };
         // The press skips a blank or zero line and refuses a negative one.
         const open = lines
           .filter(
@@ -1278,7 +1323,13 @@ export function unbilledLinesRead(
         const left = await this.lines(view, company, button, one.recordId);
         const early = waiting.has(one.recordId);
         if (left.status === 'withheld' && !early)
-          return { ...one, record, amount: null, untold: true as const };
+          return {
+            ...one,
+            record,
+            amount: null,
+            untold: true as const,
+            ...(left.open && { open: true as const }),
+          };
         return left.status === 'open' && (!early || left.waits)
           ? {
               ...one,

@@ -17,9 +17,7 @@ import {
   REQUEST,
   tripSteps,
 } from '../helpers/bought-cost-steps.js';
-import { N } from '../helpers/proof-names.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
-import { withoutPermission } from '../helpers/without-permission.js';
 
 test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
   withRepairWorld('bought-cost-bill', tripSteps(BY_ERRAND), async (w) => {
@@ -170,21 +168,7 @@ test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
     await t.test('who may not read suppliers’ bills is told none', async () => {
       const { trip, wish } = await started('Not told');
       await x.note([{ trip, wish, amount: '135', count: '10' }]);
-      const at = await w.app.runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=manager' } },
-        ({ tenantId, environmentId, principalId }) =>
-          Promise.resolve({ tenantId, environmentId, principalId }),
-      );
-      const restore = await withoutPermission(
-        {
-          admin: w.pool,
-          tenant: at.tenantId,
-          environment: at.environmentId,
-        } as never,
-        { principal: at.principalId } as never,
-        `${N}permission.${NOTE}_read`,
-      );
-      try {
+      await x.without(`${NOTE}_read`, async () => {
         const said = await x.home(trip);
         assert.match(said, /came in higher than expected; the difference/u);
         assert.doesNotMatch(said, /18\.00|135|15\.00|Ropes on/u);
@@ -192,9 +176,7 @@ test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
         assert.deepEqual(await x.drafts(), [['144.00', '18.00']]);
         assert.deepEqual(await x.issue(), ['144.00', '18.00']);
         assert.doesNotMatch((await x.bills())[0]!.text, /135|120/u);
-      } finally {
-        await restore();
-      }
+      });
     });
   }),
 );

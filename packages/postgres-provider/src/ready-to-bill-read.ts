@@ -33,11 +33,15 @@ const sumsOf = (amount: string | null) =>
     }),
   );
 
-const noteOf = ({ record, untold, unchosen, waits }: ReadyLine) =>
+const noteOf = ({ record, untold, open, unchosen, waits }: ReadyLine) =>
   [
     ...(record === null ? ['It could not be read now.'] : []),
     ...(record && untold
-      ? ['It is done, but what is left to bill cannot be told to you here.']
+      ? [
+          open
+            ? 'There is something to bill, and how much cannot be told to you here.'
+            : 'It is done, but what is left to bill cannot be told to you here.',
+        ]
       : []),
     ...(unchosen?.length ? [chooseItems(unchosen)] : []),
     ...(waits ?? []),

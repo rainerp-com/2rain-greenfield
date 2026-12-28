@@ -6,7 +6,7 @@
       "name": "lr-billed-counts-by-itself",
       "claim": "What the supplier billed is what a line did cost where nobody typed it; the mutant bills no difference.",
       "file": "packages/postgres-provider/src/bought-cost-read.ts",
-      "original": "    ? { actual: bought.cents }\n",
+      "original": "    ? { actual: bought.cents, toCome: bought.toCome }\n",
       "replacement": "    ? { actual: null }\n",
       "test": {
         "files": ["test/postgres/bought-cost-bill.test.ts"]
@@ -82,8 +82,8 @@
       "name": "lr-rest-at-the-order",
       "claim": "What is not billed yet counts at the price of the order; the mutant leaves it out and charges nothing.",
       "file": "packages/postgres-provider/src/bought-cost-read.ts",
-      "original": "      units += rest;\n",
-      "replacement": "      units += 0n;\n",
+      "original": "    units += toCome;\n",
+      "replacement": "    units += 0n;\n",
       "test": {
         "files": ["test/postgres/bought-cost-bill.test.ts"]
       },
@@ -99,8 +99,8 @@
       "name": "lr-ended-is-not-to-come",
       "claim": "What an order that ended never brings is not counted as still to come.",
       "file": "packages/postgres-provider/src/bought-cost-read.ts",
-      "original": "        pair.counts && pair.amount !== null\n",
-      "replacement": "        pair.amount !== null\n",
+      "original": "      if (!pair.counts || pair.amount === null) continue;\n",
+      "replacement": "      if (pair.amount === null) continue;\n",
       "test": {
         "files": ["test/postgres/bought-cost-bill.test.ts"]
       },
@@ -199,6 +199,57 @@
           "file": "test/postgres/bought-cost-bill.test.ts",
           "name": "who may not read suppliers’ bills is told none",
           "expected": "CAD 18\\.00 more is billed"
+        }
+      ]
+    },
+    {
+      "name": "lr-billed-elsewhere-not-to-come",
+      "claim": "A piece that was billed for another record is not charged as still to come.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "        every.map((bill) => ({\n",
+      "replacement": "        bills.map((bill) => ({\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "billed for two trips: nothing is to come",
+          "expected": "makes CAD 43"
+        }
+      ]
+    },
+    {
+      "name": "lr-other-unit-not-topped-up",
+      "claim": "A bill in another unit than the order is left to a person, never topped up to the price of the order.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "        unknown ||= !!bound.quantity;\n",
+      "replacement": "        unknown ||= false;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "another unit is never topped up",
+          "expected": "what is still to come is not known"
+        }
+      ]
+    },
+    {
+      "name": "lr-ready-not-told",
+      "claim": "Permissions: “Ready to bill” keeps back the amount that a supplier’s bill makes from who may not read that bill.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "          byBill ||= typed === null;\n",
+      "replacement": "          byBill ||= false;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "“Ready to bill” keeps back what the press does",
+          "expected": "strictly deep-equal"
         }
       ]
     }

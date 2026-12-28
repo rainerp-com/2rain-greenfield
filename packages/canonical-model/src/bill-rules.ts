@@ -276,13 +276,20 @@ export const BILL_RULE_WORDS = Object.freeze({
     `${line} came in lower than expected, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   byHand: (line: string): string =>
     `${line} came in at another cost, but its amount is not the price of the cost that was expected. Look at it by hand: nothing more is billed for it.`,
-  /** LAST-RULES-1: none of these tells what anything cost. */
+  /** LAST-RULES-1: the next four tell no figure. */
   typedWins: (line: string): string =>
     `${line}: what a person typed as its cost counts here, not what the supplier billed. Empty that field to go by the supplier’s bill.`,
   shared: (line: string): string =>
     `${line} is linked to something ordered that another line is linked to as well, and nothing says how its bill is divided. Type what each of them did cost: nothing more is billed for it until then.`,
   otherCurrency: (line: string): string =>
     `${line} was billed by its supplier in another currency. Type what it did cost: nothing more is billed for it until then.`,
+  otherUnit: (line: string): string =>
+    `${line} was ordered by quantity, and a supplier’s bill for it says no quantity in the unit of the order, so what is still to come is not known. Type what it did cost: nothing more is billed for it until then.`,
+  /** Told only to who may read suppliers' papers: this one is a cost. */
+  toCome: (line: string, amount: string): string =>
+    `${line}: ${amount} of it is still to come, at the order’s price.`,
+  passedOver: (line: string): string =>
+    `A supplier’s bill for what ${line} is linked to is a cost of another record, so it is not counted here.`,
   depositLeft: (record: string, amount: string): string =>
     `${amount} of the deposit of ${record} belongs to no bill: every part of the work is billed. Give it back, or use it on another bill.`,
   depositCurrency: (record: string, currency: string): string =>

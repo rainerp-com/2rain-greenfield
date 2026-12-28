@@ -21,22 +21,38 @@ import {
   stillOrdered,
 } from '../../canonical-model/src/ordered-cost.js';
 import { billButtonsOf } from '../../runtime/src/bill-stages.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { columnOf, entityOf, HERE, type StandsScope } from './billed-stands.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { auditFieldId } from './module-runtime-interpreter.js';
+import { asRuntime } from './record-facts.js';
 
 /** Exact decimals are integers of nine places; a cent is seven of them. */
 const CENT = 10_000_000n;
 
-/** What came in for one line, or why nobody but a person can say it. */
-export type BoughtCost =
-  | { readonly cents: bigint; readonly currency: string }
-  /** Another line names the same bought line, and nothing divides its bill. */
-  | { readonly byHand: 'shared' }
-  /** Its bills and its order are not all in one currency. */
-  | { readonly byHand: 'currency' };
+/** Why nobody but a person can say what a line did cost: another line names the
+ * same bought line, and nothing divides its bill; its bills and its order are
+ * not all in one currency; or the order goes by quantity and a bill says none in
+ * its unit, so what is still to come is not known. */
+export type ByHand = 'shared' | 'currency' | 'unit';
+/** What came in for one line. `passedOver`: a standing bill for what it is
+ * linked to is a cost of another record and is in no figure here. */
+export type BoughtCost = { readonly passedOver: boolean } & (
+  | {
+      readonly cents: bigint;
+      readonly currency: string;
+      /** Of it, what is not billed yet, at the order's price. */
+      readonly toCome: bigint;
+    }
+  | { readonly byHand: ByHand }
+  /** Nothing of it is billed for this record. */
+  | { readonly nothing: true }
+);
 
 /** The lines a rule speaks of, as its button bills them. */
 export interface BoughtRule {
@@ -57,16 +73,17 @@ function cameInAt(
   currency: string | null,
 ): {
   readonly actual: bigint | null | undefined;
-  readonly why?: 'typed' | 'shared' | 'currency';
+  readonly why?: 'typed' | ByHand;
+  readonly toCome?: bigint;
 } {
   if (typed !== null)
     return bought && 'cents' in bought && typed !== bought.cents
       ? { actual: typed, why: 'typed' }
       : { actual: typed };
-  if (!bought) return { actual: null };
+  if (!bought || 'nothing' in bought) return { actual: null };
   if ('byHand' in bought) return { actual: null, why: bought.byHand };
   return bought.currency === currency
-    ? { actual: bought.cents }
+    ? { actual: bought.cents, toCome: bought.toCome }
     : { actual: null, why: 'currency' };
 }
 
@@ -143,6 +160,31 @@ export function boughtReads(
       paper.lineEntityId,
     ]),
   ];
+}
+
+/** Those of these lists that this person may not read, or of which they see only
+ * their own records: a part of them would read as the whole. */
+export async function boughtUnread(
+  view: RequestRuntimeView,
+  queries: Pick<
+    SemanticQueryGateway,
+    'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
+  company: string,
+  entityIds: readonly string[],
+): Promise<readonly string[]> {
+  const unread: string[] = [];
+  for (const entityId of entityIds) {
+    const queryId = pinnedRecordReadQuery(view, entityId)?.queryId;
+    if (
+      !queryId ||
+      (await queries.previewEligibility(view, queryId, company)) !==
+        'eligible' ||
+      (await queries.previewOwnRecordsOnly(view, queryId, [company]))
+    )
+      unread.push(entityId);
+  }
+  return unread;
 }
 
 interface PaperLine {
@@ -316,19 +358,40 @@ export async function boughtCosts(
         billed.map(({ id }) => id),
       )),
     );
-  for (const lineId of new Set(pairs.map((one) => one.line))) {
+  const formerly = await formerRecords(
+    scope,
+    { lineEntityId: line.entityId, relationId: parent.relationId },
+    pairs
+      .filter((pair) =>
+        (byNamed(billed).get(pair.bought) ?? []).some(
+          ({ record }) => record !== null && record !== pair.record,
+        ),
+      )
+      .map((pair) => pair.line),
+  );
+  const [byBought, byBill] = [byNamed(billed), byNamed(credited)];
+  const byLine = new Map<string, (typeof pairs)[number][]>();
+  for (const pair of pairs)
+    byLine.set(pair.line, [...(byLine.get(pair.line) ?? []), pair]);
+  for (const [lineId, own] of byLine) {
     let units = 0n;
+    let toCome = 0n;
     let any = false;
     let shared = false;
+    let unknown = false;
+    let passedOver = false;
     const currencies = new Set<string>();
-    for (const pair of pairs.filter((one) => one.line === lineId)) {
-      // A bill line that is a cost of another record is not for this one.
-      const bills = billed.filter(
-        (one) =>
-          one.of === pair.bought &&
-          (one.record === null || one.record === pair.record),
-      );
-      const unit = pair.unit?.trim() || null;
+    for (const pair of own) {
+      // A line that was moved keeps the bills that came where it stood.
+      const ours = (record: string | null) =>
+        record === null ||
+        record === pair.record ||
+        !!formerly.get(lineId)?.has(record);
+      // Whoever it was billed for, a piece that is billed does not come again;
+      // only what is a cost of this record is added up.
+      const every = byBought.get(pair.bought) ?? [];
+      const bills = every.filter(({ record }) => ours(record));
+      passedOver ||= bills.length < every.length;
       if (bills.length) {
         any = true;
         shared ||= pair.others;
@@ -336,40 +399,103 @@ export async function boughtCosts(
       for (const bill of bills) {
         currencies.add(bill.currency);
         units += decimalUnits(bill.amount);
-        for (const credit of credited)
-          if (
-            credit.of === bill.id &&
-            (credit.record === null || credit.record === pair.record)
-          ) {
+        for (const credit of byBill.get(bill.id) ?? [])
+          if (ours(credit.record)) {
             currencies.add(credit.currency);
             units -= decimalUnits(credit.amount);
           }
       }
-      const { rest } =
-        pair.counts && pair.amount !== null
-          ? stillOrdered(
-              decimalUnits(pair.amount),
-              quantityIn(pair, unit),
-              bills.map((bill) => ({
-                amount: decimalUnits(bill.amount),
-                quantity: quantityIn(bill, unit),
-              })),
-            )
-          : { rest: 0n };
-      if (rest !== 0n) currencies.add(pair.currency);
-      units += rest;
+      if (!pair.counts || pair.amount === null) continue;
+      const unit = pair.unit?.trim() || null;
+      const { rest, counted } = stillOrdered(
+        decimalUnits(pair.amount),
+        quantityIn(pair, unit),
+        every.map((bill) => ({
+          amount: decimalUnits(bill.amount),
+          quantity: quantityIn(bill, unit),
+        })),
+      );
+      if (rest === 0n) continue;
+      currencies.add(pair.currency);
+      if (every.length && !counted) {
+        // The owner chose to go by quantity: amounts never stand in for it.
+        unknown ||= !!bound.quantity;
+        for (const bill of every) currencies.add(bill.currency);
+      }
+      toCome += rest;
     }
-    if (!any) continue;
+    units += toCome;
+    if (!any) {
+      if (passedOver) found.set(lineId, { passedOver, nothing: true });
+      continue;
+    }
     const [currency] = currencies;
+    const byHand: ByHand | null = shared
+      ? 'shared'
+      : currencies.size !== 1
+        ? 'currency'
+        : unknown
+          ? 'unit'
+          : null;
     found.set(
       lineId,
-      shared
-        ? { byHand: 'shared' }
-        : currencies.size !== 1
-          ? { byHand: 'currency' }
-          : { cents: units / CENT, currency: currency! },
+      byHand
+        ? { passedOver, byHand }
+        : {
+            passedOver,
+            cents: units / CENT,
+            currency: currency!,
+            toCome: toCome / CENT,
+          },
     );
   }
+  return found;
+}
+
+/** Lines of papers by the line they name. */
+function byNamed(
+  lines: readonly PaperLine[],
+): ReadonlyMap<string, PaperLine[]> {
+  const found = new Map<string, PaperLine[]>();
+  for (const line of lines)
+    found.set(line.of, [...(found.get(line.of) ?? []), line]);
+  return found;
+}
+
+/** The records these lines stood on before somebody moved them: their history
+ * says it, and a bill that came there names that record for good. */
+async function formerRecords(
+  { client }: StandsScope,
+  line: { readonly lineEntityId: string; readonly relationId: string },
+  lineIds: readonly string[],
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const found = new Map<string, Set<string>>();
+  if (!lineIds.length) return found;
+  // The history is read by the login itself, which is told whose it is.
+  const { rows: at } = await client.query<{ tenant: string; env: string }>(
+    `SELECT north_star_internal.trusted_tenant_id()::text AS tenant,
+            north_star_internal.trusted_environment_id()::text AS env`,
+  );
+  const { rows } = await asRuntime(client, () =>
+    client.query<{ line: string; record: string }>(
+      `SELECT d.record_id AS line, c #>> '{oldState,value}' AS record
+         FROM platform.trust_business_change_documents d
+        CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+        WHERE d.tenant_id = $4::uuid AND d.environment_id = $5::uuid
+          AND d.record_type = $1 AND d.record_id = ANY($2::text[])
+          AND d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $3
+          AND c #>> '{oldState,value}' IS NOT NULL`,
+      [
+        line.lineEntityId,
+        [...lineIds],
+        auditFieldId(line.relationId),
+        at[0]!.tenant,
+        at[0]!.env,
+      ],
+    ),
+  );
+  for (const row of rows)
+    found.set(row.line, (found.get(row.line) ?? new Set()).add(row.record));
   return found;
 }
 

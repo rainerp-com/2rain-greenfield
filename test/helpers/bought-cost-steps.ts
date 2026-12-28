@@ -17,6 +17,7 @@ import {
   readyButtons,
 } from '../../packages/customization/src/ready-to-bill-draft.js';
 import type { BillRules } from '../../packages/canonical-model/src/bill-rules.js';
+import { moveChange } from './lines-move-change.js';
 import { entity, field, N, relation, type Json } from './proof-names.js';
 import { rulesOf, whenReached } from './stage-bills-steps.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
@@ -239,4 +240,11 @@ export const tripSteps = (by?: string): readonly Step[] => [
     },
   },
   whenReached(TRIP, 'Come home'),
+  {
+    name: 'Errands go to another trip under way',
+    draft: (authored) =>
+      moveChange(authored, entity(TRIP), relation(`${ERRAND}_parent`), [
+        'under_way',
+      ]) as never,
+  },
 ];

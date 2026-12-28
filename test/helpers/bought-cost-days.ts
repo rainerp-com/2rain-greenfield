@@ -15,16 +15,19 @@ import {
   TRIP,
   WISH,
 } from './bought-cost-steps.js';
-import { field } from './proof-names.js';
+import { field, N } from './proof-names.js';
 import { day } from './proof2-repair-shop.js';
 import { billing } from './stage-bills-shop.js';
 import { said, type RepairWorld } from './proof2-repair-world.js';
+import { withoutPermission } from './without-permission.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 /** One line of a supplier's paper: its amount, and how many of what. */
 export interface Charged {
   readonly amount: string;
   readonly count?: string;
+  /** The unit as the paper writes it; pcs, as on the request, if not said. */
+  readonly measure?: string;
   readonly wish?: string;
   readonly noteLine?: string;
   /** Null: it is a cost of no trip. */
@@ -114,7 +117,10 @@ export async function expeditions(w: RepairWorld) {
             line_number: String(at + 1),
             item: 'Ropes',
             amount: one.amount,
-            ...(one.count && { count: one.count, measure: 'pcs' }),
+            ...(one.count && {
+              count: one.count,
+              measure: one.measure ?? 'pcs',
+            }),
           },
           {
             parent: id,
@@ -181,7 +187,7 @@ export async function expeditions(w: RepairWorld) {
     for (const { recordId } of await w.all(BILL)) known.add(recordId);
   };
   /** What "Ready to bill" tells of a trip that is home. */
-  const ready = async (id: string) => {
+  const readyRow = async (id: string) => {
     const button = (w.authored.documentGenerations as { label: string }[]).find(
       ({ label }) => label === CHARGE,
     )!;
@@ -189,7 +195,30 @@ export async function expeditions(w: RepairWorld) {
       runtime.unbilledLines.ready(view, w.company, button as never),
     );
     assert.ok(all.status === 'read', all.status);
-    return all.rows.find(({ recordId }) => recordId === id)?.amount ?? null;
+    return all.rows.find(({ recordId }) => recordId === id) ?? null;
+  };
+  const ready = async (id: string) => (await readyRow(id))?.amount ?? null;
+  /** Runs it while the person may not do this, and gives the right back. */
+  const without = async (permission: string, run: () => Promise<void>) => {
+    const at = await runtime.entry.run(
+      MANAGER,
+      ({ tenantId, environmentId, principalId }) =>
+        Promise.resolve({ tenantId, environmentId, principalId }),
+    );
+    const restore = await withoutPermission(
+      {
+        admin: w.pool,
+        tenant: at.tenantId,
+        environment: at.environmentId,
+      } as never,
+      { principal: at.principalId } as never,
+      `${N}permission.${permission}`,
+    );
+    try {
+      await run();
+    } finally {
+      await restore();
+    }
   };
   const voided = async (type: string, id: string) =>
     said(
@@ -211,6 +240,8 @@ export async function expeditions(w: RepairWorld) {
     issue,
     fresh,
     ready,
+    readyRow,
+    without,
     voided,
   };
 }
