@@ -128,6 +128,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/csv-sheet.test.ts',
+    'test/unit/route-check.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
