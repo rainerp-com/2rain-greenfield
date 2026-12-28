@@ -966,7 +966,11 @@ const withGateway = (
         `http://x/?${new URLSearchParams({ outside: viewId(title), record, customer: w.ben.worker }).toString()}`,
       ),
       {
-        outsideRecords: { read: outsideRecords.read, linked } as never,
+        outsideRecords: {
+          formerCosts: outsideRecords.formerCosts,
+          read: outsideRecords.read,
+          linked,
+        } as never,
         queryGateway: watched,
       },
     );
@@ -1237,92 +1241,98 @@ test('a linked record keeps to the rights of the person', async () => {
   assert.match(without.html, /so not everything is shown/u);
 });
 
-test('a linked record of another customer is not shown, nor one that should name a customer and does not', async () => {
+/** A permit with these links to parties. */
+const permitOf = async (name: string, links: Record<string, string> = {}) => {
+  const recordId = randomUUID();
+  const made = await w.invokeAs(w.ana, `${PERMIT}_create`, {
+    recordId,
+    values: { [field(`${PERMIT}_name`)]: name },
+    relations: Object.fromEntries(
+      Object.entries(links).map(([k, v]) => [relation(`${PERMIT}_${k}`), v]),
+    ),
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  return recordId;
+};
+/** A finished job of Ben on his own page: what its link names, and what those
+ * of its lines name. Whoever looks may see all of it in the application. */
+const benSees = async (
+  earlier: string | null,
+  tasks: readonly Record<string, string>[] = [],
+) => {
   await w.holdsOnly(w.ben, all);
-  const mine = { customer: w.ben.worker };
-  const permitOf = async (name: string, links: Record<string, string>) => {
-    const recordId = randomUUID();
-    const made = await w.invokeAs(w.ana, `${PERMIT}_create`, {
-      recordId,
-      values: { [field(`${PERMIT}_name`)]: name },
-      relations: Object.fromEntries(
-        Object.entries(links).map(([k, v]) => [relation(`${PERMIT}_${k}`), v]),
-      ),
-    });
-    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-    return recordId;
-  };
-  const [ben, ana] = [w.ben.worker, w.ana.worker];
-  const { displayValues, values } = (
-    await w.ask(w.ana, 'party_get', {
-      recordId: ben,
-    })
-  ).records[0]!;
-  const benName = String(
-    displayValues?.[field('party_name')] ?? values[field('party_name')],
+  const id = await w.made(
+    JOB,
+    { name: 'Later', value: '80' },
+    { technician: w.ben.worker, ...(earlier && { earlier_job: earlier }) },
   );
-  /** A finished job of Ben: what its links show, and those of its lines. */
-  const seen = async (
-    earlier: string | null,
-    tasks: readonly Record<string, string>[] = [],
-  ) => {
-    const id = await w.made(
-      JOB,
-      { name: 'Later', value: '80' },
-      { technician: ben, ...(earlier && { earlier_job: earlier }) },
+  for (const [at, links] of tasks.entries())
+    await w.made(
+      TASK,
+      { line_number: String(at + 1), what: `Task ${String(at)}`, hours: '1' },
+      { parent: id, ...links },
     );
-    for (const [at, links] of tasks.entries())
-      await w.made(
-        TASK,
-        { line_number: String(at + 1), what: `Task ${String(at)}`, hours: '1' },
-        { parent: id, ...links },
-      );
-    await move('Finish', id);
-    const page = await alone(EARLIER, id, mine);
-    assert.equal(page.status, 200, page.html.slice(0, 600));
-    // The link names the customer of the page.
-    assert.equal(fact(page.html, 'Technician · Name'), benName);
-    return {
-      job: fact(page.html, 'Earlier job · Name'),
-      lines: page.rows.map(([, ...rest]) => rest),
-      html: page.html,
-    };
+  await move('Finish', id);
+  const page = await alone(EARLIER, id, { customer: w.ben.worker });
+  assert.equal(page.status, 200, page.html.slice(0, 600));
+  return {
+    html: page.html,
+    job: fact(page.html, 'Earlier job · Name'),
+    who: fact(page.html, 'Technician · Party name'),
+    permits: page.rows.map((row) => row[1]),
+    settled: page.rows.map((row) => row[2]),
   };
-  const jobFor = (name: string, links: Record<string, string>) =>
-    w.made(JOB, { name, value: '80' }, links);
+};
+const jobFor = (name: string, technician?: string) =>
+  w.made(JOB, { name, value: '80' }, technician ? { technician } : {});
+const KEPT = 'Not shown to you';
 
-  // By a link of the record itself.
-  const hers = await seen(await jobFor('Job of Ana', { technician: ana }));
-  assert.equal(hers.job, 'Not shown to you');
+test('a record of another customer that a link of the record names is not shown', async () => {
+  const hers = await benSees(await jobFor('Job of Ana', w.ana.worker));
+  assert.equal(hers.job, KEPT);
   assert.doesNotMatch(hers.html, /Job of Ana/u);
   assert.match(hers.html, /so not everything is shown/u);
-  assert.equal(
-    (await seen(await jobFor('Job of nobody', {}))).job,
-    'Not shown to you',
-  );
-  assert.equal(
-    (await seen(await jobFor('Job of Ben', { technician: ben }))).job,
-    'Job of Ben',
-  );
-  assert.equal((await seen(null)).job, '–');
+  const own = await benSees(await jobFor('Job of Ben', w.ben.worker));
+  assert.equal(own.job, 'Job of Ben');
+  assert.doesNotMatch(own.html, /not everything is shown/u);
+  // An empty link is empty.
+  assert.equal((await benSees(null)).job, '–');
+});
 
-  // By a link of a line; and where the link names a customer itself.
-  const { lines, html } = await seen(null, [
-    { permit: await permitOf('For Ben', { holder: ben }), settled_with: ben },
-    { permit: await permitOf('For Ana', { holder: ana }), settled_with: ana },
-    { permit: await permitOf('For nobody', {}) },
-    { permit: await permitOf('Paid by Ana', { holder: ben, payer: ana }) },
-    { permit: await permitOf('Paid by Ben', { holder: ben, payer: ben }) },
+test('a record of another customer that a line names is not shown', async () => {
+  const seen = await benSees(null, [
+    { permit: await permitOf('For Ben', { holder: w.ben.worker }) },
+    { permit: await permitOf('For Ana', { holder: w.ana.worker }) },
   ]);
-  const kept = 'Not shown to you';
-  assert.deepEqual(lines, [
-    ['For Ben', benName],
-    [kept, kept],
-    [kept, '–'],
-    [kept, '–'],
-    ['Paid by Ben', '–'],
+  assert.deepEqual(seen.permits, ['For Ben', KEPT]);
+  assert.doesNotMatch(seen.html, /For Ana/u);
+});
+
+test('a link to a customer shows the customer of the page and no other', async () => {
+  const { who, settled } = await benSees(null, [
+    { settled_with: w.ben.worker },
+    { settled_with: w.ana.worker },
+    {},
   ]);
-  assert.doesNotMatch(html, /For Ana|For nobody|Paid by Ana/u);
+  assert.match(who!, /^Ben /u);
+  assert.deepEqual(settled, [who, KEPT, '–']);
+});
+
+test('a record that could name a customer and names none is not shown', async () => {
+  const seen = await benSees(await jobFor('Job of nobody'), [
+    { permit: await permitOf('For nobody') },
+  ]);
+  assert.deepEqual([seen.job, ...seen.permits], [KEPT, KEPT]);
+  assert.doesNotMatch(seen.html, /of nobody|For nobody/u);
+});
+
+test('of several links to a customer each that is filled names this one', async () => {
+  const [ben, ana] = [w.ben.worker, w.ana.worker];
+  const seen = await benSees(null, [
+    { permit: await permitOf('Ana pays', { holder: ben, payer: ana }) },
+    { permit: await permitOf('Ben pays', { holder: ben, payer: ben }) },
+  ]);
+  assert.deepEqual(seen.permits, [KEPT, 'Ben pays']);
 });
 
 test('linked records that could not be read are never told as none', async () => {
