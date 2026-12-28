@@ -72,7 +72,7 @@
       "name": "lc2-missing-rate-zero",
       "claim": "An entry with no rate in force is counted and named, never valued at zero (claim 2).",
       "file": "db/migrations/0402_made_cost.sql",
-      "original": "      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL),",
+      "original": "      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL AND (booked IS NULL OR seconds > 0)),",
       "replacement": "      'missing',0,",
       "test": {
         "files": ["test/postgres/labour-cost.test.ts"]

@@ -276,6 +276,7 @@ const suiteDefinitions = [
       'test/unit/from-blank-debts.test.ts',
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
+      'test/unit/gathered-cost.test.ts',
       'test/unit/given-text.test.ts',
       'test/unit/goods-marks-customize.test.ts',
       'test/unit/guard-move-customize.test.ts',
