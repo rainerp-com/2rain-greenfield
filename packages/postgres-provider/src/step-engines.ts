@@ -78,6 +78,8 @@ export interface StepRecord {
   readonly label: string;
   /** Its own company, where that is another than the page's. */
   readonly company?: string;
+  /** It was removed: its page is another one. */
+  readonly archived?: true;
 }
 /** A file of a record, which the page opens. */
 export interface StepFile {
@@ -426,7 +428,10 @@ export interface StepButtonGateway {
   /** The buttons of a page this person may press, in the design's order. */
   offered(
     view: RequestRuntimeView,
-    at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
+    at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'> & {
+      /** The record was removed: only what puts it right is offered. */
+      readonly archived?: boolean;
+    },
   ): Promise<readonly StepButtonShown[]>;
   /** The form, or what follows from it; null for no such button. */
   read(
@@ -1184,6 +1189,7 @@ export function createStepButtonGateway(options: {
     ) {
       const found = await Promise.all(
         buttonsOf(view, at.surfaceId).map(async (button) => {
+          if (at.archived && !button.entry.button.onRemoved) return [];
           const engine = engines.of(button.entry.kind)!;
           const thing: StepThing = {
             entityId: button.entityId,

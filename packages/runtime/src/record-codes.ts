@@ -33,7 +33,9 @@ export type RecordCodeRefusalReason =
   /** Another record this person may open has it as its own number. */
   | 'numberOf'
   /** It is not on that record any more. */
-  | 'gone';
+  | 'gone'
+  /** The record was removed, or merged into another one. */
+  | 'removed';
 
 export const RECORD_CODE_REFUSALS: Readonly<
   Record<RecordCodeRefusalReason, string>
@@ -46,6 +48,8 @@ export const RECORD_CODE_REFUSALS: Readonly<
   taken: 'This code is already in use here, on another record.',
   numberOf: 'This is already the number of another record here.',
   gone: 'This code is not on this record any more.',
+  removed:
+    'That record was removed, so it takes no code. Restore it first, or choose another one.',
 });
 
 /** The sentence of a refusal the database raised itself; null for another. */

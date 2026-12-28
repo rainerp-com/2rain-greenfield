@@ -29,6 +29,7 @@ export async function withStockDocuments(
   confirmationGrantRows?: 'issue',
   /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
   prices?: { readonly second: 'declared' },
+  design?: Parameters<typeof stockIssueApplication>[5],
 ) {
   const f = stockIssueApplication(
       withReturn,
@@ -36,6 +37,7 @@ export async function withStockDocuments(
       rails === 'returns' || rails === 'purchases' ? rails : !!rails,
       effect,
       prices,
+      design,
     ),
     slug =
       effect === 'receive'

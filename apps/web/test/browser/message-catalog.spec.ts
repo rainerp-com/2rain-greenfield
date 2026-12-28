@@ -932,6 +932,8 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'A declared List refuses an export larger than its query limit; test/postgres/declared-list.test.ts drives it through a compiled variant whose limit is 5 against real PostgreSQL. A real-path driver here would need 5,001 records.',
   SCAN_NO_MATCH:
     'A launcher scan that opens nothing; inventory-warehouse-mode.spec.ts drives it through the Warehouse against real PostgreSQL. The shell fixture this census serves declares no launcher.',
+  SCAN_NOT_READ:
+    'A launcher scan whose reads failed; test/unit/named-records.test.ts drives the failed read, and the shell fixture this census serves declares no launcher.',
   SCAN_SEVERAL:
     'A launcher scan that names several records; test/postgres/record-codes.test.ts drives it over HTTP against real PostgreSQL. The shell fixture this census serves declares no launcher.',
   SCAN_NOT_EXACT:

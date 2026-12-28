@@ -343,12 +343,15 @@ export function stockIssueApplication(
   /** STOCK-BOOKS-CARRY-2: a priced receipt with two prices; `after` is the
    * application this one replaces on the same tenant. */
   prices?: { readonly second: 'declared' | 'posts'; readonly after?: unknown },
+  /** SCAN-1: what a test adds to the design before it is compiled. */
+  design?: (app: Authored) => void,
 ) {
   const name = 'custom_material_slip';
   const priced = effect === 'receive' && valued;
   const { app, block, operation } = priced
     ? pricedReceiptFixture(prices?.second)
     : stockIssueFixture(name);
+  design?.(app);
   if (effect === 'receive')
     assert.ok(!withReturn || (priced && withReturn === 'part'));
   if (effect === 'receive' && !valued) {

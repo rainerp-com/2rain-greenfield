@@ -3,7 +3,9 @@ import type { RecordCodesGateway } from './record-codes.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
+  MalformedLegalEntityScopeArgumentError,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
   type SemanticRecordDto,
@@ -17,7 +19,9 @@ import {
  * record is read as the person; what they may not read is passed over without
  * a word. It knows no type by name: any type with a page takes part.
  *
- * One record: use it. Several: ask which, never the first.
+ * One record: use it. Several: ask which, never the first. A read that failed
+ * is no "nobody has it": it is thrown, and whoever asked says that it could not
+ * be looked up. Only what policy keeps from the person is passed over.
  */
 export interface NamedRecord {
   readonly entityId: string;
@@ -26,6 +30,8 @@ export interface NamedRecord {
   readonly trackingNumber: string | null;
   /** What the record is called; null when it has no name to show. */
   readonly label: string | null;
+  /** It was removed, or merged into another one: its page says which. */
+  readonly archived: boolean;
 }
 export interface NamedRecords {
   readonly records: readonly NamedRecord[];
@@ -89,6 +95,15 @@ function resolvesOf(view: RequestRuntimeView): RegisteredQueryDefinition[] {
   });
 }
 
+/** What this person is not to know, or what is of no company here. */
+const passedOver = (error: unknown): undefined => {
+  if (
+    error instanceof SemanticQueryPolicyDeniedError ||
+    error instanceof MalformedLegalEntityScopeArgumentError
+  )
+    return undefined;
+  throw error;
+};
 const fold = (value: unknown) =>
   typeof value === 'string' ? value.trim().toLowerCase() : null;
 
@@ -148,21 +163,21 @@ export async function recordsNamed(
       return records.length === 1 && records[0]!.recordId === recordId
         ? records[0]
         : undefined;
-    } catch {
-      return undefined;
+    } catch (error) {
+      return passedOver(error);
     }
   };
 
-  for (const coded of (await ask.codes?.find(view, company, text)) ?? [])
+  for (const coded of (await ask.codes?.find(view, company, text)) ?? []) {
+    const read = await readOne(coded.entityId, coded.recordId);
     keep({
       entityId: coded.entityId,
       recordId: coded.recordId,
       trackingNumber: coded.trackingNumber,
-      label: labelOf(
-        await readOne(coded.entityId, coded.recordId),
-        resolveOf(coded.entityId),
-      ),
+      label: labelOf(read, resolveOf(coded.entityId)),
+      archived: read?.archived === true,
     });
+  }
 
   let nameOnly = false;
   const one = async (query: RegisteredQueryDefinition) => {
@@ -187,8 +202,8 @@ export async function recordsNamed(
         queryId: query.queryId,
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       });
-    } catch {
-      return [];
+    } catch (error) {
+      return passedOver(error) ?? [];
     }
     const numbers = query
       .resolveMatchKeys!.filter((key) => key.authority === 'identifier')
@@ -220,6 +235,7 @@ export async function recordsNamed(
             recordId: record.recordId,
             trackingNumber: null,
             label: labelOf(record, query),
+            archived: record.archived,
           });
           continue;
         }
@@ -235,6 +251,7 @@ export async function recordsNamed(
             recordId: read.recordId,
             trackingNumber: null,
             label: labelOf(read, resolveOf(named.parent)),
+            archived: false,
           });
       }
     }

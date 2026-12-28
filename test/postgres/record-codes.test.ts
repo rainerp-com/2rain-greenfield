@@ -355,24 +355,114 @@ test('a code names one record, for whoever may open it', async (t) => {
       assert.deepEqual(await did('buyer'), []);
     });
 
+    await t.test(
+      'an own record and a shared one at the same moment: one of them gets it',
+      async () => {
+        const kettle = await make('kettle', 'Kettle at once');
+        const rack = await make('shelf', 'Shelf at once');
+        for (const code of ['KT-601', 'KT-602', 'KT-603', 'KT-604']) {
+          const both = await Promise.allSettled([
+            add(kettle, code),
+            add(rack, code),
+          ]);
+          assert.deepEqual(both.map(({ status }) => status).sort(), [
+            'fulfilled',
+            'rejected',
+          ]);
+          const lost = both.find(({ status }) => status === 'rejected');
+          assert.ok(
+            refused('taken')((lost as PromiseRejectedResult).reason),
+            code,
+          );
+        }
+        const { rows } = await pool.query<{ live: string }>(
+          "SELECT count(*)::text AS live FROM platform.record_codes WHERE code_key LIKE 'KT-60_' AND removed_at IS NULL",
+        );
+        assert.equal(rows[0]!.live, '4');
+      },
+    );
+
+    await t.test(
+      'a removed record keeps its code, takes no other, and gives it away',
+      async () => {
+        const old = await make('kettle', 'Old kettle');
+        const kept = await make('kettle', 'Kept kettle');
+        await add(old, 'KT-700');
+        await w.archive(
+          'custom_kettle',
+          { recordId: old.recordId, revision: 1 },
+          'manager',
+        );
+        assert.equal(await find('KT-700'), old.recordId);
+        await assert.rejects(add(kept, 'KT-700'), refused('taken'));
+        await assert.rejects(add(old, 'KT-701'), refused('removed'));
+        await assert.rejects(
+          w.as('manager', (view) => codes.make(view, scope, old)),
+          refused('removed'),
+        );
+        await add(kept, 'KT-702');
+        const [there] = (await listed(kept))!;
+        await assert.rejects(
+          w.as('manager', (view) =>
+            codes.move(view, scope, kept, there!.codeId, old),
+          ),
+          refused('removed'),
+        );
+        const [on] = (await listed(old))!;
+        await w.as('manager', (view) =>
+          codes.move(view, scope, old, on!.codeId, kept),
+        );
+        assert.equal(await find('KT-700'), kept.recordId);
+      },
+    );
+
     await t.test('a code gives nobody a right', async () => {
       const buyer = await w.rolesFor('buyer');
       await buyer({ company: scope, without: ['custom_kettle_update'] });
       assert.equal(await find('KT-100', 'buyer'), blue.recordId);
       await assert.rejects(add(blue, 'KT-300', 'buyer'), refused('notAllowed'));
       // The database asks for itself, whatever the application says.
-      await assert.rejects(
-        asked(
-          'buyer',
-          'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
+      const [live] = (await listed(blue))!;
+      const asks: readonly (readonly [string, readonly unknown[]])[] = [
+        [
+          'record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
           [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-300'],
-        ),
-        /recordCode\.notAllowed/u,
-      );
+        ],
+        [
+          'record_code_make($1,$2,$3,$4,NULL,NULL)',
+          [EDIT_KETTLE, KETTLE, scope, blue.recordId],
+        ],
+        [
+          'record_code_remove($1,$2,$3,$4,$5,NULL)',
+          [EDIT_KETTLE, KETTLE, scope, blue.recordId, live!.codeId],
+        ],
+        [
+          'record_code_standing($1,$2,$3,$4,$5)',
+          [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-300'],
+        ],
+      ];
+      for (const [call, values] of asks) {
+        await assert.rejects(
+          asked('buyer', `SELECT platform.${call}`, values),
+          /recordCode\.notAllowed/u,
+          call,
+        );
+        // The same call by somebody who may is answered.
+        await asked('manager', `SELECT platform.${call}`, values);
+      }
+      const codesOf = (actor: Actor) =>
+        asked(actor, 'SELECT * FROM platform.record_codes_of($1,$2,$3,$4)', [
+          `${NS}:permission.custom_kettle_read`,
+          KETTLE,
+          scope,
+          blue.recordId,
+        ]);
+      assert.ok((await codesOf('buyer')).length);
       await buyer({
         company: scope,
         without: ['custom_kettle_update', 'custom_kettle_read'],
       });
+      assert.deepEqual(await codesOf('buyer'), []);
       // Hidden and unknown are one answer.
       assert.equal(await find('KT-100', 'buyer'), null);
       assert.equal(await find('NOBODY-HAS-THIS', 'buyer'), null);

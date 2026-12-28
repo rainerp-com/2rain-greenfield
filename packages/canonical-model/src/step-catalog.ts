@@ -339,6 +339,9 @@ export interface StepButton {
   /** It can stand on the page of any record type. A company puts it where it
    * wants it; no page is short of it, so Customize does not propose it. */
   readonly anywhere?: true;
+  /** It also stands on the page of a record that was removed or merged away, to
+   * put right what still hangs on it. Any other act is not offered there. */
+  readonly onRemoved?: true;
   /** It writes nothing: it rests on a query, whose right its engine asks at the
    * offer, at the review and at the yes. */
   readonly readsOnly?: true;
@@ -481,6 +484,8 @@ const CODE_REFUSALS = {
   notFound: 'That record is not here, or you cannot open it.',
   notAllowed: 'You do not have the right to change the codes of this record.',
   gone: 'This code is not on this record any more. Nothing was changed.',
+  removed:
+    'That record was removed, so it takes no code. Restore it first, or choose another one. Nothing was changed.',
 } as const;
 const CODE_IN_USE = {
   taken:
@@ -1328,6 +1333,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     button: {
       version: 1,
       on: { row: LIVE_CODES_SOURCE },
+      onRemoved: true,
       label: 'Take off',
       does: 'It takes one code off its record. Scanning the code then finds nothing, and it can go on another record. That it was here stays readable.',
       asks: [],
@@ -1345,6 +1351,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     button: {
       version: 1,
       on: { row: LIVE_CODES_SOURCE },
+      onRemoved: true,
       label: 'Move to another record',
       does: 'It takes one code off this record and puts it on another one, both at once or neither. Scanning the code then finds the other record.',
       asks: [

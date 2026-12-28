@@ -365,6 +365,7 @@ const suiteDefinitions = [
       'test/unit/move-approval-form.test.ts',
       'test/unit/move-kind.test.ts',
       'test/unit/named-approver.test.ts',
+      'test/unit/named-records.test.ts',
       'test/unit/new-change-kind.test.ts',
       'test/unit/new-record-proposal.test.ts',
       'test/unit/numbers-many.test.ts',

@@ -46,25 +46,30 @@ export function recordCodeEngines({
     entityId: thing.entityId!,
     recordId: thing.recordId!,
   });
-  /** Null for a record this person may not open; an archived one is no place
-   * for a code. */
+  /** Null for a record this person may not open. A removed one is told only
+   * where it is asked for (`orRemoved`): no code goes on it, but one that is
+   * still there can be taken off or moved away. */
   const called = async (
     view: RequestRuntimeView,
     company: string | null,
     { entityId, recordId }: CodedRecord,
-    includeArchived = false,
+    orRemoved = false,
   ): Promise<StepRecord | null> => {
-    const label = (
-      await readRecordLabels(
-        queryGateway,
-        view,
-        entityId,
-        [recordId],
-        company ?? '',
-        includeArchived,
-      )
-    ).get(recordId)!;
-    return label === UNOPENABLE_RECORD ? null : { entityId, recordId, label };
+    for (const archived of orRemoved ? [false, true] : [false]) {
+      const label = (
+        await readRecordLabels(
+          queryGateway,
+          view,
+          entityId,
+          [recordId],
+          company ?? '',
+          archived,
+        )
+      ).get(recordId)!;
+      if (label !== UNOPENABLE_RECORD)
+        return { entityId, recordId, label, ...(archived && { archived }) };
+    }
+    return null;
   };
   const may = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.entityId !== null &&
@@ -104,6 +109,17 @@ export function recordCodeEngines({
     requestKey: string,
   ) => told(view, thing.company, await codes.did(view, requestKey));
   const common = { may, did };
+  /** A refusal while something is read is said, as one while it is done. */
+  const reading =
+    (read: StepEngine['read']): StepEngine['read'] =>
+    async (...asked) => {
+      try {
+        return await read(...asked);
+      } catch (error) {
+        if (error instanceof RecordCodeRefusal) return refused(error.reason);
+        throw error;
+      }
+    };
 
   /** The live code a row stands for. */
   const codeOf = async (view: RequestRuntimeView, thing: StepThing) =>
@@ -141,7 +157,7 @@ export function recordCodeEngines({
       )
       ?.label?.replace(/ detail$/iu, '') ?? '';
 
-  return [
+  const engines: readonly StepEngine[] = [
     Object.freeze({
       kind: 'addCode',
       ...common,
@@ -174,10 +190,16 @@ export function recordCodeEngines({
             stands.standing === 'taken'
               ? await codes.find(view, company, code)
               : [];
-          return refused(
-            stands.standing,
-            (on && (await called(view, company, on, true))) ?? undefined,
-          );
+          const there = on && (await called(view, company, on, true));
+          return there
+            ? {
+                ...refused(stands.standing, there),
+                sentence: (await codes.mayChange(view, company, there.entityId))
+                  .length
+                  ? 'This code is on another record already. Nothing was changed. Open that record: there it can be moved here, or taken off.'
+                  : 'This code is on another record already. Nothing was changed. Ask somebody who may change that record to move it here.',
+              }
+            : refused(stands.standing);
         }
         const other = await codes.numberOf(view, company, record, code);
         if (other)
@@ -282,7 +304,7 @@ export function recordCodeEngines({
       ): ReturnType<StepEngine['read']> {
         const { company } = thing;
         const record = recordOf(thing);
-        const own = await called(view, company, record);
+        const own = await called(view, company, record, true);
         if (!own) return refused('notFound');
         const one = await codeOf(view, thing);
         if (!one) return refused('gone');
@@ -338,7 +360,7 @@ export function recordCodeEngines({
       ): ReturnType<StepEngine['read']> {
         const { company } = thing;
         const record = recordOf(thing);
-        const own = await called(view, company, record);
+        const own = await called(view, company, record, true);
         if (!own) return refused('notFound');
         const one = await codeOf(view, thing);
         if (!one) return refused('gone');
@@ -419,6 +441,13 @@ export function recordCodeEngines({
         }
         if (!other) return refused('notTo');
         const target = other;
+        // As for a code that is put on: one text names one record.
+        const named = await codes.numberOf(view, company, target, one.code);
+        if (named && named.recordId !== record.recordId)
+          return refused(
+            'numberOf',
+            (await called(view, company, named, true)) ?? undefined,
+          );
         return {
           kind: 'review',
           parts: [
@@ -461,4 +490,5 @@ export function recordCodeEngines({
       },
     }),
   ];
+  return engines.map((engine) => ({ ...engine, read: reading(engine.read) }));
 }

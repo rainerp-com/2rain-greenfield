@@ -2581,7 +2581,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (code.trim() !== '') {
       // SCAN-1: one answer for codes, numbers and other names. One record
       // opens; several are asked, never the first taken.
-      const { records, nameOnly } = await recordsNamed(
+      const found = await recordsNamed(
         {
           view,
           company,
@@ -2589,17 +2589,20 @@ async function renderSurfaceRuntimeWithDataInContext(
           codes: gateways.recordCodes,
         },
         code,
-      );
+      ).catch(() => null);
+      const { records, nameOnly } = found ?? { records: [], nameOnly: false };
       const choices = scanChoices(view, selection.surfaces, company, records);
       if (choices.length === 1)
         return { html: '', statusCode: 303, location: choices[0]!.href };
       scan = {
         code,
-        outcome: choices.length
-          ? 'SCAN_SEVERAL'
-          : nameOnly
-            ? 'SCAN_NOT_EXACT'
-            : 'SCAN_NO_MATCH',
+        outcome: !found
+          ? 'SCAN_NOT_READ'
+          : choices.length
+            ? 'SCAN_SEVERAL'
+            : nameOnly
+              ? 'SCAN_NOT_EXACT'
+              : 'SCAN_NO_MATCH',
         ...(choices.length ? { choices } : {}),
       };
     }
@@ -3550,16 +3553,14 @@ async function renderSurfaceRuntimeWithDataInContext(
           query: url.searchParams,
         });
         if (known.length || shows.size) data = { ...data, known, shows };
-        if (
-          gateways.stepButtons &&
-          !data.records[0]!.archived &&
-          hasEngineButtons(selection.selected)
-        ) {
+        if (gateways.stepButtons && hasEngineButtons(selection.selected)) {
           const buttons = await gateways.stepButtons
             .offered(view, {
               surfaceId: selection.selected.surfaceId,
               company: compositionScope,
               recordId: data.records[0]!.recordId,
+              // Of a removed record only what puts it right is offered.
+              archived: data.records[0]!.archived,
             })
             .catch(() => []);
           data = {
@@ -12329,12 +12330,12 @@ async function submitStepButton(
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
-    link: (entityId, recordId, own) =>
-      mergeRecordLink(
-        view,
-        selection.surfaces,
-        own ?? company,
-      )(entityId, recordId),
+    link: (entityId, recordId, own, archived) =>
+      mergeRecordLink(view, selection.surfaces, own ?? company)(
+        entityId,
+        recordId,
+        archived,
+      ),
     file: recordFileHref,
     // A form keeps its key until it has done its work, so that it is never done
     // twice; the button on a page starts another one.

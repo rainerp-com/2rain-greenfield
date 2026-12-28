@@ -22,7 +22,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   withTrustedRequestRead,
@@ -73,6 +76,27 @@ export function createRecordCodesGateway(options: {
       companyId: company,
     })) === 'read';
 
+  /** No code goes on a record that was removed; one that is there may leave. */
+  const live = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    { entityId, recordId }: CodedRecord,
+  ) => {
+    const read = pinnedRecordReadQuery(view, entityId)!;
+    const { records } = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: read.queryId,
+      arguments: {
+        recordId,
+        includeArchived: false,
+        ...(read.legalEntityScope && company
+          ? { [read.legalEntityScope.operand.parameterId]: company }
+          : {}),
+      },
+    });
+    if (records[0]?.recordId !== recordId)
+      throw new RecordCodeRefusal('removed');
+  };
   const mayEdit = async (
     view: RequestRuntimeView,
     type: BoundRecordCodes,
@@ -247,6 +271,7 @@ export function createRecordCodesGateway(options: {
 
     async add(view, company, record, code, form) {
       const { type, owner } = await changeable(view, company, record);
+      await live(view, company, record);
       if (await numberOf(view, company, record, code))
         throw new RecordCodeRefusal('numberOf');
       await write(view, (client) =>
@@ -267,6 +292,7 @@ export function createRecordCodesGateway(options: {
     async make(view, company, record, form) {
       const { type, owner } = await changeable(view, company, record);
       if (!type.makes) throw new RecordCodeRefusal('notMadeHere');
+      await live(view, company, record);
       const { rows } = await write(view, (client) =>
         client.query<{ code: string }>(
           'SELECT platform.record_code_make($1,$2,$3,$4,NULL,$5) AS code',
@@ -304,6 +330,7 @@ export function createRecordCodesGateway(options: {
     async move(view, company, record, codeId, to, form) {
       const from = await changeable(view, company, record);
       const other = await changeable(view, company, to);
+      await live(view, company, to);
       if (!UUID.test(codeId)) throw new RecordCodeRefusal('gone');
       await write(view, (client) =>
         client.query(

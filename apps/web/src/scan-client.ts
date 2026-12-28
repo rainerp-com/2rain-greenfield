@@ -203,7 +203,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   let waiting = Promise.resolve();
   const take = (read) => {
     waiting = waiting.then(() => run(read)).catch(() => {
-      say('The scan of “' + read.text.trim() + '” got no answer. Look whether it was taken, then scan again.');
+      say('“' + read.text.trim() + '” could not be looked up, or its answer got lost. Look whether it was taken, then scan again.');
     });
   };
 })();`;

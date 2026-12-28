@@ -142,6 +142,74 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "scan-make-right",
+      "claim": "The database asks for the right to change a record before it makes a code for it.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  -- The same form at the same moment twice makes one code.",
+      "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  -- The same form at the same moment twice makes one code.",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "record_code_make"
+        }
+      ]
+    },
+    {
+      "name": "scan-remove-right",
+      "claim": "The database asks for the right to change a record before it takes a code off it.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif",
+      "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "record_code_remove"
+        }
+      ]
+    },
+    {
+      "name": "scan-standing-right",
+      "claim": "Whether a code is free, and where it was, is told only to who may change the record.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  SELECT CASE WHEN k IS NULL",
+      "replacement": "  IF permission IS NULL THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;\n  SELECT CASE WHEN k IS NULL",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "record_code_standing"
+        }
+      ]
+    },
+    {
+      "name": "scan-list-right",
+      "claim": "The codes of a record are listed only for who may read it.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "      AND c.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n    ORDER BY",
+      "replacement": "      AND c.company_id IS NOT DISTINCT FROM company AND permission IS NOT NULL\n    ORDER BY",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "deep-equal"
+        }
+      ]
     }
   ]
 }

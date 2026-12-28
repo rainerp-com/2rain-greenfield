@@ -51,7 +51,7 @@ import {
 
 /** Why a scanned code opened nothing. The code stays in the box. */
 export type ScanOutcomeCode =
-  'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT' | 'SCAN_SEVERAL';
+  'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT' | 'SCAN_NOT_READ' | 'SCAN_SEVERAL';
 
 export interface LauncherTile {
   readonly tileId: string;
@@ -836,6 +836,7 @@ export function scanChoices(
     });
     const parameter = company ? companyParameterFor(view, page) : null;
     if (parameter && company) parameters.set(parameter, company);
+    if (record.archived) parameters.set('archived', 'yes');
     return [
       {
         entityId: record.entityId,

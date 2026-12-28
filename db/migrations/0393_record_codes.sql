@@ -68,7 +68,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   k text:=north_star_internal.record_code_key(code); live platform.record_codes; made_id uuid:=gen_random_uuid(); BEGIN
   IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
-  IF k IS NULL OR length(k)<3 THEN RAISE EXCEPTION 'recordCode.tooShort'; END IF;
+  IF k IS NULL OR length(k)<3 OR length(btrim(code))<3 THEN RAISE EXCEPTION 'recordCode.tooShort'; END IF;
   IF length(k)>120 OR length(btrim(code))>120 THEN RAISE EXCEPTION 'recordCode.tooLong'; END IF;
   -- One at a time for each code, whichever company asks.
   PERFORM pg_advisory_xact_lock(hashtextextended('record_code:'||tn::text||en::text||k,0));
@@ -146,7 +146,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   k text:=north_star_internal.record_code_key(code); BEGIN
   IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
-  SELECT CASE WHEN k IS NULL OR length(k)<3 THEN 'tooShort' WHEN length(k)>120 OR length(btrim(code))>120 THEN 'tooLong'
+  SELECT CASE WHEN k IS NULL OR length(k)<3 OR length(btrim(code))<3 THEN 'tooShort' WHEN length(k)>120 OR length(btrim(code))>120 THEN 'tooLong'
     ELSE coalesce((SELECT CASE WHEN (c.entity_id,c.record_id)=(entity,record) AND c.tracking_number IS NULL THEN 'here' ELSE 'taken' END
       FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)
         AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1),'free') END INTO standing;

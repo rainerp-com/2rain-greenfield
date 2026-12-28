@@ -412,6 +412,63 @@ test(
           );
 
           await t.test(
+            'a kettle that was removed still has its code: its page offers to take it off or move it, and nothing else',
+            async () => {
+              const old = await made(KETTLES, 'Old kettle');
+              await open(KETTLES, old);
+              await press(/^Add a code$/u);
+              await typed(page.getByLabel(/^Code/u), 'KT-800');
+              await press(/^Add a code$/u);
+              const gone = await world.invoke(`${KETTLES}_archive`, {
+                recordId: old,
+                expectedRevision: 1,
+              });
+              assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+              // Put on the kettle that stays, it says where it is.
+              await open(KETTLES, blue);
+              await press(/^Add a code$/u);
+              await typed(page.getByLabel(/^Code/u), 'KT-800');
+              assert.match(
+                await said(),
+                /on another record already.*it can be moved here, or taken off\. Old kettle/u,
+              );
+              await page
+                .locator('main')
+                .getByRole('link', { name: 'Old kettle' })
+                .click();
+              await loaded();
+              assert.equal(await heading(), 'Old kettle');
+              assert.equal(
+                await page
+                  .locator('main button', {
+                    hasText: /Add a code|Make a code/u,
+                  })
+                  .count(),
+                0,
+              );
+              assert.equal(
+                await part('Codes').getByRole('button').count(),
+                2,
+                await part('Codes').innerText(),
+              );
+              await press(/^Move to another record: KT-800$/u);
+              await typed(page.getByLabel('Search To'), 'Blue kettle');
+              await page
+                .getByRole('combobox', { name: 'To' })
+                .selectOption({ label: 'Kettles: Blue kettle' });
+              await press(/^Review$/u);
+              await press(/^Move to another record$/u);
+              assert.match(
+                await said(),
+                /KT-800 went from Old kettle to Blue kettle\./u,
+              );
+              await open(GUESTS, guest);
+              await scan('KT-800');
+              assert.equal(await heading(), 'Blue kettle');
+            },
+          );
+
+          await t.test(
             'the owner names the part and the button her way, and takes one button off',
             async () => {
               await page.goto(`${app.baseUrl}/?customize`);
