@@ -154,7 +154,6 @@ import {
   renderMyResult,
   renderOpenAccounts,
   clockInNamed,
-  renderApprovalAnswer,
   renderStockNumberPage,
   plansOnList,
   renderListAddress,
@@ -1851,8 +1850,6 @@ async function handleRequest(
                     })
               : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
-          if (outcome !== null)
-            return renderApprovalAnswer(view, outcome, asked ?? undefined);
           const operations = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           );
@@ -1874,6 +1871,19 @@ async function handleRequest(
               untold: APPROVALS_UNTOLD,
             },
             {
+              ...(outcome !== null && {
+                done: {
+                  sentence: outcome,
+                  from:
+                    asked && !asked.valuesHidden
+                      ? {
+                          entityId: asked.recordType,
+                          recordId: asked.recordId,
+                          company: asked.companyId,
+                        }
+                      : undefined,
+                },
+              }),
               beside: async (told) => {
                 const waiting = await approvalGateway.worklist(view, told);
                 return {

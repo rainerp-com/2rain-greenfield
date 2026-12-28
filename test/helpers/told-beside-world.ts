@@ -66,10 +66,15 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
     waiting: (these: readonly ApprovalPlan[]) => {
       plans = these;
     },
-    open: async (who: Person, path: string) => {
+    /** A page, or with `form` what it says once that was sent to it. */
+    open: async (who: Person, path: string, form?: Record<string, string>) => {
       const response = await fetch(`${base}${path}`, {
         redirect: 'manual',
-        headers: headers(who.actor).headers,
+        headers: {
+          ...headers(who.actor).headers,
+          ...(form && { origin: base }),
+        },
+        ...(form && { method: 'POST', body: new URLSearchParams(form) }),
       });
       return {
         status: response.status,

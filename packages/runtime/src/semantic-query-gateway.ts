@@ -262,7 +262,7 @@ export type PartsFor =
     };
 
 export interface SemanticRecordDto {
-  /** SOURCES-MORE-1: a row of an engine's source, as it was shown: an act on it
+  /** SOURCES-MORE-1: a row that an engine gives, as it was shown: an act on it
    * sends this back (`EngineRowRef`), and another one is asked again. */
   readonly rowVersion?: string;
   /**

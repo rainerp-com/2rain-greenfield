@@ -256,6 +256,32 @@ test('a request that the list does not tell is named at its address', async (t) 
     await ask(`${KIT}_action_issue`, seven, null);
 
     await t.test(
+      'an answer sent from a record is said at the address, over what still waits',
+      async () => {
+        const nine = await kit('Kit 9');
+        await ask(`${KIT}_action_issue`, nine, null);
+        const [request] = await w.run(w.ana.actor, async (view) =>
+          (await runtime.recordApprovals.worklist(view)).filter(
+            ({ recordId }) => recordId === nine,
+          ),
+        );
+        const page = await open(w.ana, '/?recordApprovals', {
+          approvalId: request!.approvalId,
+          decision: 'DECLINED',
+          reason: 'It is broken',
+        });
+        assert.equal(page.status, 200);
+        assert.match(page.html, /<p role="status" data-done>[^<]+<\/p>/u);
+        const back = /<a href="([^"]+)">Back to the record<\/a>/u.exec(
+          page.html,
+        );
+        assert.ok(back?.[1]!.includes(nine), 'no way back to the kit');
+        assert.equal(named(page.html).length, 2);
+        assert.ok(!named(page.html).some((name) => name.includes('Kit 9')));
+      },
+    );
+
+    await t.test(
       'somebody else’s record is told to nobody kept to their own, by no count either',
       async () => {
         const hers = await job('Hers', w.ana, w.companyB);

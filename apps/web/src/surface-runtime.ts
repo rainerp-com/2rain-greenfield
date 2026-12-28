@@ -563,10 +563,7 @@ import {
 } from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
-import type {
-  RecordApprovalGateway,
-  RecordApprovalRequest,
-} from '../../../packages/runtime/src/record-approvals.js';
+import type { RecordApprovalGateway } from '../../../packages/runtime/src/record-approvals.js';
 import {
   APPROVAL_READ_CHANGE_SENTENCE,
   openApproval,
@@ -19297,7 +19294,14 @@ export async function renderListAddress(
   {
     company = [],
     beside,
+    done,
   }: {
+    /** What a form sent to this address did, and the record it was sent from:
+     * said here, over what still waits. */
+    readonly done?: {
+      readonly sentence: string;
+      readonly from?: Omit<ListWait, 'label'> | undefined;
+    };
     /** The company the address names, which the list opens in too. */
     readonly company?: readonly string[];
     /** What waits for this person but these rows, which the list tells. */
@@ -19354,6 +19358,7 @@ export async function renderListAddress(
   // company and for records of none.
   if (
     list &&
+    !done &&
     waits.length === 0 &&
     kept.every((one) => one === null || opens.includes(one))
   )
@@ -19368,8 +19373,14 @@ export async function renderListAddress(
     return `<li>${page ? `<a href="${escapeHtml(page)}">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
   });
   const untold = words.untold && untoldWords(words.untold, kept.length);
+  const back =
+    done?.from &&
+    recordPageHref(view, selection.surfaces, done.from, done.from.company);
+  const said = done
+    ? `<p role="status" data-done>${escapeHtml(done.sentence)}</p>${back ? `<p><a href="${escapeHtml(back)}">Back to the record</a></p>` : ''}`
+    : '';
   const first = list
-    ? `<p><a href="${escapeHtml(href)}">Open “${escapeHtml(list.label)}”</a>, the list of one company. What stands here is not in it: it is in another company, or on a record that no list of a company has.</p>`
+    ? `<p><a href="${escapeHtml(href)}">Open “${escapeHtml(list.label)}”</a>, the list of one company.${rows.length || untold ? ' What stands here is not in it: it is in another company, or on a record that no list of a company has.' : ''}</p>`
     : gateways.listsAreMade && (await gateways.offersList?.(view, sourceId))
       ? '<p>This is a list that your company makes itself, and it has none yet. You may change the application: add it in Customize, under “Lists that are ready for you”.</p>'
       : `<p>Your application has no list of this. ${escapeHtml(words.instead)}</p>`;
@@ -19380,44 +19391,11 @@ export async function renderListAddress(
       selection.surfaces,
       selection.navigation,
       null,
-      `<h1>${escapeHtml(words.title)}</h1><section class="panel" ${list ? 'data-beside-list' : 'data-no-list-yet'}>${first}${rows.length ? `<p>${escapeHtml(words.named ?? '')}</p><ul data-waits>${rows.join('')}</ul>` : words.none && !untold ? `<p>${escapeHtml(words.none)}</p>` : ''}${untold ? `<p data-list-untold>${escapeHtml(untold)}</p>` : ''}</section>`,
+      `<h1>${escapeHtml(words.title)}</h1>${said}<section class="panel" ${list ? 'data-beside-list' : 'data-no-list-yet'}>${first}${rows.length ? `<p>${escapeHtml(words.named ?? '')}</p><ul data-waits>${rows.join('')}</ul>` : words.none && !untold ? `<p>${escapeHtml(words.none)}</p>` : ''}${untold ? `<p data-list-untold>${escapeHtml(untold)}</p>` : ''}</section>`,
       null,
       false,
       null,
       words.title,
-    ),
-  };
-}
-
-/** What an answer given on a record's page did, with the way back to it. */
-export function renderApprovalAnswer(
-  view: RuntimeViewContract.RequestRuntimeView,
-  sentence: string,
-  request: RecordApprovalRequest | undefined,
-): SurfaceRuntimeResponse {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const href =
-    request &&
-    !request.valuesHidden &&
-    recordPageHref(
-      view,
-      selection.surfaces,
-      { entityId: request.recordType, recordId: request.recordId },
-      request.companyId,
-    );
-  return {
-    statusCode: 200,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>Approvals</h1><p role="status" data-approval-answer>${escapeHtml(sentence)}</p><p>${href ? `<a href="${escapeHtml(href)}">Back to the record</a> ` : ''}<a href="/?recordApprovals">What else waits</a></p>`,
-      null,
-      false,
-      null,
-      'Approvals',
     ),
   };
 }
