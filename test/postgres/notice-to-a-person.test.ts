@@ -649,7 +649,7 @@ test(
             // that the page already waits for the same answer.
             for (const after of [700, 1_600]) {
               reader.prepare = async (at) => {
-                if (at.remaining() > 1_500) return prepare(at);
+                if (at.remaining() > 1_500) return prepare(at)!;
                 short += 1;
                 await new Promise((over) => setTimeout(over, after));
                 return { kind: 'tooMany' };

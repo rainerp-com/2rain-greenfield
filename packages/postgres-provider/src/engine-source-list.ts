@@ -225,7 +225,7 @@ export function createSourceListReader(options: {
       const { source, columns, partIds, own, hidden } = may;
       const by = narrowsTo(source, asked.entityId);
       /** The engine itself could not tell a part of it. */
-      let untold = false;
+      let untold = false as boolean;
       const storage = await options.storage(view.release.releaseId);
       if (!by || !storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
       const only = {
