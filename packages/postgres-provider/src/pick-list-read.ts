@@ -62,6 +62,7 @@ import {
 } from './record-labels.js';
 import { datedItems } from './stock-lot-expiry.js';
 import { fieldLabel, linkLabel, surfacesOf } from './page-labels.js';
+import { hasSource } from '../../canonical-model/src/source-list.js';
 import { moduleRead, stockNumbersRead } from './stock-numbers-read.js';
 
 export { linkLabel };
@@ -150,7 +151,10 @@ export function typeLabel(
 ): string {
   const queryId = queryOf(entityId);
   const list = surfacesOf(view).find(
-    (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,
+    (s) =>
+      s.surfaceRole === 'list' &&
+      !hasSource(s.list) &&
+      s.dataSourceQueryId === queryId,
   );
   return typeof list?.label === 'string' ? list.label : words(entityId);
 }

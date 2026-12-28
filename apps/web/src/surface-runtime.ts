@@ -5070,7 +5070,9 @@ async function starterInvitation(
         invite.on,
   );
   const builder = of.find((surface) => surface.archetype === 'builder');
-  const list = of.find((surface) => surface.surfaceRole === 'list');
+  const list = of.find(
+    (surface) => surface.surfaceRole === 'list' && !surface.list?.source,
+  );
   const form = of.find((surface) => surface.surfaceRole === 'form');
   if (!builder || !list) return undefined;
   const { label, live, total } = invite;
@@ -13712,7 +13714,10 @@ async function loadWorkspaceContextBar(
         selectedBinding.query.queryType === 'aggregate'
       ? { binding: selectedBinding, surface: selection.selected }
       : selection.surfaces
-          .filter((surface) => surface.surfaceRole === 'list')
+          .filter(
+            (surface) =>
+              surface.surfaceRole === 'list' && !surface.list?.source,
+          )
           .flatMap((surface) => {
             try {
               const binding = readCompiledSurfaceDataBinding(view, surface);
@@ -13783,7 +13788,8 @@ function pickerListSurfaceFor(
   targetEntityId: string,
 ): PickerListSurface | null {
   const candidates = surfaces.flatMap((surface) => {
-    if (surface.surfaceRole !== 'list') return [];
+    // Rows an engine gives are no list of the type's records to choose from.
+    if (surface.surfaceRole !== 'list' || surface.list?.source) return [];
     try {
       const binding = readCompiledSurfaceDataBinding(view, surface);
       return binding.query.lifecycle === 'active' &&

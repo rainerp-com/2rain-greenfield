@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { typeLabel } from '../../packages/postgres-provider/src/pick-list-read.js';
 import { knownForAll } from '../../packages/canonical-model/src/source-list.js';
 import {
   engineRowsWritten,
@@ -570,5 +571,32 @@ test('a colour goes by a value of the engine, on its own list and beside records
   assert.throws(
     () => presentationMember(targets(), rule(LIST, OUT.left)),
     /Money still|listed|value/u,
+  );
+});
+
+test('a record type is called by its own list, never by a list over an engine that stands before it', () => {
+  const query = 'example:query.custom_note_list';
+  const list = (label: string, source?: object) => ({
+    label,
+    surfaceRole: 'list',
+    lifecycle: 'active',
+    dataSourceQueryId: query,
+    list: { columns: [], ...(source && { source }) },
+  });
+  const view = {
+    projections: {
+      surface: {
+        payload: {
+          surfaces: [
+            list('Issued papers', { sourceId: 'example:source.issued' }),
+            list('Fee notes'),
+          ],
+        },
+      },
+    },
+  };
+  assert.equal(
+    typeLabel(view as never, 'example:entity.custom_note'),
+    'Fee notes',
   );
 });

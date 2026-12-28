@@ -452,7 +452,7 @@ export function changeRefusal(error: unknown): string | null {
   };
   return code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
     typeof details?.receivedBefore === 'string'
-    ? `This line has already received ${details.receivedBefore}. The ordered quantity cannot be lower. Send this request back to clear it.`
+    ? `This line has already received ${details.receivedBefore}. The ordered quantity cannot be lower. Say no to this request to clear it.`
     : (personFacingRefusal(error)?.sentence ?? null);
 }
 

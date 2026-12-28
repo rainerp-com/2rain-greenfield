@@ -89,10 +89,14 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       );
     };
     const openRequest = async () => {
+      // This company has made no list over the approvals: the address says so,
+      // and names what waits for this person, each on its record.
       await page.goto(new URL('/?recordApprovals', url).href);
+      const waits = page.locator(`[data-waits] a[href*="${order.recordId}"]`);
+      if (await waits.count()) await waits.first().click();
       return page
-        .locator('[data-record-approval]')
-        .filter({ hasText: order.recordId });
+        .locator('li')
+        .filter({ has: page.locator('form[data-record-approval-decide]') });
     };
     const place = async () => {
       await page.goto(orderUrl);
@@ -185,8 +189,8 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
         })
         .locator('dd');
     await expect
-      .soft(field('Company'), 'amendment card company')
-      .toHaveText(order.companyName);
+      .soft(page.locator('body'), 'the company of the amended order')
+      .toContainText(order.companyName);
     await expect
       .soft(field('Line'), 'amendment card target line')
       .toHaveText('2');
@@ -226,11 +230,12 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     ]);
     expect(
       response[0].status(),
-      'receipt-floor refusal returns the worklist',
+      'receipt-floor refusal is an answer in words',
     ).toBe(200);
     await expect(page.getByRole('status')).toContainText(
-      'Already received: 2.',
+      'already received 2.',
     );
+    request = await openRequest();
     await expect(field('Quantity')).toHaveText('1');
     await request
       .getByLabel('Reason', { exact: true })

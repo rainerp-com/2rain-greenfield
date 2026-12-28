@@ -124,32 +124,14 @@ test(
             /New permission, given by name only: “Correct Job time”\. Nobody holds it when this goes live\./u,
             /the owner does not hold it either/u,
           ]);
-          await publish(
-            'Clock the whole day',
-            'Work day',
-            () => Promise.resolve(),
-            [/Adds to the Work day page: Start the day, End the day/u],
-          );
-          // What “My time” and “Your days” were: the lists that Customize says
-          // are ready, added with one press.
-          await page.goto(`${app.baseUrl}/?customize`);
-          const lists = page.locator('[data-ready-lists]');
-          await lists.evaluate((element) => {
-            for (let at: Element | null = element; at; at = at.parentElement)
-              if (at instanceof HTMLDetailsElement) at.open = true;
-          });
-          await lists
-            .getByRole('button', {
-              name: 'Add “Time”, “Time by day”, “Whole days”',
-            })
-            .click({ timeout: 120_000 });
-          await main
-            .getByRole('button', { name: 'Approve' })
-            .click({ timeout: 180_000 });
-          await main
-            .getByRole('button', { name: 'Activate now' })
-            .click({ timeout: 180_000 });
-          assert.match(await text(), /The change is live/u);
+          const clockTheDay = () =>
+            publish(
+              'Clock the whole day',
+              'Work day',
+              () => Promise.resolve(),
+              [/Adds to the Work day page: Start the day, End the day/u],
+            );
+          await clockTheDay();
 
           const w = (world = await timeWorld('clock-fix-clicks', undefined, {
             ...worldOver(
@@ -173,6 +155,48 @@ test(
             await o.visit(where);
             await task(o, label);
           };
+
+          const rollBack = async () => {
+            await page.goto(`${app.baseUrl}/?customize`);
+            await page
+              .getByRole('button', { name: 'Roll back the latest change' })
+              .click({ timeout: 180_000 });
+            assert.match(await text(), /The change is rolled back/u);
+          };
+
+          // The clock of the day is taken back while it is the last change: it
+          // is gone from its page, and its entry is kept.
+          await w.clock('2031-05-05T14:00:00.000Z');
+          await press(onDay, 'Start the day as Ana Ruiz');
+          await w.clock('2031-05-05T15:00:00.000Z');
+          await press(onDay, 'End the day as Ana Ruiz');
+          assert.equal((await w.heads()).length, 1);
+          await rollBack();
+          await o.visit(onDay);
+          assert.equal(await o.offers('Start the day as Ana Ruiz'), false);
+          assert.equal((await w.heads()).length, 1, 'a roll back lost time');
+          await clockTheDay();
+
+          // What “My time” and “Your days” were: the lists that Customize says
+          // are ready, added with one press.
+          await page.goto(`${app.baseUrl}/?customize`);
+          const lists = page.locator('[data-ready-lists]');
+          await lists.evaluate((element) => {
+            for (let at: Element | null = element; at; at = at.parentElement)
+              if (at instanceof HTMLDetailsElement) at.open = true;
+          });
+          await lists
+            .getByRole('button', {
+              name: 'Add “Time”, “Time by day”, “Whole days”',
+            })
+            .click({ timeout: 120_000 });
+          await main
+            .getByRole('button', { name: 'Approve' })
+            .click({ timeout: 180_000 });
+          await main
+            .getByRole('button', { name: 'Activate now' })
+            .click({ timeout: 180_000 });
+          assert.match(await text(), /The change is live/u);
 
           await at('08:00');
           await press(onDay, 'Start the day as Ana Ruiz');
@@ -278,23 +302,16 @@ test(
           assert.match(await myTime(), /8\.5 h 5\.5 h 3 h/u);
           await again();
 
-          // The last changes are taken back, the lists and then the day's clock:
-          // the day is gone from its page, its entry is kept, and the time on
-          // jobs is as it was.
-          for (const what of ['the lists', 'the clock of the day']) {
-            await page.goto(`${app.baseUrl}/?customize`);
-            await page
-              .getByRole('button', { name: 'Roll back the latest change' })
-              .click({ timeout: 180_000 });
-            assert.match(await text(), /The change is rolled back/u, what);
-          }
+          // The lists are taken back: the address says so, the day's clock is
+          // still there, and the time on jobs is as it was.
+          await rollBack();
           await o.visit(onDay);
-          assert.equal(await o.offers('Start the day as Ana Ruiz'), false);
+          assert.equal(await o.offers('Start the day as Ana Ruiz'), true);
           await o.visit(onJob);
           assert.match(await text(), /Corrected/u);
           await page.goto(`${app.baseUrl}/?myTime`);
           assert.equal(await page.locator('[data-no-list-yet]').count(), 1);
-          assert.equal((await w.heads()).length, 4, 'a roll back lost time');
+          assert.equal((await w.heads()).length, 5, 'a roll back lost time');
         } catch (error) {
           // What the person saw, for whoever reads a red run.
           console.error(

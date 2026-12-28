@@ -100,8 +100,7 @@ test('review M2-a, M2-c: the sentence names the owner only where the owner can a
     /owner/u,
     'the page says the owner can approve a request the owner may have made and may not decide',
   );
-  assert.match(selfBarred, /another person who may read the record/u);
-  assert.match(selfBarred, /decline it/u);
+  assert.match(selfBarred, /Another person who may read the record/u);
   for (const mayDecide of [true, false]) {
     const failed = approvalReadSentence(
       { ...pending, readRefused: 'unavailable' },
@@ -114,13 +113,15 @@ test('review M2-a, M2-c: the sentence names the owner only where the owner can a
       /owner|may not read/u,
       'a read that failed for another reason was called "may not read" or sent to the owner',
     );
-    // An approved request offers no Decline, so none is mentioned.
+    // SOURCES-MORE-1: nobody declines what they may not read either, so no
+    // Decline is mentioned, whatever the request's state.
     for (const readRefused of ['policy', 'unavailable'] as const)
-      assert.doesNotMatch(
-        approvalReadSentence({ ...approved, readRefused }, mayDecide),
-        /decline/iu,
-        'an approved request was offered a Decline it does not have',
-      );
+      for (const state of [pending, approved])
+        assert.doesNotMatch(
+          approvalReadSentence({ ...state, readRefused }, mayDecide),
+          /decline/iu,
+          'a request was offered a Decline it does not have',
+        );
   }
   assert.doesNotMatch(
     approvalReadSentence({ ...approved, readRefused: 'policy' }, false),
