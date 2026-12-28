@@ -1608,6 +1608,8 @@ ${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-con
 @container ledger (max-width:560px){
 ${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid){grid-template-columns:minmax(0,1fr)}
 }
+/* SCREENS-JOIN-1: what is small beside a mouse is finger-sized on a touch screen. */
+@media(pointer:coarse),(max-width:900px){.theme-choice button,.list-display fieldset label,.list-display__group select,td[data-cell-typing] :is(input,select),.row-typing :is(button,a),.field-opens :is(button,a),.show-all-fields>summary{height:auto;min-height:44px}}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */
@@ -1659,6 +1661,4 @@ export const WORK_PLAN_STYLES = `
 .work-plan tr{border-top:1px solid var(--rule);padding:.5rem 0}
 .work-plan td{border:0;padding:.1rem 0;overflow-wrap:anywhere}
 .work-plan td::before{content:attr(data-label) ": ";font-weight:600}}
-/* SCREENS-JOIN-1: what is small beside a mouse is finger-sized on a touch screen. */
-@media(pointer:coarse){.theme-choice button,.list-display fieldset label,.list-display__group select,td[data-cell-typing] :is(input,select),.row-typing :is(button,a),.field-opens :is(button,a),.show-all-fields>summary{height:auto;min-height:44px}}
 `;
