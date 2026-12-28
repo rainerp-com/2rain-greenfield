@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 130 s)
+// postgres-suite: postgres-847 (estimate 130 s)
 /**
  * CASH-BASIS-1 on PostgreSQL, by the real presses: a harbour bills its members and
  * pays its own bills; money is matched, taken back, written off. Its reports by

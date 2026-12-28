@@ -540,6 +540,7 @@ const suiteDefinitions = [
       'test/unit/small-gaps-275.test.ts',
       'test/unit/sole-owner-sentences.test.ts',
       'test/unit/source-lists.test.ts',
+      'test/unit/source-report-choice.test.ts',
       'test/unit/source-report-form.test.ts',
       'test/unit/source-report-lists.test.ts',
       'test/unit/source-report-replay.test.ts',

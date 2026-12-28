@@ -84,19 +84,43 @@ const lines = sources[0]!;
 const again = (
   choices: SourceReportChoices,
   change: Record<string, string> = {},
-) =>
-  sourceReportChoices(lines, {
-    ...sentForm(sourceReportEditor(target, lines, { label: 'Any', choices })),
+) => {
+  const source = sourceOf(choices.sourceId) ?? lines;
+  return sourceReportChoices(source, {
+    ...sentForm(sourceReportEditor(target, source, { label: 'Any', choices })),
     ...change,
   });
+};
 
 void test('every ready-made report holds together and survives its form', () => {
   assert.ok(READY_SOURCE_REPORTS.length);
   for (const { id, choices } of READY_SOURCE_REPORTS) {
     const source = sourceOf(choices.sourceId);
     if (!source) continue;
-    assert.equal(sourceReportProblem(choices, sourceOf), null, id);
-    assert.deepEqual(again(choices), choices, id);
+    // CASH-BASIS-1: what a source asks of every report is said by the company,
+    // so a ready-made one leaves it open and cannot be saved until it is said.
+    for (const { options } of source.chooses ?? [{ options: [null] }])
+      for (const option of options) {
+        if (option === null) {
+          assert.equal(sourceReportProblem(choices, sourceOf), null, id);
+          assert.deepEqual(again(choices), choices, id);
+          continue;
+        }
+        assert.equal(choices.chosen, undefined, id);
+        assert.match(sourceReportProblem(choices, sourceOf)!, /^Say first: /u);
+        assert.throws(() => again(choices), /^Error: Say first: /u);
+        const said = {
+          ...choices,
+          chosen: [
+            {
+              choiceId: source.chooses![0]!.choiceId,
+              optionId: option.optionId,
+            },
+          ],
+        };
+        assert.equal(sourceReportProblem(said, sourceOf), null, id);
+        assert.deepEqual(again(said), said, id);
+      }
   }
 });
 
