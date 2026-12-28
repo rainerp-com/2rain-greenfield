@@ -16,6 +16,7 @@ import {
   type ProvidedFigure,
   type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
+import { COMPANY_QUERY_PROVIDER } from '../../canonical-model/src/company-query.js';
 import { workflowReadsOf } from '../../canonical-model/src/workflow-rests.js';
 import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import type {
@@ -56,6 +57,45 @@ export const catalogueReads = ({
   figures,
 }: EngineCatalogue): WorkflowReads =>
   workflowReadsOf(sources.values(), figures.values());
+
+/** How many of them the assistant is shown at once. */
+const OFFERED_READS = 32;
+/** What the assistant is offered to read: first what the request names, then the
+ * company's own queries; and what the rest is called, which is said and never
+ * only left out. */
+export function offeredReads(
+  { sources, figures }: WorkflowReads,
+  request: string,
+): { readonly offered: readonly string[]; readonly left: readonly string[] } {
+  const asked = request.toLowerCase();
+  const all = [
+    ...[...sources.values()].map(({ sourceId, label, provider }) => ({
+      id: sourceId,
+      label,
+      own: provider === COMPANY_QUERY_PROVIDER,
+    })),
+    ...[...figures.values()].map(({ figureId, label }) => ({
+      id: figureId,
+      label,
+      own: false,
+    })),
+  ];
+  const rank = ({ label, own }: (typeof all)[number]) =>
+    asked.includes(label.toLowerCase()) ? 0 : own ? 1 : 2;
+  const sorted = all.sort((a, b) => rank(a) - rank(b));
+  return {
+    offered: sorted.slice(0, OFFERED_READS).map(({ id }) => id),
+    left: sorted.slice(OFFERED_READS).map(({ label }) => label),
+  };
+}
+/** For the assistant, and for the person who asked it. */
+export function unreadWords(left: readonly string[]): string {
+  const named = left
+    .slice(0, 20)
+    .map((one) => `“${one.replaceAll(/\s+/gu, ' ')}”`);
+  const more = left.length - named.length;
+  return `Only ${String(OFFERED_READS)} of the lists and figures a workflow may read were looked at. Not looked at: ${named.join(', ')}${more ? ` and ${String(more)} more` : ''}. To use one of them, ask again and name it.`;
+}
 
 const valueWords = (value: EngineValue): string =>
   value.kind === 'choice'

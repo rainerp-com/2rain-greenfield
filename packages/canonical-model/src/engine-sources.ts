@@ -144,6 +144,50 @@ export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
   fieldIds: [],
 });
 
+/** BATCH-284: every member of what several things rest on, as one. A member that
+ * is added to `EngineRests` and not here does not compile: one left out would
+ * tell somebody what they may not read. */
+export function restsTogether(all: readonly EngineRests[]): EngineRests {
+  const every = <T>(of: (rests: EngineRests) => readonly T[] | undefined) =>
+    [
+      ...new Map(
+        all
+          .flatMap((rests) => of(rests) ?? [])
+          .map((one) => [JSON.stringify(one), one] as const),
+      ),
+    ]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([, one]) => one);
+  const { queryIds, fieldIds, ...rest } = {
+    queryIds: every((one) => one.queryIds),
+    fieldIds: every((one) => one.fieldIds),
+    wholeQueryIds: every((one) => one.wholeQueryIds),
+    readQueryIds: every((one) => one.readQueryIds),
+    links: every((one) => one.links),
+    nameFieldIds: every((one) => one.nameFieldIds),
+    names: every((one) => one.names),
+    operationIds: every((one) => one.operationIds),
+    permissionIds: every((one) => one.permissionIds),
+  } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
+  return {
+    queryIds,
+    fieldIds,
+    ...Object.fromEntries(
+      Object.entries(rest).filter(([, ids]) => ids.length > 0),
+    ),
+  };
+}
+/** Every list of which something is told: opened, read through or named. */
+export const listsTold = (rests: EngineRests): readonly string[] => [
+  ...new Set([
+    ...rests.queryIds,
+    ...(rests.readQueryIds ?? []),
+    ...[...(rests.names ?? []), ...(rests.links ?? [])].map(
+      ({ queryId }) => queryId,
+    ),
+  ]),
+];
+
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
   readonly figureId: string;

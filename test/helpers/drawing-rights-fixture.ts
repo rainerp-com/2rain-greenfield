@@ -1,6 +1,9 @@
 /** CODE-SCREEN-1: the shop of READ-SCOPE-1, with three of its views drawn. */
 import type { LogicBlockDefinition } from '../../packages/canonical-model/src/index.js';
-import { companyQueryColumnId } from '../../packages/canonical-model/src/index.js';
+import {
+  companyQueryColumnId,
+  companyQueryTitleId,
+} from '../../packages/canonical-model/src/index.js';
 import { firstPageChoices } from '../../packages/canonical-model/src/first-page.js';
 import { NS } from '../agent/agent-world.js';
 import {
@@ -22,6 +25,8 @@ import {
   TECHNICIAN,
   VISIT,
 } from './role-reads-fixture.js';
+import { supplierTypes } from './monthly-books-designs.js';
+import { WHO_OWES, whoOwes } from './who-owes-fixture.js';
 
 export { hide, JOB, MACHINE, ownJobs, PRICE, VISIT };
 type Row = Record<string, unknown>;
@@ -57,8 +62,27 @@ const needsThePrice = (block: LogicBlockDefinition): LogicBlockDefinition => {
   ) as LogicBlockDefinition;
 };
 
+/** A fare, and the currency it is paid in: the one is hidden with the other. */
+export const FARE = 'custom_fare';
+const fares: Row = {
+  kind: 'addRecordType',
+  label: 'Fare',
+  companyOwnership: 'entityOwned',
+  fields: [
+    { label: 'Name', type: 'text', required: true },
+    { label: 'Paid in', type: 'currency' },
+    {
+      label: 'Fee',
+      type: 'money',
+      currency: { kind: 'stored', fieldLabel: 'Paid in' },
+    },
+  ],
+};
+
 export async function releaseWithDrawings() {
   const views = [
+    fares,
+    viewOf(FARE, 'Till'),
     viewOf(MACHINE, 'Yard'),
     viewOf(MACHINE, 'Prices'),
     viewOf(MACHINE, 'Wall'),
@@ -68,6 +92,7 @@ export async function releaseWithDrawings() {
   const { authored, said } = shop(...views);
   if (said) throw new Error(said);
   const drawings = [
+    await startedDrawing(authored, listOf(FARE), 'Till'),
     await startedDrawing(authored, listOf(MACHINE), 'Yard'),
     await startedDrawing(authored, listOf(MACHINE), 'Prices', needsThePrice),
     await startedDrawing(authored, listOf(MACHINE), 'Wall'),
@@ -91,6 +116,7 @@ export async function releaseWithDrawings() {
     ...views,
     ...drawings,
     hide(MACHINE, PRICE),
+    hide(FARE, `${NS}:field.${FARE}_paid_in`),
     ownJobs,
     firstPage,
   );
@@ -99,9 +125,16 @@ export async function releaseWithDrawings() {
 /** CODE-READ-1 joined: a pottery's own query, a list of its rows, and a drawing
  * of that list. The rows say which kiln each stands for. */
 export const KILNS_DRAWN = `${NS}:surface.cold_kilns_list`;
+/** BATCH-284: and who owes them, over an engine that names customers. */
+export const OWED_DRAWN = `${NS}:surface.who_owes_list`;
 export async function releaseWithDrawnQuery() {
-  const change = { kind: 'saveLogicBlock', block: coldKilns() };
-  const { authored, said } = shop(...TRADES, change);
+  const changes = [
+    ...TRADES,
+    supplierTypes(),
+    { kind: 'saveLogicBlock', block: coldKilns() },
+    { kind: 'saveLogicBlock', block: whoOwes() },
+  ];
+  const { authored, said } = shop(...changes);
   if (said) throw new Error(said);
   const listed = (now: Row): Row => {
     const surface = listOverQuery(now, 'cold-kilns', 'kiln', 'days');
@@ -117,19 +150,31 @@ export async function releaseWithDrawnQuery() {
       role: 'value',
       sortable: false,
     });
-    return { ...now, surfaces: [...(now.surfaces as Row[]), surface] };
+    // The other query stands for no record: its own column is the first one.
+    const owed = JSON.parse(
+      JSON.stringify(listOverQuery(now, WHO_OWES, 'bill', 'who')).replaceAll(
+        companyQueryTitleId(WHO_OWES, 'bill'),
+        companyQueryColumnId(WHO_OWES, 'bill'),
+      ),
+    ) as Row;
+    return { ...now, surfaces: [...(now.surfaces as Row[]), surface, owed] };
   };
-  const { block } = (await startedDrawing(
-    listed(authored),
-    KILNS_DRAWN,
-    'All',
-  )) as { block: LogicBlockDefinition };
-  return installed(
-    (now) => {
-      const next = listed(now);
-      return { ...next, logicBlocks: [...(next.logicBlocks as Row[]), block] };
-    },
-    [...TRADES, change],
+  const blocks = await Promise.all(
+    [KILNS_DRAWN, OWED_DRAWN].map(
+      async (surface) =>
+        (
+          (await startedDrawing(listed(authored), surface, 'All')) as {
+            block: LogicBlockDefinition;
+          }
+        ).block,
+    ),
   );
+  return installed((now) => {
+    const next = listed(now);
+    return {
+      ...next,
+      logicBlocks: [...(next.logicBlocks as Row[]), ...blocks],
+    };
+  }, changes);
 }
 export { KILN };

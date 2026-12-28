@@ -14,10 +14,18 @@ import {
   engineCatalogue,
   engineRestsOf,
   keptWithTheirUnits,
+  listsTold,
+  readName,
+  restsTogether,
   workedOutWords,
+  type EngineRests,
   type WorkedOutMark,
 } from '../../packages/canonical-model/src/index.js';
 import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
+import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import '../../packages/postgres-provider/src/serving-gateways.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
@@ -31,8 +39,19 @@ import {
   QUERIES,
   REQUEST,
   seesKeepers,
+  SKIFF,
   trades,
 } from '../helpers/company-query-fixture.js';
+import { hireRelease } from '../helpers/company-rule-fixture.js';
+import { applied } from '../helpers/line-host-fixture.js';
+import { supplierTypes } from '../helpers/monthly-books-designs.js';
+import { WHO_OWES_SOURCE, whoOwes } from '../helpers/who-owes-fixture.js';
+import {
+  entity,
+  field,
+  flowRelease,
+  state,
+} from '../helpers/workflow-flow-world.js';
 
 const OWN: WorkedOutMark = {
   by: 'Cold kilns',
@@ -171,47 +190,231 @@ test('a hidden currency or unit hides its amount for a query, a drawing, a list 
   assert.match(JSON.stringify(drawn(false)), /120\.00/u);
 });
 
-test('an automatic step that reads a list through a query is refused beside a role that is kept from it', () => {
+const step = (
+  reads: string,
+  recordTypeId = `northstar.app:entity.${REQUEST}`,
+) => ({
+  schemaVersion: 'v6',
+  workflowId: 'tell-somebody',
+  trigger: {
+    kind: 'recordCreated',
+    triggerVersion: 'v1',
+    recordTypeId,
+  },
+  bodyDigest: 'a'.repeat(64),
+  grants: { operations: [], queries: [], reads: [reads] },
+});
+const saved = (reads: string, recordTypeId?: string) => ({
+  kind: 'saveWorkflow',
+  workflow: step(reads, recordTypeId),
+});
+const WORTH_SOURCE = companyQuerySourceId('my-worth');
+/** The last of these is saved by a person; those before it are live. */
+const saving = (
+  { authored }: { readonly authored: unknown },
+  ...chain: readonly unknown[]
+) =>
+  applyCustomizationPatches(
+    authored as never,
+    chain as never,
+    undefined,
+    true,
+  ) as { status: string; message?: string; authored?: unknown };
+
+test('a workflow that reads a list through a query is refused beside a role that is kept from it, where one of the two is saved', () => {
   const save = { kind: 'saveLogicBlock', block: ownWorth() };
-  const step = {
-    workflowId: 'tell-somebody',
-    trigger: {
-      kind: 'recordCreated',
-      triggerVersion: 'v1',
-      recordTypeId: `northstar.app:entity.${REQUEST}`,
-    },
-    grants: {
-      operations: [],
-      queries: [],
-      reads: [companyQuerySourceId('my-worth')],
-    },
-  };
-  for (const [kept, words] of [
+  for (const [kept, told, words] of [
     [
       hideWorth,
+      /What this workflow reads tells “Worth” of Skiffs, which “Technician” does not see/u,
       /“Worth” cannot be hidden from “Technician”: an automatic step/u,
     ],
-    [ownSkiffs, /“Technician” cannot be kept to its own records of Skiffs/u],
+    [
+      ownSkiffs,
+      /What this workflow reads tells the records of others of Skiffs, and “Technician” is kept to its own/u,
+      /“Technician” cannot be kept to its own records of Skiffs/u,
+    ],
   ] as const) {
-    const { authored } = trades(seesKeepers, save, kept);
-    assert.equal(roleReadsProblem(authored), null);
-    const problem = roleReadsProblem({ ...authored, workflows: [step] });
-    assert.match(String(problem?.rule), words);
-    // One that reads something else stands beside it.
-    assert.equal(
-      roleReadsProblem({
-        ...authored,
-        workflows: [
-          {
-            ...step,
-            grants: {
-              ...step.grants,
-              reads: ['northstar.stock:source.free_now'],
-            },
-          },
-        ],
-      }),
-      null,
+    const beside = trades(seesKeepers, save, kept);
+    assert.match(
+      String(saving(beside, saved(WORTH_SOURCE)).message),
+      told,
+      'the workflow is saved last',
     );
+    assert.match(
+      String(
+        saving(trades(seesKeepers, save), saved(WORTH_SOURCE), kept).message,
+      ),
+      words,
+      'the entry of the role is saved last',
+    );
+    // One that reads something else stands beside it.
+    const other = saving(beside, saved('northstar.stock:source.free_now'));
+    assert.equal(other.status, 'applied', other.message);
+    // Another change is never refused for it: the workflow rests, and says so.
+    const live = {
+      ...(beside.authored as Record<string, unknown>),
+      workflows: [step(WORTH_SOURCE)],
+    };
+    assert.equal(roleReadsProblem(live, 'recorded'), null);
+    assert.match(
+      String(workflowRestsBecause(live, step(WORTH_SOURCE))),
+      /^What it reads tells .*Skiff.*It goes on by itself/u,
+    );
+    const later = saving(
+      { authored: live },
+      {
+        kind: 'addField',
+        entity: `northstar.app:entity.${SKIFF}`,
+        field: { label: 'Colour', type: 'text' },
+      },
+    );
+    assert.equal(later.status, 'applied', later.message);
+    // Given back, it goes on by itself.
+    const back = saving(
+      { authored: live },
+      {
+        ...kept,
+        hiddenFields: [],
+        ownBy: undefined,
+      },
+    );
+    assert.equal(back.status, 'applied', back.message);
+    assert.equal(workflowRestsBecause(back.authored, step(WORTH_SOURCE)), null);
   }
+});
+
+const DUE = 'northstar.steps:source.due';
+const hideHours = {
+  kind: 'declareRoleReads',
+  roleKey: 'desk',
+  entity: entity('outing'),
+  hiddenFields: [field('outing_hours_used')],
+};
+const deskRole = {
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'desk',
+    label: 'Desk',
+    applicationPermissions: [
+      'northstar.app:permission.custom_outing_read',
+      'northstar.app:permission.custom_quillon_read',
+    ],
+  },
+};
+/** Another type gets a day to be done by, and stands in the same source. */
+const outingsDue = {
+  kind: 'declareStepDeadline',
+  entity: entity('outing'),
+  state: state('outing_out'),
+  dayField: field('outing_back_on'),
+};
+
+test('a source that grows by itself refuses no other change: what reads it rests, in the release too', () => {
+  const live = flowRelease([deskRole, hideHours, saved(DUE, entity('zibbet'))]);
+  assert.equal(workflowRestsBecause(live.authored, step(DUE)), null);
+  assert.deepEqual(restingIn(live.compiled), [[], ['tell-somebody']]);
+  const grown = saving(live, outingsDue);
+  assert.equal(grown.status, 'applied', grown.message);
+  assert.match(
+    String(workflowRestsBecause(grown.authored, step(DUE))),
+    /tells “Hours used” of Outings?, which “Desk” does not see/u,
+  );
+  // It compiles, names the one that rests, and has nothing of it to run.
+  assert.deepEqual(
+    restingIn(hireRelease(grown.authored as Record<string, unknown>)),
+    [['tell-somebody'], []],
+  );
+  // The role's own entry is not refused again for what rests already.
+  const more = saving(
+    grown as never,
+    {
+      kind: 'addField',
+      entity: entity('outing'),
+      field: { label: 'Note', type: 'text' },
+    },
+    {
+      ...hideHours,
+      hiddenFields: [...hideHours.hiddenFields, field('outing_note')],
+    },
+  );
+  assert.equal(more.status, 'applied', more.message);
+});
+
+test('an upgrade whose source rests on one list more goes on, and what reads it rests', () => {
+  const ours = flowRelease().authored;
+  const next = flowRelease([outingsDue]).authored;
+  const chain = [
+    deskRole,
+    hideHours,
+    saved(DUE, entity('zibbet')),
+  ] as never as Parameters<typeof replayCustomizationPatches>[1];
+  const result = replayCustomizationPatches(
+    next,
+    chain,
+    chain.map((_, at) => ({
+      parent: applied(ours, chain.slice(0, at)),
+      differentBase: true,
+      patchId: `change-${String(at)}`,
+    })),
+  ) as unknown as { status: string; authored: Record<string, unknown> };
+  assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
+  assert.deepEqual(restingIn(hireRelease(result.authored)), [
+    ['tell-somebody'],
+    [],
+  ]);
+});
+
+/** The workflows a release names as resting, and those it can run. */
+function restingIn(release: ReturnType<typeof hireRelease>) {
+  const { bundle } = parseCompiledApplication(release).application.compiled;
+  const payload = bundle.artifacts
+    .map(
+      ({ canonicalBytes }) =>
+        JSON.parse(new TextDecoder().decode(canonicalBytes)) as Record<
+          string,
+          unknown
+        >,
+    )
+    .find(({ kind }) => kind === 'workflowPayload') as unknown as {
+    resting?: string[];
+    workflows: { workflowId: string }[];
+  };
+  return [
+    payload.resting ?? [],
+    payload.workflows.map(({ workflowId }) => workflowId),
+  ];
+}
+
+test('a query hands on every member of what stands under it', () => {
+  const every: Required<EngineRests> = {
+    queryIds: ['q:list'],
+    wholeQueryIds: ['q:list'],
+    readQueryIds: ['q:read'],
+    fieldIds: ['f:one'],
+    links: [{ queryId: 'q:link', relationId: 'r:one' }],
+    nameFieldIds: ['f:name'],
+    names: [{ queryId: 'q:name', fieldIds: ['f:called'] }],
+    operationIds: ['o:do'],
+    permissionIds: ['p:send'],
+  };
+  const other = { queryIds: ['q:other', 'q:list'], fieldIds: [] };
+  assert.deepEqual(restsTogether([every, other, every]), {
+    ...every,
+    queryIds: ['q:list', 'q:other'],
+  });
+  assert.deepEqual(listsTold(every), ['q:list', 'q:read', 'q:name', 'q:link']);
+  // Customers that every company shares are read through, not listed.
+  const { authored } = flowRelease([
+    supplierTypes(),
+    { kind: 'saveLogicBlock', block: whoOwes() },
+  ]);
+  const source = engineCatalogue(authored).sources.get(WHO_OWES_SOURCE)!;
+  assert.deepEqual(source.parts[0]!.rests.readQueryIds, [
+    'northstar.app:query.party_list',
+  ]);
+  assert.match(
+    readName(authored, WHO_OWES_SOURCE, 'Who owes us'),
+    /through it “Open documents”.*“Customers and suppliers”|“Part/u,
+  );
 });

@@ -14,9 +14,11 @@ import { option, REQUEST } from '../helpers/company-query-fixture.js';
 import {
   KILN,
   KILNS_DRAWN,
+  OWED_DRAWN,
   releaseWithDrawnQuery,
 } from '../helpers/drawing-rights-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import { pageText } from '../helpers/visible-text.js';
 
 test('rows of a company’s own query are drawn with its mark, and each opens the record it stands for', async (t) => {
   const release = await releaseWithDrawnQuery();
@@ -40,11 +42,15 @@ test('rows of a company’s own query are drawn with its mark, and each opens th
     compiledApplication: release,
   });
   try {
-    const read = async (path: string, headers: Record<string, string> = {}) =>
+    const read = async (
+      path: string,
+      headers: Record<string, string> = {},
+      who = w.ana,
+    ) =>
       (
         await fetch(app.baseUrl + path, {
           headers: {
-            cookie: `northstar-demo-actor=${w.ana.actor}`,
+            cookie: `northstar-demo-actor=${who.actor}`,
             ...headers,
           },
         })
@@ -76,6 +82,36 @@ test('rows of a company’s own query are drawn with its mark, and each opens th
       ?.replaceAll('&amp;', '&');
     assert.ok(href?.includes(tall) === true, href ?? 'no link');
     assert.match(await read(href), /Tall kiln/u);
+    // Who owes them is drawn from the open documents, which name customers that
+    // every company shares. Ben may read the bills and no customer: he gets no
+    // picture, no row and no count, on the list and by the picture's address.
+    const owed = `/?${new URLSearchParams({
+      surface: OWED_DRAWN,
+      'northstar.app:parameter.custom_kilns_list_legal_entity_scope': COMPANY,
+    }).toString()}`;
+    const hers = await read(owed);
+    const picture = /<iframe class="drawing-frame" src="([^"]+)"/u
+      .exec(hers)?.[1]
+      ?.replaceAll('&amp;', '&');
+    assert.ok(picture, pageText(hers).slice(-3_000));
+    const asFrame = {
+      'sec-fetch-dest': 'iframe',
+      'sec-fetch-site': 'same-origin',
+    };
+    const said = /Worked out by “Who owes us”, a program of your company/u;
+    const hersDrawn = await read(picture, asFrame);
+    assert.match(hersDrawn, said);
+    assert.match(hersDrawn, /Open in all: 0/u);
+    await w.holdsOnly(w.ben, {
+      key: 'technician',
+      may: (id) => id !== 'northstar.app:permission.party_read',
+    });
+    const his = await read(owed, {}, w.ben);
+    assert.doesNotMatch(his, /class="drawing-frame"/u);
+    assert.match(pageText(his), /You may not open List of who-owes/u);
+    assert.doesNotMatch(his, /Open in all/u);
+    const hisDrawn = await read(picture, asFrame, w.ben);
+    assert.doesNotMatch(hisDrawn, /Open in all|Worked out by/u);
     // More rows than one page of the list holds: the frame reads them all, and
     // the query runs once for it, not once a page.
     for (let at = 0; at < 120; at += 24)

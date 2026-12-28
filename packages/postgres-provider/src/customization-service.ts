@@ -283,7 +283,11 @@ import {
   workflowDraftOperationIds,
   workflowDraftProposedIds,
 } from './workflow-sdk.js';
-import { catalogueReads } from './workflow-engine-reads.js';
+import {
+  catalogueReads,
+  offeredReads,
+  unreadWords,
+} from './workflow-engine-reads.js';
 import {
   WORKFLOW_EXAMPLES_FAIL,
   WORKFLOW_LOST_ITS_GROUND,
@@ -2753,10 +2757,7 @@ export class PostgresCustomizationService {
     // CODE-FLOW-1: rows and figures of engines a body may read.
     const catalogue = engineCatalogue(definition);
     const engineReads = catalogueReads(catalogue);
-    const reads = [
-      ...engineReads.sources.keys(),
-      ...engineReads.figures.keys(),
-    ].slice(0, 32);
+    const { offered: reads, left: unread } = offeredReads(engineReads, request);
     const refund = await this.#guidedRefund(actor, guided, definition);
     // The draft, its compile and its verification are one loop: a draft the
     // compiler or the workflow verifier refuses goes back to the model with
@@ -2835,6 +2836,8 @@ export class PostgresCustomizationService {
           signal,
           actor,
         );
+        if (outcome.status === 'drafted' && unread.length)
+          outcome = { ...outcome, assumed: [unreadWords(unread)] };
       } else if (drafted.guided) {
         // A patch rebuilt from listed refund choices is saved only against
         // the generation they were offered from: the same release, pointer
@@ -2910,7 +2913,9 @@ export class PostgresCustomizationService {
                 undefined,
                 undefined,
                 engineReads,
-              ).declarations,
+              ).declarations.concat(
+                unread.length ? `\n// ${unreadWords(unread)}` : '',
+              ),
               workflowIds: (
                 (definition as { readonly workflows?: WorkflowDefinition[] })
                   .workflows ?? []

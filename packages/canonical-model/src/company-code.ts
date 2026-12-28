@@ -57,6 +57,8 @@
  */
 import { z } from 'zod';
 
+import type { EngineRests } from './engine-sources.js';
+
 /** The canonical ID shape, kept local as in `logic-block.ts`. */
 const canonicalId = z
   .string()
@@ -547,10 +549,7 @@ export const looksUp = (block: { readonly looksUp?: unknown }): boolean =>
   block.looksUp !== undefined;
 
 /** What an answer rested on; the platform works it out, never the author. */
-export interface CompanyCodeRests {
-  readonly queryIds: readonly string[];
-  readonly fieldIds: readonly string[];
-  readonly operationIds: readonly string[];
+export interface CompanyCodeRests extends EngineRests {
   readonly companyIds: readonly string[];
 }
 /** What stands beside every answer, whoever uses it. */

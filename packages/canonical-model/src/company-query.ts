@@ -24,8 +24,10 @@ import { sourceTitleFieldId } from './due-again-title.js';
 import {
   engineCatalogue,
   figureReadsWhole,
+  listsTold,
   readsWhole,
   registerEngineSourceProvider,
+  restsTogether,
   type EngineCatalogue,
   type EngineColumnDeclaration,
   type EngineRests,
@@ -93,14 +95,9 @@ export interface PlannedRead {
 export interface CompanyQueryPlan {
   readonly block: LookingBlock;
   readonly reads: readonly PlannedRead[];
-  readonly rests: {
-    readonly queryIds: readonly string[];
-    readonly fieldIds: readonly string[];
-    readonly operationIds?: readonly string[];
-    /** Lists whose every record counts: whoever is kept to their own is given
-     * no answer. All but those of a read that says `onlyOwn`. */
-    readonly wholeQueryIds: readonly string[];
-  };
+  /** All that its reads rest on. `wholeQueryIds`: whoever is kept to their own
+   * is given no answer; all lists but those of a read that says `onlyOwn`. */
+  readonly rests: EngineRests;
   /** The options of every choice its answer gives, by the field. */
   readonly options: ReadonlyMap<string, readonly string[]>;
 }
@@ -601,25 +598,18 @@ function planRead(
 
 function planOf(types: Design, block: LookingBlock): CompanyQueryPlan | string {
   const reads: PlannedRead[] = [];
-  const queries = new Set<string>();
-  const fields = new Set<string>();
-  const operations = new Set<string>();
-  const whole = new Set<string>();
+  const all: EngineRests[] = [];
   for (const read of block.looksUp.reads) {
     const planned = planRead(types, block, read);
     if (typeof planned === 'string') return planned;
     reads.push(planned.plan);
-    for (const rests of planned.rests) {
-      rests.queryIds.forEach((id) => queries.add(id));
-      [...rests.fieldIds, ...(rests.nameFieldIds ?? [])].forEach((id) =>
-        fields.add(id),
-      );
-      rests.operationIds?.forEach((id) => operations.add(id));
-      (planned.plan.onlyOwn
-        ? (rests.wholeQueryIds ?? [])
-        : rests.queryIds
-      ).forEach((id) => whole.add(id));
-    }
+    // A name that is kept would be handed on as if the row had none.
+    for (const { nameFieldIds = [], ...rests } of planned.rests)
+      all.push({
+        ...rests,
+        fieldIds: [...rests.fieldIds, ...nameFieldIds],
+        ...(!read.onlyOwn && { wholeQueryIds: rests.queryIds }),
+      });
   }
   // A handle can only be one that was handed in.
   const handed = new Set(
@@ -646,12 +636,7 @@ function planOf(types: Design, block: LookingBlock): CompanyQueryPlan | string {
   return {
     block,
     reads,
-    rests: {
-      queryIds: [...queries].sort(),
-      fieldIds: [...fields].sort(),
-      wholeQueryIds: [...whole].sort(),
-      ...(operations.size && { operationIds: [...operations].sort() }),
-    },
+    rests: restsTogether(all),
     options: new Map(
       block.looksUp.gives.columns.flatMap(({ value }) =>
         value.kind === 'choice'
@@ -1029,7 +1014,7 @@ export function listsBehindQuery(
   const id = queries.ids.find((one) => companyQuerySourceId(one) === sourceId);
   const plan = id === undefined ? undefined : queries.of(id);
   if (!plan || typeof plan === 'string') return null;
-  const { queryIds } = plan.rests;
+  const queryIds = listsTold(plan.rests);
   const types = new Set(
     rows(definition, 'queries')
       .filter(({ queryId }) => queryIds.includes(String(queryId)))

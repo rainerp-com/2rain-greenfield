@@ -12,6 +12,7 @@ import test from 'node:test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
+  FARE,
   JOB,
   MACHINE,
   releaseWithDrawings,
@@ -136,6 +137,16 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     assert.match(table.page, /rests on something that is not shown to you/u);
     assert.match(table.page, /data-record-id=/u);
     assert.doesNotMatch(table.page, /731\.25/u);
+    // A fare whose currency Ben may not see: no amount for him; Ana, who sees
+    // it, has both, though a role of the company does not.
+    await w.made(FARE, { name: 'Ferry', paid_in: 'EUR', fee: '41.25' });
+    const fee = (await drawn(w.ana, FARE, 'till')).frame!;
+    assert.match(fee, /Fee: [^<]*41\.25/u, fee.slice(0, 3_000));
+    assert.match(fee, /Paid in: EUR/u);
+    const noFee = await drawn(w.ben, FARE, 'till');
+    assert.deepEqual(noFee.names, ['Ferry'], noFee.frame ?? noFee.page);
+    assert.match(noFee.frame!, /Fee: not shown/u);
+    assert.doesNotMatch(noFee.frame!, /41\.25|EUR/u);
     // Jobs: Ben's own alone, and the platform's line says so. Ana's says not.
     const own = await drawn(w.ben, JOB, 'board');
     assert.deepEqual(own.names, ['Alpha'], own.frame ?? own.page);

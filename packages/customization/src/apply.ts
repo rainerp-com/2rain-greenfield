@@ -2,7 +2,9 @@ import { linkNames } from './starting-value-offers.js';
 import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
+  restBesideRole,
   roleReadsProblem,
+  workflowBesideRoleProblem,
 } from '../../canonical-model/src/role-reads.js';
 import {
   firstPageProblem,
@@ -267,6 +269,8 @@ export function applyCustomizationPatches(
   let unpostedBefore: ReturnType<typeof unpostedEntrances> | undefined;
   /** MARKUP-1: prices that already told a role their cost before it. */
   let toldBefore: ReturnType<typeof pricesTellingCosts> | undefined;
+  /** BATCH-284: workflows that rested already for what a role is kept from. */
+  let restedBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: what gave the rows of lists on first pages before it. */
   let givenBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: the members of the last change, as they are recorded. */
@@ -278,6 +282,9 @@ export function applyCustomizationPatches(
       waitedBefore = mutualWaits(authored);
       unpostedBefore = unpostedEntrances(authored);
       toldBefore = pricesTellingCosts(authored);
+      // Only an entry of a role asks it; it takes the whole catalogue.
+      if (members.some(({ kind }) => kind === 'declareRoleReads'))
+        restedBefore = restBesideRole(authored);
       givenBefore = givenSources(authored);
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
@@ -558,6 +565,52 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_ROLE_READS_INVALID' as const,
         message: shown.rule,
+        patchIndex: patches.length - 1,
+      });
+    // BATCH-284: a workflow beside a role that is kept from what it reads:
+    // refused where one of the two is saved. After any other change, and in a
+    // change that is only applied again, it rests.
+    const last = patches.at(-1);
+    const saving =
+      recorded || !checkLinksOnLastChange
+        ? []
+        : last?.kind === 'changeSet'
+          ? last.patches
+          : last
+            ? [last]
+            : [];
+    const roles = saving.flatMap((one) =>
+      one.kind === 'declareRoleReads' ? [one] : [],
+    );
+    if (roles.length && !restedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
+      );
+    const beside = workflowBesideRoleProblem(
+      authored,
+      {
+        workflowIds: saving.flatMap((one) =>
+          one.kind === 'saveWorkflow' && !('takenOff' in one.workflow)
+            ? [one.workflow.workflowId]
+            : [],
+        ),
+        roles,
+      },
+      restedBefore ?? new Set(),
+    );
+    if (beside)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ROLE_READS_INVALID' as const,
+        message: beside.rule,
         patchIndex: patches.length - 1,
       });
     // FIRST-PAGE-1: a part, a stage or a date taken away that a first page or

@@ -9239,8 +9239,7 @@ async function drawingRows(
       return (
         currency?.kind === 'stored' &&
         (withheld.has(currency.fieldId) ||
-          record.withheldFieldIds?.includes(currency.fieldId) === true ||
-          roleHiddenFieldIds(view).has(currency.fieldId))
+          record.withheldFieldIds?.includes(currency.fieldId) === true)
       );
     },
   });

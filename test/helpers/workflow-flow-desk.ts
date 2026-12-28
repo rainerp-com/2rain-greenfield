@@ -45,6 +45,12 @@ export interface FlowMade {
   readonly fixtures: readonly unknown[];
 }
 export type Actor = 'manager' | 'buyer';
+/** A right on a type of the company, or on the customers that ours have. */
+const rightOf = (type: string, action: string, on = type) => ({
+  action,
+  permissionId: `northstar.app:permission.${type === 'party' ? '' : 'custom_'}${type}_${action}`,
+  resourceId: on === 'party' ? 'northstar.app:entity.party' : entity(on),
+});
 
 export async function flowDesk(
   connection: PoolConfig,
@@ -82,11 +88,7 @@ export async function flowDesk(
     });
   // The robot and its approver may read these types and make a probe.
   const bindings = types.flatMap((type) =>
-    ['create', 'read'].map((action) => ({
-      action,
-      permissionId: `northstar.app:permission.custom_${type}_${action}`,
-      resourceId: entity(type),
-    })),
+    ['create', 'read'].map((action) => rightOf(type, action)),
   );
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
@@ -230,11 +232,7 @@ export async function flowDesk(
       await provisionLocalDemoAuthorization(
         pool,
         { tenantId, environmentId, principalId },
-        rights.map(([type, action, on = type]) => ({
-          action,
-          permissionId: `northstar.app:permission.custom_${type}_${action}`,
-          resourceId: entity(on),
-        })) as never,
+        rights.map(([type, action, on]) => rightOf(type, action, on)) as never,
         staffRole
           ? `staff-business:${staffRole}:${randomUUID()}`
           : `flow-person-${name}`,

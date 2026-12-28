@@ -4,35 +4,79 @@
   "entries": [
     {
       "name": "company-code-hidden-read-through",
-      "claim": "A workflow that reads a hidden field through a company's own query is refused beside the role it is hidden from.",
+      "claim": "A workflow that would read a hidden field through a company's own query is refused when it is saved.",
       "file": "packages/canonical-model/src/role-reads.ts",
-      "original": "readsThrough(definition, shows);",
-      "replacement": "null;",
+      "original": "const itself = saved.workflowIds.includes(id);",
+      "replacement": "const itself = false as boolean;",
       "test": {
         "files": ["test/unit/company-code-joined.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/company-code-joined.test.ts",
-          "name": "an automatic step that reads a list through a query is refused beside a role that is kept from it",
-          "expected": "cannot be hidden from"
+          "name": "a workflow that reads a list through a query is refused beside a role that is kept from it, where one of the two is saved",
+          "expected": "the workflow is saved last"
         }
       ]
     },
     {
       "name": "company-code-own-read-through",
-      "claim": "A workflow that reads other people's records through a company's own query is refused beside a role kept to its own.",
+      "claim": "What a role is kept to of its own records counts as kept, also through a company's own query.",
       "file": "packages/canonical-model/src/role-reads.ts",
-      "original": "const through = readsThrough(definition, ids);",
-      "replacement": "const through = null as Mention | null;",
+      "original": "      ...(entry.ownRelationId === undefined\n        ? []",
+      "replacement": "      ...(entry !== undefined\n        ? []",
       "test": {
         "files": ["test/unit/company-code-joined.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/company-code-joined.test.ts",
-          "name": "an automatic step that reads a list through a query is refused beside a role that is kept from it",
-          "expected": "cannot be kept to its own records"
+          "name": "a workflow that reads a list through a query is refused beside a role that is kept from it, where one of the two is saved",
+          "expected": "the workflow is saved last"
+        }
+      ]
+    },
+    {
+      "name": "company-code-grown-read-rests",
+      "claim": "A workflow whose source grew onto a list that a role is kept from rests; it neither runs nor stops the change.",
+      "file": "packages/canonical-model/src/workflow-rests.ts",
+      "original": "const kept = keptFromRole(design, reads, known);",
+      "replacement": "const kept = null as string | null;",
+      "test": {
+        "files": ["test/unit/company-code-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "a workflow that reads a list through a query is refused beside a role that is kept from it, where one of the two is saved",
+          "expected": "What it reads tells"
+        },
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "a source that grows by itself refuses no other change: what reads it rests, in the release too",
+          "expected": "Hours used"
+        },
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "an upgrade whose source rests on one list more goes on, and what reads it rests",
+          "expected": "tell-somebody"
+        }
+      ]
+    },
+    {
+      "name": "company-code-query-tells-names",
+      "claim": "Who may not read the customers an engine names is not told what a workflow reads of them through a company's own query, and gives no yes to it.",
+      "file": "packages/canonical-model/src/company-query.ts",
+      "original": "    rests: restsTogether(all),",
+      "replacement": "    rests: restsTogether(\n      all.map(({ queryIds, wholeQueryIds, fieldIds }) => ({\n        queryIds,\n        wholeQueryIds,\n        fieldIds,\n      })),\n    ),",
+      "test": {
+        "files": ["test/postgres/workflow-query-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-query-told.test.ts",
+          "name": "without the customers: not told and no yes, by the query as by the engine itself",
+          "expected": "Tidewater"
         }
       ]
     },

@@ -1,4 +1,8 @@
-import { engineCatalogue } from './engine-sources.js';
+import {
+  engineCatalogue,
+  listsTold,
+  type EngineCatalogue,
+} from './engine-sources.js';
 import { standardCostFieldIds } from './item-costs.js';
 import { recordReadQuery } from './record-read-query.js';
 import type { RoleReadDeclaration } from './role-reads-schema.js';
@@ -971,55 +975,194 @@ function ownRecordsProblem(
       continue;
     return ownRefusal(definition, mention, type, role);
   }
-  const through = readsThrough(definition, ids);
-  return through ? ownRefusal(definition, through, type, role) : null;
+  return null;
 }
 
 /**
- * BATCH-284: an automatic step that reads one of these lists THROUGH something
- * else: a company's own query, or rows and figures an engine declares. It names
- * that alone, and is told as much as if it named the list.
+ * BATCH-284: what one role is kept from, with the lists that tell it. An
+ * automatic step reads with rights of its own and may write what it read
+ * anywhere, so one that reads such a list THROUGH something else (a company's
+ * own query, rows and figures of an engine) is told it like one that names the
+ * list. But what stands under a source grows by itself: with the design, and
+ * with our own next version. So that alone refuses nothing: such a workflow
+ * RESTS (`workflow-rests.ts`). It is refused only where the workflow itself or
+ * the role's own entry is being saved (`workflowBesideRoleProblem`).
  */
-function readsThrough(
-  definition: unknown,
-  lists: ReadonlySet<string>,
-): Mention | null {
-  const steps = rowsOf(definition, 'workflows').flatMap((row) => {
-    const reads = isObject(row.grants) ? row.grants.reads : undefined;
-    return Array.isArray(reads) && reads.length ? [{ row, reads }] : [];
+interface KeptLists {
+  readonly entry: RoleReadDeclaration;
+  readonly lists: ReadonlySet<string>;
+  /** What of it is told, and to whom it is not, as the end of a sentence. */
+  readonly tells: string;
+  /** What is said to whoever saves the entry. */
+  readonly refused: (part: string) => string;
+}
+function keptLists(definition: unknown): readonly KeptLists[] {
+  const declared = roleReadsOf(definition);
+  if (!declared.length) return [];
+  const types = labels(definition, 'entities', 'entityId');
+  const roles = labels(definition, 'staffRoles', 'roleKey');
+  const names = fieldLabels(definition);
+  const listsOf = (of: ReadonlySet<string>) =>
+    new Set(
+      rowsOf(definition, 'queries')
+        .filter((query) => active(query) && of.has(target(query.sourceEntity)))
+        .map((query) => String(query.queryId)),
+    );
+  return declared.flatMap((entry): KeptLists[] => {
+    const role = roles.get(entry.roleKey) ?? entry.roleKey;
+    const type = types.get(entry.entityId) ?? entry.entityId;
+    return [
+      ...(entry.hiddenFieldIds ?? []).map((fieldId): KeptLists => {
+        const label = names.get(fieldId) ?? fieldId;
+        return {
+          entry,
+          lists: listsOf(toldWith(definition, entry, fieldId)),
+          tells: `“${label}” of ${type}, which “${role}” does not see`,
+          refused: (part) =>
+            `“${label}” cannot be hidden from “${role}”: ${part} may read it and pass it on. Take that step off first, or leave “${label}” visible.`,
+        };
+      }),
+      ...(entry.ownRelationId === undefined
+        ? []
+        : [
+            {
+              entry,
+              lists: listsOf(
+                new Set([
+                  entry.entityId,
+                  ...lineTypesOf(definition, entry.entityId).map(
+                    (line) => line.entityId,
+                  ),
+                ]),
+              ),
+              tells: `the records of others of ${type}, and “${role}” is kept to its own`,
+              refused: (part: string) => ownRefused(part, type, role),
+            },
+          ]),
+    ];
   });
-  if (!steps.length) return null;
-  const { sources, figures } = engineCatalogue(definition);
-  const under = (id: string) => {
-    const source = sources.get(id);
+}
+/** Once for each design a catalogue was made of: a design holds many workflows. */
+const keptOf = new WeakMap<EngineCatalogue, readonly KeptLists[]>();
+function keptThrough(
+  definition: unknown,
+  reads: readonly string[],
+  catalogue: EngineCatalogue,
+): readonly KeptLists[] {
+  const kept = keptOf.get(catalogue) ?? keptLists(definition);
+  keptOf.set(catalogue, kept);
+  if (!kept.length) return [];
+  const told = reads.flatMap((id) => {
+    const source = catalogue.sources.get(id);
     return [
       ...(source?.parts ?? []),
       ...(source?.columns ?? []),
-      ...[figures.get(id)],
-    ].flatMap((one) => [
-      ...(one?.rests?.queryIds ?? []),
-      ...(one?.rests?.readQueryIds ?? []),
-    ]);
-  };
-  const step = steps.find(({ reads }) =>
-    reads.some((id) => under(String(id)).some((list) => lists.has(list))),
-  );
-  return step
-    ? {
-        section: 'workflows',
-        row: step.row,
-        path: 'workflows[].grants.reads[]',
-      }
-    : null;
+      ...[catalogue.figures.get(id)],
+    ].flatMap((one) => (one?.rests ? listsTold(one.rests) : []));
+  });
+  return kept.filter(({ lists }) => told.some((list) => lists.has(list)));
 }
 
+/** What these reads of a workflow tell although a role is kept from it, as the
+ * end of a sentence, or null. */
+export const keptFromRole = (
+  definition: unknown,
+  reads: readonly string[],
+  catalogue: EngineCatalogue,
+): string | null => keptThrough(definition, reads, catalogue)[0]?.tells ?? null;
+
+const readsOf = (workflow: Json): readonly string[] =>
+  isObject(workflow.grants) && Array.isArray(workflow.grants.reads)
+    ? workflow.grants.reads.map(String)
+    : [];
+/** The workflows that rest in this design for such a read, by their IDs. */
+export function restBesideRole(definition: unknown): ReadonlySet<string> {
+  const steps = rowsOf(definition, 'workflows').filter(
+    (row) => readsOf(row).length,
+  );
+  if (!steps.length || !roleReadsOf(definition).length) return new Set();
+  const catalogue = engineCatalogue(definition);
+  return new Set(
+    steps
+      .filter((row) => keptThrough(definition, readsOf(row), catalogue).length)
+      .map((row) => String(row.workflowId)),
+  );
+}
+
+/**
+ * Asked with force ONCE, of what is being saved: a workflow that would read what
+ * a role is kept from, or an entry of a role beside a workflow that reads it
+ * and does not rest already. No other change is ever refused for it.
+ */
+export function workflowBesideRoleProblem(
+  definition: unknown,
+  saved: {
+    readonly workflowIds: readonly string[];
+    readonly roles: readonly {
+      readonly roleKey: string;
+      readonly entity: string;
+    }[];
+  },
+  restedBefore: ReadonlySet<string>,
+): RoleReadProblem | null {
+  if (!saved.workflowIds.length && !saved.roles.length) return null;
+  const steps = rowsOf(definition, 'workflows').filter(
+    (row) => readsOf(row).length,
+  );
+  if (!steps.length || !roleReadsOf(definition).length) return null;
+  const catalogue = engineCatalogue(definition);
+  for (const row of steps) {
+    const id = String(row.workflowId);
+    const itself = saved.workflowIds.includes(id);
+    if (!itself && restedBefore.has(id)) continue;
+    const found = keptThrough(definition, readsOf(row), catalogue).find(
+      ({ entry }) =>
+        itself ||
+        saved.roles.some(
+          ({ roleKey, entity }) =>
+            roleKey === entry.roleKey && entity === entry.entityId,
+        ),
+    );
+    if (found)
+      return {
+        subject: found.entry.entityId,
+        rule: itself
+          ? `What this workflow reads tells ${found.tells}, and it could pass that on. Give that role back what is kept from it, or let the workflow read something else.`
+          : found.refused(
+              partName(definition, {
+                section: 'workflows',
+                row,
+                path: 'workflows[].grants.reads[]',
+              }),
+            ),
+      };
+  }
+  return null;
+}
+
+const ownRefused = (part: string, type: string, role: string): string =>
+  `“${role}” cannot be kept to its own records of ${type}: ${part} would still show, or use, those of others. Take that part off first, or give the role all records.`;
 const ownRefusal = (
   definition: unknown,
   mention: Mention,
   type: string,
   role: string,
-): string =>
-  `“${role}” cannot be kept to its own records of ${type}: ${partName(definition, mention)} would still show, or use, those of others. Take that part off first, or give the role all records.`;
+): string => ownRefused(partName(definition, mention), type, role);
+
+/** The types that tell this field: its own, and each with a value worked out
+ * from it that this role would not see either. */
+function toldWith(
+  definition: unknown,
+  { roleKey, entityId }: RoleReadDeclaration,
+  fieldId: string,
+): ReadonlySet<string> {
+  const typeOf = typesOfFields(definition);
+  return new Set(
+    [...roleSees(definition, roleKey, [fieldId]).hidden].map(
+      (id) => typeOf.get(id) ?? entityId,
+    ),
+  );
+}
 
 /** JOB-GAPS-276: the first amount a fill copies `fieldId` into, by somebody
  * who sees it, and that this role would then read. */
@@ -1035,11 +1178,12 @@ const copiedInto = (
 
 function hidingProblem(
   definition: unknown,
-  { roleKey, entityId }: RoleReadDeclaration,
+  entry: RoleReadDeclaration,
   fieldId: string,
   label: string,
   role: string,
 ): string | null {
+  const { roleKey, entityId } = entry;
   const refused = (why: string) =>
     `“${label}” cannot be hidden from “${role}”: ${why}`;
   const names = fieldLabels(definition);
@@ -1088,12 +1232,7 @@ function hidingProblem(
   // An automatic step works with rights of its own and may write what it read
   // anywhere, or send it: one that may read the record, or another one with a
   // value worked out from the field, is refused beside it.
-  const typeOf = typesOfFields(definition);
-  const told = new Set(
-    [...roleSees(definition, roleKey, [fieldId]).hidden].map(
-      (id) => typeOf.get(id) ?? entityId,
-    ),
-  );
+  const told = toldWith(definition, entry, fieldId);
   const placed = refusedByPlace(definition, told, 'hide');
   if (placed)
     return refused(
@@ -1109,10 +1248,9 @@ function hidingProblem(
       .filter((query) => active(query) && told.has(target(query.sourceEntity)))
       .map((query) => String(query.queryId)),
   );
-  const automatic =
-    mentions(definition, shows).find(
-      ({ section }) => section === 'workflows',
-    ) ?? readsThrough(definition, shows);
+  const automatic = mentions(definition, shows).find(
+    ({ section }) => section === 'workflows',
+  );
   if (automatic)
     return refused(
       `${partName(definition, automatic)} may read it and pass it on. Take that step off first, or leave “${label}” visible.`,

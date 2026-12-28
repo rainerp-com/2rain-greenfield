@@ -450,12 +450,7 @@ export async function answerCompanyQuery(
         asAt: reading.asAt,
         company: { companyId: company, day: reading.day },
         reader: door.reader ?? 'person',
-        restsOn: {
-          queryIds: plan.rests.queryIds,
-          fieldIds: plan.rests.fieldIds,
-          operationIds: plan.rests.operationIds ?? [],
-          companyIds: [company],
-        },
+        restsOn: { ...plan.rests, companyIds: [company] },
         onlyOwn: reading.onlyOwn,
       },
     };

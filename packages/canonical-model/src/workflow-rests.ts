@@ -17,6 +17,7 @@ import {
 } from './engine-sources.js';
 import { linkableAction } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { keptFromRole } from './role-reads.js';
 import { STEP_CATALOG } from './step-catalog.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -159,10 +160,15 @@ export function workflowRestsBecause(
     const problem = proposalProblem(design, act);
     if (problem) return problem;
   }
-  const known = reads.length ? (catalogue ?? engineCatalogue(design)) : null;
+  if (!reads.length) return null;
+  const known = catalogue ?? engineCatalogue(design);
   for (const id of reads) {
-    const problem = readProblem(known!, id);
+    const problem = readProblem(known, id);
     if (problem) return problem;
   }
-  return null;
+  // What stands under a list it reads can grow without anybody touching it.
+  const kept = keptFromRole(design, reads, known);
+  return kept
+    ? `What it reads tells ${kept}, and it could pass that on. It goes on by itself when that is not so any more.`
+    : null;
 }
