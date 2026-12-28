@@ -167,6 +167,8 @@ async function lookupQueue({
   )
     return no(`run ${run.id} has no green gate`);
   const reused = tookOver(jobs);
+  if (red && redFull)
+    return no(`full run ${redFull.id} and queue run ${red.id} were both red`);
   // CI-ONCE-2: a red full run of these files stands, unless this small run came
   // after it: pr-narrow-reuse.mjs then repeated whatever was not green in it.
   if (

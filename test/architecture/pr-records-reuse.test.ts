@@ -858,6 +858,32 @@ test('a moved submodule pointer that .gitmodules hides never reuses', async (t) 
   assert.equal(decision.reuse, false, 'hidden submodule pointer reused');
 });
 
+test('a red full run of the head itself is not passed over when the pull request is reopened', async (t) => {
+  const w = world(t);
+  const { answers } = sourceFor(w);
+  const head = recordEdit(w);
+  const merged = w.merge(w.base, head);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const at = (changes: object) =>
+    decideAt(w, {
+      head,
+      get: recorded({
+        ...answers,
+        runs: {
+          ...answers.runs,
+          [head]: [{ ...fullRun(merged, head), id: 43, ...changes }],
+        },
+        commits: { ...answers.commits, [merged]: w.answerFor(merged) },
+      }),
+    });
+  for (const changes of [{ conclusion: 'failure' }, { run_attempt: 2 }]) {
+    const decision = await at(changes);
+    assert.equal(decision.reuse, false, JSON.stringify(changes));
+    assert.match(decision.reason ?? '', /full run 43 of this head/u);
+  }
+  assert.equal((await at({})).reuse, true);
+});
+
 test('a red run of the same code on a later page of the listing still refuses', async (t) => {
   const w = world(t);
   const { answers, mergePrev, run } = sourceFor(w);

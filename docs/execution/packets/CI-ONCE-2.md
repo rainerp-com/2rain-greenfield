@@ -1,6 +1,6 @@
 # CI-ONCE-2: full runs only when they can find something
 
-Status: BUILT (tests green; the third read is open)
+Status: BUILT (tests green; accepted in the third read; lands with SCREENS-JOIN-1)
 CI tier: pull request
 Owner, 28 December 2026: "implement this", on a list of five cuts: the queue's repeat (CI-ONCE-1), full runs after small fixes, full runs started too early, checks after merging, and later the database tests. No page, block, right or grant.
 
@@ -35,4 +35,4 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 The night run is a net only if its red is read: the orchestrator's watcher reports it. GitHub may start it late or drop it.
 
 ## Reviews
-Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed. Review 2: REVISE at 35c9bf569, a push of a note started the count of repeats again; closed.
+Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed. Review 2: REVISE at 35c9bf569, a push of a note started the count of repeats again; closed. Review 3: ACCEPT at 0ab823e42; its two filed points only refuse more and are in as well.

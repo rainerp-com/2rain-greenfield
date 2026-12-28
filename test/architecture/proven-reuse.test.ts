@@ -433,6 +433,21 @@ test('a red part is repeated once, not until it is green', async () => {
     (await reopened('2026-12-28T10:00:00Z')).reason ?? '',
     /full run 40 of the same files is not green/u,
   );
+  // Red in the full run and red again in the queue: that was the repeat.
+  const twice = await decide({
+    ...small,
+    ...redQueue(TREE),
+    queue: redQueue(TREE).queue!.map((queued) => ({
+      ...queued,
+      status: 'completed',
+      updated_at: '2026-12-28T11:30:00Z',
+    })),
+    run: { created_at: '2026-12-28T12:00:00Z' },
+    full: [
+      { ...full, conclusion: 'failure', updated_at: '2026-12-28T11:00:00Z' },
+    ],
+  });
+  assert.match(twice.reason ?? '', /were both red/u);
   // The first red itself, and a small run that was only replaced, say nothing.
   assert.equal((await at([answered('skipped'), red])).proven, true);
   const stopped = { ...earlier, conclusion: 'cancelled' };
