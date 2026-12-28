@@ -131,6 +131,8 @@ export interface CustomerCreditRefundChoice {
   /** BILL-CONTROL-1: a supplier's payment stands on this account as paid before
    * the bill. Absent: the supplier pays it back. */
   readonly standsOn?: PaidAheadRole;
+  /** BILL-CONTROL-1: said aloud, the supplier pays it back. */
+  readonly supplierPaysBack?: true;
 }
 
 export type CustomerCreditRefundDraft =
@@ -261,7 +263,7 @@ export function heldReferenceTargets(authored: unknown) {
  * you built that post (their issue already credited the receivable control),
  * at money scale, whose record type and customer type the author can read.
  */
-export function customerCreditRefundTargets(
+function moneyBackTargets(
   authored: unknown,
   readable: readonly StaffLineReference[],
 ): CustomerCreditChoice[] {
@@ -284,6 +286,18 @@ export function customerCreditRefundTargets(
     (c) => choices.filter((o) => key(o.label) === key(c.label)).length === 1,
   );
 }
+
+/** The customers' part of them. */
+export const customerCreditRefundTargets = (
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) => moneyBackTargets(authored, readable).filter(({ supplier }) => !supplier);
+
+/** BILL-CONTROL-1: the suppliers' part: money paid to them, and their credits. */
+export const supplierMoneyTargets = (
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) => moneyBackTargets(authored, readable).filter(({ supplier }) => supplier);
 
 /**
  * DEPOSIT-HOLD-1: the record types money can be held for: a record type the
@@ -451,7 +465,7 @@ export function customerCreditRefundPatches(
     )
   )
     return null;
-  const target = customerCreditRefundTargets(
+  const target = moneyBackTargets(
     authored,
     staffLineReferenceTargets(authored),
   ).find((t) => t.credit === choice.credit);
@@ -480,8 +494,10 @@ export function customerCreditRefundPatches(
   // supplier's document never issues without its payment.
   if (
     target.supplier
-      ? heldFor !== undefined || !targetIssue
-      : standsOn !== undefined
+      ? heldFor !== undefined ||
+        !targetIssue ||
+        (standsOn !== undefined) === (choice.supplierPaysBack === true)
+      : standsOn !== undefined || choice.supplierPaysBack !== undefined
   )
     return null;
   if (
@@ -600,7 +616,7 @@ export function checkCustomerCreditRefund(
   const item = issue.item;
   const supplier = item.direction === 'payable';
   if (item.side !== 'debit')
-    return refuse('A refund is a debit: it pays the customer, or us.');
+    return refuse('A refund is a receivable debit: it pays the customer.');
   if (item.lines || !item.amountFieldId)
     return refuse('A refund carries one entered amount, not invoice lines.');
   const role = item.posting?.counterRole;
@@ -696,10 +712,13 @@ export function draftCustomerCreditRefund(
 ): CustomerCreditRefundDraft {
   if (
     typeof choice?.credit !== 'string' ||
-    !customerCreditRefundTargets(
-      authored,
-      staffLineReferenceTargets(authored),
-    ).some((t) => t.credit === choice.credit)
+    !(
+      choice.standsOn !== undefined || choice.supplierPaysBack
+        ? supplierMoneyTargets
+        : customerCreditRefundTargets
+    )(authored, staffLineReferenceTargets(authored)).some(
+      (t) => t.credit === choice.credit,
+    )
   )
     return {
       status: 'creditNotEligible',
@@ -838,7 +857,9 @@ export function savedCustomerCreditRefund(
     ...(holdLink?.kind === 'addLink' ? { heldFor: holdLink.target } : {}),
     ...(standsOn ? { standsOn } : {}),
   };
-  return replayMatches(authored, patch, choices, targetIssue)
+  const paysBack =
+    posts?.kind === 'declareOpenItemPosting' && posts.supplierMoney === 'back';
+  return replayMatches(authored, patch, choices, targetIssue, paysBack)
     ? choices
     : undefined;
 }
@@ -855,6 +876,7 @@ function replayMatches(
     standsOn,
   }: CustomerCreditRefundRequest,
   targetIssue: boolean,
+  paysBack: boolean,
 ): boolean {
   const drafted = draftCustomerCreditRefund(authored, label, {
     credit,
@@ -863,6 +885,7 @@ function replayMatches(
     targetIssue,
     ...(heldFor === undefined ? {} : { heldFor }),
     ...(standsOn === undefined ? {} : { standsOn }),
+    ...(paysBack ? { supplierPaysBack: true as const } : {}),
   });
   if (drafted.status !== 'drafted') return false;
   const expected = parseCustomizationPatch(drafted.change);
@@ -972,7 +995,7 @@ export function customerCreditRefundPreview(
   /** BILL-CONTROL-1: also money paid to a supplier, where that is open. */
   supplierMoney = false,
 ): CustomerCreditRefundPreview {
-  const choices = customerCreditRefundTargets(authored, readable).filter(
+  const choices = moneyBackTargets(authored, readable).filter(
     (choice) => supplierMoney || !choice.supplier,
   );
   const heldTargets = choices.some((choice) => !choice.supplier)
@@ -1023,6 +1046,7 @@ export function customerCreditRefundPreview(
     targetIssue: true,
     ...(record ? { heldFor: record.target } : {}),
     ...(ahead ? { standsOn: ahead } : {}),
+    ...(chosen.supplier && !ahead ? { supplierPaysBack: true as const } : {}),
   });
   if (drafted.status !== 'drafted') return invalid(drafted.reason);
   const parsed = parseCustomizationPatch(drafted.change);
