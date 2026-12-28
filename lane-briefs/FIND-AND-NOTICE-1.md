@@ -40,3 +40,5 @@ F1: a type that is cut is also asked "is exactly", so an exact number is always 
 F9: filed, one line under Not here.
 NOTICE-READ-MARKS.md: correct before the owner decides: tenant, environment and active member are checked in both functions; the change of the table it needs; that the serving login can already mark the two older channels as read. Build NOTHING of it until the owner said yes; the status is not STOP for it: the piece lands without read marks.
 Then merge b3fdd18bcb, wide gates, CODE FINAL. The same reader reads the difference since 0e9de90ca.
+
+CURES READ (28 Dec, 11:24Z): ACCEPT at bf849627c; origin/claude/review-FIND-AND-NOTICE-1-cures. Three small ones before CODE FINAL: (1) "once" in engine-source-list.ts forgets a tooMany answer, with a test of the number for a list whose FIRST view has conditions; (2) the measurement ruled with F5 (36 types, 500 and 5,000 notices, before and after) and the record as it is now (Status, counts, F9); (3) a section on a record's page says when a view was left out, as the list does. Read marks stay unbuilt until the owner answers. Then wide gates, CODE FINAL; only what changes after bf849627c is read.
