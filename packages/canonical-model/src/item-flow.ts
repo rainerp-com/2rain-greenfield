@@ -249,20 +249,21 @@ function receiptSettlementRead(
   });
 }
 
-/** The record type the counted lines belong to. A definition has their parent
- * link; the operation catalog has it on what writes those lines. Lines with a
- * name of their own (`addLineTable.key`) do not say it in their ID. */
+/** The record type the counted lines belong to: a definition has their parent
+ * link, the operation catalog has it on what writes those lines. Their ID does
+ * not say it: lines called "Order lines" with an ID of their own
+ * (`addLineTable.key`) end in `_lines` as well. Only when neither has the link
+ * is it read from the usual `<type>_lines`. */
 function lineHostOf(
   catalog: unknown,
   ops: readonly Row[],
   measure: typeof ProgressMeasure._output,
 ): string | null {
-  if (measure.sourceLineType.endsWith('_lines'))
-    return measure.sourceLineType.slice(0, -'_lines'.length);
   const declared = rows(catalog, 'relations').find(
     (relation) => relation.relationId === measure.sourceParentRelation,
   );
-  if (declared) return target(declared.targetEntity) || null;
+  const host = declared && target(declared.targetEntity);
+  if (host) return host;
   for (const op of ops)
     for (const input of rows(op.inputContract, 'relationInputs'))
       if (
@@ -270,7 +271,9 @@ function lineHostOf(
         typeof input.targetEntityId === 'string'
       )
         return input.targetEntityId;
-  return null;
+  return measure.sourceLineType.endsWith('_lines')
+    ? measure.sourceLineType.slice(0, -'_lines'.length)
+    : null;
 }
 
 /** SUPPLIER-CREDIT-1: the return, and the goods taken in again, of an arrival. */

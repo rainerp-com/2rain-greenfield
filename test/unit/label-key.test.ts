@@ -827,6 +827,10 @@ test('lines without a key keep their ID; a stored key is their ID, on every base
     mainLinesOf(applied(asset, plain, linesOf('Labour')), assetId),
     `${assetId}_lines`,
   );
+  // Later lines that are given the usual ID do not take the first ones' place.
+  const later = applied(asset, keyed, linesOf('Lines'));
+  assert.deepEqual(lineIds(later), [`${assetId}_labour`, `${assetId}_lines`]);
+  assert.equal(mainLinesOf(later, assetId), `${assetId}_labour`);
   for (const key of ['parts', 'labour_1', 'labour_100', 'lines', 'Labour'])
     assert.equal(
       parseCustomizationPatch({ ...linesOf('Labour'), key }).status,

@@ -21,9 +21,8 @@ const rows = (model: unknown, key: string): readonly Row[] => {
 const target = (value: unknown) =>
   (value as { readonly targetId?: unknown } | undefined)?.targetId;
 
-/** `<type>_lines` when the type has none, or has those. */
+/** The lines with the lowest order; `<type>_lines` when the type has none. */
 export function mainLinesOf(model: unknown, headerEntityId: string): string {
-  const usual = `${headerEntityId}_lines`;
   const own = new Set(
     rows(model, 'relations')
       .filter(
@@ -33,10 +32,9 @@ export function mainLinesOf(model: unknown, headerEntityId: string): string {
       )
       .map((relation) => target(relation.sourceEntity)),
   );
-  if (own.size === 0 || own.has(usual)) return usual;
   // A line table is put after what its module has: the first has the least.
   const [first] = rows(model, 'entities')
     .filter((entity) => own.has(entity.entityId))
     .toSorted((a, b) => Number(a.orderKey) - Number(b.orderKey));
-  return first ? String(first.entityId) : usual;
+  return first ? String(first.entityId) : `${headerEntityId}_lines`;
 }
