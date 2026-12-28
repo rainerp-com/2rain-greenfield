@@ -14,9 +14,7 @@ import {
  * Never the record's ID, and never a dash: a dash says there is no link.
  */
 export const NAME_NOT_SHOWN = 'not shown to you';
-/** SMART-LIST-1: said beside every answer that is only a part of the whole,
- * because the rest is not this person's to see; never what is left out. */
-export const NOT_ALL_SHOWN = 'Not everything is shown to you';
+export { NOT_ALL_SHOWN } from '../../../packages/canonical-model/src/engine-sources.js';
 
 /** SMALL-GAPS-271: how a linked record type that may not be read whole stands
  * among the withheld names: its names may be shown, what it holds may not. */

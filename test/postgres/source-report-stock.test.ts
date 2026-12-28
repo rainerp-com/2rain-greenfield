@@ -328,7 +328,10 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
             ['Tin white', '1', '7.00 CAD'],
             ['Total', '3', '107.00 CAD100.00 USD'],
           ]);
-          assert.doesNotMatch(words(whole.html), /Something else can count/u);
+          assert.doesNotMatch(
+            words(whole.html),
+            /Not everything is shown|Something else can count/u,
+          );
           const { rowCount } = await f.pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at=transaction_timestamp()
               WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL`,
@@ -350,11 +353,14 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
           );
           assert.match(
             words(part.html),
-            /Something else can count here too, but it is not shown/u,
+            /Not everything is shown to you\. Something else can count here too/u,
           );
           const [, result] = /[?&;]result=([0-9a-f]+)/u.exec(part.html)!;
           const file = await open(TILL, { export: 'csv', result: result! });
-          assert.match(file.html, /"Note",[^\n]*"Something else can count/u);
+          assert.match(
+            file.html,
+            /"Note",[^\n]*"Not everything is shown to you\. Something else can count/u,
+          );
           assert.doesNotMatch(file.html, /200/u);
         },
       );

@@ -34,6 +34,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { notTold } from './engine-answers/rows.js';
 import { moneyText } from './list-declaration.js';
+import { NOT_ALL_SHOWN } from './withheld-names.js';
 
 type OneRow = { readonly record: SemanticRecordDto };
 /** What the page does itself, handed in by it (`pageReadsOf`): it names, reads
@@ -166,8 +167,6 @@ function valueText(
   }
 }
 
-/** SMART-LIST-1's sentence for every list, report and page (point 46). */
-const NOT_ALL_SHOWN = 'Not everything is shown to you';
 const firstRows = `The first ${String(PAGE_ROWS)} are shown. There are more in their own list.`;
 
 async function figures(
