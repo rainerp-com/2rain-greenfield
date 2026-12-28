@@ -64,13 +64,15 @@ export const accounts = (): Json[] => [
     order: [PAY_TO],
   },
 ];
-/** May pay what is approved; may not approve, and sees no account number. */
+/** May issue a bill and pay it; may not approve, and reads neither an account
+ * number nor what was agreed. */
 export const payer = (): Json[] => [
   role('payer', 'Payer', [
     'legal_entity_read',
     'party_read',
     'custom_office_bill_read',
     'custom_office_bill_lines_read',
+    'custom_office_bill_action_issue',
     'custom_office_payment_read',
     'custom_office_payment_create',
     'custom_office_payment_action_issue',
