@@ -472,6 +472,8 @@ test(
               assert.equal(await hours.getByRole('button').count(), 0);
               await nameFor(w, w.ana, [FIRINGS]);
               await open(FIRINGS, firing);
+              // Beside "Correct time" it no longer fits: it is in the row's "…".
+              await hours.locator('summary[aria-label^="More for"]').click();
               await hours
                 .getByRole('button', { name: /^Take it out/u })
                 .click();

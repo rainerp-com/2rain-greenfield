@@ -1,13 +1,13 @@
 # SCREENS-JOIN-1 — the screens upgrade on the code of batch 283
 
-Status: BUILDING (code written; the wide runs go on)
+Status: BUILT (gates green in lane; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 merged once (`f892124e8`). No new feature, no migration, no new right.
+Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`) and b3fdd18bc (`ca247a1a5`) merged. No new feature, no migration, no new right.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Accepted at `b4c58c484` (fourth read). `packet/BATCH-283` at `b3fdd18bc` is merged, the two filed points are cured. The wide runs go on over the joined tree; then `BUILT`.
+Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `b3fdd18bc`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -58,13 +58,18 @@ Reports name the company, not its code. Figures of charts and report tables have
 - Third read 3, older: the line editor says agreed work in general words. 4, older: a Gantt bar of a type with lines opens the editor without the dates it was moved to. 6: "This is no address yet" could name its field.
 - The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
 - The general blocks' list (`general-blocks.baseline.json`) gained ten addresses of the list, timeline and look blocks and the kind `declareCompanyLook`, under `general`.
-- `new-document-names` compares with `origin/main`: it is clean against d11d42a25 and names batch 283's own words until 283 is on main.
+- `new-document-names` compares with `origin/main`: it is clean against b3fdd18bc and names batch 283's own words until 283 is on main.
 
 ## Test it yourself
 1. A list, "Edit rows": type only spaces in a required text and save: the same record comes back, naming the field. Correct it and save: you are back in the list, and nothing is there twice.
-2. Customize, "Looks and rules": say when in the rows you know from a saved view.
+2. Customize, "Looks and rules", "Choose its looks": say when in the rows you know from a saved view.
+3. A type with lines, "Edit rows" in its list, on an agreed record: the page says it stays as agreed, what you typed, and "Back" leads to the row.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
-- On `67a2dd90d`: all 665 unit, compiler and integration files. Red: `step-catalog` ("ledgerFile names its record", point 74(b) of batch 283, not of this lane). `performance-budget` and `reworded-kinds-2` were red under load and are green alone.
-- Architecture, 51 files. Red: `dependency-boundaries` (3 cases) and `repository-hygiene` (1): they need a real Docker, as in batch 282.
-- Production build, full eslint: green.
+- On `a092315f5`, the joined tree: 716 of 716 unit, compiler, integration and architecture files (`language-conformance-ledger` alone, 24 of 24). Red: `dependency-boundaries` (3 cases) and `repository-hygiene` (1) ask a real `docker ps`, `test-lock-observability` (2) a user that is not root; the same as in batch 282. `performance-budget` refuses to measure on a busy machine: 7 of 7, three times, on a quiet one. `step-catalog` is green now.
+- Types in both halves, eslint, format, production build, `check:app-release`, `check:demo-release`, `check:boundaries`, `check:expected-red` (8,538), `regen-shared --check`, names against b3fdd18bc: green. `check:language-coverage` and `check:reachability` need the evidence of GitHub's full run.
+- Browser files of the upgrade on `b4c58c484`: `dispatch-day`, `look`, `surface-data-binding`, `ui-alignment`, green.
+- PostgreSQL, 59 files: the lane's own three, lists, boards, charts, timelines and parts, and every file of batch 283 with "clicks" in its name. Three were red and are cured in `1e1aff102` and after: two buttons of Customize were both called "Choose page" (the one under "Looks and rules" says "Choose its looks" now), and `step-buttons-clicks` and `record-parts-made-up` open the row's "…" before they press a button that no longer fits beside the others.
+- After `a092315f5` only that button's name, those two tests and one case of `page-look` changed: types, lint and every unit file that draws Customize ran again.
+- Controls, red and restored in the sandbox: `sj1-waits-for-asked-by-itself`, `sj1-withheld-is-not-empty`, `presentation-withheld-operand`, `bs1-lock-page-only`.
+- Not verified: GitHub's full run, the other PostgreSQL files; `customer-link-days` is batch 283's own work still. No test holds that a field kept back gives no order to Gantt rows.
