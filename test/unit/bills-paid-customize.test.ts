@@ -7,10 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  billsPaidForms,
-  billsPaidSubmission,
-} from '../../apps/web/src/bills-paid-form.js';
+import { billsPaidSubmission } from '../../apps/web/src/bills-paid-form.js';
+import { billsPaidForms } from '../../apps/web/src/customize-screen.js';
 import { compileBillsPaid } from '../../packages/canonical-model/src/bills-paid.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';

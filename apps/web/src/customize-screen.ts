@@ -40,7 +40,7 @@ import { StockLeaves } from '../../../packages/canonical-model/src/move-conditio
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
-import { billsPaidForms, billsPaidSubmission } from './bills-paid-form.js';
+import { billsPaidSubmission } from './bills-paid-form.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -8472,6 +8472,21 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
 
 const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+
+/** GOING-OUT-1: the form of the rule that waits for the bills of a record. */
+export function billsPaidForms(target: GuardMoveTarget): string[] {
+  const offer = target.billsPaid;
+  if (!offer) return [];
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const actions = target.moves
+    .map((move) => option(move.operationId, `${move.label} (to ${move.to})`))
+    .join('');
+  const type = escapeHtml(target.label);
+  return [
+    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}). ${offer.held.length ? `Money held for it (${escapeHtml(offer.held.join(', '))}) counts as paid. ` : ''}A bill in draft is not enough. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label><label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? ', with a stage of its own' : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
+  ];
+}
 
 /** CREDIT-LIMIT-2: one form for each customer link of a record type. */
 export function creditLimitForms(target: GuardMoveTarget): string[] {
