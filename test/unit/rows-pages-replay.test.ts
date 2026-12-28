@@ -67,6 +67,18 @@ const bytes = (def: Json) =>
   createHash('sha256')
     .update(canonicalize(normalized(def) as never))
     .digest('hex');
+/** The invoices and bills of this design were declared before their part brought
+ * the buttons of Mark as sent (BUTTON-ACTS-2): recorded so, it writes none. */
+const declaredBefore = (def: Json): Json => ({
+  ...def,
+  surfaces: (def.surfaces as Json[]).map(({ popupActions, ...surface }) => {
+    const own = ((popupActions ?? []) as { target: Json }[]).filter(
+      ({ target }) =>
+        !['markSent', 'takeBackSent'].includes(String(target.action)),
+    );
+    return own.length ? { ...surface, popupActions: own } : surface;
+  }),
+});
 const carryIn = (local: string) => ({
   kind: 'declareOpenItemCarryIn',
   entity: entity(local),
@@ -119,9 +131,12 @@ test('a change recorded before there were such pages writes the bytes it wrote t
           { kind: 'declareFileImport', entity: BUDGET, take: true },
         ]),
       ),
-      oldest: bytes(apply(plain, carryIn(BILL))),
+      oldest: bytes(apply(declaredBefore(plain), carryIn(BILL))),
       dueDate: bytes(
-        apply(plain, { ...carryIn(INVOICE), dueDateField: 'new' }),
+        apply(declaredBefore(plain), {
+          ...carryIn(INVOICE),
+          dueDateField: 'new',
+        }),
       ),
     },
     PINS,

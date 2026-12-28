@@ -130,13 +130,6 @@ test(
                 (await w.page(at)).html,
                 /Waiting to be handed over/u,
               );
-              // The same press again answers, and writes nothing.
-              assert.equal(
-                (await w.page(at, confirm)).sent,
-                true,
-                'a yes sent again was not told that it was given',
-              );
-              assert.equal((await w.outbox(id)).length, 1);
               await w.work();
               assert.deepEqual(
                 (await w.outbox(id))[0]!.events,
@@ -161,6 +154,13 @@ test(
               await w.work(later.sender);
               assert.deepEqual(later.handed, []);
               assert.equal((await w.outbox(id))[0]!.events.length, 2);
+              // The same press again answers, and writes nothing.
+              assert.equal(
+                (await w.page(at, confirm)).sent,
+                true,
+                'a yes sent again was not told that it was given',
+              );
+              assert.equal((await w.outbox(id)).length, 1);
             },
           );
 
