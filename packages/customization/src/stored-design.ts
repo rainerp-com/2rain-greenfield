@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
  * next change is applied to. Nothing recorded is applied again to get it.
  *
  * Normalizing it gives the stored design back. It differs from the plain
- * projection in two ways, so that a change reads what it read when the whole
+ * projection in three ways, so that a change reads what it read when the whole
  * chain was applied anew:
  * - the field a lifecycle keeps its stage in is left out. It is made from the
  *   lifecycle each time; carried along, it would be taken for a field a person
@@ -20,7 +20,10 @@ type Json = Record<string, unknown>;
  * - a stored design is sorted by ID. The fields of a record type stand in
  *   the order they were made in again (their own `orderKey`): the first one
  *   names the record, and a change that writes them on a new page or list
- *   takes them in this order.
+ *   takes them in this order;
+ * - a stored design leaves out what goes without saying. Applying a change
+ *   writes it out ("optional", "not required"), and a later change may look for
+ *   the word: it stands there again.
  */
 export function authoredOfStored(normalizedDefinitionBytes: Uint8Array): Json {
   const authored = canonicalAuthoredProjection(
@@ -33,7 +36,21 @@ export function authoredOfStored(normalizedDefinitionBytes: Uint8Array): Json {
   );
   authored.fields = (authored.fields as Json[])
     .filter((field) => !made.has(String(field.fieldId)))
-    .sort((left, right) => Number(left.orderKey) - Number(right.orderKey));
+    .sort((left, right) => Number(left.orderKey) - Number(right.orderKey))
+    .map((field) => ({ presence: 'optional', searchable: false, ...field }));
+  authored.relations = (authored.relations as Json[]).map((relation) => ({
+    required: false,
+    ...relation,
+  }));
+  authored.stateMachines = (authored.stateMachines as Json[]).map(
+    (machine) => ({
+      ...machine,
+      states: (machine.states as Json[]).map((state) => ({
+        terminal: false,
+        ...state,
+      })),
+    }),
+  );
   return authored;
 }
 

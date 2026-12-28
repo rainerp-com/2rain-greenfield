@@ -56,7 +56,9 @@ test(
             { name: 'northstar-demo-actor', value: 'manager', url: w.origin },
           ]);
           const page = await context.newPage();
-          page.setDefaultTimeout(150_000);
+          // A press waits for its answer, and "Approve" has taken over 240 s on
+          // GitHub's machine (starter-complete-clicks.ts). Not a promise of speed.
+          page.setDefaultTimeout(480_000);
           const said = async () =>
             (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
           const press = async (name: string) => {

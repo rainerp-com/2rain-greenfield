@@ -15911,7 +15911,8 @@ async function ratePricePanel(
   const route = gateway && ratePriceRoute(view, gateway, detail);
   if (!gateway || !route) return '';
   const path = pricePath(surfaceId, record.recordId, route.scope, company);
-  if (show !== '1') return `<a href="${escapeHtml(path)}">Show prices</a>`;
+  if (show !== '1')
+    return `<p class="panel"><a href="${escapeHtml(path)}">Show prices</a></p>`;
   const sections: string[] = [];
   for (const plan of route.plans) {
     const published = await gateway

@@ -1330,6 +1330,7 @@ test('a cancelled, skipped or failed unit part makes the gate red', () => {
           result: tier === 'quick' ? 'skipped' : 'success',
         },
         architecture: { result: 'success' },
+        'architecture-long': { result: 'success' },
         ...(tier === 'full'
           ? Object.fromEntries(
               [
@@ -1399,6 +1400,7 @@ test('quick CI requires both unit suites and their combined inventory covers eve
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'skipped' },
       architecture: { result: 'success' },
+      'architecture-long': { result: 'success' },
     };
     const run = spawnSync(
       process.execPath,

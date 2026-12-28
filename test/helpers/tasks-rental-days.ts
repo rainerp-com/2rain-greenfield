@@ -27,6 +27,7 @@ import {
   JOB,
   MACHINE,
   PAYMENT,
+  READY,
   REFUND,
   RENT,
   RENTAL_STEPS,
@@ -926,21 +927,26 @@ export async function monthlyBill(r: Rental, d: Days) {
     const before = await r.accounts();
     const draft = first[0]!.invoice;
     assert.equal(await r.value(YARD_INVOICE, draft, 'document_date'), date(20));
-    // Its rule and period are on "Ready to check", a list the company placed
-    // (SMART-LIST-1); its page names the place.
+    // Its rule and period are in “Ready to check”; its page names the place.
     assert.match(
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
+    // He opens the list from the menu; both places wait there.
+    const readyLink = /<a[^>]*href="([^"]*custom_ready_to_check_list[^"]*)"/u;
+    const home = await theo.page(new URL('/', w.app.baseUrl));
+    const at = readyLink.exec(home)?.[1]?.replaceAll('&amp;', '&');
+    assert.ok(at, `no “${READY}” in the menu: ${words(home).slice(0, 1200)}`);
+    const list = await theo.page(new URL(at, w.app.baseUrl));
+    assert.match(words(list), /2 matching records/u);
     // One row says it all: whose, which place, which month, how much.
-    const list = await theo.page(listOf(r, 'custom_ready_to_check'));
     const rows = [...list.matchAll(/<tr\b[\s\S]*?<\/tr>/gu)]
       .map(([row]) => allWords(row))
       .filter((row) => /Place 4/u.test(row));
     assert.equal(rows.length, 1, words(list));
     assert.match(
       rows[0]!,
-      /Brightwater Farm .*Place 4 .*20 Jun to 20 Jul .*160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
+      /Brightwater Farm.* Place 4 .*20 Jun.* to .*20 Jul.* 160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
     );
     // The rule bills a month when it has ended, and did (nothing on day 19).
     assert.match(rows[0]!, /is billed at its end/u);
@@ -1225,14 +1231,14 @@ const CLOSED = {
   'A machine that is down is written on the hire': ['addBookingSlotTasks'],
   // A fee that goes with the first bill of its time (FEE-AT-28-1).
   'Hire fee': ['addRatePlanVersion'],
-  // The ready-made list with its three buttons (SMART-LIST-1, TICK-ACT-1).
-  'A list of what was prepared': [
+  'Yard rent': ['declarePreparedBills'],
+  // The list of what it prepared, with its three buttons over ticked rows.
+  'Ready to check': [
     'saveListView',
     'addPopupActionRevision',
     'addPopupActionRevision',
     'addPopupActionRevision',
   ],
-  'Yard rent': ['declarePreparedBills'],
   'Hire income by machine': ['addReportRevision'],
   'Hire income by booked machine': ['addReportRevision'],
 };

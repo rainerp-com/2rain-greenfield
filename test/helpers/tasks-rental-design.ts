@@ -295,11 +295,6 @@ const yard: readonly Step[] = [
     prepared: true,
     invoice: { newLabel: 'Yard invoice', prefix: 'YI' },
   }),
-  // The ready-made list of what was prepared, added as any other list.
-  {
-    name: 'A list of what was prepared',
-    draft: readyList(PREPARED_DRAFTS_SOURCE) as Step['draft'],
-  },
 ];
 const email: readonly Step[] = [
   {
@@ -447,6 +442,13 @@ const earned: readonly Step[] = [
   ),
 ];
 
+/** Task 31: what was prepared by itself waits in a list the company adds: its
+ * own “Ready to check”, over every invoice type it prepares. */
+export const READY = 'Ready to check';
+const ready: readonly Step[] = [
+  { name: READY, draft: readyList(PREPARED_DRAFTS_SOURCE) },
+];
+
 export const RENTAL_STEPS: readonly Step[] = [
   ...bills,
   ...hires,
@@ -456,6 +458,7 @@ export const RENTAL_STEPS: readonly Step[] = [
   ...yard,
   ...email,
   ...earned,
+  ...ready,
 ];
 
 /** Theo runs the hire desk: he quotes, books, bills and takes money. He does

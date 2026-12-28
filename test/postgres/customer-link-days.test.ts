@@ -34,7 +34,15 @@ import {
 import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { oneListAway } from '../helpers/one-list-away.js';
-import { linksAgain } from '../helpers/links-again.js';
+import {
+  bothWays,
+  inOneCompany,
+  judgesAsOne,
+  manyMore,
+  rightsAsOne,
+  withoutSending,
+} from '../helpers/ended-links.js';
+import { LINKS_LIST, linksAgain } from '../helpers/links-again.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const TYPE = 'custom_repair_estimate',
@@ -1150,7 +1158,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               try {
                 await assert.rejects(
                   listed(),
-                  'a person who may not send these links read the records',
+                  'the list opened for a person who may not send its links',
                 );
               } finally {
                 for (const grant of right.rows as Record<string, unknown>[])
@@ -1176,6 +1184,210 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               await page.reload();
               await row('Repriced since').waitFor();
               assert.equal(await row('Still waiting').count(), 0);
+              // BATCH-283 (note 76 j): one question for a page of links. Sixty
+              // that ended, and one more in a company that is not theirs.
+              const elsewhere = randomUUID();
+              const [of, ofLines] = [TYPE, LINES].map(
+                async (type) =>
+                  `north_star_module.${JSON.stringify(
+                    (await f.pool.query<{ tab: string }>(table(type), scope))
+                      .rows[0]!.tab,
+                  )}`,
+              );
+              const tables = { record: (await of)!, line: (await ofLines)! };
+              const like = await estimate('Wide 00');
+              await send(like);
+              const movedOn = await estimate('Moved on');
+              await send(movedOn);
+              // One more change goes live, and ends these links too.
+              await f.live({
+                kind: 'addMetricCard',
+                label: 'Ended links',
+                surface: LINKS_LIST,
+              });
+              // The office answered one: there is nothing to send again.
+              const done = await f.world.invoke(TYPE + '_action_approve', {
+                recordId: movedOn.record,
+                expectedRevision: Number(
+                  await revisionOf(TYPE, movedOn.record),
+                ),
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              const stood = (await listed()).length;
+              const sendable = (await ended.read('All', company)).filter(
+                ({ versionId }) => versionId,
+              ).length;
+              const wide = Array.from(
+                { length: 60 - stood },
+                (_, n) => `Wide ${String(n + 1).padStart(2, '0')}`,
+              );
+              const at = [tenantId, environmentId] as const;
+              await manyMore(f.pool, at, like, tables, wide);
+              await manyMore(
+                f.pool,
+                at,
+                like,
+                tables,
+                ['Not yours'],
+                elsewhere,
+              );
+              const ways = (
+                who = f.principalId,
+                of: string = company,
+                given?: Parameters<typeof bothWays>[5],
+              ) => bothWays(f.pool, at, who, of, id('entity.' + TYPE), given);
+              const asked60 = await ways();
+              assert.equal(asked60.pages.length, 2);
+              assert.deepEqual(
+                asked60.pages.flat(),
+                asked60.alone,
+                'a link judged with its page is told otherwise than by itself',
+              );
+              assert.ok(
+                asked60.alone.some((link) => link.may_go === 'changed'),
+              );
+              assert.equal(
+                asked60.alone.filter(
+                  (link) => link.may_go && link.may_go !== 'changed',
+                ).length,
+                sendable + wide.length,
+                'the copies cannot be sent again as the first can',
+              );
+              assert.ok(
+                asked60.alone.some((link) => link.may_go === null),
+                'no link here is of a record that moved on',
+              );
+              // The database itself is asked by one who may not send, and by
+              // one with a role in this company alone, here and in the other.
+              const none = await ways(undefined, undefined, withoutSending(at));
+              assert.deepEqual(
+                [none.pages.flat(), none.alone],
+                [[], []],
+                'a person who may not send these links read the records',
+              );
+              const other = randomUUID();
+              const oneCompany = inOneCompany(
+                at,
+                other,
+                f.principalId,
+                company,
+              );
+              const here = await ways(other, company, oneCompany);
+              assert.equal(here.alone.length, asked60.alone.length);
+              assert.deepEqual(here.pages.flat(), here.alone);
+              const there = await ways(other, elsewhere, oneCompany);
+              assert.deepEqual(
+                [there.pages.flat(), there.alone],
+                [[], []],
+                'a link of a company that is not theirs was told',
+              );
+              assert.equal(
+                (await ways(f.principalId, elsewhere)).alone.length,
+                1,
+                'no link stands in the other company',
+              );
+              const rights = await rightsAsOne(
+                f.pool,
+                at,
+                f.principalId,
+                company,
+              );
+              assert.deepEqual(
+                rights.differ,
+                [],
+                'the rights read at once are not those asked one by one',
+              );
+              assert.ok(rights.has.all! > 0);
+              const [every, but] = [rights.has.all, rights.has.all! - 1];
+              assert.deepEqual(rights.has, {
+                all: every,
+                'all, elsewhere': every,
+                'all, shared': every,
+                'one company': every,
+                'one company, elsewhere': 0,
+                'one company, shared': 0,
+                'role ended': 0,
+                'role ended, elsewhere': 0,
+                'role ended, shared': 0,
+                'one right ended': but,
+                'one right ended, elsewhere': but,
+                'one right ended, shared': but,
+              });
+              // The live design, the stored tables and the design of the papers.
+              assert.ok(
+                asked60.read <= 2 * 8,
+                `the design was read ${String(asked60.read)} times for two pages`,
+              );
+              const judges = await judgesAsOne(f.pool);
+              assert.ok(judges.names.length > 4);
+              assert.deepEqual(
+                judges.others,
+                [],
+                'a page of links is judged by other words than one link',
+              );
+              assert.deepEqual(judges.open, [], 'anybody may call a judge');
+              // Two pages of the list, its tabs and a card on Today say the same.
+              await page.goto(erpUrl + '/');
+              const words = async () =>
+                (await page.innerText('body')).replace(/\s+/gu, ' ');
+              // The card counts its view “To send”: what may go out again.
+              const maySend = String(sendable + wide.length);
+              assert.match(
+                await words(),
+                new RegExp(`Ended links ${maySend}\\b`, 'u'),
+              );
+              await page
+                .getByRole('link', { name: 'Links to send again' })
+                .first()
+                .evaluate((link) => {
+                  (link as HTMLAnchorElement).click();
+                });
+              await page
+                .getByRole('link', {
+                  name: new RegExp(`^To send ${maySend}\\b`, 'u'),
+                })
+                .waitFor();
+              await page.getByRole('link', { name: /^All 60\b/u }).click();
+              const shown: string[] = [];
+              for (;;) {
+                await page.locator('tr[data-record-id]').first().waitFor();
+                shown.push(
+                  ...(await page
+                    .locator('tr[data-record-id]')
+                    .evaluateAll((rows) =>
+                      rows.map((one) => one.getAttribute('data-record-id')!),
+                    )),
+                );
+                const next = page.locator('a[rel="next"]');
+                if (!(await next.count())) break;
+                await next.click();
+                await page.waitForLoadState('load');
+              }
+              assert.equal(shown.length, 60);
+              assert.deepEqual(
+                shown.toSorted(),
+                asked60.alone
+                  .flatMap(({ link, may_go: told }) => (told ? [link] : []))
+                  .toSorted(),
+              );
+              assert.ok(!(await listed()).includes('Not yours'));
+              await assert.rejects(listed(elsewhere));
+              // Two hundred are counted within the time of a card as well.
+              await manyMore(
+                f.pool,
+                at,
+                like,
+                tables,
+                Array.from({ length: 140 }, (_, n) => `Many ${String(n + 1)}`),
+              );
+              await page.goto(erpUrl + '/');
+              assert.match(
+                await words(),
+                new RegExp(
+                  `Ended links ${String(Number(maySend) + 140)}\\b`,
+                  'u',
+                ),
+              );
             } finally {
               await context.close();
               erp.closeAllConnections();
