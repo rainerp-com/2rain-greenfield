@@ -1,20 +1,20 @@
 # BATCH-284 — a company's own code: queries, view-only screens, workflows
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: STOP (the join with the screens: the gates are still running)
 CI tier: pull request
 Branch `packet/BATCH-284` from `packet/BATCH-283` d11d42a25. Integrator lane: no new feature. Critical: rights, sandbox walls, workflows. Into the queue only after the OWNER's yes; the owner is told of all the grants below.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The logic block (a query, a drawing), the saved view, the workflow, the part and the button, each over the shared catalogues; yes. `company-code-together-clicks` does it by clicking, on a type no code names.
 
 ## Where this stands
-The code is accepted at `883dce1d7` (join review and three reads after it: B1 to B5, F1 to F13). Batch 283 is on main (`9e079f1bc`) and merged from there; only `package.json` was derived again. SCREENS-JOIN-1 is not on main yet.
+The code is accepted at `883dce1d7` (join review and three reads after it: B1 to B5, F1 to F13). Batch 283 is on main (`9e079f1bc`) and merged from there; only `package.json` was derived again. `packet/SCREENS-JOIN-1` (`aaf860a21`) is in it since `ad90eb3a4`; it lands after the screens (pull request 387).
 
 ## Pieces, and what each means for the owner
 | Piece | Joined at | Migration, reader | In plain words |
 |---|---|---|---|
 | CODE-READ-1 `4f2150d89` | `a6743a4eb` | none | A company asks its own question of its own records, and the answer stands in lists, parts and reports like any other list. Every page says that the company's own program worked it out, and from whose records. |
 | CODE-SCREEN-1 `880d3aaf5` | `41d45ca7e` | none | A company draws a list its own way, such as a plan of the yard, and each shape opens its record. A drawing can change nothing, and the table is one press away. |
-| CODE-FLOW-1 `9ee71b4fe` | `08c2ac507` | 0394, pages 277 | A company's own workflow looks things up, asks a person, waits and goes on with the answer. Nothing it asks for is done before that person's own yes. |
+| CODE-FLOW-1 `9ee71b4fe` | `08c2ac507` | 0394, pages 283 | A company's own workflow looks things up, asks a person, waits and goes on with the answer. Nothing it asks for is done before that person's own yes. |
 
 ## What the join changed (product code that no lane wrote)
 - **What engines declare stands in no release since 283.** A workflow reads it from the live design (`engines-in-use.ts`, `pinnedReads`), and a release that is checked works it out from its own stored design (`release-verification-service.ts`): without that no workflow over a query went live.
@@ -41,6 +41,15 @@ Gone (1): Approvals. Left (17), each with its successor in `general-blocks.basel
 
 ## Text that is neither side's: read these first
 `git diff-tree -c -r --name-only` on the three merges lists all. By hand, in `packages/`: canonical-model `company-code`, `company-query`, `engine-sources`, `engines-in-use`, `popup-actions`, `step-catalog`, `workflow-rests`, `workflow-sources`, `workflows` and one line in seven sources; compiler `projections`, `workflows`; customization `ai-draft-kinds`, `apply/workflow`, `candidate`, `render`, `targets`, `upgrade-replay`; postgres-provider `company-query-engines`, `-read`, `composed-application-runtime`, `customization-service`, `engine-readers`, `engine-source-list`, `-reads`, `module-runtime-interpreter`, `release-verification-service`, `serving-gateways`, `source-report-run`, `workflow-answers`, `workflow-engine-reads`, `workflow-execution`; runtime `list-behavior`, `source-report`. In `apps/`: `composition-root`, `app-server`, `component-registry`, `customize-screen`, `list-declaration`, `page-part-answers`, `surface-launcher`, `surface-runtime`. After the merges: `role-reads`, `workflow-read-then` (new), `drawings`, `apply`, `workflow-rests`. **Merge of batch 283** (`89d0949b7`), by hand: `package.json` (its type check in two halves, my suites), `expected-red-live-target` (2598), `company-rule-pins`; `engine-source-list.ts` as said under Speed. `384217779` (283 at `09d5fc805`): the same count, the unit parts and their seconds from 283 and derived again. `47f5537ca` (283 at `3f1957ef6`): nothing by hand.
+
+## The join with the screens
+`ad90eb3a4` merges `packet/SCREENS-JOIN-1` at `aaf860a21`. No migration number, right, role or grant changed.
+- **Product files whose text is neither side's:** `component-registry` (the count of a list; a drawn view has no "Display" and no "Edit rows"), `surface-runtime` (a drawn view asks for no edit form and no row buttons; both style sheets), `workflows` (the reader of a workflow that proposes is 283: the screens have 277 to 282). `customize-screen`: both sides' lines. Git joined by itself, both sides whole: `app-server`, `assistant-panel`, `ledger-styles`, `list-declaration`, `surface-launcher`; `normalize`, `reader-rungs`, `role-reads`, `schemas`; `projections`; `ai-draft`, `ai-draft-kinds`, `apply/shared`, `change-member`, `patch`, `render`, `targets`; `surface-runtime-seam`, `module-runtime-interpreter`, `semantic-query-gateway`.
+- **One fault of the meeting, cured:** a drawn view offered "Edit rows" and "Display", which did nothing there. The table beside it has both, and stays the table. `drawing-beside-screens` (a made-up mooring; red without the cure): the drawing holds data and links alone, and no board, timeline, waiting form or record page draws.
+- **Derived:** shards 840 to 842 were given out twice, so three files of this batch have 844 to 846, the new test 847; every shard stands in one job, and the 2,263 test files are those of both sides, none lost. Golden pages: the screens' own but for the name of the style sheet. `general-blocks.baseline`: the page Approvals stays gone, the addresses of both sides stand under `general`.
+- **`company-rule-pins`:** only the four of words moved, each part equal to one side's: `looksUp` lists and sources, block and workflow from here; look, layout, timeline, report and presentation from the screens. Customer B's release and definition keep their pins.
+- **An older red, cured:** `surface-runtime-contract` counted 75 messages; the five of the Approvals page went with it (CODE-FLOW-1), so 70.
+- **Open:** a drawing's frame and its page for a wall follow the device's light or dark, not the person's choice or the company's colour.
 
 ## Controls for GitHub
 Ran red here and went back: BATCH-284's nine (`company-code-hidden-read-through`, `-own-read-through`, `-grown-read-rests`, `-query-tells-names`, `-told-as-read`, `-record-asked-today`, `-gone-read-untold`, `-currency-kept`, `-judged-not-whole`), every unit and integration control of the three lanes, `code-flow-own-records-only`, `first-page-late-not-all`.
