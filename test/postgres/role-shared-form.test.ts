@@ -13,7 +13,7 @@ import {
   RequestWorkMeter,
   runWithRequestWorkMeter,
 } from '../../packages/postgres-provider/src/request-work-meter.js';
-import { formWith } from '../helpers/page-form.js';
+import { formWith, wholeFormWith } from '../helpers/page-form.js';
 import {
   sharedDesign,
   sharedDesignList,
@@ -69,7 +69,7 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
         record?: string,
       ) => {
         const opened = await w.page(PRIYA, at(surface, record));
-        const form = { ...formWith(opened.html, SAVE), ...typed };
+        const form = { ...wholeFormWith(opened.html, SAVE), ...typed };
         const done = await w.page(PRIYA, at(surface), form);
         return { ...done, text: pageText(done.html), id: form.recordId! };
       };

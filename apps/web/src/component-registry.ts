@@ -419,6 +419,7 @@ import {
   type CompiledNavigationEntry,
   type TickedForm,
 } from './surface-contract.js';
+import { sameNamePart, type SameNameAsked } from './same-name.js';
 import { absentNamed, pressCompanyPart } from './tick-press.js';
 import type {
   CompiledFieldOption,
@@ -985,6 +986,8 @@ interface SurfaceValidationRefusal {
     readonly leftEmpty?: readonly string[];
     /** LINK-START-1: links chosen for the person, each with where it is from. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** ROLE-SHARED-2: a record that is called the same, to be read first. */
+    readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
     readonly pressCompany?: string;
     /** The records that are suggested, where the list does not offer them. */
@@ -7222,6 +7225,11 @@ function renderSections(context: SurfaceComponentContext): string {
           : undefined,
       )
     : '';
+  const sameName =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.sameName
+      : undefined;
+  const home = sameName && relatedSurface(context, 'record');
   const recordId = record?.recordId ?? randomUUID();
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
@@ -7232,7 +7240,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null)) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }

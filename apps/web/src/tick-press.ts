@@ -6,9 +6,11 @@
  * For everybody else a page stays exactly as it is.
  */
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import type {
-  SemanticOperationGateway,
-  TickPressOffer,
+import { recordLabelFields } from '../../../packages/postgres-provider/src/record-labels.js';
+import {
+  parsePinnedOperationCatalog,
+  type SemanticOperationGateway,
+  type TickPressOffer,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   COMPANY_LIST_QUERY,
@@ -248,6 +250,23 @@ export interface TickedTask {
   readonly action: Action;
 }
 
+/** The fields a record of the operation's type is called by. */
+function namesARecord(
+  view: RequestRuntimeView,
+  operationId: string,
+): ReadonlySet<string> {
+  const effect = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId)?.effect;
+  const type =
+    effect && 'entity' in effect
+      ? recordLabelFields(view as never, effect.entity.targetId)
+      : {};
+  return new Set(
+    Object.values(type).filter((id): id is string => typeof id === 'string'),
+  );
+}
+
 /** What one page has asked already, by operation. */
 export type TickOffers = Map<string, Promise<TickPressOffer | null>>;
 
@@ -264,7 +283,8 @@ export async function tickedTask(
   pageCompany: string | null,
   offers: TickOffers,
 ): Promise<TickedTask | null> {
-  let companyIds: readonly string[] | null = null;
+  if (!action.steps.length) return null;
+  const byStep: (readonly string[])[] = [];
   const choices = new Map<string, readonly string[]>();
   for (const step of action.steps) {
     const operationId = step.operation.targetId;
@@ -275,13 +295,7 @@ export async function tickedTask(
       );
     const offer = await offers.get(operationId)!;
     if (!offer) return null;
-    const before: readonly string[] | null = companyIds;
-    companyIds = offer.companyIds.filter(
-      (id) =>
-        (pageCompany === null || id === pageCompany.toLowerCase()) &&
-        (before === null || before.includes(id)),
-    );
-    if (!companyIds.length) return null;
+    byStep.push(offer.companyIds);
     const written = new Set<string>();
     for (const { path, value } of step.bindings) {
       const [part, id, ...deeper] = path;
@@ -297,6 +311,8 @@ export async function tickedTask(
       const may = offer.fields.get(id);
       if ((part !== 'values' && part !== 'patch') || may === undefined)
         return null;
+      // Whether the name is there already is asked where the form is saved.
+      if (!offer.part && namesARecord(view, operationId).has(id)) return null;
       written.add(id);
       if (may === true) continue;
       if (value.source === 'literal') {
@@ -342,7 +358,14 @@ export async function tickedTask(
       },
     } as Action['inputs'][number]);
   }
-  return companyIds && { companyIds, action: { ...action, inputs } };
+  const companyIds = byStep[0]!.filter(
+    (id) =>
+      (pageCompany === null || id === pageCompany.toLowerCase()) &&
+      byStep.every((ids) => ids.includes(id)),
+  );
+  return companyIds.length
+    ? { companyIds, action: { ...action, inputs } }
+    : null;
 }
 
 /**

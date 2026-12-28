@@ -32,7 +32,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
-import { openItemApplication } from './open-item-fixture.js';
+import { openItemApplication, openItemAuthored } from './open-item-fixture.js';
 import { formWith } from './page-form.js';
 import { withEphemeralPostgres } from './postgres.js';
 import { pageText } from './visible-text.js';
@@ -47,10 +47,17 @@ export const ledgerRole = (name: string) => `northstar.ledger:role.${name}`;
 
 export type RoleSharedWorld = Awaited<ReturnType<typeof open>>;
 
+const books = {
+  posting: true,
+  payable: true,
+  spreadCosts: 'prepaid_expense',
+} as const;
 /** A company that made more in Customize, and what a tick may write of it: the
  * gateway and the database get the same list, as they have the contacts'. */
 interface MadeByCompany {
   readonly design: readonly unknown[];
+  /** Changes made on top of what that design shows. */
+  readonly then?: (authored: unknown) => readonly unknown[];
   readonly list: SharedPressList;
 }
 
@@ -69,10 +76,15 @@ async function open(
       ...LEDGER_CAPABILITY_EXECUTOR_FACTORIES,
     ],
     compiledApplication: openItemApplication({
-      posting: true,
-      payable: true,
-      spreadCosts: 'prepaid_expense',
-      ...(made && { extraPatches: made.design }),
+      ...books,
+      ...(made && {
+        extraPatches: [
+          ...made.design,
+          ...(made.then?.(
+            openItemAuthored({ ...books, extraPatches: made.design }).authored,
+          ) ?? []),
+        ],
+      }),
     }),
     ...(made && { sharedPressList: made.list }),
     databaseUrl,
@@ -303,6 +315,7 @@ async function open(
     operationGateway: app.operationGateway,
     operationMediation: app.operationMediation,
     taskInputReview: app.taskInputReview,
+    recordMerges: app.recordMerges as never,
   };
   const page = (
     who: Who,
@@ -348,6 +361,7 @@ async function open(
   };
   return {
     task,
+    gateways,
     app,
     pool,
     scope,

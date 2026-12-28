@@ -31,23 +31,71 @@ export const strippedNameSql = (text: string) =>
     `regexp_replace(lower(${text}),'([[:space:],]+(${COMPANY_WORDS})[.]?)+[[:space:]]*$','')`,
   )},''),${strippedSql(text)})`;
 
-export async function readAlikeGroups(
-  client: PoolClient,
-  entity: MergeEntity,
-  fields: {
-    readonly code?: string | undefined;
-    readonly title?: string | undefined;
-  },
-  recordId: string,
-): Promise<readonly (readonly string[])[]> {
+interface AlikeFields {
+  readonly code?: string | undefined;
+  readonly title?: string | undefined;
+}
+/** The two texts a record is compared by, each in its compared form. */
+function comparedKeys(entity: MergeEntity, fields: AlikeFields): string[] {
   const column = (fieldId: string | undefined) =>
     entity.columns.find((c) => c.canonicalFieldId === fieldId)?.physicalName;
   const code = column(fields.code);
   const title = column(fields.title);
-  const keys = [
+  return [
     ...(code ? [`('code',${strippedSql(quoted(code) + '::text')})`] : []),
     ...(title ? [`('name',${strippedNameSql(quoted(title) + '::text')})`] : []),
   ];
+}
+/** Records read, so that those a person cannot open do not hide others. */
+const SAME_READ = 20;
+
+/**
+ * ROLE-SHARED-2: the live records whose code or name is the same, by the rule
+ * of the groups below, as one that is about to be written: for the form of a
+ * record that is not there yet, or that is given another name. A name the
+ * record had already is not asked about again. Only ids leave here.
+ */
+export async function readSameName(
+  client: PoolClient,
+  entity: MergeEntity,
+  fields: AlikeFields,
+  typed: { readonly code: string | null; readonly title: string | null },
+  recordId: string,
+  company: string | null,
+): Promise<
+  readonly { readonly id: string; readonly kinds: readonly string[] }[]
+> {
+  const keys = comparedKeys(entity, fields);
+  if (!keys.length || (entity.legalEntity && company === null)) return [];
+  const id = quoted(entity.recordIdentity.column);
+  await client.query("SELECT set_config('statement_timeout',$1,true)", [
+    String(ALIKE_MILLISECONDS),
+  ]);
+  const { rows } = await client.query<{ id: string; kinds: string[] }>(
+    `WITH asked(kind,stripped) AS (
+       VALUES ('code',${strippedSql('$2::text')}),('name',${strippedNameSql('$3::text')})),
+     live AS (
+       SELECT ${id}::text AS id, k.kind, k.stripped
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        CROSS JOIN LATERAL (VALUES ${keys.join(',')}) k(kind,stripped)
+         JOIN asked USING (kind,stripped)
+        WHERE ${quoted(entity.archive.archivedAtColumn)} IS NULL AND k.stripped<>''
+          AND ${entity.legalEntity ? `${quoted(entity.legalEntity.column)}::text=$4` : '$4::text IS NOT DISTINCT FROM $4::text'})
+     SELECT id, array_agg(kind) AS kinds FROM live l
+      WHERE id<>$1 AND NOT EXISTS (SELECT FROM live own WHERE own.id=$1 AND own.kind=l.kind)
+      GROUP BY id ORDER BY id LIMIT ${String(SAME_READ)}`,
+    [recordId, typed.code, typed.title, company],
+  );
+  return rows;
+}
+
+export async function readAlikeGroups(
+  client: PoolClient,
+  entity: MergeEntity,
+  fields: AlikeFields,
+  recordId: string,
+): Promise<readonly (readonly string[])[]> {
+  const keys = comparedKeys(entity, fields);
   if (!keys.length) return [];
   const id = quoted(entity.recordIdentity.column);
   const company = entity.legalEntity

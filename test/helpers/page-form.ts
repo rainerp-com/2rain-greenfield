@@ -27,3 +27,25 @@ export function formWith(html: string, mark: string): Record<string, string> {
   }
   return fields;
 }
+
+/** The same with its lists: what is chosen there, else the first line. */
+export function wholeFormWith(
+  html: string,
+  mark: string,
+): Record<string, string> {
+  const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gu)]
+    .map(([one]) => one)
+    .find((one) => one.includes(mark));
+  const lists: Record<string, string> = {};
+  for (const [list, name] of (form ?? '').matchAll(
+    /<select\b[^>]*\bname="([^"]+)"[\s\S]*?<\/select>/gu,
+  )) {
+    const lines = [...list.matchAll(/<option\b[^>]*>/gu)].map(([one]) => one);
+    const chosen = lines.find((one) => / selected/u.test(one)) ?? lines[0];
+    if (chosen)
+      lists[decoded(name!)] = decoded(
+        /\bvalue="([^"]*)"/u.exec(chosen)?.[1] ?? '',
+      );
+  }
+  return { ...lists, ...formWith(html, mark) };
+}

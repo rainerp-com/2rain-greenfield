@@ -1,0 +1,10 @@
+{
+  "packet": "ROLE-SHARED-2",
+  "rationale": {
+    "unobserved": "ROLE-SHARED-2 adds an optional sameName: true to a form layout, present only when a company asked in Customize that its form says whether a record of that name is there already. No corpus package asks it. test/unit/same-name-customize.test.ts covers the edit, its round trip and the reader floor; test/postgres/role-shared-same-name.test.ts serves such a form."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].layouts[].body.sameName",
+    "authoredLanguage:$.surfaces[].layouts[].body.sameName.$presence"
+  ]
+}

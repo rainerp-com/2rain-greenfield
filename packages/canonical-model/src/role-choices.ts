@@ -265,6 +265,8 @@ export interface TickedFields {
   readonly fields: ReadonlyMap<string, true | readonly string[]>;
   /** The link to the record this one is a part of. */
   readonly relationId: string | null;
+  /** It is a part of another record, so it has no name of its own. */
+  readonly part: boolean;
 }
 /** ROLE-SHARED-2: what a page may ask for in such a press; null: a press of a
  * shared record that no tick opens. */
@@ -286,6 +288,7 @@ export function tickedFieldsOf(
       listed.within !== undefined && press.verb === 'create'
         ? `${namespace}:relation.${listed.within}`
         : null,
+    part: listed.within !== undefined,
   };
 }
 

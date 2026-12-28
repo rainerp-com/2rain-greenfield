@@ -868,6 +868,7 @@ import {
   standsForRecord,
   turnInSource,
 } from './engine-list.js';
+import { askSameName, SAME_NAME_SEEN } from './same-name.js';
 import { PRESS_COMPANY, pressCompanyOf, tickedForm } from './tick-press.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
@@ -11485,11 +11486,12 @@ async function submitSurfaceRuntimeIntentInContext(
     >['validation'],
   ): Promise<SurfaceRuntimeResponse> => {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
-    if (tickPress && intent === 'update')
+    const drawn = tickPress ?? validation.sameName;
+    if (drawn && intent === 'update')
       url.searchParams.set('record', submission.recordId ?? '');
     const page = await renderSurfaceRuntimeWithData(
       view,
-      tickPress ? url.pathname + url.search : requestUrl,
+      drawn ? url.pathname + url.search : requestUrl,
       gateways,
       {
         validation: {
@@ -11527,6 +11529,41 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : null;
   if (suggested) return drawnAgain(suggested);
+  // ROLE-SHARED-2: a record that is called the same, before a second one is made.
+  if (
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update') &&
+    (tickPress ||
+      selection.selected.layouts?.some(
+        ({ body }) =>
+          body.sameName &&
+          body.mode === (intent === 'create' ? intent : 'edit'),
+      ))
+  ) {
+    const [company = null] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    const same = await askSameName(
+      view,
+      gateways.recordMerges,
+      {
+        entityId: binding.query.sourceEntityId,
+        recordId: submission.recordId ?? '',
+        company,
+        values: (input.values ?? input.patch) as Readonly<
+          Record<string, unknown>
+        >,
+      },
+      submission[SAME_NAME_SEEN],
+    );
+    if (same)
+      return drawnAgain({
+        ...formFieldRefusal([], input),
+        message: same.message,
+        sameName: same,
+      });
+  }
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
       const asked = await askApproval(input);

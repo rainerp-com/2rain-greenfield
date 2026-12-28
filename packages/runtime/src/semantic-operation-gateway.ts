@@ -3962,6 +3962,7 @@ export class SemanticOperationGateway {
     return Object.freeze({
       companyIds,
       relationId: listed.relationId,
+      part: listed.part,
       fields: new Map(
         [...listed.fields].filter(([id]) => !neverFieldIds.includes(id)),
       ),

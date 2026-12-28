@@ -363,6 +363,8 @@ import {
   hidesFillFromFile,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+  asksSameName,
   holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -2726,6 +2728,7 @@ function surfaceManifestPayload(
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
