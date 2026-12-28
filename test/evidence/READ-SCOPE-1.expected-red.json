@@ -543,8 +543,8 @@
       "name": "read-scope-the-page-asks-too",
       "claim": "The page of waiting workflow steps shows and decides a step only as the question of requests on records answers it.",
       "file": "apps/web/src/app-server.ts",
-      "original": "                const read = await gateways?.recordApprovals?.readStep?.(",
-      "replacement": "                const read = await (\n                  undefined as typeof gateways\n                )?.recordApprovals?.readStep?.(",
+      "original": "(plan) => planAsRead(view, gateways?.recordApprovals, plan),",
+      "replacement": "(plan) => Promise.resolve(plan),",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "the page of waiting workflow steps"

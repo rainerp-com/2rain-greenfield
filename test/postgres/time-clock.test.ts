@@ -856,7 +856,7 @@ test("TIME-NOTES-1: My time lists the viewer's own entries across record types a
     }),
   );
   assert.ok(
-    mine.rows.every((row) => row.mine),
+    mine.rows.every((row) => row.mine && row.note !== 'Not Ben but Ana'),
     'My time listed an entry of another person',
   );
   assert.deepEqual(

@@ -297,6 +297,7 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
         assert.deepEqual(
           [his.text[TIME.hours], his.text[TIME.onJobs], his.text[TIME.onNoJob]],
           ['7.5 h', null, null],
+          'time that is not told was called time on no job',
         );
         assert.match(String(his.text[TIME.leftOut]), /not shown here/u);
       } finally {

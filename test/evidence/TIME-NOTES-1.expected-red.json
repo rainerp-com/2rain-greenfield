@@ -59,9 +59,9 @@
     {
       "name": "my-time-lists-own-entries-only",
       "claim": "My time keeps only the viewer's own entries of each record it reads.",
-      "file": "packages/postgres-provider/src/time-clock.ts",
-      "original": "                row.principalId === view.principalId &&\n                entryIds.has(row.entryId),",
-      "replacement": "                entryIds.size > 0 && row.entryId !== '',",
+      "file": "packages/postgres-provider/src/time-read.ts",
+      "original": "const mine = `COALESCE(t.principal_id = ${me}::uuid, false) AS mine`;",
+      "replacement": "const mine = `COALESCE(t.principal_id = ${me}::uuid, false) OR true AS mine`;",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^TIME\\-NOTES\\-1: My time lists the viewer's own entries across record types and companies, and only those$"

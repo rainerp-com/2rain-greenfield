@@ -241,7 +241,7 @@
     {
       "name": "b250f-m2d-workflow-asks-read-gateway",
       "claim": "BATCH-250A review M2-d, ruling (crossed read boundary): the workflow approval page asks the record type's get query as the operator through the semantic query gateway, the record page's read, not a grant row.",
-      "file": "apps/web/src/workflow-approvals.ts",
+      "file": "packages/runtime/src/workflow-plans.ts",
       "original": "  return recordReadState(queries, view, {\n",
       "replacement": "  if (queries) return 'read';\n  return recordReadState(queries, view, {\n",
       "test": {
