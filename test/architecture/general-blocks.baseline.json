@@ -391,6 +391,7 @@
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
+    "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",
     "declare-result-mark.ts": "stood on 27 December 2026",
     "declare-role-reads.ts": "stood on 27 December 2026",
     "declare-starting-value.ts": "stood on 27 December 2026",

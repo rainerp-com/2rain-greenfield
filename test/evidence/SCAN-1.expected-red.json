@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/record-codes.test.ts",
           "name": "moved: off there and on here, or neither",
-          "expected": "validation function"
+          "expected": "Missing expected rejection"
         }
       ]
     },
