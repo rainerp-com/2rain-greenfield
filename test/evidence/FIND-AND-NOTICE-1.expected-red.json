@@ -6,7 +6,7 @@
       "name": "notice-tells-only-the-person",
       "claim": "A notice is told to the person its link names and to nobody else who may read the record.",
       "file": "packages/postgres-provider/src/notice-read.ts",
-      "original": "              viewerFilters: mine.map(({ field, value }) => ({\n                fieldId: field,\n                operand: value,\n              })),\n",
+      "original": "            viewerFilters: mine.map(({ field, value }) => ({\n              fieldId: field,\n              operand: value,\n            })),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/notice-to-a-person.test.ts"],
@@ -55,6 +55,29 @@
           "file": "test/postgres/find-anything.test.ts",
           "name": "a field that is kept from a role finds nothing",
           "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "a-kept-title-orders-no-search",
+      "claim": "What the records of a type are called by, kept from a role, orders nothing of its search and breaks no search; that role finds them by the rest and nothing of the title is told.",
+      "file": "packages/postgres-provider/src/find-read.ts",
+      "original": "        unnamed: withheld.has(one.type.title),\n",
+      "replacement": "        unnamed: withheld.size < 0,\n",
+      "test": {
+        "files": ["test/postgres/find-anything.test.ts"],
+        "namePattern": "^one search over everything$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "the title of one type is kept from a role: every search answers",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "a type that cannot be read takes nothing from the others",
+          "expected": "not match"
         }
       ]
     }

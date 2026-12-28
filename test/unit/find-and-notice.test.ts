@@ -4,8 +4,12 @@
  * and what counts as one slip.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import {
   engineCatalogue,
@@ -31,6 +35,10 @@ import {
   nearlyWord,
   plainTextSql,
 } from '../../packages/postgres-provider/src/search-key-predicate.js';
+import {
+  requestDeadline,
+  withinTime,
+} from '../../packages/runtime/src/request-deadline.js';
 import { patch } from '../helpers/line-host-fixture.js';
 import {
   at,
@@ -234,4 +242,108 @@ test('a segment that may not be read is in no pattern', () => {
     assert.doesNotMatch(JSON.stringify(values), /BB|CC/u);
   }
   assert.equal(plainTextSql([], 'kestrel', 'nearly', []), 'false');
+});
+
+test('exactly is the whole of one text, in a key and in a plain text', () => {
+  const key = {
+    physicalName: 'k',
+    segments: [{ role: 'text', sourceColumn: 'b', tag: 'BB' }],
+  } as const;
+  const values: unknown[] = [];
+  buildSearchKeyPredicate('k', key, new Set(['b']), '40-01', values, 'exactly');
+  assert.deepEqual(values, ['\u001eBB\u001f4001\u001e']);
+  const plain: unknown[] = [];
+  plainTextSql(['t'], '40-01', 'exactly', plain);
+  assert.deepEqual(plain, ['^4001$']);
+});
+
+test('only the title and what a record is resolved by are the record itself', () => {
+  for (const type of typesToFind(linked)) {
+    assert.equal(type.keys[0], type.title);
+    assert.ok(type.keys.length <= 4, type.entityId);
+  }
+  const party = typesToFind(linked).find(
+    ({ entityId }) => entityId === at('entity.party'),
+  )!;
+  assert.ok(party.keys.includes(at('field.party_number')));
+});
+
+test('work that takes longer than its time is not waited for', async () => {
+  assert.equal(await withinTime(1_000, () => Promise.resolve(3)), 3);
+  let left = 0;
+  const from = performance.now();
+  assert.equal(
+    await withinTime(30, (remaining) => {
+      left = remaining();
+      return new Promise(() => undefined);
+    }),
+    null,
+  );
+  assert.ok(left <= 30 && performance.now() - from < 1_000);
+  // Whoever has less time gives no more of it.
+  await requestDeadline.run(
+    () => 5,
+    () =>
+      withinTime(1_000, (remaining) => {
+        assert.equal(remaining(), 5);
+        return Promise.resolve();
+      }),
+  );
+});
+
+test('the sign-in of a customer or a supplier reaches no list and no search', async () => {
+  const asked: string[] = [];
+  const reader = {
+    query: (sql: string) => {
+      asked.push(sql);
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    },
+  };
+  const realm = {
+    origin: 'https://contacts.customers.test',
+    rpId: 'customers.test',
+    generation: randomUUID(),
+    tenantId: randomUUID(),
+    environmentId: randomUUID(),
+  };
+  const server = createServer(
+    contactHandler(realm, reader as never, () => Promise.resolve({})),
+  );
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    for (const surface of [
+      'custom_find_anything_list',
+      'custom_notices_list',
+    ]) {
+      const answer = await new Promise<{ status: number; body: string }>(
+        (done, fail) => {
+          request(
+            {
+              host: '127.0.0.1',
+              port: (server.address() as AddressInfo).port,
+              path: `/?surface=northstar.app:surface.${surface}&q=kestrel`,
+              headers: {
+                host: 'contacts.customers.test',
+                cookie: `__Host-contact-session=${'h'.repeat(43)}`,
+              },
+            },
+            (response) => {
+              let body = '';
+              response.on('data', (part) => (body += String(part)));
+              response.on('end', () => {
+                done({ status: response.statusCode!, body });
+              });
+            },
+          )
+            .on('error', fail)
+            .end();
+        },
+      );
+      assert.ok(answer.status >= 400, String(answer.status));
+      assert.doesNotMatch(answer.body, /kestrel|data-shell-calls|name="q"/u);
+    }
+    assert.deepEqual(asked, [], 'and nothing is looked up for it');
+  } finally {
+    server.close();
+  }
 });
