@@ -33,6 +33,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "three lines paid in three parts, one undone and paid again: to the cent",
           "expected": "a part that was paid is not split to the cent"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
         }
       ]
     },
@@ -50,6 +55,21 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "goods bought in December and paid in January, a sale paid half and half",
           "expected": "goods counted when sold and again when paid for"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: what a bill itself says goods cost is in the profit of its own day",
+          "expected": "the cost in the books stands beside the bill"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "sold or used: costs that finished goods took over stand under their own name",
+          "expected": "the cost in the books stands beside the bill"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
         }
       ]
     },
@@ -58,7 +78,7 @@
       "claim": "A payment that is undone turns its rows on the day it was undone, so that a month that is over stays. The mutant turns them on the day it was made.",
       "file": "db/migrations/0402_when_paid.sql",
       "original": "(true, s.undone, s.undone_at, -s.amount)",
-      "replacement": "(true, s.day, s.undone_at, -s.amount)",
+      "replacement": "(true, CASE WHEN s.undone IS NOT NULL THEN s.day END, s.undone_at, -s.amount)",
       "test": {
         "files": ["test/postgres/when-paid-cases.test.ts"]
       },
@@ -67,6 +87,16 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "money that is matched later waits under its own name, and a finished month never changes",
           "expected": "an undone payment turned the day it was made"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three lines paid in three parts, one undone and paid again: to the cent",
+          "expected": "a part that was undone does not stand where it was undone"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
         }
       ]
     },

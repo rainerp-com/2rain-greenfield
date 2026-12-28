@@ -265,10 +265,26 @@ export async function figures(
         [11.11, 11.11, 11.11, 0],
         'a part that was paid is not split to the cent',
       );
-      assert.deepEqual(await at('2027-02-03'), [22.22, 22.22, 22.22, 0]);
-      assert.deepEqual(await at('2027-02-04'), [11.11, 11.11, 11.11, 33.33]);
-      assert.deepEqual(await at('2027-02-05'), [22.22, 22.22, 22.23, 33.33]);
-      assert.deepEqual(await at('2027-02-06'), [33.33, 33.33, 33.34, 33.33]);
+      assert.deepEqual(
+        await at('2027-02-03'),
+        [22.22, 22.22, 22.22, 0],
+        'a part that was undone does not stand where it was undone',
+      );
+      assert.deepEqual(
+        await at('2027-02-04'),
+        [11.11, 11.11, 11.11, 33.33],
+        'a part that was undone does not stand where it was undone',
+      );
+      assert.deepEqual(
+        await at('2027-02-05'),
+        [22.22, 22.22, 22.23, 33.33],
+        'a part that was undone does not stand where it was undone',
+      );
+      assert.deepEqual(
+        await at('2027-02-06'),
+        [33.33, 33.33, 33.34, 33.33],
+        'a part that was undone does not stand where it was undone',
+      );
       await b.month('2027-02');
     },
   );
@@ -599,7 +615,11 @@ export async function figures(
         'stock 2250': -100,
         'stock 5000': -4,
       });
-      assert.deepEqual((await b.month('2027-02')).rows, {});
+      assert.deepEqual(
+        (await b.month('2027-02')).rows,
+        {},
+        'the cost in the books stands beside the bill',
+      );
       assert.deepEqual((await b.month('2027-03')).rows, {
         'goods 1200': -6,
         'goods 2250': -100,
@@ -682,7 +702,11 @@ export async function figures(
       const { rows, why } = await b.month('2027-02', 'sold');
       assert.deepEqual(rows, { 'goods 5000': 40, 'moved 6000': 50 });
       assert.deepEqual(why, { books: 90, moved: -50 });
-      assert.deepEqual((await b.month('2027-02')).rows, {});
+      assert.deepEqual(
+        (await b.month('2027-02')).rows,
+        {},
+        'the cost in the books stands beside the bill',
+      );
     },
   );
 
@@ -789,7 +813,7 @@ export async function drawn(
         assert.deepEqual(
           sums(found, key),
           sums(inside(plain), key),
-          `${goods} ${since} ${through}`,
+          `a drawn case comes to another figure: ${goods} ${since} ${through}`,
         );
         const why = sums(
           await steps(company, goods, since, through),
