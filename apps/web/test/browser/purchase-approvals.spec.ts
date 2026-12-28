@@ -232,9 +232,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       response[0].status(),
       'receipt-floor refusal is an answer in words',
     ).toBe(200);
-    await expect(page.getByRole('status')).toContainText(
-      'already received 2.',
-    );
+    await expect(page.getByRole('status')).toContainText('already received 2.');
     request = await openRequest();
     await expect(field('Quantity')).toHaveText('1');
     await request

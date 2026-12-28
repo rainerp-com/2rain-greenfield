@@ -21,8 +21,7 @@ names, filters, rearranges and takes off each of these lists in Customize withou
 | `northstar.time` entries, days, shifts | one clocked time; one person's day; one clock of a whole day | the Time right of each type, for an assistant its person's too (0285) |
 | `northstar.papers` issued | one issued paper that stands | the list and the state field; "Sent to" where every customer's name may be seen |
 
-Each asks the list of the record's type besides, and keeps a person to their own records inside the statement.
-Figures: **Hours clocked**, **Sent**, **Waits for approval, as far as you may know** (empty is not a no). No wage and no cost anywhere.
+Each asks the list of the record's type besides, and keeps a person to their own records inside the statement. Figures: **Hours clocked**, **Sent**, **Waits for approval, as far as you may know** (empty is not a no). No wage and no cost anywhere.
 
 ## contract(ENGINE-SOURCES) 4
 `reaches`: a source that grows for good goes back so many days; the list stores its number (`days`), Customize asks for it, and the page, the
@@ -73,8 +72,8 @@ The older tests of each page ask the lists and keep their figures and refusals. 
 - Hours are rounded once to two decimals for each row, as the Time list writes them, so a list's total adds up what is shown. The sum of a day is rounded once from its seconds.
 - A type every company shares is in no company's list; a request on one is decided on its record.
 - The approval engine compares each waiting request with every request ever made (`move_approval_other_step`): slower with a long history. Filed.
-- Red on the base, not of this packet: `owner-clicks-distribution` (the words after nothing was taken from stock), `learn-tour`, `standing-authority` 13 (`file_imports.principal_id`), `block-pairs` 2, `refusal-words` 2, `test-lock-observability`,
-  `semantic-gateways` 15. Here only: files that need Docker, the pinned Node 22.22.2, or an idle machine.
+- Red on the base too: `owner-clicks-distribution`, `learn-tour`, `standing-authority` 13, `block-pairs` 2, `refusal-words` 2, `test-lock-observability`, `semantic-gateways` 15, `pause-rent-amounts`,
+  `customization-two-stage-draft` (16,596 B), `surface-runtime-contract` 5, the first test of the browser spec `customize-inspection`. Here only: what needs Docker or Node 22.22.2.
 - Measured here, four files at a time: 10,000 clocked times and 3,200 days, a page 133 to 165 ms, days 182, whole days 272; the same 36 transactions as with three rows.
 
 ## Where this stands
