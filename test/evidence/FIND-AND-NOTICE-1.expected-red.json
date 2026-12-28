@@ -17,6 +17,11 @@
           "file": "test/postgres/notice-to-a-person.test.ts",
           "name": "told in the stage, counted on another page",
           "expected": "and nobody else"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "500 notices: all counted, a page shown",
+          "expected": "strictly equal"
         }
       ]
     },
