@@ -1,9 +1,10 @@
-import {
-  BILL_RULE_WORDS,
-  differenceOwed,
-  withPercent,
-} from '../../canonical-model/src/bill-rules.js';
+import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import { needsNoItem, standingOf } from './bill-rules-read.js';
+import {
+  boughtCosts,
+  dearerThanExpected,
+  differenceOf,
+} from './bought-cost-read.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -568,6 +569,22 @@ async function maybeOpen(
     : costs.every((name) => name !== undefined)
       ? `coalesce(${identifier(costs[1]!)} > ${identifier(costs[0]!)}, false)`
       : 'true';
+  // LAST-RULES-1: also by what its supplier billed, where nobody typed it.
+  const billedDearer = difference?.bought
+    ? await withModuleRuntimeRole(client, () =>
+        dearerThanExpected(
+          { client, storage, view, company },
+          {
+            sourceEntityId: button.sourceEntityId,
+            linesRelationId: relationId,
+            rules: button.rules,
+          },
+          whole.map(({ id }) => id),
+        ),
+      )
+    : [];
+  const billedWhole = new Set(whole.map(({ id }) => id));
+  for (const id of billedDearer) billedWhole.delete(id);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ id: string }>(
       `SELECT DISTINCT ${identifier(parent.relationColumn.physicalName)}::text AS id
@@ -579,7 +596,7 @@ async function maybeOpen(
         view.tenantId,
         view.environmentId,
         records.map(({ recordId }) => recordId),
-        whole.map(({ id }) => id),
+        [...billedWhole],
       ],
     ),
   );
@@ -1106,6 +1123,17 @@ export function unbilledLinesRead(
           ).map(({ id }) => id),
         );
         // STAGE-BILLS-1: what costs came in higher and is on no bill yet.
+        const costs = rules?.difference?.bought
+          ? await reading(view, (client, storage) =>
+              withModuleRuntimeRole(client, () =>
+                boughtCosts(
+                  { client, storage, view, company },
+                  { sourceEntityId, linesRelationId: relationId, rules },
+                  lines.map((line) => line.recordId),
+                ),
+              ),
+            )
+          : undefined;
         const more = lines.reduce((sum, line) => {
           const { difference } = rules ?? {};
           if (
@@ -1118,19 +1146,14 @@ export function unbilledLinesRead(
             const value = cell(line, id);
             return value === null ? null : minorOf(value);
           };
-          const expected = of(difference.expectedFieldId);
-          const price = of(amountFieldId);
-          if (
-            !price ||
-            expected === null ||
-            price !== withPercent(expected, difference.percent)
-          )
-            return sum;
-          const owed = differenceOwed(
-            expected,
-            of(difference.actualFieldId),
-            difference.percent,
-          );
+          const { owed } = differenceOf(difference, {
+            price: of(amountFieldId),
+            expected: of(difference.expectedFieldId),
+            typed: of(difference.actualFieldId),
+            bought: costs?.get(line.recordId),
+            agreed: standing?.lines.get(line.recordId)?.mark === 'agreed',
+            currency,
+          });
           const done = standingRows.reduce(
             (cents, row) =>
               row.sources[0]!.recordId === line.recordId

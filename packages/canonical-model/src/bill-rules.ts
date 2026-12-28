@@ -38,6 +38,10 @@ export interface BillDifference {
   /** Two amounts of the line: what it was to cost, and what it did cost. */
   readonly expectedFieldId: string;
   readonly actualFieldId: string;
+  /** LAST-RULES-1: where nobody typed what it did cost, it is what suppliers
+   * billed for the line of an order this link joins it to, whichever of the two
+   * names the other. What such a line is stands under "Ordered cost". */
+  readonly bought?: { readonly relationId: string } | undefined;
   /** Charged on top of a cost: the line's own amount is made with it too. */
   readonly percent: string;
   /** The owner's words for it on the bill, after the line's own. */
@@ -98,6 +102,7 @@ export function billRulesSchema(id: z.ZodType<string>) {
         .strictObject({
           expectedFieldId: id,
           actualFieldId: id,
+          bought: z.strictObject({ relationId: id }).optional(),
           percent: z.string().regex(BILL_RULE_PERCENT),
           words: z.string().trim().min(1).max(40).optional(),
         })
@@ -271,6 +276,13 @@ export const BILL_RULE_WORDS = Object.freeze({
     `${line} came in lower than expected, which makes ${amount} less. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   byHand: (line: string): string =>
     `${line} came in at another cost, but its amount is not the price of the cost that was expected. Look at it by hand: nothing more is billed for it.`,
+  /** LAST-RULES-1: none of these tells what anything cost. */
+  typedWins: (line: string): string =>
+    `${line}: what a person typed as its cost counts here, not what the supplier billed. Empty that field to go by the supplier’s bill.`,
+  shared: (line: string): string =>
+    `${line} is linked to something ordered that another line is linked to as well, and nothing says how its bill is divided. Type what each of them did cost: nothing more is billed for it until then.`,
+  otherCurrency: (line: string): string =>
+    `${line} was billed by its supplier in another currency. Type what it did cost: nothing more is billed for it until then.`,
   depositLeft: (record: string, amount: string): string =>
     `${amount} of the deposit of ${record} belongs to no bill: every part of the work is billed. Give it back, or use it on another bill.`,
   depositCurrency: (record: string, currency: string): string =>

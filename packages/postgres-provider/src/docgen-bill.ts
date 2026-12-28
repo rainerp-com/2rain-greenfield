@@ -47,10 +47,14 @@ import {
   needsNoItem,
 } from './bill-rules-read.js';
 import {
+  boughtCosts,
+  boughtReads,
+  differenceOf,
+  type BoughtRule,
+} from './bought-cost-read.js';
+import {
   BILL_RULE_WORDS,
-  differenceOwed,
   differenceText,
-  withPercent,
 } from '../../canonical-model/src/bill-rules.js';
 import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
@@ -421,8 +425,10 @@ interface SuppliedRow extends StoredShare {
     entityId: string;
     recordId: string;
     revision: number;
-    /** STAGE-BILLS-1: it bills what a cost came in higher, not the line. */
-    difference?: { cents: string };
+    /** STAGE-BILLS-1: it bills what a cost came in higher, not the line. `of`:
+     * what the line owed over all its bills then, asked again at Issue where a
+     * supplier's bill says it (LAST-RULES-1). */
+    difference?: { cents: string; of?: string };
   }[];
   readonly header_fence: readonly SuppliedHeaderCell[];
   readonly hold: SuppliedHold | null;
@@ -719,6 +725,18 @@ export async function executeBill(
     lineEntity.entityId,
     ...(taken ? [taken.slipEntityId, taken.slipLineEntityId] : []),
   ];
+  // LAST-RULES-1: what a supplier billed is hinted at only to who may read it.
+  const boughtRule: BoughtRule | undefined =
+    bill.lines.kind === 'relation' && generation.rules?.difference?.bought
+      ? {
+          sourceEntityId: source.entityId,
+          linesRelationId: bill.lines.relationId,
+          rules: generation.rules,
+        }
+      : undefined;
+  const toldBought = boughtRule
+    ? [...told, ...boughtReads({ storage, view: r.view }, boughtRule)]
+    : told;
   const toldBill = [...told, document.entityId];
   // An amount of a bill adds up its lines, which have a right of their own.
   const toldBillLines = [...told, ...draftReads(issue)];
@@ -731,6 +749,7 @@ export async function executeBill(
     company,
     [
       ...toldBillLines,
+      ...toldBought,
       ...[...otherTypes, ...creditTypes].flatMap(draftReads),
       ...pressStopReads(r.view, storage, source.entityId),
     ],
@@ -1783,6 +1802,7 @@ export async function executeBill(
         readonly taken?: TakenUnit | undefined;
         readonly share?: NextShare | undefined;
         readonly more?: bigint | undefined;
+        readonly moreOf?: bigint | undefined;
       })[] = [];
       let skipped = 0;
       let wordless = 0;
@@ -1792,6 +1812,7 @@ export async function executeBill(
         unit?: TakenUnit;
         /** STAGE-BILLS-1: the difference of this line, in cents, not the line. */
         more?: bigint;
+        moreOf?: bigint;
       }[] = [];
       if (!taken)
         for (const line of read.lines) {
@@ -1883,25 +1904,45 @@ export async function executeBill(
           else if (draftedNow.has(lineId)) withdraw.push(row.line_id);
           else draftedNow.set(lineId, row);
         }
+        const costs = boughtRule
+          ? await withModuleRuntimeRole(client, () =>
+              boughtCosts(
+                ruleScope,
+                boughtRule,
+                read.lines.map((line) => line.record_id),
+              ),
+            )
+          : undefined;
         for (const line of read.lines) {
           const row = draftedNow.get(line.record_id);
-          const price = cents(line.cells.amount ?? null);
           const expected = cents(line.cells.expected ?? null);
-          const actual = cents(line.cells.actual ?? null);
-          // Only where the line is billed at the price of its expected cost:
-          // any other amount was somebody's own, and theirs to look at.
-          const priced =
-            price != null &&
-            expected != null &&
-            price === withPercent(expected, difference.percent);
+          const came = differenceOf(difference, {
+            price: cents(line.cells.amount ?? null),
+            expected,
+            typed: cents(line.cells.actual ?? null),
+            bought: costs?.get(line.record_id),
+            agreed: marksNow?.lines.get(line.record_id)?.mark === 'agreed',
+            currency,
+          });
+          const { actual, priced } = came;
           const owed =
             !held ||
-            !priced ||
-            price <= 0n ||
             leftOut.has(line.record_id) ||
             read.unchosen.has(line.record_id)
               ? null
-              : differenceOwed(expected, actual, difference.percent);
+              : came.owed;
+          if (held && came.why && !leftOut.has(line.record_id))
+            notes.push(
+              ofTaken(
+                {
+                  typed: BILL_RULE_WORDS.typedWins,
+                  shared: BILL_RULE_WORDS.shared,
+                  currency: BILL_RULE_WORDS.otherCurrency,
+                }[came.why](nameOf(line)),
+                'What a line of this record did cost needs a look.',
+                toldBought,
+              ),
+            );
           if (
             held &&
             !priced &&
@@ -1910,9 +1951,10 @@ export async function executeBill(
             actual !== expected
           )
             notes.push(
-              ofLine(
+              ofTaken(
                 BILL_RULE_WORDS.byHand(nameOf(line)),
                 'A line of this record came in at another cost. Look at it by hand.',
+                toldBought,
               ),
             );
           const open =
@@ -1922,6 +1964,8 @@ export async function executeBill(
             row !== undefined &&
             open > 0n &&
             row.sources[0]!.difference!.cents === String(open) &&
+            row.sources[0]!.difference!.of ===
+              (boughtRule ? String(owed) : undefined) &&
             String(row.sources[0]!.revision) === line.revision &&
             now !== undefined &&
             now.documentDraft &&
@@ -1938,16 +1982,22 @@ export async function executeBill(
             });
           if (row && !stands) withdraw.push(row.line_id);
           if (open < 0n) {
-            const why = ofLine(
+            const why = ofTaken(
               BILL_RULE_WORDS.less(
                 nameOf(line),
                 `${currency ?? ''} ${centsText(-open)}`.trim(),
               ),
               'A line of this record came in lower than expected.',
+              toldBought,
             );
             notes.push(why);
           }
-          if (open > 0n && !stands) pending.push({ line, more: open });
+          if (open > 0n && !stands)
+            pending.push({
+              line,
+              more: open,
+              ...(boughtRule && { moreOf: owed! }),
+            });
           draftedNow.delete(line.record_id);
         }
         // Of a line that is gone.
@@ -2006,7 +2056,7 @@ export async function executeBill(
           )),
         );
       else
-        for (const { line, unit, more } of pending) {
+        for (const { line, unit, more, moreOf } of pending) {
           // The amount the owner chose to bill: what the line stores or, for a
           // part taken (BILL-TAKEN-1), its price for exactly that quantity.
           // Never the whole line's amount for a part of it.
@@ -2297,14 +2347,16 @@ export async function executeBill(
             taken: unit,
             share: part,
             more,
+            moreOf,
           });
           if (more !== undefined) {
-            const why = ofLine(
+            const why = ofTaken(
               BILL_RULE_WORDS.more(
                 nameOf(line),
                 `${currency!} ${centsText(more)}`,
               ),
               'A line of this record came in higher than expected; the difference is billed as a line of its own.',
+              toldBought,
             );
             notes.push(why);
           }
@@ -2754,7 +2806,12 @@ export async function executeBill(
                 recordId: line.sourceLine,
                 revision: line.sourceRevision,
                 ...(line.more !== undefined && {
-                  difference: { cents: String(line.more) },
+                  difference: {
+                    cents: String(line.more),
+                    ...(line.moreOf !== undefined && {
+                      of: String(line.moreOf),
+                    }),
+                  },
                 }),
               },
               // Two records: it is no second bill of the line (0275).

@@ -6,6 +6,7 @@ import type {
 } from './schemas.js';
 import { SHARE_TEXT_LENGTH } from './bill-share.js';
 import type { BillRules } from './bill-rules.js';
+import { bindOrderedCosts, orderedCostProblem } from './ordered-cost.js';
 import { createHash } from 'node:crypto';
 
 import { mayGiveTimeBack } from './billing.js';
@@ -193,6 +194,9 @@ export const DOCGEN_READY_SURFACE_READER = 242;
  * would bill the work beside its agreed total.
  */
 export const DOCGEN_RULES_SURFACE_READER = 259;
+/** LAST-RULES-1: a rule that reads what suppliers billed; a lower runtime
+ * refuses the unknown key. Provisional: renumbered at merge. */
+export const DOCGEN_BOUGHT_SURFACE_READER = 277;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -1584,6 +1588,32 @@ export function billRulesProblem(
       [expected.fieldId, actual.fieldId].includes(lines.amountFieldId as never)
     )
       return `Choose costs of ${table.label}, not the amount “${decl.label}” bills.`;
+    if (difference.bought) {
+      const link = v6.relations.find(
+        (r) =>
+          (r.relationId as string) === difference.bought!.relationId &&
+          r.ownership === 'reference' &&
+          r.cardinality === 'manyToOne' &&
+          isActive(r),
+      );
+      const ends: readonly (string | undefined)[] = [
+        link?.sourceEntity.targetId,
+        link?.targetEntity.targetId,
+      ];
+      const orders = orderedCostProblem(def)
+        ? []
+        : bindOrderedCosts(def).filter(
+            (one) =>
+              one.entityId === source.entityId &&
+              ends.includes(table.entityId) &&
+              one.lineEntityId ===
+                (ends[0] === table.entityId ? ends[1] : ends[0]),
+          );
+      if (!orders.length)
+        return `Choose a link between ${table.label} and the lines of an order whose cost counts for ${source.label}. Say that first: “Ordered cost”.`;
+      if (orders.length > 1)
+        return `The lines of that order count for ${source.label} by more than one link, so it is not known which of them says what is still to come. Keep one under “Ordered cost”.`;
+    }
   }
   if (deposit) {
     if (lines.kind !== 'relation' || !lines.share || lines.share.depositFieldId)

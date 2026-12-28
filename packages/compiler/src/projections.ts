@@ -87,6 +87,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -1580,6 +1581,10 @@ export function lowerBaseProjectionPayloads(
         // STAGE-BILLS-1: a button whose lines say how they are billed.
         generations.some((g) => g.rules !== undefined)
           ? DOCGEN_RULES_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // LAST-RULES-1: a cost that is read from the supplier's bill.
+        generations.some((g) => g.rules?.difference?.bought !== undefined)
+          ? DOCGEN_BOUGHT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)

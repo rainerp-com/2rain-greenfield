@@ -13,16 +13,17 @@ const rows = (value: unknown): Json[] =>
   Array.isArray(value) ? (value as Json[]) : [];
 type View = Pick<RequestRuntimeView, 'projections'>;
 
-/** The buttons of a release that bill a record's own lines or time. */
+/** The buttons of a release that bill a record's own lines or time; of every
+ * record type where none is named. */
 export const billButtonsOf = (
   view: View,
-  entityId: string,
+  entityId?: string,
 ): readonly DocumentGenerationDeclaration[] =>
   rows(
     (view.projections.surface.payload as Json | null)?.documentGenerations,
   ).filter(
     (button) =>
-      button.sourceEntityId === entityId &&
+      (entityId === undefined || button.sourceEntityId === entityId) &&
       (button.target as Json).kind === 'bill',
   ) as unknown as DocumentGenerationDeclaration[];
 

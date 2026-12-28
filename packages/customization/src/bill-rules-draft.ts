@@ -30,6 +30,7 @@ import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
 } from './document-generation.js';
+import { relationLabels } from './relation-labels.js';
 import {
   draftLinkedStep,
   linkedStepTargets,
@@ -61,6 +62,9 @@ export interface BillRuleButton {
   readonly waitsFor: readonly BillWaitChoice[];
   /** Amounts of the line a difference can be worked out from. */
   readonly costs: readonly Choice[];
+  /** LAST-RULES-1: links between such a line and something ordered for its
+   * record: what the supplier billed for it is then what it did cost. */
+  readonly bought: readonly Choice[];
   /** Amounts a deposit can stand in, with the link that leads to it, if any. */
   readonly deposits: readonly (Choice & {
     readonly link?: string;
@@ -88,6 +92,7 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
   const def = definitionOf(source);
   const typeName = (id: string) =>
     def.entities.find((e) => e.entityId === id)?.label ?? id;
+  const linkName = relationLabels(def);
   const stagesOf = (id: string) =>
     def.stateMachines
       .filter((m) => live(m) && m.entity.targetId === id)
@@ -189,6 +194,43 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
         costs:
           lines.kind === 'relation' && !lines.share && lines.words
             ? costs.map((f) => ({ id: f.fieldId, label: f.label }))
+            : [],
+        bought:
+          lines.kind === 'relation' && !lines.share && lines.words && costs[1]
+            ? def.relations.flatMap((r) => {
+                const [from, to] = [r.sourceEntity, r.targetEntity].map(
+                  ({ targetId }) => targetId as string,
+                );
+                const amounts = def.fields.filter(({ fieldId }) =>
+                  costs.some((one) => one.fieldId === fieldId),
+                );
+                return live(r) &&
+                  (from === table) !== (to === table) &&
+                  amounts.some((expected) =>
+                    amounts.some(
+                      (actual) =>
+                        actual !== expected &&
+                        fits({
+                          difference: {
+                            expectedFieldId: expected.fieldId,
+                            actualFieldId: actual.fieldId,
+                            percent: '0',
+                            bought: { relationId: r.relationId },
+                          },
+                        }),
+                    ),
+                  )
+                  ? [
+                      {
+                        id: r.relationId as string,
+                        label:
+                          from === table
+                            ? `${linkName(r.relationId)} (${typeName(to!)})`
+                            : `${typeName(from!)} by “${linkName(r.relationId)}”`,
+                      },
+                    ]
+                  : [];
+              })
             : [],
         deposits:
           lines.kind === 'relation' &&
@@ -348,6 +390,11 @@ export function billRulesSentences(
   if (difference)
     said.push(
       `When “${field(difference.actualFieldId)}” of a line is more than its “${field(difference.expectedFieldId)}”, the difference is billed with ${difference.percent} % on top, as a line of its own that says “${difference.words ?? DIFFERENCE_WORDS}”; the first line stays as it is. Only where the line is billed at “${field(difference.expectedFieldId)}” plus ${difference.percent} %; any other amount is named, to be looked at by hand. When it cost less, the page says how much less, and nothing is credited by itself. The bill never shows a cost or the percentage.`,
+      ...(difference.bought
+        ? [
+            `Where “${field(difference.actualFieldId)}” is empty, it is what suppliers billed for what is linked to the line by “${relationLabels(def)(difference.bought.relationId)}”: every bill that is issued and not void, less what credits that name a line of such a bill take off, and for what is not billed yet the price of the order, while the order is in a stage at which it counts (“Ordered cost”). A figure a person typed counts instead, and the page says so. A credit that names no line of a bill takes nothing off. Nothing that is issued changes: the difference stands on the next draft, and a draft is not issued once the supplier’s side changed; the button is then pressed again. A line that is an agreed total does not grow by it.`,
+          ]
+        : []),
     );
   if (deposit)
     said.push(
