@@ -790,6 +790,7 @@ const suiteDefinitions = [
       'test/architecture/pr-narrow-reuse.test.ts',
       'test/architecture/pr-records-reuse.test.ts',
       'test/architecture/press-undo-tables.test.ts',
+      'test/architecture/proven-reuse.test.ts',
       'test/architecture/record-creation-writers.test.ts',
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/refusal-words.test.ts',

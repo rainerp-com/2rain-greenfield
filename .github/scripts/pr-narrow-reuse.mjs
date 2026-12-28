@@ -4,7 +4,7 @@ import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
 import console from 'node:console';
 import { readCiJobs, fullRunJobs, runsOnQuick } from './ci-job-names.mjs';
-import { browserFile, nodeFile } from './ci-selection.mjs';
+import { browserFile, documentReaders, nodeFile } from './ci-selection.mjs';
 import { repositoryGet } from './main-push-reuse.mjs';
 import {
   eligibleEvent,
@@ -14,18 +14,22 @@ import {
 } from './pr-records-reuse.mjs';
 
 // CI-SMALL-CHANGES-1: a full run comes back with one or two reds, and the cure
-// is a test, a test helper, a control or a record. The product is the same, so
+// is a test, a test helper, a control, a record or a document. The product is the same, so
 // this push runs what the cure can change and what was not green yet:
 //   - the changed tests, and the tests that reach a changed helper;
 //   - every file of each database shard that was red or never finished.
 // The quick jobs (types, lint, build, unit, compiler, architecture, scans) run
 // as always. Anything else that changed, anything unclear and anything too
-// large runs full, as before. The merge queue still runs everything on the
-// exact commit before it reaches main, so this shortens the wait, not the proof.
+// large runs full, as before. The merge queue does not repeat it when main has
+// not moved since (CI-ONCE-1, proven-reuse.mjs).
 
 const SHA = /^[0-9a-f]{40}$/u;
 const RECORD = /^docs\/execution\/packets\/[^/]+\.md$/u;
 const CONTROLS = /^test\/evidence\/[\w.-]+\.expected-red\.json$/u;
+// What a tests-only quick run already accepts, and the two rule files, which
+// only the architecture tests read. Those run on every tier.
+const DOCUMENT =
+  /^(?:docs\/(?:[\w.-]+\/)*[\w.-]+|AGENTS|CLAUDE|README|learnings)\.md$/u;
 const HELPER = /^test\/helpers\/[\w.-]+\.ts$/u;
 const CONTRACT = 'apps/web/test/surface-runtime-contract.test.ts';
 const PERFORMANCE = 'test/compiler/performance-budget.test.ts';
@@ -51,7 +55,7 @@ const alwaysRuns = (path) =>
   /^test\/(?:architecture|compiler|unit)\//u.test(path);
 
 // The files one diff changes, or null when it does more than add or edit
-// regular test files, test helpers, controls and packet records.
+// regular test files, test helpers, controls, packet records and documents.
 export function smallDiff(git, from, to) {
   const fields = git(
     'diff',
@@ -71,6 +75,7 @@ export function smallDiff(git, from, to) {
       !status ||
       !(
         RECORD.test(path) ||
+        DOCUMENT.test(path) ||
         CONTROLS.test(path) ||
         isTest(path) ||
         (HELPER.test(path) && status === 'M')
@@ -242,14 +247,21 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
     get,
     baseSha,
   });
-  // A red queue entry may show a red that no earlier run of this pull request
-  // had. It is not looked into: full.
+  // CI-ONCE-1: a red queue entry ran everything on the same files as the head it
+  // merged, so it counts as a full run of that head, reds and greens alike.
+  const queued = new Map();
   const queueBranch = `gh-readonly-queue/main/pr-${number}-${baseSha}`;
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   ))
-    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
-      return no(`queue run ${run?.id} on this base did not succeed`);
+    if (run?.head_branch !== queueBranch || run.status !== 'completed')
+      return no(`queue run ${run?.id} on this base is not readable yet`);
+    else if (run.conclusion !== 'success') {
+      const { parents } = await mergeCommit(run.head_sha);
+      if (!steps.some(({ candidate }) => candidate === parents[1]))
+        return no(`queue run ${run.id} did not succeed on another head`);
+      queued.set(parents[1], [...(queued.get(parents[1]) ?? []), run]);
+    }
   const fromBase = await dispatched(baseSha);
   const open = new Set(jobsToAccountFor(workflowText, '0'.repeat(40)));
   const red = new Set();
@@ -258,12 +270,19 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   for (const step of steps) {
     const { candidate } = step;
     const verdicts = new Map();
-    for (const run of [...(await dispatched(candidate)), ...fromBase]) {
+    for (const run of [
+      ...(await dispatched(candidate)),
+      ...fromBase,
+      ...(queued.get(candidate) ?? []),
+    ]) {
       const mergeSha = fullTitle(run)?.[1];
+      const inQueue = run?.event === 'merge_group';
       if (
-        run?.event !== 'workflow_dispatch' ||
         !mergeSha ||
-        ![candidate, baseSha].includes(run.head_sha)
+        !(inQueue
+          ? run.head_sha === mergeSha
+          : run?.event === 'workflow_dispatch' &&
+            [candidate, baseSha].includes(run.head_sha))
       )
         continue;
       const { parents, tree } = await mergeCommit(mergeSha);
@@ -276,8 +295,10 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       if (tree !== mergedTree(candidate))
         return no(`run ${run.id} tested another tree than ${candidate}`);
       if (
-        git('rev-parse', `${run.head_sha}:.github/workflows/ci.yml`).trim() !==
-        workflow
+        git(
+          'rev-parse',
+          `${inQueue ? tree : run.head_sha}:.github/workflows/ci.yml`,
+        ).trim() !== workflow
       )
         return no(`run ${run.id} used another ci.yml`);
       // A re-run lists only the jobs it repeated and hides the red before it.
@@ -326,7 +347,9 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   if (!source) return no('no full run of an earlier head on this base');
   const oldest = steps.filter(({ used }) => used).at(-1);
   if (smallDiff(git, mergedTree(oldest.candidate), 'HEAD') === null)
-    return no('the merge under test differs in more than tests and records');
+    return no(
+      'the merge under test differs in more than tests, records and documents',
+    );
 
   const again = [...red, ...open];
   const own = shardsWithOwnSteps(workflowText);
@@ -344,6 +367,9 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
     return no('a changed helper reaches the performance budget');
   const tags = shardTags(git);
   const files = new Set([...oldest.changed.filter(isTest), ...reached.tests]);
+  for (const [prefix, tests] of documentReaders)
+    if (oldest.changed.some((path) => path.startsWith(prefix)))
+      for (const path of tests) files.add(path);
   for (const [path, { suite }] of tags) if (shards.has(suite)) files.add(path);
   const extra = [...files].filter((path) => !alwaysRuns(path));
   const seconds = extra.reduce(
@@ -432,7 +458,7 @@ async function main() {
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     [
-      `Only tests, controls and records changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; the full roll-up and everything else run in the merge queue.`,
+      `Only tests, controls, records and documents changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; everything else passed in the full run.`,
       `Not green before: ${decision.notGreen.join(', ') || 'nothing'}.`,
       ...decision.files.map((path) => `- ${path}`),
       '',

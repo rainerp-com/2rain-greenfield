@@ -210,7 +210,18 @@ function world(t: TestContext) {
       get,
     });
   };
-  return { raw, commit, merge, ran, decide, queue, base, previous, tagged };
+  return {
+    raw,
+    commit,
+    merge,
+    ran,
+    decide,
+    queue,
+    runs,
+    base,
+    previous,
+    tagged,
+  };
 }
 
 test('a cure in a test repeats that test and the whole red shard, not all of full', async (t) => {
@@ -373,7 +384,7 @@ test('more than 25 minutes of files runs full', async (t) => {
   assert.match(decision.reason!, /more than 1500 s/u);
 });
 
-test('a moved base, a repeated run, a red queue entry or no earlier run is full', async (t) => {
+test('a moved base, a repeated run, an unfinished queue entry or no earlier run is full', async (t) => {
   const w = world(t);
   const head = w.commit({ [pg('third')]: w.tagged(3, 9) });
   assert.match((await w.decide(head)).reason!, /no full run/u);
@@ -386,12 +397,64 @@ test('a moved base, a repeated run, a red queue entry or no earlier run is full'
   w.queue.push({
     id: 9,
     head_branch: `gh-readonly-queue/main/pr-${PR}-${w.base}`,
-    conclusion: 'failure',
+    status: 'in_progress',
+    conclusion: null,
   });
   assert.match((await w.decide(head)).reason!, /queue run 9/u);
   w.queue.length = 0;
   w.ran(w.previous, {}, { run_attempt: 2 });
   assert.match((await w.decide(head)).reason!, /was run again/u);
+});
+
+test('a red queue run counts as a full run of the head it merged', async (t) => {
+  const w = world(t);
+  const queued = (head: string, conclusions: Record<string, string>) => {
+    // The queue tests its own commit, with the same files and parents.
+    const id = w.ran(head, conclusions, {
+      event: 'merge_group',
+      status: 'completed',
+      conclusion: 'failure',
+      head_branch: `gh-readonly-queue/main/pr-${PR}-${w.base}`,
+    });
+    const run = w.runs[head]!.pop() as Record<string, unknown>;
+    run.head_sha = String(run.display_title).slice(-40);
+    w.queue.push(run);
+    return id;
+  };
+  w.ran(w.previous);
+  queued(w.previous, { [shard(2)]: 'failure' });
+  const cured = w.commit({ [pg('second')]: w.tagged(2, 100, '// cured\n') });
+  const decision = await w.decide(cured);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(decision.notGreen, [shard(2)]);
+  assert.deepEqual(decision.files, [pg('second-too'), pg('second')]);
+  // A red that no shard says, or a queue run of another history, is full.
+  queued(w.previous, { Browser: 'failure' });
+  assert.match(
+    (await w.decide(cured)).reason!,
+    /"Browser" was not green/u,
+    'a red outside the shards was forgotten',
+  );
+  w.queue.length = 0;
+  const elsewhere = w.commit({ 'src/a.ts': 'export const a = 3;\n' });
+  queued(elsewhere, {});
+  assert.match((await w.decide(cured)).reason!, /another head/u);
+});
+
+test('a change of documents repeats no database test, only who reads decisions', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  const words = await w.decide(
+    w.commit({ 'docs/runbooks/a.md': 'x\n', 'AGENTS.md': 'x\n' }),
+  );
+  assert.equal(words.narrow, true, words.reason);
+  assert.deepEqual(words.files, []);
+  const decision = await w.decide(w.commit({ 'docs/decisions/A.md': 'x\n' }));
+  assert.deepEqual(decision.files, [
+    'test/integration/trust-substrate.test.ts',
+  ]);
+  const data = await w.decide(w.commit({ 'docs/data.json': '{}\n' }));
+  assert.equal(data.narrow, false);
 });
 
 test('the queue, main and a plan that is no promoted full run never narrow', async (t) => {
