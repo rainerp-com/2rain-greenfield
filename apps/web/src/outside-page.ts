@@ -2,6 +2,7 @@ import type {
   OutsidePage,
   OutsidePagePart,
 } from '../../../packages/canonical-model/src/outside-page.js';
+import type { FormerCosts } from '../../../packages/canonical-model/src/outside-costs.js';
 import type { BoundOutsideLinks } from '../../../packages/canonical-model/src/outside-binding.js';
 import type {
   OutsideLinked,
@@ -21,6 +22,7 @@ export const OUTSIDE_PARAMETER = 'outside';
 export const CUSTOMER_PARAMETER = 'customer';
 
 export interface OutsideRecordsPageGateway {
+  formerCosts(view: never): Promise<FormerCosts>;
   read(
     view: never,
     request: {

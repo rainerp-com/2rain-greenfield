@@ -69,7 +69,11 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
-import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
+import {
+  CHANGE_KINDS,
+  changeKindTargets,
+  type DesignPast,
+} from './change-kinds/index.js';
 import {
   paperFieldIds,
   stagesOf,
@@ -1315,9 +1319,10 @@ function freezeWhole(value: unknown, seen: Set<object>): void {
  */
 export function readOffers(
   definition: Parameters<typeof customizationTargets>[0],
+  past?: DesignPast,
 ): { readonly targets: CustomizationTargets; readonly whole: boolean } {
   const before = unreadOffers();
-  const targets = customizationTargets(definition);
+  const targets = customizationTargets(definition, past);
   freezeWhole(targets, new Set());
   return { targets, whole: unreadOffers() === before };
 }
@@ -1338,61 +1343,65 @@ function ownLineActions(
   return found.length ? { ownLineActions: found } : {};
 }
 
-export function customizationTargets(definition: {
-  readonly customerLinks?:
-    | readonly {
-        definitionId: string;
-        label: string;
-        entityId: string;
-        purpose: { kind: string; revisionId?: string };
-      }[]
-    | undefined;
-  readonly documentTemplatePointers?:
-    readonly DocumentTemplatePointer[] | undefined;
-  readonly documentTemplateRevisions?:
-    readonly DocumentTemplateRevision[] | undefined;
-  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
-  readonly documentFields?: readonly Json[] | undefined;
-  readonly documentCategories?: readonly Json[] | undefined;
-  readonly openItemPostings?:
-    readonly { readonly openItemEntityId: string }[] | undefined;
-  readonly postingRules?:
-    | readonly {
-        readonly sourceTypeId: string;
-        readonly postStepId?: string | undefined;
-        readonly reverseStepId?: string | undefined;
-        readonly retired?: true | undefined;
-      }[]
-    | undefined;
-  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
-  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
-  readonly ledgerDimensions?:
-    | readonly {
-        readonly entityId: string;
-        readonly label?: string | undefined;
-      }[]
-    | undefined;
-  readonly openItems?:
-    | readonly {
-        readonly entityId: string;
-        readonly side: string;
-        readonly direction: string;
-        readonly documentDateFieldId?: string | undefined;
-        readonly lines?: unknown;
-      }[]
-    | undefined;
-  readonly entities: readonly Json[];
-  readonly fields: readonly Json[];
-  readonly languageVersion?: string;
-  readonly operations?: readonly Json[];
-  readonly permissions?: readonly Json[] | undefined;
-  readonly staffRoles?: readonly unknown[] | undefined;
-  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
-  readonly queries: readonly Json[];
-  readonly relations?: readonly Json[];
-  readonly stateMachines?: readonly Json[];
-  readonly surfaces: readonly Json[];
-}): CustomizationTargets {
+export function customizationTargets(
+  definition: {
+    readonly customerLinks?:
+      | readonly {
+          definitionId: string;
+          label: string;
+          entityId: string;
+          purpose: { kind: string; revisionId?: string };
+        }[]
+      | undefined;
+    readonly documentTemplatePointers?:
+      readonly DocumentTemplatePointer[] | undefined;
+    readonly documentTemplateRevisions?:
+      readonly DocumentTemplateRevision[] | undefined;
+    readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
+    readonly documentFields?: readonly Json[] | undefined;
+    readonly documentCategories?: readonly Json[] | undefined;
+    readonly openItemPostings?:
+      readonly { readonly openItemEntityId: string }[] | undefined;
+    readonly postingRules?:
+      | readonly {
+          readonly sourceTypeId: string;
+          readonly postStepId?: string | undefined;
+          readonly reverseStepId?: string | undefined;
+          readonly retired?: true | undefined;
+        }[]
+      | undefined;
+    readonly documentTaxes?:
+      readonly { readonly entityId: string }[] | undefined;
+    readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+    readonly ledgerDimensions?:
+      | readonly {
+          readonly entityId: string;
+          readonly label?: string | undefined;
+        }[]
+      | undefined;
+    readonly openItems?:
+      | readonly {
+          readonly entityId: string;
+          readonly side: string;
+          readonly direction: string;
+          readonly documentDateFieldId?: string | undefined;
+          readonly lines?: unknown;
+        }[]
+      | undefined;
+    readonly entities: readonly Json[];
+    readonly fields: readonly Json[];
+    readonly languageVersion?: string;
+    readonly operations?: readonly Json[];
+    readonly permissions?: readonly Json[] | undefined;
+    readonly staffRoles?: readonly unknown[] | undefined;
+    readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
+    readonly queries: readonly Json[];
+    readonly relations?: readonly Json[];
+    readonly stateMachines?: readonly Json[];
+    readonly surfaces: readonly Json[];
+  },
+  past?: DesignPast,
+): CustomizationTargets {
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
@@ -2362,6 +2371,7 @@ export function customizationTargets(definition: {
     ...changeKindTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
+      past,
     ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>

@@ -8,6 +8,7 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -103,12 +104,20 @@ export interface ChangeKindBuilderField {
   readonly value?: (offer: unknown) => string;
 }
 
+/** What the releases a company had live before say of its design: the design
+ * alone does not know it. Left out where nobody walked them. */
+export interface DesignPast {
+  /** OUTSIDE-1: the fields that once held what an item costs, and by what. */
+  readonly costs?: FormerCosts;
+}
+
 /** A target key and the offers of exactly that key's type. */
 export type ChangeKindTargets = {
   readonly [P in keyof CustomizationTargets]-?: {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
+      past?: DesignPast,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -334,10 +343,11 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
+  past?: DesignPast,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition)]] : [],
+      d.targets ? [[d.targets.key, d.targets.offers(definition, past)]] : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

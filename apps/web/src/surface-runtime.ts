@@ -194,6 +194,7 @@ import {
 } from '../../../packages/canonical-model/src/outside-binding.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
+  formerCostsShown,
   outsideRecordParts,
   placeOf,
   type OutsideRecordPart,
@@ -22403,9 +22404,32 @@ export async function renderOutsidePreview(
         .find((one) => one.customer)
     : undefined;
   const chosen = theirs && (await nameOf(theirs, customer!).catch(() => null));
+  // What a view shows of a former cost is not seen in the value itself.
+  const onPage = views.filter(({ viewId }) =>
+    page.parts.some(
+      (part) => part.kind === 'records' && part.viewId === viewId,
+    ),
+  );
+  const once = onPage.length
+    ? await outsideRecords
+        .formerCosts(view as never)
+        .then((former) =>
+          formerCostsShown(onPage, former).map(
+            ({ viewId, place, by }) =>
+              `“${onPage.find((one) => one.viewId === viewId)?.labels[place] ?? place}” (by ${by})`,
+          ),
+        )
+        .catch(() => null)
+    : [];
+  const costNote =
+    once === null
+      ? ' Whether a field here once held what an item costs could not be checked now.'
+      : once.length
+        ? ` Take off “Show outside”, for records may still hold what an item costs, or a value made of it: ${[...new Set(once)].join(', ')}.`
+        : '';
   return Object.freeze({
     html: outsideDocument({ title }, company.label, shown, {
-      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
+      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
       choices: [
         ...(companies.length > 1
           ? [

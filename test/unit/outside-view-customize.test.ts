@@ -7,6 +7,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  costPartsOf,
+  costsAfter,
+  formerCostsShown,
+  newFormerCostProblem,
+  NO_FORMER_COSTS,
   OUTSIDE_VIEW_SURFACE_READER,
   normalizeApplicationPackage,
   outsideTypes,
@@ -914,7 +919,7 @@ test('the approver and the form name every amount that goes out, by its type', (
   );
 });
 
-test('a field that held a cost is offered again without its rule, and then named as an amount', () => {
+test('a design alone does not know what a field once held, and names it as an amount', () => {
   const worth = (now: Json) => ({ ...jobs(now), lines: [WHAT, WORTH] });
   assert.match(withItems(worthStarts, worth).said!, /Choose a listed line/u);
   const off = {
@@ -930,6 +935,228 @@ test('a field that held a cost is offered again without its rule, and then named
     outsideViewSentences(before, authored).includes(
       'Amounts that go out by “Your jobs”: “Value”, “Tasks: Worth”. Check that none of them is a cost.',
     ),
+  );
+});
+
+/** What held a cost once these designs were live, one after the other. */
+const lived = (...designs: readonly unknown[]) =>
+  designs.reduce<ReturnType<typeof costsAfter>>(
+    (held, design) => costsAfter(costPartsOf(design), held),
+    NO_FORMER_COSTS,
+  );
+const offeredAfter = (design: unknown, ...before: readonly unknown[]) =>
+  outsideTypes(design, lived(...before)).flatMap((t) =>
+    [t, ...t.lines].flatMap((one) =>
+      [...one.fields, ...one.linked].map(({ id }) => id),
+    ),
+  );
+const once = (design: unknown, ...before: readonly unknown[]) =>
+  outsideTypes(design, lived(...before)).flatMap((t) => [
+    ...t.once,
+    ...t.lines.flatMap((l) => l.once),
+  ]);
+const design = (...changes: readonly unknown[]) => {
+  const { authored, said } = withItems(...changes);
+  assert.equal(said, null);
+  return authored as Json;
+};
+const worthOff = {
+  kind: 'declareStartingValue',
+  entity: entity(TASK),
+  fieldId: WORTH,
+  remove: 'yes',
+};
+
+test('a field that a rule filled with a cost is not offered after the rule is off', () => {
+  const [on, off] = [design(worthStarts), design(worthStarts, worthOff)];
+  assert.ok(offeredAfter(off).includes(WORTH));
+  assert.ok(!offeredAfter(off, on, off).includes(WORTH));
+  const [told] = once(off, on, off).filter(({ id }) => id === WORTH);
+  assert.equal(told!.label, 'Worth');
+  assert.match(told!.by, /^the starting value from “.*Standard cost/u);
+  // Nor is what the rule wrote beside it, which says where it came from.
+  const rule = (on.resolvedValues as Json[]).find(
+    (one) => one.fieldId === WORTH,
+  )!;
+  for (const id of [rule.basisFieldId, rule.referenceValueFieldId])
+    assert.ok(!offeredAfter(off, on, off).includes(id as string), String(id));
+  // A formula made of it later tells it too, by that formula.
+  const later = {
+    ...off,
+    calculatedDisplayFields: [
+      ...((off.calculatedDisplayFields ?? []) as Json[]),
+      {
+        fieldId: ESTIMATE,
+        entityId: entity(JOB),
+        label: 'Estimate',
+        resultType: {},
+        of: WORTH,
+      },
+    ],
+  };
+  assert.ok(offeredAfter(later).includes(ESTIMATE));
+  assert.ok(!offeredAfter(later, on, off).includes(ESTIMATE));
+});
+
+test('what a cost was copied into is not offered after the copy is off', () => {
+  const [on, off] = [design(worthStarts), design(worthStarts, worthOff)];
+  const map = [{ from: WORTH, to: ESTIMATE }];
+  const operations = on.operations as Json[];
+  for (const [by, part] of [
+    [
+      'the button “Pass on”',
+      { documentGenerations: [{ label: 'Pass on', target: { header: map } }] },
+    ],
+    ['the fill “Pass on”', { lineFills: [{ label: 'Pass on', amounts: map }] }],
+    [
+      'the step “Pass on”',
+      {
+        operations: [
+          ...operations,
+          { label: 'Pass on', opens: { header: map } },
+        ],
+      },
+    ],
+    [
+      'the exchange “Pass on”',
+      {
+        operations: [
+          ...operations,
+          { label: 'Pass on', booking: { asks: { record: { header: map } } } },
+        ],
+      },
+    ],
+    ['the bill to an own company', { ownCompanyBills: [{ copies: map }] }],
+  ] as const) {
+    const copied = { ...on, ...part };
+    assert.ok(offeredAfter(off, on, off).includes(ESTIMATE), by);
+    assert.ok(!offeredAfter(off, copied, off).includes(ESTIMATE), by);
+    assert.equal(
+      once(off, copied, off).find(({ id }) => id === ESTIMATE)?.by,
+      by,
+    );
+  }
+});
+
+test('a cost passed on by a later rule is known, and only in the order it happened', () => {
+  // The later rule names no cost: the field it reads only held one.
+  const [on, off] = [design(worthStarts), design(worthStarts, worthOff)];
+  const passes = {
+    ...off,
+    resolvedValues: [
+      ...((off.resolvedValues ?? []) as Json[]),
+      {
+        kind: 'start',
+        entityId: entity(JOB),
+        fieldId: ESTIMATE,
+        sourceFieldId: WORTH,
+        basisFieldId: field(`${JOB}_estimate_basis`),
+        names: { source: 'Worth of the line' },
+      },
+    ],
+  };
+  assert.ok(!offeredAfter(off, on, passes, off).includes(ESTIMATE));
+  assert.equal(
+    once(off, on, passes, off).find(({ id }) => id === ESTIMATE)?.by,
+    'the starting value from “Worth of the line”',
+  );
+  assert.ok(offeredAfter(off, passes, off, on, off).includes(ESTIMATE));
+});
+
+test('a price with a mark-up stays offered, unless its field once held the bare cost', () => {
+  const [bare, price] = [
+    design(worthStarts),
+    design({ ...worthStarts, percent: '25' }),
+  ];
+  const off = design(worthStarts, worthOff);
+  assert.ok(offeredAfter(price, price).includes(WORTH));
+  assert.ok(offeredAfter(off, price, off).includes(WORTH));
+  assert.ok(!offeredAfter(price, bare, price).includes(WORTH));
+  assert.ok(!offeredAfter(off, price, bare, off).includes(WORTH));
+});
+
+test('a design without former costs offers exactly what it did', () => {
+  for (const one of [
+    made(jobs),
+    design(),
+    design({ ...worthStarts, percent: '25' }),
+  ]) {
+    assert.deepEqual(outsideTypes(one, lived(one, one)), outsideTypes(one));
+    const plain = normalizeApplicationPackage(structuredClone(one) as never);
+    assert.deepEqual(
+      customization.customizationTargets(plain as never, {
+        costs: lived(one),
+      }),
+      customization.customizationTargets(plain as never),
+    );
+  }
+});
+
+test('a former cost is refused in a view, also of a linked record, and a standing one is told', () => {
+  const [on, off] = [
+    design(usedMachine, worthStarts),
+    design(usedMachine, worthStarts, worthOff),
+  ];
+  const copied = {
+    ...on,
+    lineFills: [{ label: 'Fill in', map: [{ from: WORTH, to: REMARK }] }],
+  };
+  const held = lived(copied, off);
+  const far = through(MACHINE_OF_JOB, REMARK);
+  assert.ok(offeredAfter(off).includes(far));
+  assert.ok(!offeredAfter(off, copied, off).includes(far));
+  const showing = (view: (now: Json) => Json) =>
+    design(usedMachine, worthStarts, worthOff, view);
+  const line = showing((now) => ({ ...jobs(now), lines: [WHAT, WORTH] }));
+  const linked = showing(withLinks);
+  assert.match(
+    newFormerCostProblem(off, line, held)!.rule,
+    /“Your jobs” under “Show outside” shows “Worth”, which once held what an item costs, or a value made of it \(by the starting value from “.+”\)/u,
+  );
+  assert.match(
+    newFormerCostProblem(off, linked, held)!.rule,
+    /shows “Remark”.*\(by the fill “Fill in”\)/u,
+  );
+  assert.equal(newFormerCostProblem(off, showing(jobs), held), null);
+  assert.equal(newFormerCostProblem(off, line, NO_FORMER_COSTS), null);
+  // What stood like this before stops no other change, but cannot be saved.
+  assert.equal(newFormerCostProblem(line, line, held), null);
+  const again = structuredClone(line);
+  (again.outsideViews as Json[])[0]!.title = 'Your work';
+  assert.equal(newFormerCostProblem(line, again, held)?.subject, WORTH);
+  assert.deepEqual(
+    formerCostsShown(outsideViewsOf(line), held).map(({ place }) => place),
+    [WORTH],
+  );
+  // The form says it of what stands and of what is not offered.
+  const targets = customization.customizationTargets(
+    normalizeApplicationPackage(structuredClone(line) as never) as never,
+    { costs: held },
+  );
+  const offers = customization.changeKindOffers(
+    outsideViewKind,
+    targets,
+  ) as readonly OutsideViewOffer[];
+  const page = (title: string | undefined) =>
+    renderChangeKindForm(
+      outsideViewKind,
+      targets as never,
+      offers.findIndex(
+        (one) =>
+          one.now?.title === title &&
+          one.entity === entity(JOB) &&
+          one.audience === 'customer',
+      ),
+    );
+  const standing = page('Your jobs');
+  assert.match(
+    standing,
+    /This view shows what once held what an item costs, or a value made of it: “Tasks: Worth” \(by the starting value/u,
+  );
+  assert.doesNotMatch(standing, new RegExp(`value="${WORTH}"`, 'u'));
+  assert.match(
+    page(undefined),
+    /Not offered, for records may still hold[^<]*“Tasks: Worth”/u,
   );
 });
 

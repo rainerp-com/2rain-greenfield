@@ -14,7 +14,7 @@ import {
 } from '../../../canonical-model/src/outside-view.js';
 import { applyOutsideView } from '../apply/declare-outside-view.js';
 import { quoted } from '../outside-view-words.js';
-import { defineChangeKind } from './descriptor.js';
+import { defineChangeKind, type DesignPast } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
 /** One record type for one audience: a new view, or one that stands. */
@@ -30,6 +30,8 @@ export interface OutsideViewOffer {
   readonly owners: OutsideType['owners'];
   readonly stages: OutsideType['stages'];
   readonly yes: OutsideType['yes'];
+  /** Not offered, for they once held what an item costs; and by what. */
+  readonly once?: OutsideType['once'];
   readonly now?: {
     readonly view: string;
     readonly title: string;
@@ -71,13 +73,23 @@ const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function outsideViewOffers(
   definition: Readonly<Record<string, unknown>>,
+  past?: DesignPast,
 ): OutsideViewOffer[] {
   const views = outsideViewsOf(definition);
-  return outsideTypes(definition)
+  return outsideTypes(definition, past?.costs)
     .flatMap((type) =>
       OUTSIDE_AUDIENCES.filter(
         (audience) => audience === 'everyone' || type.owners.length > 0,
       ).flatMap((audience): OutsideViewOffer[] => {
+        const once = [
+          ...type.once,
+          ...type.lines.flatMap((table) =>
+            table.once.map((one) => ({
+              ...one,
+              label: `${table.label}: ${one.label}`,
+            })),
+          ),
+        ];
         const offer = {
           entity: type.entityId,
           label: type.label,
@@ -100,6 +112,7 @@ export function outsideViewOffers(
           owners: audience === 'customer' ? type.owners : [],
           stages: type.stages,
           yes: type.yes,
+          ...(once.length && { once }),
         };
         return [
           offer,
@@ -142,16 +155,26 @@ const offered =
     }));
 const now = (offer: unknown) => (offer as OutsideViewOffer).now;
 const one = (value: string | undefined) => (value ? [value] : []);
-/** The amounts that go out now, and those that can be chosen beside them. */
-const amountsNote = (offer: unknown): string | undefined => {
-  const { fields, lines, now } = offer as OutsideViewOffer;
+const byWhat = (all: NonNullable<OutsideViewOffer['once']>) =>
+  all.map(({ label, by }) => `“${label}” (by ${by})`).join(', ');
+/** What is not offered for its past, first what goes out all the same; the
+ * amounts that go out now, and those that can be chosen beside them. */
+const offerNote = (offer: unknown): string | undefined => {
+  const { fields, lines, now, once = [] } = offer as OutsideViewOffer;
   const amounts = [...fields, ...lines].filter(({ amount }) => amount);
   const chosen = new Set([...(now?.fields ?? []), ...(now?.lines ?? [])]);
   const [out, more] = [true, false].map((is) =>
     amounts.filter(({ id }) => chosen.has(id) === is),
   );
+  const [standing, kept] = [true, false].map((is) =>
+    once.filter(({ id }) => chosen.has(id) === is),
+  );
   return (
     [
+      standing!.length &&
+        `This view shows what once held what an item costs, or a value made of it: ${byWhat(standing!)}. It is left out below: save this form to take it off.`,
+      kept!.length &&
+        `Not offered, for records may still hold what an item costs, or a value made of it: ${byWhat(kept!)}. Make a new field for what you want to show.`,
       out!.length &&
         `Amounts that go out: ${quoted(out!)}. Check that none of them is a cost.`,
       more!.length &&
@@ -170,7 +193,7 @@ export const outsideViewKind = defineChangeKind({
     code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
     repairable: true,
     rules: [
-      'declareOutsideView names a listed record type, an audience, and listed fields, each once, at most sixteen, in the order they are shown. It states the whole view: view names one that stands, left out it is a new one, and view with no fields takes it off. A type with stages needs the stages in which it is shown. Audience everyone needs stages or onlyWhen, a listed yes-or-no field, so that never every record is shown; when the type has neither, add a yes-or-no field first in the same change. Audience customer needs ownBy, the listed link that says whose record it is, and all such views belong to the same kind of record; audience everyone takes no ownBy. A files field is listed only when it keeps one file and takes pictures; a field stands beside it. lines are listed fields of one kind of its lines, at most eight, in order, beside a field. A field of the record that a link names is written link>field, one link away, among fields or lines; never an amount. Any other file, an item’s standard cost, what tells it and the number of another record are not offered. It is refused when it changes nothing. A field, a stage or a link that is shown outside cannot be taken away: take it off here first.',
+      'declareOutsideView names a listed record type, an audience, and listed fields, each once, at most sixteen, in the order they are shown. It states the whole view: view names one that stands, left out it is a new one, and view with no fields takes it off. A type with stages needs the stages in which it is shown. Audience everyone needs stages or onlyWhen, a listed yes-or-no field, so that never every record is shown; when the type has neither, add a yes-or-no field first in the same change. Audience customer needs ownBy, the listed link that says whose record it is, and all such views belong to the same kind of record; audience everyone takes no ownBy. A files field is listed only when it keeps one file and takes pictures; a field stands beside it. lines are listed fields of one kind of its lines, at most eight, in order, beside a field. A field of the record that a link names is written link>field, one link away, among fields or lines; never an amount. Any other file, an item’s standard cost, what tells or once held it and the number of another record are not offered. It is refused when it changes nothing. A field, a stage or a link that is shown outside cannot be taken away: take it off here first.',
     ],
   },
   targets: { key: 'outsideViewOffers', offers: outsideViewOffers },
@@ -178,7 +201,7 @@ export const outsideViewKind = defineChangeKind({
   drafter: {
     input: OutsideViewPatch,
     guidance:
-      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what an item’s standard cost tells is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
+      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what tells or once held an item’s standard cost is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
     examples: [
       {
         kind: 'declareOutsideView',
@@ -263,7 +286,7 @@ export const outsideViewKind = defineChangeKind({
         ? `${label}, ${who}: change “${title}”`
         : `${label}, ${who}: new`;
     },
-    note: amountsNote,
+    note: offerNote,
     seeHref: (offer) => {
       const id = now(offer)?.view;
       return id && `/?${new URLSearchParams({ outside: id }).toString()}`;

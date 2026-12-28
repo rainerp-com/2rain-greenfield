@@ -15,6 +15,7 @@ import {
   type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../canonical-model/src/outside-binding.js';
+import type { FormerCosts } from '../../canonical-model/src/outside-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
@@ -40,6 +41,7 @@ import {
   linkedRecordId,
   linkedRecordReads,
 } from './document-linked-names.js';
+import { formerCostsOf } from './former-starting-values.js';
 import { activeReportCompany } from './grouped-report.js';
 import { dueStorage } from './meter-readings.js';
 import {
@@ -84,6 +86,8 @@ export type OutsideLinked = ReadonlyMap<
 >;
 
 export interface OutsideRecordsGateway {
+  /** What held an item's cost in any release that was live, this one too. */
+  formerCosts(view: RequestRuntimeView): Promise<FormerCosts>;
   /** The records that the links of these records name, read as for a paper: by
    * the person's own rights and a hundred at once. Whatever goes wrong, or
    * takes longer than `withinMs`, is thrown. */
@@ -377,6 +381,13 @@ export function createOutsideRecordsGateway(options: {
   };
   return {
     linked,
+    formerCosts: (view) =>
+      withoutReadSnapshot(() => {
+        const context = trustedContextForRequestRuntimeView(view);
+        return withTrustedRequestTransaction(pool, context, (client) =>
+          formerCostsOf(client, context),
+        );
+      }),
     // The page gives its own connection back first, as Late does.
     read: (view, request) =>
       withoutReadSnapshot(async (): Promise<OutsideRecords> => {

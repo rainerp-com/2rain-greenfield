@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { standardCostFieldIds } from './item-costs.js';
 import { relationLinkLabel } from './link-label.js';
 import {
   linkedChoices,
@@ -7,14 +6,15 @@ import {
   recordNumberFieldIds,
 } from './linked-names.js';
 import type { PaperDefinition } from './linked-paper.js';
-import { opensOf } from './opened-record.js';
-import { recordReadQuery } from './record-read-query.js';
 import {
-  fieldLabels,
-  hiddenWith,
-  markUpFields,
-  startsOf,
-} from './role-reads.js';
+  costPartsOf,
+  costsAfter,
+  costsAndWhatTellsThem,
+  NO_FORMER_COSTS,
+  type FormerCosts,
+} from './outside-costs.js';
+import { recordReadQuery } from './record-read-query.js';
+import { fieldLabels } from './role-reads.js';
 
 /**
  * OUTSIDE-1: what of a record type somebody outside the company may be shown:
@@ -215,6 +215,11 @@ export interface OutsideLinkedChoice extends OutsideChoice {
   /** The list the linked records are read by. */
   readonly queryId: string;
 }
+/** A field that is not offered, for it held what an item costs, or a value made
+ * of it, in a release that was live before. */
+export interface OutsideOnce extends OutsideChoice {
+  readonly by: string;
+}
 /** One kind of lines of a record type, and what may be chosen of them. */
 export interface OutsideLines {
   /** The link that makes them lines of the record. */
@@ -222,6 +227,7 @@ export interface OutsideLines {
   readonly label: string;
   readonly fields: readonly OutsideChoice[];
   readonly linked: readonly OutsideLinkedChoice[];
+  readonly once: readonly OutsideOnce[];
   /** The list that gives every line of a record, by the right to the lines. */
   readonly queryId: string;
   /** The number they are ordered by, when they have one. */
@@ -234,6 +240,7 @@ export interface OutsideType {
   readonly linkQueryId?: string;
   /** Fields of the records that its links name, one link away. */
   readonly linked: readonly OutsideLinkedChoice[];
+  readonly once: readonly OutsideOnce[];
   readonly entityId: string;
   readonly label: string;
   readonly fields: readonly OutsideChoice[];
@@ -254,75 +261,6 @@ const WORKED_OUT = [
   'derivedTotals',
   'rollups',
 ] as const;
-
-/**
- * What a button that makes a record, a step that opens one, an exchange that is
- * written down, a fill of lines or a bill to an own company writes from one
- * field into another: every pair of `from` and `to` in them, of the record, its
- * lines and its own line. The runtime leaves out copies on
- * invoices and on built-in records, for whoever reads those reads their
- * prices. That holds for staff and not for people outside, so none is left out
- * here. What a bill button charges is no copy: it is what the customer pays.
- */
-function copiesOf(
-  def: unknown,
-): readonly { readonly from: string; readonly to: string }[] {
-  const found: { from: string; to: string }[] = [];
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) return value.forEach(walk);
-    if (typeof value !== 'object' || value === null) return;
-    const { from, to } = value as Row;
-    if (typeof from === 'string' && typeof to === 'string')
-      found.push({ from, to });
-    Object.values(value).forEach(walk);
-  };
-  walk([
-    rows(def, 'documentGenerations')
-      .filter(active)
-      .map((g) => g.target),
-    rows(def, 'operations')
-      .filter(active)
-      .map((operation) => [
-        opensOf(operation),
-        ((operation.booking as Row | undefined)?.asks as Row | undefined)
-          ?.record,
-      ]),
-    rows(def, 'lineFills')
-      .filter(active)
-      .map((fill) => [fill.map, fill.amounts]),
-    rows(def, 'ownCompanyBills').map((bill) => bill.copies),
-  ]);
-  return found;
-}
-
-/**
- * What an item costs to buy, and every value that tells it: worked out from it,
- * started from it or copied from it, as often as it is passed on. A price made
- * of a cost and a mark-up, from a table or one percentage for all, is what a
- * customer pays, so it may be shown; the mark-up beside it may not, for the two
- * together tell the cost, and neither may what says where the price came from.
- */
-function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
-  const types = rows(def, 'entities').map(({ entityId }) => String(entityId));
-  const made = startsOf(def).filter(
-    ({ bands, percent }) => bands !== undefined || percent !== undefined,
-  );
-  const prices = made.map(({ fieldId }) => String(fieldId));
-  const copies = copiesOf(def);
-  let told: ReadonlySet<string> = new Set([
-    ...types.flatMap(standardCostFieldIds),
-    ...made.flatMap(markUpFields),
-  ]);
-  for (let before = -1; before !== told.size;) {
-    before = told.size;
-    const known = hiddenWith(def, [...told], prices);
-    told = new Set([
-      ...known,
-      ...copies.filter(({ from }) => known.has(from)).map(({ to }) => to),
-    ]);
-  }
-  return told;
-}
 
 /** What a rule writes beside a value it found: by what, from which row, by
  * whom. It is evidence for staff and holds IDs. The amount it found first (the
@@ -442,8 +380,12 @@ function asReleased(def: unknown): PaperDefinition {
   } as unknown as PaperDefinition;
 }
 
-/** Every record type that can be shown outside, and what may be chosen of it. */
-export function outsideTypes(def: unknown): readonly OutsideType[] {
+/** Every record type that can be shown outside, and what may be chosen of it.
+ * `former`: what held a cost in the releases that were live before. */
+export function outsideTypes(
+  def: unknown,
+  former: FormerCosts = NO_FORMER_COSTS,
+): readonly OutsideType[] {
   const released = asReleased(def);
   // Files are pictures or nothing, and another record's number says nothing.
   const kept = new Set([
@@ -452,6 +394,21 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
     ...recordNumberFieldIds(released),
     ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
   ]);
+  // What tells a former cost in this design tells a cost as well.
+  const held = former.size
+    ? costsAfter(costPartsOf(def), former)
+    : NO_FORMER_COSTS;
+  /** What is offered, and what only its past keeps back. */
+  const apart = <T extends OutsideChoice>(
+    all: readonly T[],
+    fieldOf: (one: T) => string,
+  ): readonly [T[], OutsideOnce[]] => [
+    all.filter((one) => !held.has(fieldOf(one))),
+    all.flatMap((one) => {
+      const by = held.get(fieldOf(one));
+      return by === undefined ? [] : [{ id: one.id, label: one.label, by }];
+    }),
+  ];
   const names = fieldLabels(def);
   const isAmount = amounts(def);
   const amount = (id: string) => isAmount(id) && { amount: true as const };
@@ -539,7 +496,8 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
         const list = wholeList(def, line);
         if (label === undefined || !list) return [];
         const read = given(list);
-        const fields = fieldsOf(line, read);
+        const [fields, once] = apart(fieldsOf(line, read), ({ id }) => id);
+        const [linked, far] = apart(linkedOf(line, list), (c) => c.fieldId);
         // As a paper and a history of changes know the number of a line.
         const number = rows(def, 'fields').find(
           (f) =>
@@ -556,7 +514,8 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
                 relationId: String(r.relationId),
                 label,
                 fields,
-                linked: linkedOf(line, list),
+                linked,
+                once: [...once, ...far],
                 queryId: String(list.queryId),
                 ...(number && { numberFieldId: String(number.fieldId) }),
               },
@@ -571,16 +530,17 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
     // With two sets of stages, one list could not say which it means.
     if (lines.has(entityId) || !get || machines.length > 1) return [];
     const read = given(get);
-    const fields = fieldsOf(entityId, read);
+    const [fields, once] = apart(fieldsOf(entityId, read), ({ id }) => id);
     if (fields.length === 0) return [];
     const list = wholeList(def, entityId);
-    const linked = linkedOf(entityId, list);
+    const [linked, far] = apart(linkedOf(entityId, list), (c) => c.fieldId);
     return [
       {
         entityId,
         label,
         fields,
         linked,
+        once: [...once, ...far],
         ...(linked.length > 0 && { linkQueryId: String(list!.queryId) }),
         pictures: pictureFields(def, entityId),
         lines: linesOf(entityId),
@@ -771,5 +731,67 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         rule: `${said} would show every “${label}” there is, to everyone. Choose the yes-or-no field that says which ones; add one to “${label}” if there is none.`,
       };
   }
+  return null;
+}
+
+/** A field that a view shows although it held a cost before. */
+export interface FormerCostShown {
+  readonly viewId: string;
+  readonly title: string;
+  /** Its place in the view (`placeOf`). */
+  readonly place: string;
+  readonly fieldId: string;
+  readonly by: string;
+}
+const shownOnce = (
+  { viewId, title, parts }: Pick<OutsideView, 'parts' | 'title' | 'viewId'>,
+  held: FormerCosts,
+): readonly FormerCostShown[] =>
+  [
+    ...outsideRecordParts({ parts }),
+    ...(outsideLinesPart({ parts })?.parts ?? []),
+  ].flatMap((part) => {
+    const { fieldId } = part;
+    const by = held.get(fieldId);
+    return by === undefined
+      ? []
+      : [{ viewId, title, place: placeOf(part), fieldId, by }];
+  });
+
+/** Of views as a release holds them: those fields. The walk has asked what
+ * that release itself makes of a cost. */
+export const formerCostsShown = (
+  views: readonly Pick<OutsideView, 'parts' | 'title' | 'viewId'>[],
+  former: FormerCosts,
+): readonly FormerCostShown[] => views.flatMap((one) => shownOnce(one, former));
+
+/**
+ * Whether a change shows outside what once held a cost. The compiler cannot
+ * ask it: it sees one design, and must give the same answer for it for ever. A
+ * view that stood like this before the change stops nothing else, or the
+ * company could not save another one: its form and the preview say so.
+ */
+export function newFormerCostProblem(
+  live: unknown,
+  next: unknown,
+  former: FormerCosts,
+): OutsideViewProblem | null {
+  if (!former.size) return null;
+  const shown = (def: unknown) => {
+    const held = costsAfter(costPartsOf(def), former);
+    return outsideViewsOf(def).map((view) => ({
+      said: JSON.stringify(view),
+      once: shownOnce(view, held),
+    }));
+  };
+  const before = new Map(shown(live).map(({ said, once }) => [said, once]));
+  const names = fieldLabels(next);
+  for (const { said, once } of shown(next))
+    for (const one of once)
+      if (!before.get(said)?.some(({ place }) => place === one.place))
+        return {
+          subject: one.fieldId,
+          rule: `“${one.title}” under “Show outside” shows “${names.get(one.fieldId) ?? one.fieldId}”, which once held what an item costs, or a value made of it (by ${one.by}). Records may still hold it, also when what filled it was taken off. Take it off that view, and make a new field for what you want to show.`,
+        };
   return null;
 }
