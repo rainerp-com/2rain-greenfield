@@ -1,6 +1,6 @@
 # TIME-RULES-1 — What a company may ask of clocked time: one choice for any record type a clock runs on
 
-Status: BUILDING (all four points built; last gates running)
+Status: CODE FINAL, for its one code review
 CI tier: pull request
 Branch `packet/TIME-RULES-1` from `packet/BATCH-283` 462244ce2. Critical: hours reach bills and wages. No PR, no full run.
 
@@ -24,15 +24,19 @@ A clock, its corrections (by name, with a reason), a day beside the job, hours i
 - Late is asked of the first clock of that person's day in that company, not of every next job. Over the plan is asked once, of the clock that passes it.
 - Filling in is no new version of the time, so a draft bill stays good and an approval is not in the way.
 - A clock still running from the period leaves that person out, by name. The period has to be over.
+- Who is kept to their own records of a type approves nobody's hours there: a period is everybody's.
 - Whoever may correct time may approve their own hours too: the owner names those people. For the owner to rule on, if it should be somebody else.
 - A rule taken off keeps the way to take an approval back.
 - Kept closed for the real sign-in with its neighbours (`STAFF_KINDS_AFTER_OWN_REVIEW`) until its review.
 
-## Controls (`test/evidence/TIME-RULES-1.expected-red.json`, 6)
-`time-rules-break-costs-nothing`, `-one-break`, `-break-is-not-due`, `-approved-stays`, `-approved-as-read`, `-one-company`. Same meaning, aimed at the bodies in 0393: 40 older ones in BATCH-263, CLOCK-FIX-1, CLOCKS-1, HAPPENED-1, SMALL-GAPS-271, TIME-CLOCK-1, TIME-NOTES-1.
+## Controls (`test/evidence/TIME-RULES-1.expected-red.json`, 7, each red and restored here)
+`time-rules-break-costs-nothing`, `-one-break`, `-break-is-not-due`, `-approved-stays`, `-approved-as-read`, `-one-company`, `-own-records`. Same meaning, aimed at the bodies in 0393: 43 older ones in BATCH-263, CLOCK-FIX-1, CLOCKS-1, HAPPENED-1, SMALL-GAPS-271, TIME-CLOCK-1, TIME-NOTES-1. All name live text; only the two whose text changed were run (`clock-fix-same-press-twice`, `time-list-reads-heads`).
 
 ## Gates
-GATES
+- PostgreSQL, sandbox: `time-rules` 7 of 7, `time-rules-approved` 5 of 5, both on the last code. Older, unchanged and green after the migration: `time-clock` 30, `clock-corrections` 16, `time-totals` 15, `merge-running-time` 13, `time-billing` 12, `labour-cost` 10, `clocks-repair` 8, `clock-stages` 7, `clock-over` 7, `workflow-happened-clock` 6, `clocks-fabrication` 5, `merge-clocked-time` 5, `clock-open-work` 3, `clock-fix-clicks`, `record-parts-clicks`, `task-journal-labour` 1 each.
+- `clock-asks` (unit) 7 of 7. 360 architecture and unit files that name what changed: green, but `dependency-boundaries` 17 to 19, `repository-hygiene` 9 and `test-lock-observability` 8, which need a real Docker and are red on 462244ce2 too.
+- Types (both projects), eslint, prettier, `regen-shared --check`, language coverage, schema snapshot: clean. The release bytes of a company that chose nothing are the same (`company-rule`).
+- **Not run here**: the other unit files, the other PostgreSQL files, the 41 older controls that only moved, a click through Customize in a browser (the form is tested as the form and the assistant propose it).
 
 ## For the join
 - **SOURCES-MORE-1** lists time over all records (`time-source.ts`, `0381`): its rows want `time_told` (break, answers, to be filled in, approved), and its days must take `break_seconds` off. Until then "to be filled in" stands in the Time list of each record.
@@ -45,7 +49,7 @@ GATES
 - A merge treats a time that is all break as time to bill (`require_record_archivable`): refused, never lost.
 
 ## Where this stands
-All built and pushed. Left: the full unit and architecture suites, the controls, then CODE FINAL.
+The code is final and pushed. BATCH-283 is not on main yet, so main is not merged. Next: the one independent code review.
 
 ## Test it yourself
 1. Customize, "What the clock asks", a record type with a clock: tick a text field, "People start and end a break", after 5.00 take 0.50, 07:00, a week from a Monday. Publish.
