@@ -341,9 +341,7 @@ export function createSourceListReader(options: {
           values: { ...one.values, ...late.get(one.rowId) },
         })),
         more: rows.length > most,
-        leftOut:
-          partIds.length < source.parts.length ||
-          (before?.kind === 'rows' && (before.partly || !!before.unread)),
+        leftOut: partIds.length < source.parts.length,
       };
     });
 
