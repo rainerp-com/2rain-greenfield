@@ -9,7 +9,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { NOTICE_SOURCE } from '../../packages/canonical-model/src/notice-source.js';
+import {
+  NOTICE,
+  NOTICE_SOURCE,
+} from '../../packages/canonical-model/src/notice-source.js';
+import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   entity,
@@ -24,7 +28,12 @@ import {
   VISIT,
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import { readyList } from '../helpers/source-lists.js';
+import { assistantReads, readyList } from '../helpers/source-lists.js';
+import {
+  reportRows,
+  sourceReportPatch,
+  sourceReportUrl,
+} from '../helpers/source-report-designs.js';
 
 const SCOPE = `${NS}:parameter.`;
 const READY = 'A job of yours is done. Have a look.';
@@ -46,6 +55,7 @@ const view = (type: string, label: string, more: object) => ({
 });
 
 test('a person is told', { timeout: 900_000 }, async (t) => {
+  let report: Record<string, unknown> = {};
   const compiledApplication = roleReadsRelease(
     {
       kind: 'changeSet',
@@ -130,6 +140,25 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       tells: DEAR,
     }),
     readyList(NOTICE_SOURCE) as never,
+    {
+      kind: 'addMetricCard',
+      label: 'Told',
+      surface: `${NS}:surface.custom_notices_list`,
+    },
+    (authored: Record<string, unknown>) => {
+      report = sourceReportPatch(
+        authored,
+        `${NS}:surface.${JOB}_list`,
+        { reads: NOTICE_SOURCE },
+        {
+          label: 'Told by kind',
+          'by0.column': NOTICE.type,
+          'figure0.column': ROWS_COLUMN,
+          'figure0.label': 'How many',
+        },
+      );
+      return report;
+    },
   );
   const w = await roleReadsWorldOf('notice-person', compiledApplication);
   const app = await startComposedApplication({
@@ -183,7 +212,11 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
         ),
       ].map(([, cell]) => plain(cell!)),
     );
-    return { rows: rows.map(([name, words]) => [name, words]), body };
+    return {
+      rows: rows.map(([name, words]) => [name, words]),
+      since: rows.map(([, , , changed]) => changed),
+      body,
+    };
   };
   const counted = async (
     actor: DemoActor,
@@ -191,7 +224,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
     page = `${VISIT}_list`,
   ) => {
     const { body } = await get(page, company, actor);
-    return /data-shell-calls="(\d*)"/u.exec(body)?.[1];
+    return /data-shell-calls="([\d+]*)"/u.exec(body)?.[1];
   };
   try {
     await w.roleKey(w.ben, TECHNICIAN);
@@ -202,16 +235,18 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       { name: 'Reline the kiln', value: '10' },
       { technician: w.ben.worker },
     );
+    // One view goes by a price that is kept from Ben: whatever he is told, his
+    // number says that it may not be all. Ana's is whole.
     await t.test('not before it comes to the stage', async () => {
       assert.deepEqual((await told(ben)).rows, []);
-      assert.equal(await counted(ben), '0');
+      assert.equal(await counted(ben), '0+');
     });
     await t.test('told in the stage, counted on another page', async () => {
       await w.act(w.ana, JOB, 'action_finish', job);
       const { rows, body } = await told(ben);
       assert.deepEqual(rows, [['Reline the kiln', READY]]);
       assert.match(body, new RegExp(`record=${job}`, 'u'));
-      assert.equal(await counted(ben), '1');
+      assert.equal(await counted(ben), '1+');
       assert.deepEqual((await told(ana)).rows, [], 'and nobody else');
       assert.equal(await counted(ana), '0');
     });
@@ -239,6 +274,42 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
         ['Reline the kiln', READY],
       ]);
     });
+    await t.test(
+      'last changed: when something the view goes by did',
+      async () => {
+        const changed = async () => {
+          const { body } = await get('custom_notices_list', COMPANY, ben, {
+            export: 'csv',
+          });
+          const row = body
+            .split('\r\n')
+            .find((line) => line.startsWith('Reline the kiln,'));
+          assert.ok(row, body.slice(0, 400));
+          return Date.parse(row.split(',').at(-1)!);
+        };
+        const { rows, since } = await told(ben);
+        assert.ok(
+          since.every((at) => at),
+          JSON.stringify(rows),
+        );
+        const first = await changed();
+        assert.ok(Math.abs(Date.now() - first) < 600_000);
+        // A value the view does not go by says nothing new.
+        const read = await w.get(w.ana, JOB, job);
+        const updated = await w.invokeAs(w.ana, `${JOB}_update`, {
+          recordId: job,
+          expectedRevision: read!.revision,
+          patch: { [field(`${JOB}_value`)]: '11' },
+        });
+        assert.equal(updated.outcome, 'succeeded', JSON.stringify(updated));
+        assert.equal(await changed(), first);
+        await w.act(w.ana, JOB, 'action_reopen', job);
+        await w.act(w.ana, JOB, 'action_finish', job);
+        assert.ok((await changed()) > first);
+        // The newest stands first.
+        assert.equal((await told(ben)).rows[0]![0], 'Reline the kiln');
+      },
+    );
     await t.test('another company is told there alone', async () => {
       const there = await w.made(
         JOB,
@@ -255,7 +326,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       assert.deepEqual((await told(ben, w.companyB)).rows, [
         ['Far away', READY],
       ]);
-      assert.equal(await counted(ben, w.companyB), '1');
+      assert.equal(await counted(ben, w.companyB), '1+');
       const here = await told(ben);
       assert.equal(here.rows.length, 2);
       assert.doesNotMatch(here.body, /Far away/u);
@@ -279,7 +350,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
           { name: 'Gilding', value: '5000' },
           { technician: w.ben.worker },
         );
-        assert.equal(await counted(ben), '3');
+        assert.equal(await counted(ben), '3+');
         await w.holdsOnly(w.ben, {
           key: TECHNICIAN,
           may: (id) => !id.includes(`permission.${JOB}`),
@@ -292,9 +363,9 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
           /data-list-partly/u,
           'only that something is left out',
         );
-        assert.equal(await counted(ben), '1');
+        assert.equal(await counted(ben), '1+', 'and so does the number');
         await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
-        assert.equal(await counted(ben), '3');
+        assert.equal(await counted(ben), '3+');
       },
     );
     await t.test(
@@ -341,6 +412,93 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       t.diagnostic(
         `500 notices: the list ${String(took)} ms, another page with the count ${String(Math.round(performance.now() - page))} ms`,
       );
+    });
+    await t.test(
+      'a card, the assistant and a report say the same',
+      async () => {
+        const asks = async (actor: DemoActor) =>
+          (
+            await assistantReads(
+              w.world.runtime,
+              actor,
+              COMPANY,
+              `${NS}:query.${JOB}_list`,
+              { metric: `${NS}:metric.custom_told` },
+            )
+          ).content as { value: unknown; note?: string };
+        const all = await asks(ana);
+        assert.equal(Number(all.value), 500, JSON.stringify(all));
+        const his = await asks(ben);
+        assert.equal(Number(his.value), 3, JSON.stringify(his));
+        assert.match(his.note ?? '', /Not everything is shown/u);
+        const read = async (actor: DemoActor) => {
+          const response = await fetch(
+            sourceReportUrl(
+              app.baseUrl,
+              report,
+              `${NS}:surface.${JOB}_list`,
+              COMPANY,
+            ),
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          );
+          return await response.text();
+        };
+        const hers = await read(ana);
+        assert.ok(
+          reportRows(hers).some(
+            ([kind, many]) => kind === 'Jobs' && many === '500',
+          ),
+          plain(hers).slice(0, 800),
+        );
+        assert.doesNotMatch(plain(hers), /Not everything is shown to you/u);
+        const theirs = await read(ben);
+        assert.match(plain(theirs), /Not everything is shown to you/u);
+        assert.ok(!reportRows(theirs).some((row) => row.includes('500')));
+      },
+    );
+    await t.test('a page waits for no number', async () => {
+      const page = async () => {
+        const from = performance.now();
+        const { status, body } = await get('item_stock_list', COMPANY, ana);
+        assert.equal(status, 200);
+        return {
+          took: performance.now() - from,
+          number: /data-shell-calls="([\d+]*)"/u.exec(body)?.[1],
+        };
+      };
+      await page();
+      const free = await page();
+      assert.equal(free.number, '500');
+      const { rows } = await w.admin.query<{ name: string; type: string }>(
+        `SELECT DISTINCT 'north_star_module.' || quote_ident(e->>'physicalTableName') AS name, e->>'entityId' AS type
+           FROM platform.document_storage($1,$2) s, jsonb_array_elements(s->'entities') e
+          WHERE e->>'entityId' = ANY($3)`,
+        [w.tenant, w.environment, [entity(JOB), entity(MACHINE)]],
+      );
+      const held = await w.admin.connect();
+      const lock = async (tables: readonly { readonly name: string }[]) =>
+        held.query(
+          `BEGIN; LOCK TABLE ${tables.map(({ name }) => name).join(', ')} IN ACCESS EXCLUSIVE MODE`,
+        );
+      try {
+        // One type is slow: what the others say is there, and that it is less.
+        await lock(rows.filter(({ type }) => type === entity(JOB)));
+        const some = await page();
+        assert.equal(some.number, '0+');
+        assert.ok(some.took < free.took + 2_500, String(some.took));
+        await held.query('ROLLBACK');
+        await lock(rows);
+        const none = await page();
+        assert.equal(none.number, '', 'the way to the list, and no number');
+        assert.ok(none.took < free.took + 2_500, String(none.took));
+        t.diagnostic(
+          `a page: ${String(Math.round(free.took))} ms, with every type held ${String(Math.round(none.took))} ms`,
+        );
+      } finally {
+        await held.query('ROLLBACK');
+        held.release();
+      }
+      assert.equal((await page()).number, '500');
     });
   } finally {
     await app.close();

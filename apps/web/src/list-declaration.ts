@@ -1080,11 +1080,14 @@ export function declaredListCsv(
   {
     onePage = NO_LABELS,
     partly = false,
+    notAll = [],
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: boolean;
+    /** What else is missing, in the words of the page. */
+    readonly notAll?: readonly string[];
   } = {},
 ): string {
   const parts = [
@@ -1155,6 +1158,7 @@ export function declaredListCsv(
   ];
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
+  rows.push(...notAll.map(csvCell));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 

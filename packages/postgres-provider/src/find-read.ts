@@ -7,6 +7,7 @@
  */
 import {
   FIND,
+  FIND_LIMIT,
   FIND_OF_TYPE,
   FIND_PROVIDER,
   FITS,
@@ -22,12 +23,14 @@ import {
   SHARED_LIST_QUERY_VERSION,
   type SharedListMatchMode,
 } from '../../runtime/src/list-behavior/index.js';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { NAME_KEPT } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
   type EnginePrepareAsk,
@@ -47,6 +50,7 @@ interface ListPage {
   readonly list?: SurfaceList;
 }
 interface Asked {
+  readonly partId: string;
   readonly entityId: string;
   readonly queryId: string;
   readonly scope: {
@@ -55,6 +59,9 @@ interface Asked {
   } | null;
   readonly most: number;
   readonly type: FindType;
+  /** What its records are called by is kept from the person: it is searched by
+   * the rest, in no order of that value, and the name is said to be kept. */
+  readonly unnamed: boolean;
   /** What it also finds a record by, as its page does: the names it links to,
    * and its other names. One that is kept from the person is not among them. */
   readonly links: readonly {
@@ -110,6 +117,7 @@ async function listsToAsk({
       query?.sourceEntityId === type.entityId
       ? [
           {
+            partId,
             entityId: type.entityId,
             queryId: query.queryId,
             scope: query.legalEntityScope
@@ -144,8 +152,14 @@ async function listsToAsk({
         );
         return links.filter((_, index) => answers[index]);
       };
+      const withheld = await queryGateway.previewWithheldFields(
+        view as never,
+        one.queryId,
+        one.scope ? [company] : [],
+      );
       return {
         ...one,
+        unnamed: withheld.has(one.type.title),
         links: await allowed(
           (list?.columns ?? []).flatMap(({ relation, reference, field }) =>
             relation && reference
@@ -173,14 +187,18 @@ async function listsToAsk({
   );
 }
 
+/** The record itself, one value of it, the beginning of one, or within one. */
+type Fit = 1 | 2 | 3 | 4;
+const SAID = [FITS.exact, FITS.field, FITS.begins, FITS.holds] as const;
+
 /** What of a record the words are in, the best first. */
 function fitOf(
   { type }: Asked,
   record: SemanticRecordDto,
   text: string,
-): { readonly fit: 1 | 2 | 3; readonly where: string | null } {
+): { readonly fit: Fit; readonly where: string | null } {
   const { compact, tokens } = parseSearchText(text);
-  let best: { fit: 1 | 2 | 3; where: string | null } = { fit: 3, where: null };
+  let best: { fit: Fit; where: string | null } = { fit: 4, where: null };
   const said: [string, unknown, boolean][] = [
     ...Object.entries({ ...record.values, ...record.displayValues }).map(
       ([id, value]): [string, unknown, boolean] => [id, value, true],
@@ -198,12 +216,14 @@ function fitOf(
     const here = normalizeSearchText(value);
     const fit =
       own && here === compact
-        ? 1
+        ? type.keys.includes(id)
+          ? 1
+          : 2
         : own && here.startsWith(compact)
-          ? 2
+          ? 3
           : here.includes(compact) ||
               (tokens.length > 1 && tokens.every((one) => here.includes(one)))
-            ? 3
+            ? 4
             : 0;
     if (fit && (fit < best.fit || best.where === null))
       best = { fit, where: `${label}: ${value.slice(0, 200)}` };
@@ -234,7 +254,9 @@ async function ask(
             search,
             matchMode,
             // An exact name stands before the longer ones that begin with it.
-            sort: [{ fieldId: asked.type.title, direction: 'ascending' }],
+            sort: asked.unnamed
+              ? []
+              : [{ fieldId: asked.type.title, direction: 'ascending' }],
             relationLabels: asked.links,
             ...(asked.others.length && { searchChildren: asked.others }),
           },
@@ -248,6 +270,13 @@ async function ask(
   }
 }
 
+/** What is asked besides, where one look does not hold all. */
+const BETTER = {
+  substring: ['exactly', 'begins'],
+  begins: ['exactly'],
+  nearly: [],
+} as const;
+
 async function find(
   at: EnginePrepareAsk,
   lists: readonly Asked[],
@@ -256,6 +285,7 @@ async function find(
 ): Promise<EngineRelation> {
   const rows: Rows[number][] = [];
   const cut = new Set<string>();
+  const unread: string[] = [];
   const one = async (asked: Asked) => {
     const found = await ask(at, asked, text, matchMode);
     if (!found) return;
@@ -264,12 +294,18 @@ async function find(
     );
     if (found.listCoverage.hasMore) {
       cut.add(asked.entityId);
-      // Too many for one look: what begins with the words is asked for by
-      // itself, so that the best are among those that are told.
-      for (const record of matchMode === 'substring'
-        ? ((await ask(at, asked, text, 'begins'))?.records ?? [])
-        : [])
-        records.set(record.recordId, record);
+      // Too many for one look: what is exactly the words, and what begins with
+      // them, are asked for by themselves, so that the best are always among
+      // those that are told.
+      try {
+        for (const better of BETTER[matchMode])
+          for (const record of (await ask(at, asked, text, better))?.records ??
+            [])
+            records.set(record.recordId, record);
+      } catch {
+        // What the first look found is told all the same.
+        unread.push(asked.partId);
+      }
     }
     const { title } = asked.type;
     for (const record of records.values()) {
@@ -279,26 +315,46 @@ async function find(
         rowId: `${asked.entityId} ${record.recordId}`,
         values: {
           [FIND.record]: `${asked.entityId} ${record.recordId}`,
-          [FIND.title]: typeof name === 'string' && name ? name : null,
+          [FIND.title]: asked.unnamed
+            ? NAME_KEPT
+            : typeof name === 'string' && name
+              ? name
+              : null,
           [FIND.type]: asked.entityId,
           [FIND.where]: where,
-          [FIND.fit]:
-            matchMode === 'nearly'
-              ? FITS.nearly
-              : [FITS.exact, FITS.begins, FITS.holds][fit - 1]!,
+          [FIND.fit]: matchMode === 'nearly' ? FITS.nearly : SAID[fit - 1]!,
         },
       });
     }
   };
-  for (let from = 0; from < lists.length; from += AT_ONCE) {
-    if (at.remaining() <= 1) return { kind: 'tooMany' };
-    await Promise.all(lists.slice(from, from + AT_ONCE).map(one));
+  // A type that is slow, or that cannot be read, takes nothing from the others:
+  // what they find is told, and that this one is missing is said.
+  const waiting = [...lists];
+  const next = async () => {
+    for (let asked = waiting.shift(); asked; asked = waiting.shift())
+      if (at.remaining() <= 1) unread.push(asked.partId);
+      else
+        try {
+          await one(asked);
+        } catch {
+          unread.push(asked.partId);
+        }
+  };
+  await requestDeadline.run(at.remaining, () =>
+    Promise.all(Array.from({ length: AT_ONCE }, next)),
+  );
+  if (rows.length > FIND_LIMIT) {
+    rows.sort((a, b) => (a.values[FIND.fit]! < b.values[FIND.fit]! ? -1 : 1));
+    rows.length = FIND_LIMIT;
+    cut.add('all');
   }
   return {
     kind: 'rows',
     rows,
     ...(cut.size && { more: true as const }),
+    ...(unread.length && { unread }),
     ...(!cut.size &&
+      !unread.length &&
       rows.length === 1 &&
       rows[0]!.values[FIND.fit] === FITS.exact && { sure: true as const }),
   };
@@ -313,7 +369,11 @@ registerEngineSourceReader({
     // One or two letters are in nearly every text: only what begins with them.
     const short = !searchKeyServesText(text);
     const found = await find(at, lists, text, short ? 'begins' : 'substring');
-    return !short && found.kind === 'rows' && found.rows.length === 0
+    // Not where a type could not be read: the right word may stand there.
+    return !short &&
+      found.kind === 'rows' &&
+      found.rows.length === 0 &&
+      !found.unread
       ? find(at, lists, text, 'nearly')
       : found;
   },

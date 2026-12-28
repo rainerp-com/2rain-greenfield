@@ -1429,6 +1429,18 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewSourceColumns(...args);
   }
 
+  override async previewSourceOpens(
+    ...args: Parameters<SemanticQueryGateway['previewSourceOpens']>
+  ): ReturnType<SemanticQueryGateway['previewSourceOpens']> {
+    return (await this.#gateway(args[0])).previewSourceOpens(...args);
+  }
+
+  override async countSource(
+    ...args: Parameters<SemanticQueryGateway['countSource']>
+  ): ReturnType<SemanticQueryGateway['countSource']> {
+    return (await this.#gateway(args[0])).countSource(...args);
+  }
+
   override async previewOwnRecordsOnly(
     ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
   ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {

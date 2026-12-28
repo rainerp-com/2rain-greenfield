@@ -24173,8 +24173,11 @@ function searchPredicate(
   values: unknown[],
 ): string {
   const how =
-    matchMode === 'nearly' || matchMode === 'begins' ? matchMode : 'holds';
+    matchMode === 'nearly' || matchMode === 'begins' || matchMode === 'exactly'
+      ? matchMode
+      : 'holds';
   const keyed =
+    how === 'exactly' ||
     how === 'begins' ||
     ((how === 'nearly' || matchMode === 'substring') &&
       searchKeyServesText(text));
@@ -24220,7 +24223,11 @@ function searchPredicate(
     if (own) terms.push(own.sql);
   }
   const legacyMatch = (expressions: readonly string[]): string => {
-    if (matchMode === 'nearly' || matchMode === 'begins')
+    if (
+      matchMode === 'nearly' ||
+      matchMode === 'begins' ||
+      matchMode === 'exactly'
+    )
       return plainTextSql(expressions, text, matchMode, values);
     const match = buildFoldedExpressionMatchPredicate(
       expressions,

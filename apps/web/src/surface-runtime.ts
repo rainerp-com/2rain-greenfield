@@ -547,7 +547,13 @@ import {
   placeRefusal,
   readPlaceForm,
 } from './place-change.js';
-import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
+import {
+  BEST_FOUND,
+  NAME_NOT_SHOWN,
+  unreadWords,
+  withheldListNames,
+} from './withheld-names.js';
+import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import {
   PICK,
   pressKey,
@@ -660,7 +666,10 @@ import {
   type DatesPrice,
   type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
-import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SourceCount,
+} from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   type SharedListCoverage,
   requireSharedListResult,
@@ -8845,6 +8854,12 @@ async function exportDeclaredList(
             ),
           ),
           partly: coverage.partly === true,
+          notAll: [
+            ...(coverage.more ? [BEST_FOUND] : []),
+            ...(coverage.unread?.length
+              ? [unreadWords(coverage.unread, source?.answersText)]
+              : []),
+          ],
         },
       ),
       contentType: 'text/csv; charset=utf-8' as const,
@@ -20028,8 +20043,12 @@ function renderShellCalls(
 ): string {
   const surface = callingList(view, surfaces);
   if (!surface) return '';
-  const count = loadedShellCalls.get(view);
-  return `<a class="shell-calls" data-shell-calls="${count === undefined ? '' : String(count)}" href="${escapeHtml(scopedSurfaceHref(view, surface, workspaceContext, {}))}">${escapeHtml(surface.label)}${count ? ` <span class="queue-count">${String(count)}</span>` : ''}</a>`;
+  const counted = loadedShellCalls.get(view);
+  // Never a number that is not whole without saying so.
+  const count = counted
+    ? `${String(counted.count)}${counted.whole ? '' : '+'}`
+    : '';
+  return `<a class="shell-calls" data-shell-calls="${count}"${counted && !counted.whole ? ' title="There can be more: not all could be counted for you."' : ''} href="${escapeHtml(scopedSurfaceHref(view, surface, workspaceContext, {}))}">${escapeHtml(surface.label)}${counted?.count ? ` <span class="queue-count">${count}</span>` : ''}</a>`;
 }
 
 /**
@@ -20473,7 +20492,10 @@ const callingList = (
       !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
   );
 /** How many of them there are, read once for each request. */
-const loadedShellCalls = new WeakMap<object, number>();
+const loadedShellCalls = new WeakMap<object, SourceCount>();
+/** The longest any page waits for that number. Without it the way to the list
+ * stands alone. */
+const SHELL_CALLS_MS = 1_000;
 async function loadShellCalls(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -20482,27 +20504,47 @@ async function loadShellCalls(
   now: Date,
 ): Promise<void> {
   const surface = callingList(view, surfaces);
-  if (!surface?.list || !company || loadedShellCalls.has(view)) return;
+  const source = sourceOfList(view, surface?.list);
+  if (!surface?.list || !source || !company || loadedShellCalls.has(view))
+    return;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
   const scope = query.legalEntityScope;
   if (!scope) return;
+  const { list } = surface;
+  const state = readDeclaredListState(list, new URL('http://shell.local'));
+  const narrowed = list.views.find(
+    ({ viewId }) => viewId === state.viewId,
+  )?.conditions;
   try {
-    const counted = await loadDeclaredListCounts(
-      view,
-      queryGateway,
-      query.queryId,
-      declaredListArguments(
-        surface.list,
-        readDeclaredListState(surface.list, new URL('http://shell.local')),
-        {
-          mode: 'count',
-          now,
-          queryId: query.queryId,
-          scopeArguments: { [scope.operand.parameterId]: company },
-        },
-      ),
-    );
-    if (counted) loadedShellCalls.set(view, counted.totalCount);
+    // A list that opens on some of its rows is asked for those: which they are
+    // is known by the rows alone. Any other is a plain count.
+    const counted = narrowed
+      ? await withinTime(SHELL_CALLS_MS, async () => {
+          const coverage = await loadDeclaredListCounts(
+            view,
+            queryGateway,
+            query.queryId,
+            declaredListArguments(list, state, {
+              mode: 'count',
+              now,
+              queryId: query.queryId,
+              scopeArguments: { [scope.operand.parameterId]: company },
+            }),
+          );
+          return (
+            coverage && {
+              count: coverage.totalCount,
+              whole: !coverage.partly && !coverage.unread?.length,
+            }
+          );
+        })
+      : await queryGateway.countSource(
+          view,
+          source.sourceId,
+          company,
+          SHELL_CALLS_MS,
+        );
+    if (counted) loadedShellCalls.set(view, counted);
   } catch {
     // The way to the list stays, without a number.
   }

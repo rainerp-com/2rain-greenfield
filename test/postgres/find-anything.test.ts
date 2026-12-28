@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
@@ -22,15 +23,39 @@ import {
   VISIT,
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import { readyList } from '../helpers/source-lists.js';
+import { assistantReads, readyList } from '../helpers/source-lists.js';
 
 const LIST = `${NS}:surface.custom_find_anything_list`;
 const SCOPE = `${NS}:parameter.`;
+const CRATE = 'custom_crates';
+const SERIAL = field(`${CRATE}_serial`);
+/** A type of the company: its list hides the name, so the serial takes its
+ * place, and the serial is kept from the technician. */
+const crates = [
+  {
+    kind: 'addRecordType',
+    label: 'Crates',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Serial', type: 'text' },
+      { label: 'Contents', type: 'text' },
+    ],
+  },
+  {
+    kind: 'arrangeLayout',
+    surface: `${NS}:surface.${CRATE}_list`,
+    order: [SERIAL, field(`${CRATE}_contents`)],
+    hide: [field(`${CRATE}_name`)],
+  },
+  hide(CRATE, SERIAL),
+];
 
 test('one search over everything', { timeout: 900_000 }, async (t) => {
   const compiledApplication = keyedRoleReadsRelease(
     hide(MACHINE, field(`${MACHINE}_remark`)),
     ownJobs,
+    ...crates,
     readyList(FIND_SOURCE) as never,
   );
   const w = await roleReadsWorldOf('find-anything', compiledApplication);
@@ -82,11 +107,13 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       q: string,
       actor: DemoActor = w.ana.actor,
       company: string = COMPANY,
+      more: Record<string, string> = {},
     ) => {
       const parameters = new URLSearchParams({
         surface: LIST,
         [scope]: company,
         q,
+        ...more,
       });
       const answer = await get(`/?${parameters.toString()}`, actor);
       const rows = [
@@ -102,6 +129,16 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       );
       return { ...answer, rows };
     };
+    /** Where the records of a type stand. */
+    const tableOf = async (type: string) =>
+      (
+        await w.admin.query<{ name: string }>(
+          `SELECT DISTINCT 'north_star_module.' || quote_ident(e->>'physicalTableName') AS name
+             FROM platform.document_storage($1,$2) s, jsonb_array_elements(s->'entities') e
+            WHERE e->>'entityId' = $3`,
+          [w.tenant, w.environment, `${NS}:entity.${type}`],
+        )
+      ).rows[0]!.name;
     const kiln = await w.made(MACHINE, {
       name: 'Kestrel kiln',
       remark: 'Quillfeather',
@@ -179,11 +216,11 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
     });
     await t.test('another company: not found, in the same words', async () => {
       const here = await find('Harrowgate');
-      const never = await find('Harrowgbte');
+      const never = await find('Harrowxbte');
       assert.deepEqual(here.rows, []);
       const said = ({ body }: { body: string }) =>
-        plain(body).replaceAll(/Harrowg[ab]te/gu, 'X');
-      assert.equal(said(here), said(await find('Harrowgate')));
+        plain(body).replaceAll(/Harrow(?:ga|xb)te/gu, 'X');
+      assert.equal(said(here), said(never));
       assert.match(plain(here.body), /Nothing found that you may open/u);
       assert.match(plain(never.body), /Nothing found that you may open/u);
       assert.equal(
@@ -211,6 +248,66 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       );
       assert.doesNotMatch(seen.body, /Quillfeather/u);
     });
+    await t.test(
+      'the title of one type is kept from a role: every search answers',
+      async () => {
+        await w.made(CRATE, {
+          name: 'Miller crate',
+          serial: 'ZQ-771',
+          contents: 'Brass hinges',
+        });
+        await w.made(MACHINE, { name: 'Miller press' });
+        // A name of another type, and the crate by what the role may read.
+        const both = await find('miller', w.ben.actor);
+        assert.equal(both.status, 200, plain(both.body).slice(0, 500));
+        assert.deepEqual(both.rows, [
+          ['Miller press', 'Machines', 'Name: Miller press', 'Begins with it'],
+          [
+            'not shown to you',
+            'Crates',
+            'Name: Miller crate',
+            'Begins with it',
+          ],
+        ]);
+        assert.match(both.body, /record=[0-9a-f-]{36}/u);
+        assert.doesNotMatch(both.body, /ZQ-?771|data-list-unread/iu);
+        assert.deepEqual(
+          (await find('brass hin', w.ben.actor)).rows.map(([name]) => name),
+          ['not shown to you'],
+        );
+        // By the serial he finds nothing, in the words of what is not there.
+        for (const typed of ['ZQ-771', 'zq771', 'ZQ-772', 'zq7']) {
+          const there = await find(typed, w.ben.actor);
+          assert.equal(there.status, 200);
+          assert.deepEqual(there.rows, [], typed);
+          assert.equal(
+            plain(there.body),
+            plain((await find('YV-338', w.ben.actor)).body),
+          );
+        }
+        // Who may read it finds the crate by it, and it opens.
+        assert.equal((await find('ZQ-771')).status, 303);
+        assert.deepEqual(
+          (await find('miller cr')).rows.map(([name]) => name),
+          ['ZQ-771'],
+        );
+      },
+    );
+    await t.test(
+      'one value that is just the words does not open by itself',
+      async () => {
+        const { status, rows } = await find('Quillfeather');
+        assert.equal(status, 200);
+        assert.deepEqual(rows, [
+          [
+            'Kestrel kiln',
+            'Machines',
+            'Remark: Quillfeather',
+            'One value is exactly it',
+          ],
+        ]);
+      },
+    );
     await t.test('a role kept to its own finds no other', async () => {
       assert.deepEqual((await find('repaint', w.ben.actor)).rows, []);
       await w.made(
@@ -294,6 +391,147 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         assert.equal(rows.length, 50);
         assert.equal(rows[0]![0], 'Plover');
         assert.match(body, /data-list-more/u);
+        const file = await find('plover', w.ana.actor, COMPANY, {
+          export: 'csv',
+        });
+        assert.equal(file.status, 200);
+        const lines = file.body.trim().split('\r\n');
+        assert.match(lines[1]!, /^Plover,Visits,/u);
+        assert.equal(
+          lines.at(-1),
+          '"These are the best of what was found, not all of it."',
+        );
+      },
+    );
+    await t.test('an exact number is there among many like it', async () => {
+      for (let at = 0; at < 55; at += 11)
+        await Promise.all(
+          Array.from({ length: 11 }, (_, n) =>
+            w.made(MACHINE, {
+              name: `Anvil ${String(at + n)}`,
+              remark: `40017-${String(at + n)}`,
+            }),
+          ),
+        );
+      await w.made(MACHINE, { name: 'Zenith', remark: '4-0017' });
+      const { rows, body } = await find('40017');
+      assert.deepEqual(rows[0], [
+        'Zenith',
+        'Machines',
+        'Remark: 4-0017',
+        'One value is exactly it',
+      ]);
+      assert.match(body, /data-list-more/u);
+    });
+    await t.test('the assistant finds what the person finds', async () => {
+      const view = await w.run(
+        w.ben.actor,
+        async (at) =>
+          readCompiledSurfaceManifest(at).surfaces.find(
+            ({ surfaceId }) => surfaceId === LIST,
+          )!.list!.views[0]!.viewId,
+      );
+      const asks = (type: string, ask: Record<string, string>) =>
+        assistantReads(
+          w.world.runtime,
+          w.ben.actor,
+          COMPANY,
+          `${NS}:query.${type}_list`,
+          ask,
+        );
+      // It reads the lists themselves; this one is opened, and that is said.
+      const first = scope
+        .slice(SCOPE.length)
+        .replace(/_list_legal_entity_scope$/u, '');
+      const told = await asks(first, { view });
+      assert.equal(told.isError, true, JSON.stringify(told.content));
+      assert.match(JSON.stringify(told.content), /cannot be listed here/u);
+      const asked = await asks(CRATE, { search: 'ZQ-771' });
+      assert.doesNotMatch(JSON.stringify(asked.content), /Miller|Brass/u);
+      const by = await asks(CRATE, { search: 'Brass' });
+      assert.match(JSON.stringify(by.content), /Brass/u);
+      assert.doesNotMatch(JSON.stringify(by.content), /ZQ-?771/iu);
+    });
+    await t.test(
+      'a type that cannot be read takes nothing from the others',
+      async () => {
+        const table = await tableOf(VISIT);
+        const gone = table.replace(/"?$/u, (end) => `_away${end}`);
+        await w.made(MACHINE, { name: 'Umberfield lathe' });
+        const missing = async () => {
+          for (const [typed, found] of [
+            ['umberf', ['Umberfield lathe']],
+            ['umberq', []],
+          ] as const) {
+            const { status, rows, body } = await find(typed);
+            assert.equal(status, 200, plain(body).slice(0, 400));
+            assert.deepEqual(
+              rows.map(([name]) => name),
+              found,
+            );
+            assert.match(
+              plain(body),
+              /Not everything was searched: Visits could not be read just now\./u,
+            );
+            assert.doesNotMatch(body, /Nothing found that you may open/u);
+          }
+          // Exactly one record: with a type missing it does not open by itself.
+          assert.equal((await find('Umberfield lathe')).status, 200);
+          const file = await find('umberf', w.ana.actor, COMPANY, {
+            export: 'csv',
+          });
+          assert.match(
+            file.body,
+            /Umberfield lathe[\s\S]*Not everything was searched: Visits could not be read just now/u,
+          );
+        };
+        await w.admin.query(
+          `ALTER TABLE ${table} RENAME TO ${gone.split('.')[1]!}`,
+        );
+        try {
+          await missing();
+          // Ben may not open Visits (above): he is told of no type he lacks.
+          const his = await find('umberf', w.ben.actor);
+          assert.deepEqual(
+            his.rows.map(([name]) => name),
+            ['Umberfield lathe'],
+          );
+          assert.doesNotMatch(his.body, /data-list-unread|Visits/u);
+        } finally {
+          await w.admin.query(
+            `ALTER TABLE ${gone} RENAME TO ${table.split('.')[1]!}`,
+          );
+        }
+        // And one that only takes too long.
+        const held = await w.admin.connect();
+        try {
+          await held.query(
+            `BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`,
+          );
+          const from = performance.now();
+          const { rows, body } = await find('umberf');
+          assert.deepEqual(
+            rows.map(([name]) => name),
+            ['Umberfield lathe'],
+          );
+          assert.match(body, /data-list-unread/u);
+          assert.ok(performance.now() - from < 12_000);
+        } finally {
+          await held.query('ROLLBACK');
+          held.release();
+        }
+        assert.equal((await find('Umberfield lathe')).status, 303);
+      },
+    );
+    await t.test(
+      'who may open none of it has no such box and no such page',
+      async () => {
+        await w.holdsOnly(w.ben, {
+          key: 'doorkeeper',
+          may: (id) => /permission\.legal_entity_(?:read|list|get)/u.test(id),
+        });
+        const { body } = await find('umberf', w.ben.actor);
+        assert.doesNotMatch(body, /Umberfield|name="q"/u);
       },
     );
   } finally {

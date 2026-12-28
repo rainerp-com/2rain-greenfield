@@ -238,10 +238,11 @@ export const asksAnEngine = (list: unknown): boolean =>
   (list as { readonly source?: unknown }).source !== undefined;
 
 /** FIND-AND-NOTICE-1, by the texts of a record alone, as its search key has them:
- * `begins`: one of them begins with what was typed. `nearly`: each word is there,
- * or differs in one letter: one too many, one missing, another one, or two that
- * changed places. */
-export type SharedListMatchMode = 'prefix' | 'substring' | 'begins' | 'nearly';
+ * `exactly`: one of them is what was typed, whole. `begins`: one begins with it.
+ * `nearly`: each word is there, or differs in one letter: one too many, one
+ * missing, another one, or two that changed places. */
+export type SharedListMatchMode =
+  'prefix' | 'substring' | 'exactly' | 'begins' | 'nearly';
 
 export interface SharedListQueryRequest {
   readonly sumField?: string;
@@ -410,6 +411,9 @@ export interface SharedListCoverage {
   readonly more?: true;
   /** The only row, and exactly what was typed. */
   readonly sure?: true;
+  /** Parts of the source, by name, that this person may read and that could not
+   * be read just now: never one that is kept from them. */
+  readonly unread?: readonly string[];
   /** The company's own day the rows of a source were worked out for. */
   readonly on?: { readonly day: string; readonly zone: string };
   /** Rows a condition leaves out only because their amount is in another
@@ -606,11 +610,12 @@ export function parseSharedListArguments(
   if (
     list.matchMode !== 'substring' &&
     list.matchMode !== 'prefix' &&
+    list.matchMode !== 'exactly' &&
     list.matchMode !== 'begins' &&
     list.matchMode !== 'nearly'
   ) {
     throw malformed(
-      'list matchMode must be prefix, substring, begins or nearly',
+      'list matchMode must be prefix, substring, exactly, begins or nearly',
     );
   }
   const sort = parseSort(list.sort);

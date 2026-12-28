@@ -399,7 +399,12 @@ import {
   type FieldPresenter,
   viewLinks,
 } from './list-declaration.js';
-import { NAME_NOT_SHOWN, NOT_ALL_SHOWN } from './withheld-names.js';
+import {
+  BEST_FOUND,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+  unreadWords,
+} from './withheld-names.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
@@ -9575,12 +9580,15 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
     : '';
   const more = coverage.more
-    ? `<p role="status" data-list-more>These are the best of what was found, not all of it. Type more to find another.</p>`
+    ? `<p role="status" data-list-more>${BEST_FOUND} Type more to find another.</p>`
+    : '';
+  const unread = coverage.unread?.length
+    ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const controlBar = `${workedOut}${explains}${partly}${more}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const controlBar = `${workedOut}${explains}${partly}${more}${unread}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -9784,7 +9792,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? 'Nothing found that you may open.' : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? (coverage.unread?.length ? 'Nothing found in what was searched.' : 'Nothing found that you may open.') : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;

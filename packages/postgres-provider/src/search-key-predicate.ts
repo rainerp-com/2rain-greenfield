@@ -76,8 +76,9 @@ export function buildSearchKeyPredicate(
   readableColumns: ReadonlySet<string>,
   text: string,
   values: unknown[],
-  /** FIND-AND-NOTICE-1: a word may differ in one letter, or a text begins so. */
-  how: 'holds' | 'begins' | 'nearly' = 'holds',
+  /** FIND-AND-NOTICE-1: a word may differ in one letter, or a text begins so, or
+   * is just that. */
+  how: 'holds' | 'exactly' | 'begins' | 'nearly' = 'holds',
 ): SearchKeyPredicate | null {
   const readable = key.segments.filter(
     (segment) =>
@@ -109,11 +110,13 @@ export function buildSearchKeyPredicate(
       : `(${like(needle)} AND ${inSegment(needle)})`;
   };
   const short = Array.from(parsed.compact).length <= 2;
-  if (short || how === 'begins') {
+  const whole = how === 'exactly';
+  if (short || how === 'begins' || whole) {
     // Short text: a segment-prefix match on the display and identifier segments.
-    const lead = short
-      ? readable.filter((segment) => segment.role !== 'text')
-      : [];
+    const lead =
+      short && !whole
+        ? readable.filter((segment) => segment.role !== 'text')
+        : [];
     const tags = (lead.length > 0 ? lead : readable).map(
       (segment) => segment.tag,
     );
@@ -123,7 +126,7 @@ export function buildSearchKeyPredicate(
           (tag) =>
             `${keyColumn} LIKE ('%' || ${parameter(
               escapeLikePattern(
-                `${SEARCH_KEY_SEGMENT_START}${tag}${SEARCH_KEY_TAG_END}${parsed.compact}`,
+                `${SEARCH_KEY_SEGMENT_START}${tag}${SEARCH_KEY_TAG_END}${parsed.compact}${whole ? SEARCH_KEY_SEGMENT_START : ''}`,
               ),
             )}::text || '%') ESCAPE '!'`,
         )
@@ -144,13 +147,13 @@ export function buildSearchKeyPredicate(
 export function plainTextSql(
   expressions: readonly string[],
   text: string,
-  how: 'begins' | 'nearly',
+  how: 'exactly' | 'begins' | 'nearly',
   values: unknown[],
 ): string {
   const { compact, tokens } = parseSearchText(text);
   if (expressions.length === 0 || compact === '') return 'false';
-  if (how === 'begins') {
-    values.push(`^${compact}`);
+  if (how !== 'nearly') {
+    values.push(`^${compact}${how === 'exactly' ? '$' : ''}`);
     const pattern = `$${String(values.length)}::text`;
     return `(${expressions
       .map(

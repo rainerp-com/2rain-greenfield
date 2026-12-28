@@ -27,10 +27,12 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { NAME_KEPT } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
   type EnginePrepareAsk,
   type EngineRelation,
+  type EngineShownAt,
 } from './engine-source-reads.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -43,18 +45,20 @@ interface Told {
   readonly view: TellingView['view'];
   readonly records: readonly SemanticRecordDto[];
   readonly title: string | undefined;
+  /** The title is kept from the person: that is said in its place. */
+  readonly unnamed: boolean;
 }
 class TooMany extends Error {}
 
-/** Every record of one view, as its page would list them for this person; null
- * where something it goes by is not theirs to see. */
-async function recordsOf(
-  { view: request, company, queryGateway, remaining }: EnginePrepareAsk,
-  queryId: string,
+type Page = ReturnType<typeof requireSharedListResult<SemanticRecordDto>>;
+type Query = NonNullable<ReturnType<typeof registeredQueryFromPinnedView>>;
+
+/** Pages of one view, asked as its own page asks them for this person. */
+function pagesOf(
+  { view: request, company, queryGateway }: EngineShownAt,
+  query: Query,
   { view, list }: TellingView,
-): Promise<Told | null> {
-  const query = registeredQueryFromPinnedView(request, queryId);
-  if (!query) return null;
+): (cursor: string | null, pageSize: number) => Promise<Page> {
   const scope = query.legalEntityScope;
   const engine = comparedFigures(view.conditions);
   const fixed = view.filters.filter(({ value }) => !isViewerOperand(value));
@@ -66,52 +70,48 @@ async function recordsOf(
     values: one.values,
     ...(one.except && { except: true as const }),
   }));
-  const records: SemanticRecordDto[] = [];
-  try {
-    for (let cursor: string | null = null, more = true; more;) {
-      if (remaining() <= 1 || records.length > NOTICE_LIMIT)
-        throw new TooMany();
-      const page: ReturnType<
-        typeof requireSharedListResult<SemanticRecordDto>
-      > = requireSharedListResult(
-        await queryGateway.invoke(request as never, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId,
-          arguments: {
-            includeArchived: false,
-            ...(scope && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }),
-            list: {
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor,
-              pageSize: query.maximumResultCount,
-              search: '',
-              matchMode: 'substring',
-              sort: [],
-              relationLabels: [],
-              viewerFilters: mine.map(({ field, value }) => ({
+  return async (cursor, pageSize) =>
+    requireSharedListResult(
+      await queryGateway.invoke(request as never, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          includeArchived: false,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor,
+            pageSize,
+            search: '',
+            matchMode: 'substring',
+            sort: [],
+            relationLabels: [],
+            viewerFilters: mine.map(({ field, value }) => ({
+              fieldId: field,
+              operand: value,
+            })),
+            ...(fixed.length && {
+              fieldFilters: fixed.map(({ field, value }) => ({
                 fieldId: field,
-                operand: value,
+                value,
               })),
-              ...(fixed.length && {
-                fieldFilters: fixed.map(({ field, value }) => ({
-                  fieldId: field,
-                  value,
-                })),
-              }),
-              ...(linked.length && { linkedFilters: linked }),
-              ...(view.conditions && { conditions: view.conditions }),
-              ...(engine.length && { engine }),
-            },
-          } as never,
-        }),
-      );
-      records.push(...page.records);
-      cursor = page.listCoverage.nextCursor;
-      more = cursor !== null;
-    }
+            }),
+            ...(linked.length && { linkedFilters: linked }),
+            ...(view.conditions && { conditions: view.conditions }),
+            ...(engine.length && { engine }),
+          },
+        } as never,
+      }),
+    );
+}
+
+/** Null where something the view goes by is not this person's to see. */
+async function orKept<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
   } catch (error) {
     if (
       error instanceof SemanticQueryPolicyDeniedError ||
@@ -121,11 +121,43 @@ async function recordsOf(
       return null;
     throw error;
   }
+}
+
+/** Every record of one view, as its page would list them for this person. */
+async function recordsOf(
+  at: EnginePrepareAsk,
+  queryId: string,
+  telling: TellingView,
+): Promise<Told | null> {
+  const query = registeredQueryFromPinnedView(at.view, queryId);
+  if (!query) return null;
+  const { view, list } = telling;
+  const pageOf = pagesOf(at, query, telling);
+  const records = await orKept(async () => {
+    const found: SemanticRecordDto[] = [];
+    for (let cursor: string | null = null, more = true; more;) {
+      if (at.remaining() <= 1 || found.length > NOTICE_LIMIT)
+        throw new TooMany();
+      const page: Page = await pageOf(cursor, query.maximumResultCount);
+      found.push(...page.records);
+      cursor = page.listCoverage.nextCursor;
+      more = cursor !== null;
+    }
+    return found;
+  });
+  if (!records) return null;
+  const title = list.columns.find(({ role }) => role === 'title')?.field;
+  const hidden = await at.queryGateway.previewWithheldFields(
+    at.view as never,
+    query.queryId,
+    query.legalEntityScope ? [at.company] : [],
+  );
   return {
     entityId: query.sourceEntityId,
     view,
     records,
-    title: list.columns.find(({ role }) => role === 'title')?.field,
+    title,
+    unnamed: title !== undefined && hidden.has(title),
   };
 }
 
@@ -174,30 +206,49 @@ async function lastChanged(
   );
 }
 
+/** The views that tell, each with the list it is asked by. */
+function viewsAsked({ view }: Pick<EngineShownAt, 'view'>): readonly {
+  readonly partId: string;
+  readonly queryId: string | undefined;
+  readonly telling: TellingView;
+}[] {
+  const parts = new Map(
+    (view.engines?.sources ?? [])
+      .filter(({ provider }) => provider === NOTICE_PROVIDER)
+      .flatMap(({ parts }) =>
+        parts.map(({ partId, rests }) => [partId, rests.queryIds[0]!] as const),
+      ),
+  );
+  return tellingViews(
+    (
+      view.projections.surface.payload as unknown as {
+        readonly surfaces: readonly unknown[];
+      }
+    ).surfaces,
+  ).map((telling) => {
+    const partId = noticePartId(telling.view.viewId);
+    return { partId, queryId: parts.get(partId), telling };
+  });
+}
+
 registerEngineSourceReader({
   provider: NOTICE_PROVIDER,
+  count: async (at, partId) => {
+    const asked = viewsAsked(at).find((one) => one.partId === partId);
+    const query =
+      asked?.queryId && registeredQueryFromPinnedView(at.view, asked.queryId);
+    if (!asked || !query) return null;
+    const page = await orKept(() => pagesOf(at, query, asked.telling)(null, 1));
+    return page && page.listCoverage.totalCount;
+  },
   prepare: async (at) => {
-    const parts = new Map(
-      (at.view.engines?.sources ?? [])
-        .filter(({ provider }) => provider === NOTICE_PROVIDER)
-        .flatMap(({ parts }) =>
-          parts.map(
-            ({ partId, rests }) => [partId, rests.queryIds[0]!] as const,
-          ),
-        ),
+    const views = viewsAsked(at).filter(({ partId }) =>
+      at.partIds.includes(partId),
     );
-    const views = tellingViews(
-      (
-        at.view.projections.surface.payload as unknown as {
-          readonly surfaces: readonly unknown[];
-        }
-      ).surfaces,
-    ).filter(({ view }) => at.partIds.includes(noticePartId(view.viewId)));
     const rows: Extract<EngineRelation, { kind: 'rows' }>['rows'][number][] =
       [];
     const kept = new Set<string>();
-    const one = async (telling: TellingView) => {
-      const queryId = parts.get(noticePartId(telling.view.viewId));
+    const one = async ({ queryId, telling }: (typeof views)[number]) => {
       const told = queryId ? await recordsOf(at, queryId, telling) : null;
       if (!told) {
         kept.add(telling.view.viewId);
@@ -211,7 +262,11 @@ registerEngineSourceReader({
           rowId: `${telling.view.viewId} ${recordId}`,
           values: {
             [NOTICE.record]: `${told.entityId} ${recordId}`,
-            [NOTICE.title]: typeof name === 'string' && name ? name : null,
+            [NOTICE.title]: told.unnamed
+              ? NAME_KEPT
+              : typeof name === 'string' && name
+                ? name
+                : null,
             [NOTICE.words]: telling.view.tells!,
             [NOTICE.type]: told.entityId,
             [NOTICE.since]: since.get(recordId) ?? null,

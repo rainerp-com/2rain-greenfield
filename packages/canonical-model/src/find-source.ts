@@ -27,6 +27,7 @@ export const FIND = {
 /** Numbered, because a choice stands in the order of its IDs. */
 export const FITS = {
   exact: `${P}:fit.f1_exact`,
+  field: `${P}:fit.f1_field`,
   begins: `${P}:fit.f2_begins`,
   holds: `${P}:fit.f3_holds`,
   nearly: `${P}:fit.f4_nearly`,
@@ -40,6 +41,9 @@ export interface FindType {
   readonly entityId: string;
   /** The field its records are called by. */
   readonly title: string;
+  /** What it is told apart by: that field, and those a record is resolved by.
+   * Only one of these is exactly the record. */
+  readonly keys: readonly string[];
   /** It is a line or another part of a record, so never the thing itself. */
   readonly ofAnother: boolean;
   /** What the person reads beside each text. */
@@ -139,6 +143,9 @@ export function typesToFind(revision: unknown): readonly (FindType & {
         {
           entityId,
           title,
+          keys: [
+            ...new Set([title, ...keys.map((key) => target(key.field))]),
+          ].filter((field) => read.has(field)),
           ofAnother: parts.has(entityId),
           labels: Object.fromEntries([
             ...named.map((field) => [
@@ -208,6 +215,7 @@ registerEngineSourceProvider({
           kind: 'choice',
           options: [
             { optionId: FITS.exact, label: 'Exactly' },
+            { optionId: FITS.field, label: 'One value is exactly it' },
             { optionId: FITS.begins, label: 'Begins with it' },
             { optionId: FITS.holds, label: 'Has it in it' },
             { optionId: FITS.nearly, label: 'Nearly, one letter differs' },
@@ -225,9 +233,9 @@ registerEngineSourceProvider({
         answersText: true,
         detail: {
           types: Object.fromEntries(
-            types.map(({ entityId, title, ofAnother, labels }) => [
+            types.map(({ entityId, title, keys, ofAnother, labels }) => [
               findPartId(entityId),
-              { entityId, title, ofAnother, labels } satisfies FindType,
+              { entityId, title, keys, ofAnother, labels } satisfies FindType,
             ]),
           ),
         },
