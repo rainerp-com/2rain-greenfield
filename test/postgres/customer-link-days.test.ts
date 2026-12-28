@@ -34,7 +34,14 @@ import {
 import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { oneListAway } from '../helpers/one-list-away.js';
-import { bothWays, judgesAsOne, manyMore } from '../helpers/ended-links.js';
+import {
+  bothWays,
+  inOneCompany,
+  judgesAsOne,
+  manyMore,
+  rightsAsOne,
+  withoutSending,
+} from '../helpers/ended-links.js';
 import { LINKS_LIST, linksAgain } from '../helpers/links-again.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -1151,7 +1158,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               try {
                 await assert.rejects(
                   listed(),
-                  'a person who may not send these links read the records',
+                  'the list opened for a person who may not send its links',
                 );
               } finally {
                 for (const grant of right.rows as Record<string, unknown>[])
@@ -1190,12 +1197,22 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               const tables = { record: (await of)!, line: (await ofLines)! };
               const like = await estimate('Wide 00');
               await send(like);
-              // One more change goes live, and ends that link too.
+              const movedOn = await estimate('Moved on');
+              await send(movedOn);
+              // One more change goes live, and ends these links too.
               await f.live({
                 kind: 'addMetricCard',
                 label: 'Ended links',
                 surface: LINKS_LIST,
               });
+              // The office answered one: there is nothing to send again.
+              const done = await f.world.invoke(TYPE + '_action_approve', {
+                recordId: movedOn.record,
+                expectedRevision: Number(
+                  await revisionOf(TYPE, movedOn.record),
+                ),
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
               const stood = (await listed()).length;
               const sendable = (await ended.read('All', company)).filter(
                 ({ versionId }) => versionId,
@@ -1214,13 +1231,12 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                 ['Not yours'],
                 elsewhere,
               );
-              const asked60 = await bothWays(
-                f.pool,
-                at,
-                f.principalId,
-                company,
-                id('entity.' + TYPE),
-              );
+              const ways = (
+                who = f.principalId,
+                of: string = company,
+                given?: Parameters<typeof bothWays>[5],
+              ) => bothWays(f.pool, at, who, of, id('entity.' + TYPE), given);
+              const asked60 = await ways();
               assert.equal(asked60.pages.length, 2);
               assert.deepEqual(
                 asked60.pages.flat(),
@@ -1237,6 +1253,61 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                 sendable + wide.length,
                 'the copies cannot be sent again as the first can',
               );
+              assert.ok(
+                asked60.alone.some((link) => link.may_go === null),
+                'no link here is of a record that moved on',
+              );
+              // The database itself is asked by one who may not send, and by
+              // one with a role in this company alone, here and in the other.
+              const none = await ways(undefined, undefined, withoutSending(at));
+              assert.deepEqual(
+                [none.pages.flat(), none.alone],
+                [[], []],
+                'a person who may not send these links read the records',
+              );
+              const other = randomUUID();
+              const oneCompany = inOneCompany(
+                at,
+                other,
+                f.principalId,
+                company,
+              );
+              const here = await ways(other, company, oneCompany);
+              assert.equal(here.alone.length, asked60.alone.length);
+              assert.deepEqual(here.pages.flat(), here.alone);
+              const there = await ways(other, elsewhere, oneCompany);
+              assert.deepEqual(
+                [there.pages.flat(), there.alone],
+                [[], []],
+                'a link of a company that is not theirs was told',
+              );
+              assert.equal(
+                (await ways(f.principalId, elsewhere)).alone.length,
+                1,
+                'no link stands in the other company',
+              );
+              const rights = await rightsAsOne(
+                f.pool,
+                at,
+                f.principalId,
+                company,
+              );
+              assert.deepEqual(
+                rights.differ,
+                [],
+                'the rights read at once are not those asked one by one',
+              );
+              assert.ok(rights.has.all! > 0);
+              assert.deepEqual(rights.has, {
+                all: rights.has.all,
+                'all, elsewhere': rights.has.all,
+                'one company': rights.has.all,
+                'one company, elsewhere': 0,
+                'role ended': 0,
+                'role ended, elsewhere': 0,
+                'one right ended': rights.has.all! - 1,
+                'one right ended, elsewhere': rights.has.all! - 1,
+              });
               // The live design, the stored tables and the design of the papers.
               assert.ok(
                 asked60.read <= 2 * 8,

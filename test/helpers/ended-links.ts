@@ -123,6 +123,12 @@ export async function manyMore(
   }
 }
 
+/** The version that may be sent again, 'changed', or nothing to send. */
+interface Told {
+  readonly link: string;
+  readonly may_go: string | null;
+}
+
 /** All pages of the one question, and the answer for each link judged by itself
  * with the functions that judge one: what the sender would be told of it. */
 export const bothWays = (
@@ -131,8 +137,11 @@ export const bothWays = (
   principalId: string,
   company: string,
   entity: string,
+  /** What the rights are first, for this question alone. */
+  given: (client: PoolClient) => Promise<unknown> = () => Promise.resolve(),
 ) =>
   as(pool, scope, principalId, async (client) => {
+    await given(client);
     await client.query("SET LOCAL track_functions='all'");
     const designsRead = async () =>
       Number(
@@ -143,13 +152,10 @@ export const bothWays = (
           )
         ).rows[0]!.calls,
       );
-    const pages: { link: string; may_go: string | null }[][] = [];
+    const pages: Told[][] = [];
     const before = await designsRead();
     for (let after: string | null = null; ;) {
-      const { rows } = await client.query<{
-        link: string;
-        may_go: string | null;
-      }>(
+      const { rows }: { rows: Told[] } = await client.query<Told>(
         `SELECT grant_id::text AS link,CASE WHEN record_id IS NOT NULL THEN coalesce(version_id::text,'changed') END AS may_go
            FROM platform.contact_links_ended($1,$2,$3)`,
         [company, entity, after],
@@ -159,10 +165,7 @@ export const bothWays = (
       after = rows.at(-1)!.link;
     }
     const read = (await designsRead()) - before;
-    const { rows: alone } = await client.query<{
-      link: string;
-      may_go: string | null;
-    }>(
+    const { rows: alone } = await client.query<Told>(
       `SELECT g.grant_id::text AS link,CASE WHEN stands.said='waiting' AND platform.contact_version_allowed(again.one,l.link) THEN g.version_id::text
           WHEN stands.said IS NOT NULL THEN 'changed' END AS may_go
          FROM platform.document_identity() i JOIN platform.active_release_pointers p USING(tenant_id,environment_id),
@@ -178,6 +181,98 @@ export const bothWays = (
     );
     return { pages, alone, read };
   });
+
+/** Nobody in this company may send a link any more. */
+export const withoutSending = (scope: Scope) => (client: PoolClient) =>
+  client.query(
+    `DELETE FROM platform.current_policy_permission_grants
+      WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue')`,
+    [...scope],
+  );
+
+/** `other` has the roles of `like`, in this one company alone. */
+export const inOneCompany =
+  (scope: Scope, other: string, like: string, company: string) =>
+  (client: PoolClient) =>
+    client.query(
+      `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       SELECT tenant_id,environment_id,gen_random_uuid(),$3::uuid,role_id,$5::uuid FROM platform.current_policy_memberships
+        WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4) AND revoked_at IS NULL`,
+      [...scope, other, like, company],
+    );
+
+/** How many links the database counts for this person. */
+export const linksCounted = (
+  pool: Pool,
+  scope: Scope,
+  principalId: string,
+  company: string,
+  entity: string,
+): Promise<number> =>
+  as(pool, scope, principalId, async (client) => {
+    const { rows } = await client.query<{ count: number }>(
+      'SELECT platform.contact_links_ended_count($1,$2) AS count',
+      [company, entity],
+    );
+    return rows[0]!.count;
+  });
+
+/** The rights a page reads at once against the question for one right, for each
+ * stored right: a person with a role in one company, one with a role in all,
+ * one whose role ended and one who lost a single right. Which differ, and how
+ * many rights each of them has in `company`. */
+export async function rightsAsOne(
+  pool: Pool,
+  scope: Scope,
+  like: string,
+  company: string,
+): Promise<{
+  readonly differ: readonly string[];
+  readonly has: Readonly<Record<string, number>>;
+}> {
+  const has: Record<string, number> = {};
+  const differ: string[] = [];
+  const elsewhere = '11111111-1111-4111-8111-111111111111';
+  for (const who of ['one company', 'all', 'role ended', 'one right ended'])
+    await as(pool, scope, like, async (client) => {
+      const run = (text: string, values: unknown[] = []) =>
+        client.query(text, [...scope, ...values]);
+      if (who === 'one company')
+        await run(
+          `UPDATE platform.current_policy_memberships SET legal_entity_id=$4
+            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)`,
+          [like, company],
+        );
+      if (who === 'role ended')
+        await run(
+          `UPDATE platform.current_policy_roles SET revoked_at=now() WHERE (tenant_id,environment_id)=($1,$2)
+              AND role_id IN (SELECT role_id FROM platform.current_policy_memberships WHERE principal_id=$3)`,
+          [like],
+        );
+      if (who === 'one right ended')
+        await run(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+            WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue')`,
+        );
+      for (const at of [company, elsewhere]) {
+        const { rows } = await client.query<{ has: number; off: number }>(
+          `SELECT count(*) FILTER (WHERE one)::int AS has,
+                  count(*) FILTER (WHERE one IS DISTINCT FROM (page.rights ? (permission_id || ' ' || resource_id))
+                    OR one IS DISTINCT FROM platform.document_granted_on_page(
+                      ARRAY[jsonb_build_object('company',$1::text),NULL,NULL,NULL,NULL,NULL,page.rights],$1,permission_id,resource_id))::int AS off
+             FROM platform.document_grants_of_page($1) page(rights),
+               (SELECT permission_id,resource_id,platform.document_granted($1,permission_id,resource_id) AS one
+                  FROM (SELECT DISTINCT permission_id,resource_id FROM platform.current_policy_permission_grants) g) asked`,
+          [at],
+        );
+        const { has: own, off } = rows[0]!;
+        if (off) differ.push(`${who}: ${at}`);
+        if (at === company) has[who] = own;
+        else has[`${who}, elsewhere`] = own;
+      }
+    });
+  return { differ, has };
+}
 
 /** The functions that judge a link over a page that was read before, each made
  * back into the one it was made from; and whether anybody else may call them. */
@@ -196,13 +291,16 @@ export async function judgesAsOne(pool: Pool): Promise<{
             has_function_privilege('north_star_runtime',p.oid,'EXECUTE') AS open,
             (SELECT pg_get_functiondef(o.oid) FROM pg_proc o WHERE o.pronamespace=p.pronamespace
               AND o.proname=left(p.proname,-length('_on_page'))) AS alone
-       FROM pg_proc p WHERE p.pronamespace='platform'::regnamespace AND p.proname LIKE '%\\_on\\_page' ORDER BY 1`,
+       FROM pg_proc p WHERE p.pronamespace='platform'::regnamespace
+        AND (p.proname LIKE '%\\_on\\_page' OR p.proname='document_grants_of_page') ORDER BY 1`,
   );
   const readings = [
     'document_app_on_page',
     'document_storage_on_page',
     'document_fields_on_page',
     'document_granted_on_page',
+    // `rightsAsOne` compares it with the question it was made from.
+    'document_grants_of_page',
   ];
   return {
     names: rows.map(({ name }) => name),
