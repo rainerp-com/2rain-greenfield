@@ -1,4 +1,5 @@
 import { CustodyBinding } from './custody-schema.js';
+import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
@@ -2380,6 +2381,8 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_VIEW_TOTALS)
           .optional(),
+        /** BILL-CONTROL-1: the view is a file for another program (`list-file.ts`). */
+        file: z.strictObject({ dates: z.enum(LIST_FILE_DATES) }).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

@@ -387,6 +387,8 @@ export interface SavedViewTarget {
   readonly linked?: readonly LinkedViewFilter[];
   readonly conditions?: Condition;
   readonly totals?: readonly string[];
+  /** BILL-CONTROL-1: the view is a file for another program. */
+  readonly file?: { readonly dates: string };
 }
 
 export interface CustomizationTargets {

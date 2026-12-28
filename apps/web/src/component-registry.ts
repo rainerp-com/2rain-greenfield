@@ -2,6 +2,7 @@ import type {
   LinePutBackAsk,
   LinePutBackChoice,
 } from '../../../packages/runtime/src/line-put-back.js';
+import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import {
   FILES_MEMBER,
@@ -385,6 +386,7 @@ import {
   columnNameWithheld,
   declaredCellText,
   declaredListParameters,
+  ONLY_TICKED,
   declaredRowAction,
   figureBandLabel,
   orderedColumns,
@@ -1958,6 +1960,33 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   );
 }
 
+/** BILL-CONTROL-1: the ticked rows of a view that is a file, as a list of
+ * their own: its download is then the file of exactly these. */
+function onlyTickedButton(
+  context: SurfaceComponentContext,
+  { state }: DeclaredListRenderData,
+): string {
+  const { list } = context.surface;
+  if (
+    list?.source ||
+    !list?.views.find((view) => view.viewId === state.viewId)?.file
+  )
+    return '';
+  return `${[
+    ...declaredListParameters(state, declaredListBase(context), {
+      only: undefined,
+      page: 1,
+    }).entries(),
+  ]
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<button class="secondary-action bulk-ready" type="submit" formmethod="get" formaction="/" name="${ONLY_TICKED}" value="yes">Only the ticked rows</button>`;
+}
+
 function renderBulkActions(context: SurfaceComponentContext): string {
   if (
     context.surface.report ||
@@ -1972,6 +2001,11 @@ function renderBulkActions(context: SurfaceComponentContext): string {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // BILL-CONTROL-1: in a view that is a file, the ticked rows alone.
+  const onlyTicked =
+    data.status === 'READY' && data.declaredList
+      ? onlyTickedButton(context, data.declaredList)
+      : '';
   // TICK-ACT-1: the buttons a company put under this list, for this person.
   const ticks = data.status === 'READY' ? data.ticks : undefined;
   if (ticks?.chooseCompany)
@@ -1985,12 +2019,12 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (ticks)
     return slotPanel(
       context,
-      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
       'bulk-actions-slot',
     );
   return slotPanel(
     context,
-    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong>${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
     'bulk-actions-slot',
   );
 }
@@ -9537,11 +9571,12 @@ function listExportControl(
   base: DeclaredListRenderInput['base'],
   coverage: SharedListCoverage,
 ): string {
-  if (!list.export || input.exportLimit === null) return '';
+  if (!writesFile(list, state.viewId) || input.exportLimit === null) return '';
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
+  const file = list.views.find((view) => view.viewId === state.viewId)?.file;
   return coverage.totalCount > 0
-    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Export CSV (${escapeHtml(String(coverage.totalCount))})</a>`
+    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>${file ? 'Download the file' : 'Export CSV'} (${escapeHtml(String(coverage.totalCount))})</a>`
     : '';
 }
 
@@ -9720,14 +9755,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     input.sending,
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
+  // BILL-CONTROL-1: a list that is kept to some records says so.
+  const onlyThese = state.only?.length
+    ? `<span class="muted" role="status" data-only-these>Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose. <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
   const notes =
+    onlyThese ||
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${onlyThese}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut = input.engine?.day

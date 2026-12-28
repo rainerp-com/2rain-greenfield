@@ -6521,6 +6521,11 @@ function savedViewLines(
     lines.push(
       `  Adds up: ${totals.join(', ')}. Each currency on its own, under the rows.`,
     );
+  // BILL-CONTROL-1: a view that is a file for another program.
+  if (view.file)
+    lines.push(
+      `  It is a file for another program, such as the one of a bank: these columns in this order, days written ${(view.file as { dates: string }).dates}. Who may see the view downloads it; nothing is sent anywhere.`,
+    );
   return lines;
 }
 

@@ -1,4 +1,8 @@
 import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  LIST_FILE_SURFACE_READER,
+  surfacesWriteFiles,
+} from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
@@ -2724,6 +2728,8 @@ function surfaceManifestPayload(
     surfacesHaveConditions(original.surfaces)
       ? VIEW_CONDITION_SURFACE_READER
       : 0,
+    // BILL-CONTROL-1: likewise a view that is a file.
+    surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER

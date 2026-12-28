@@ -2,6 +2,7 @@
  * Customize patch application, list-view (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { LIST_FILE_ROWS } from '../../../canonical-model/src/list-file.js';
 import {
   CONTEXT_OPERAND_IDS,
   linkedListQueryId,
@@ -625,6 +626,9 @@ export function saveListView(
     : null;
   if (compared && 'refusal' in compared) return compared.refusal;
 
+  // BILL-CONTROL-1: only that view is downloaded; the list reads that many.
+  if (patch.fileDates && !overSource)
+    query!.exportMaximumResultCount ??= LIST_FILE_ROWS;
   // Whether a column can be added up was judged when the change was drafted.
   if (
     patch.totals &&
@@ -681,6 +685,7 @@ export function saveListView(
     ...(linked.length && { linked }),
     ...(compared && { conditions: compared.conditions }),
     ...(patch.totals && { totals: patch.totals }),
+    ...(patch.fileDates && { file: { dates: patch.fileDates } }),
     layout: { columns: shown, sort },
   };
   if (changed) views[views.indexOf(changed)] = view;

@@ -1,4 +1,5 @@
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
+import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
 import {
   canonicalId,
   label,
@@ -736,6 +737,8 @@ const saveListView = z.strictObject({
   off: z.literal(true).optional(),
   // Columns that are added up under the rows, each currency on its own.
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
+  fileDates: z.enum(LIST_FILE_DATES).optional(),
   written: EngineWrittenSchema.optional(),
 });
 

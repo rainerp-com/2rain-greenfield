@@ -119,6 +119,11 @@ export interface TickPageHost {
   readonly beforeMove: TickRequest['beforeMove'];
   /** The page of a record, or null when there is none. */
   readonly hrefOf: (entityId: string, recordId: string) => string | null;
+  /** BILL-CONTROL-1: these records as a list of their own, in a view that is a
+   * file; null where the company has none this person may open. */
+  readonly fileOf?: (
+    made: readonly NonNullable<TickResult['made']>[],
+  ) => readonly { readonly href: string; readonly label: string }[];
   /** Where a file of a record opens. */
   readonly fileHref: (file: TickFile) => string;
   /** Its own address, where every step is sent. */
@@ -1069,6 +1074,16 @@ export async function tickPages(
         'status',
       );
       const notDone = not.length ? panel('Not done', listed(not), 'alert') : '';
+      // BILL-CONTROL-1: what this one press made, as the file the company set up.
+      const files =
+        host.fileOf?.(results.flatMap(({ made }) => (made ? [made] : []))) ??
+        [];
+      const file = files.length
+        ? panel(
+            'As a file',
+            `<p>What this press made, and nothing else.</p>${listed(files.map(({ href, label }) => `<a href="${h(href)}" data-made-file>${h(label)}</a>`))}`,
+          )
+        : '';
       const again = pressed.filter((row) =>
         outcome.changed.includes(row.recordId),
       );
@@ -1097,7 +1112,9 @@ export async function tickPages(
           )}${back}`,
         );
       if (!again.length)
-        return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
+        return host.shell(
+          `${heading(action.button)}${done}${notDone}${file}${back}`,
+        );
       // What stands on the page of the rows that are read again.
       return review(
         again,

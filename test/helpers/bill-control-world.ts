@@ -9,6 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
@@ -67,6 +71,8 @@ export async function withBillControl(
   slug: string,
   run: (w: Awaited<ReturnType<typeof worldOf>>) => Promise<void>,
   chain: readonly Json[] = [...billControl(), ticksToPay()],
+  /** One more person, with a role of the company's own. */
+  also?: { readonly name: string; readonly role: string },
 ) {
   await withMonthlyBooks(slug, chain, async (books) => {
     const url = new URL(books.world.databaseUrl);
@@ -120,6 +126,7 @@ export async function withBillControl(
               owner: (work) => ownerEntry.run({}, work),
               cho: await person('Cho Checker', 'Checker'),
               hana: await person('Hana Head', 'Head'),
+              ...(also && { also: await person(also.name, also.role) }),
             }),
           );
         },
@@ -132,7 +139,9 @@ export async function withBillControl(
 
 async function worldOf(
   w: MonthlyBooksWorld,
-  people: Readonly<Record<'owner' | 'cho' | 'hana', Run>>,
+  people: Readonly<Record<'owner' | 'cho' | 'hana', Run>> & {
+    readonly also?: Run;
+  },
 ) {
   const made = async (local: string, input: Json) => {
     const done = await w.world.invoke(local, input as never);
@@ -247,8 +256,28 @@ async function worldOf(
     const found = (await w.documents(BILL)).find((one) => one.id === bill);
     return `${found?.balance ?? 'none'} ${found?.state ?? 'gone'}`;
   };
+  /** A page, or a press of its form, as this person meets it. */
+  const visitAs = async (
+    who: Run,
+    at: string,
+    body?: Readonly<Record<string, string>>,
+  ) => {
+    const url = at.slice(at.indexOf('/?'));
+    const gateways = w.app.runtime as never;
+    const answer = await who((view) =>
+      body
+        ? submitSurfaceRuntimeIntent(view, url, body, gateways)
+        : renderSurfaceRuntimeWithData(view, url, gateways),
+    );
+    return {
+      status: answer.statusCode,
+      html: /<main[\s\S]*<\/main>/u.exec(answer.html)?.[0] ?? answer.html,
+      file: 'download' in answer ? String(answer.download?.body) : undefined,
+    };
+  };
   return {
     ...w,
+    visitAs,
     people,
     agreement,
     addLine,

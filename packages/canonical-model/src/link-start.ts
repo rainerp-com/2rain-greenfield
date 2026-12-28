@@ -257,6 +257,29 @@ export const saysLineAccount = (
       isObject(counterRole) && counterRole.lineAccountFieldId === fieldId,
   );
 
+/** BILL-CONTROL-1: a line of text a company added to a money document that has
+ * no lines (a payment, a receipt), such as the account it is paid to. Nothing
+ * works by it, and no amount of a document ever starts by itself. */
+export const textOfPayment = (
+  definition: unknown,
+  entityId: string,
+  fieldId: string,
+): boolean =>
+  /:field\.custom_/u.test(fieldId) &&
+  rowsOf(definition, 'openItems').some(
+    (item) =>
+      item.entityId === entityId &&
+      item.lines === undefined &&
+      !Object.values(item).includes(fieldId),
+  ) &&
+  rowsOf(definition, 'fields').some(
+    (field) =>
+      field.fieldId === fieldId &&
+      isObject(field.fieldType) &&
+      field.fieldType.kind === 'textFieldType' &&
+      field.numbering === undefined,
+  );
+
 /** A text that a record picker fills (BUILTIN-LINKS-2): no line of text. */
 export const holdsAnId = (definition: unknown, fieldId: string): boolean =>
   rowsOf(definition, 'surfaces').some(({ documentEditor }) =>

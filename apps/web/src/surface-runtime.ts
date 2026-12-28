@@ -1,4 +1,5 @@
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { linesOverHtml } from './lines-over.js';
 import {
   compiledTickActions,
@@ -535,7 +536,9 @@ import {
   exportFileName,
   figureBandLabel,
   moneyText,
+  ONLY_RECORDS,
   orderedColumns,
+  orderedViews,
   readDeclaredListState,
   viewNeedsProgress,
   viewNeedsSupply,
@@ -8655,6 +8658,31 @@ async function submitTicked(
         );
         return page ? surfaceHref(page, recordId, false, context) : null;
       },
+      fileOf: (made) =>
+        [...Map.groupBy(made, ({ entityId }) => entityId)].flatMap(
+          ([entityId, own]) =>
+            surfaces.flatMap((surface) =>
+              surface.surfaceRole === 'list' &&
+              surface.lifecycle === 'active' &&
+              surface.list &&
+              !surface.list.source &&
+              surfaceSourceEntityId(view, surface) === entityId
+                ? orderedViews(surface.list)
+                    .filter((one) => one.file)
+                    .map((one) => ({
+                      label: one.label,
+                      href: `${surfaceHref(surface, undefined, false, context)}&${new URLSearchParams(
+                        {
+                          view: one.viewId,
+                          [ONLY_RECORDS]: own
+                            .map(({ recordId }) => recordId)
+                            .join(','),
+                        },
+                      ).toString()}`,
+                    }))
+                : [],
+            ),
+        ),
       fileHref: recordFileHref,
       here: `${url.pathname}${url.search}`,
       listLabel: selected.label,
@@ -8725,7 +8753,7 @@ async function exportDeclaredList(
     : 'exportMaximumResultCount' in binding.query
       ? binding.query.exportMaximumResultCount
       : undefined;
-  if (!list.export || exportMaximumResultCount === undefined)
+  if (!writesFile(list, state.viewId) || exportMaximumResultCount === undefined)
     return renderApplicationDiagnostic(404, { code: 'QUERY_UNSUPPORTED' });
   const exported = (withheld: WithheldFigures) =>
     queryGateway.invoke(view, {

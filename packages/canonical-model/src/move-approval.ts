@@ -31,6 +31,9 @@ export const MOVE_APPROVAL_OPERATION_READER = 39;
 export const MOVE_ARGUMENT_OPERATION_READER = 41;
 export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 42;
 export const STAGED_CHANGE_WRITER_OPERATION_READER = 43;
+/** BILL-CONTROL-1: a runtime below this rung would issue a document without its
+ * approval, or not compare its lines. Provisional number. */
+export const APPROVED_ISSUE_OPERATION_READER = 277;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
@@ -99,6 +102,25 @@ export function issueOperations(revision: {
       issue.transitionId,
       issue.operationId,
     ]),
+  );
+}
+
+/** Whether an engine's act waits for an approval, or one looks at lines. */
+export function declaresApprovedIssue(revision: object): boolean {
+  const issued = issueOperations(revision as { openItems?: unknown });
+  return listOf<{
+    transitions?: readonly {
+      transitionId: string;
+      approval?: { lines?: unknown };
+    }[];
+  }>((revision as { stateMachines?: unknown }).stateMachines).some((machine) =>
+    listOf<{ transitionId: string; approval?: { lines?: unknown } }>(
+      machine.transitions,
+    ).some(
+      ({ transitionId, approval }) =>
+        approval !== undefined &&
+        (approval.lines !== undefined || issued.has(transitionId)),
+    ),
   );
 }
 

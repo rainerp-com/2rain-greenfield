@@ -1,4 +1,5 @@
 import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import { fileDay } from '../../../packages/canonical-model/src/list-file.js';
 import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
   isViewerBoundView,
@@ -54,6 +55,8 @@ export interface DeclaredListState {
   readonly includeArchived: boolean;
   readonly page: number;
   readonly search: string;
+  /** BILL-CONTROL-1: only these records, such as what one press made. */
+  readonly only?: readonly string[] | undefined;
   /** MARK-SENT-1: only issued documents nobody marked as sent. */
   readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
@@ -139,7 +142,10 @@ export function readDeclaredListState(
     )
       ? { relationId, recordId }
       : undefined;
+  // Rows of an engine are no records of the list; there it narrows nothing.
+  const only = list.source ? [] : onlyRecords(url.searchParams);
   return Object.freeze({
+    ...(only.length ? { only } : {}),
     filterValues: Object.freeze(filterValues),
     ...(referenceScope ? { referenceScope } : {}),
     includeArchived: url.searchParams.get('archived') === 'yes',
@@ -168,6 +174,25 @@ export function readDeclaredListState(
 }
 
 /** The URL parameters that reproduce a state, for links and the filter form. */
+/** BILL-CONTROL-1: the records an address keeps the list to, or the ticked
+ * ones of its own form: a hundred at most, as the query takes them. */
+export const ONLY_RECORDS = 'only';
+export const ONLY_TICKED = 'onlyTicked';
+const RECORD_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+function onlyRecords(parameters: URLSearchParams): readonly string[] {
+  const named = parameters.has(ONLY_TICKED)
+    ? [
+        ...parameters.getAll('recordId'),
+        ...[...parameters.keys()].flatMap((name) =>
+          name.startsWith('tick_') ? [name.slice(5)] : [],
+        ),
+      ]
+    : (parameters.get(ONLY_RECORDS) ?? '').split(',');
+  return Object.freeze(
+    [...new Set(named.filter((id) => RECORD_ID.test(id)))].slice(0, 100),
+  );
+}
+
 export function declaredListParameters(
   state: DeclaredListState,
   base: URLSearchParams,
@@ -182,6 +207,8 @@ export function declaredListParameters(
     parameters.set('link', next.referenceScope.relationId);
     parameters.set('linkedRecord', next.referenceScope.recordId);
   }
+  if (next.only?.length) parameters.set(ONLY_RECORDS, next.only.join(','));
+  else parameters.delete(ONLY_RECORDS);
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
   if (next.sending) parameters.set('sending', next.sending);
@@ -597,6 +624,7 @@ export function declaredListArguments(
     pageOffset: options.pageOffset ?? 0,
     parentScope: null,
     ...(state.referenceScope ? { referenceScope: state.referenceScope } : {}),
+    ...(state.only?.length ? { recordIds: state.only } : {}),
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
@@ -624,6 +652,7 @@ export function declaredListArguments(
         options.mode === 'page' && offset > 0
           ? encodeSharedListCursor(options.queryId, digestInput, offset)
           : null,
+      ...(state.only?.length ? { recordIds: state.only } : {}),
       ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
       ...(options.viewCounts ? { viewCounts: options.viewCounts } : {}),
       ...(options.sumField ? { sumField: options.sumField } : {}),
@@ -1087,6 +1116,10 @@ export function declaredListCsv(
     readonly partly?: boolean;
   } = {},
 ): string {
+  // BILL-CONTROL-1: a view that is a file says how it writes a day.
+  const file = list.views.find((view) => view.viewId === viewId)?.file;
+  const written = (value: string) =>
+    file ? fileDay(value, file.dates) : value;
   const parts = [
     'text',
     'lines',
@@ -1131,10 +1164,12 @@ export function declaredListCsv(
           if (!addressIds.has(c.field))
             return [
               csvCell(
-                declaredCellText(
-                  { ...c, format: undefined },
-                  record,
-                  presentLabel,
+                written(
+                  declaredCellText(
+                    { ...c, format: undefined },
+                    record,
+                    presentLabel,
+                  ),
                 ),
               ),
             ];
