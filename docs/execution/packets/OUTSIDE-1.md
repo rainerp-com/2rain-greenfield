@@ -8,17 +8,17 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
 
 ## What a company gets
 - **Show outside** (`declareOutsideView`): on any record type, to everyone or to the customer it belongs to:
-  which fields and which picture in which order, in which stages, only records that say yes in a chosen field.
+  which fields, which picture and which fields of its lines, in which stages, only records with a chosen yes.
 - **Outside page** (`declareOutsidePage`): a page with a name, up to eight texts and up to sixteen parts in
   order: words, a view as cards or as a table, a button to another page. By hand, or written by the assistant.
-- **See it as it stands now**: staff open the page or the view (`/?outside=…`), also as one customer.
+- **See it as it stands now**: staff open the page or the view (`/?outside=…`), also as one customer. In a view
+  with lines the name of a record leads to that record alone, with its lines in a table.
 
 **No site or portal exists yet.** Nobody outside can open anything and nobody gets a right.
 
 ## Claims
 1. A design without them, or with them taken off again, has the same bytes.
-2. What everyone sees never is every record: it needs stages or a yes-or-no field. A page for everyone never
-   holds a view that is for a customer; the compiler refuses it too.
+2. What everyone sees needs stages or a yes-or-no field. A page for everyone never holds a customer's view.
 3. An item's standard cost is never offered. **A field a company made is not known to be a cost or a note**:
    the approver reads the name of each, every word on a page, and all of a page that is taken off.
 4. A field, stage, link, view or page that is shown cannot be taken away first; the sentence says what to do.
@@ -28,7 +28,9 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
 7. Naming a page anew never takes it off. Its address stays.
 8. The form starts from what stands, and proposes the same member as the assistant.
    **A picture** comes only from a files field that keeps one file, by the file route and the person's own rights.
-9. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
+9. A record is shown by its address only where the view shows it; else the answer is that of one that is not there.
+   Lines are read by their ordinary list with the person's own rights; refused or failed is never "no lines".
+10. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
 
 ## RULE ZERO
 No record type, page or document is named in the code; the proof is on made-up types. The drawing
@@ -38,33 +40,34 @@ with its two addresses. No catalogue was added. Why it is not a role's first pag
 ## Also touched
 - The assistant's first call is at its 16,384 limit on main, so the first lines of `declareFirstPage` and
   `declareStartingValue` are shorter. **The next new kind of change meets the same limit.**
-- Customer B: the release is byte for byte the same. Its three digests of what Customize offers moved; without
-  the two new kinds and with the old lines all three are the earlier ones (run for each kind).
-- `dueStorage` takes a type of all companies when asked to; its other callers get the same text.
-- General form of Customize: a set of text boxes, and a link to what stands. Upgrades know a view and a page.
+- Customer B: the release is byte for byte the same. Its three digests of what Customize offers moved by this
+  packet's words alone: shown for each new kind, and for the lines with only that kind's file as it was.
+- `dueStorage` takes a type of all companies when asked to. The form of Customize has a set of text boxes, and a
+  link to what stands. Upgrades know a view and a page.
 
 ## Controls
-None are declared as expected-red yet; the first come with slice 5. The two rights findings of the read have a
-database test each: with only those two lines taken out, exactly these two tests fail, for that reason. The same was run for the right to files behind a picture.
+None are declared as expected-red yet; the first come with slice 5. Taken out by hand, each made its own database
+test fail for its own reason: own records of all companies, a ticked type, the right to files; and for lines the
+address trusted, no customer chosen, lines not kept to their record, a hidden field, refused or failed lines.
+Another company's and a colleague's record are refused twice (view, own read); neither was taken out alone.
 
 ## Gates (laptop)
 - Typecheck of the whole repository, eslint and prettier on touched files, `regen-shared --check`, language
   coverage: clean.
-- PostgreSQL: `outside-preview` 8 of 8 (over HTTP, also with one database connection).
-- `outside-page` 11, `outside-view-customize` 12, `document-http` 8, on made-up types, all pass; registries, assistant gates,
-  form, customer B, five upgrade cases, the architecture files this touches: green.
-- Beside every other block: the combination tests, 1,834 of 1,834; only the link named under Limits is refused.
+- PostgreSQL: `outside-preview` 12 of 12 (over HTTP, also with one database connection).
+- `outside-page` 13, `outside-view-customize` 22, `document-http` 8, on made-up types, all pass; registries, assistant
+  gates, form, customer B, the upgrade cases of both kinds, the architecture files this touches: green.
+- Beside every other block, before lines were added: 1,834 of 1,834; only the link under Limits is refused.
 - Looked at in Chromium at 1280 and 390 wide, with invented records.
-- **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite.
-  Nobody has clicked it through in the demo.
+- **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite, the demo by hand.
 
 ## Review
-One independent read of slices 2 and 3 (verdict: revise). Four things to fix now, all fixed: own records in
-a type of all companies, a ticked type, a page taken off by a new name, empties that were not true. Two are
-left for before outsiders use it (design, section 10). One of pictures (revise): three things, all fixed.
+One read of slices 2 and 3 (revise): four things fixed, two left for before outsiders use it (design, section 10).
+One of pictures (revise): three things, all fixed. **Lines have not been read by anybody else.**
 
 ## Limits
-- One can look as one of the first 50 customers; a part shows 24 records and says that there are more.
+- One can look as one of the first 50 customers; a part shows 24 records, a record 100 lines, and says if more.
+- A line that names its item only by a link shows no item: links are not offered, on a record or a line.
 - A picture is sent as large as it was put in; smaller copies come before outsiders use it. No colours of the
   company, no request, basket or price for given days: later slices.
 - A type with two sets of stages is not offered. "May be changed later" on the link to the customer and a view
