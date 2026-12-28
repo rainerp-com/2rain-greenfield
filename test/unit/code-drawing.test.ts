@@ -9,12 +9,17 @@ import test from 'node:test';
 import {
   code128Bars,
   code128Signs,
+  QR_BORDER,
   qrCheckBytes,
   qrFormatBits,
   qrSquares,
   qrVersionBits,
   type QrSquares,
 } from '../../packages/canonical-model/src/code-drawing.js';
+import {
+  codeAddress,
+  drawnCode,
+} from '../../packages/postgres-provider/src/paper-code.js';
 
 test('the check bytes and the check bits are those of the standard', () => {
   // "HELLO WORLD", version 1, level M: the example every text on QR codes has.
@@ -207,6 +212,29 @@ test('a QR code reads as its text, at every size it can have', () => {
   for (const text of ['KT-100', '5901234123457', 'Krähe n° 7', '釜-12'])
     assert.equal(readQr(qrSquares(text)!), text);
   assert.equal(qrSquares('x'.repeat(214)), null);
+});
+
+test('a label for a phone says our address and the code, however it is written', () => {
+  for (const code of ['KT-100', 'Krähe n° 7', 'A&B=1 #2/3%']) {
+    const says = codeAddress('https://tea.example', code);
+    const { text, dark, wide } = drawnCode('qr', code, says);
+    // Beside it stands the code alone.
+    assert.equal(text, code);
+    const side = wide - 2 * QR_BORDER;
+    const squares = Array.from({ length: side }, () =>
+      Array.from({ length: side }, () => false),
+    );
+    for (const [left, top, run] of dark)
+      squares[top - QR_BORDER]!.fill(
+        true,
+        left - QR_BORDER,
+        left - QR_BORDER + run,
+      );
+    const read = new URL(readQr(squares));
+    assert.equal(read.origin, 'https://tea.example');
+    assert.equal(read.searchParams.get('code'), code);
+    assert.equal([...read.searchParams].length, 1);
+  }
 });
 
 /** Reads bars by their widths, with the check. */

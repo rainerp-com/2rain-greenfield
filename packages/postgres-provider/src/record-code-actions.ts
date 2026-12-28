@@ -207,6 +207,10 @@ export function recordCodeEngines({
         { filled }: { readonly filled: boolean },
       ): ReturnType<StepEngine['read']> {
         const { company } = thing;
+        const hints = ['Put the cursor in the box and scan, or type the code.'];
+        // The rows of a file ask before there is a record.
+        if (!filled && !thing.recordId)
+          return { kind: 'ask', parts: [], starts: {}, hints, problem: null };
         const subject = await subjectOf(view, thing);
         if ('kind' in subject) return subject;
         const { record, own } = subject;
@@ -215,7 +219,7 @@ export function recordCodeEngines({
             kind: 'ask',
             parts: [{ kind: 'facts', rows: [{ label: 'Record', value: own }] }],
             starts: {},
-            hints: ['Put the cursor in the box and scan, or type the code.'],
+            hints,
             problem: null,
           };
         const stands = await codes.standing(view, company, record, code);

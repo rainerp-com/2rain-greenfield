@@ -28,6 +28,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
+  recordWriterPolicyClient,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -150,9 +151,22 @@ export function createRecordCodesGateway(options: {
     record,
     code,
   ) =>
-    (await recordsNamed({ view, company, queries }, code)).records.find(
-      (one) => one.recordId !== record.recordId,
-    ) ?? null;
+    (
+      await recordsNamed(
+        {
+          view,
+          company,
+          queries,
+          // The rows of a file share one connection.
+          inOrder:
+            recordWriterPolicyClient(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+            ) !== undefined,
+        },
+        code,
+      )
+    ).records.find((one) => one.recordId !== record.recordId) ?? null;
 
   /** The type and the record's company, once this person may change its codes. */
   async function changeable(

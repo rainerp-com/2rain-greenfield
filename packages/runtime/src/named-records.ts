@@ -50,6 +50,8 @@ interface Ask {
   readonly company: string | null;
   readonly queries: Queries;
   readonly codes?: Pick<RecordCodesGateway, 'find'> | undefined;
+  /** One read after the other: they share the connection of a transaction. */
+  readonly inOrder?: boolean;
 }
 
 const rows = (value: unknown): readonly Row[] =>
@@ -222,8 +224,9 @@ export async function recordsNamed(
     (query) =>
       pages.has(query.sourceEntityId) || nameOf.has(query.sourceEntityId),
   );
-  for (let at = 0; at < asked.length; at += AT_ONCE) {
-    const batch = asked.slice(at, at + AT_ONCE);
+  const atOnce = ask.inOrder ? 1 : AT_ONCE;
+  for (let at = 0; at < asked.length; at += atOnce) {
+    const batch = asked.slice(at, at + atOnce);
     const answers = await Promise.all(batch.map(one));
     for (const [index, records] of answers.entries()) {
       const query = batch[index]!;

@@ -20,6 +20,7 @@ import {
   buttonContract,
   compiledPopups,
   popupOptions,
+  sameScanStart,
   type PopupOption,
   type PopupRevision,
 } from '../../packages/canonical-model/src/popup-actions.js';
@@ -36,7 +37,10 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
-import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
+import {
+  engineButtonSentences,
+  scanStartSentences,
+} from '../../packages/customization/src/engine-button-words.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
@@ -45,6 +49,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   popupCommand,
+  PopupCommandSchema,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import {
@@ -1538,6 +1543,52 @@ test('a row is named by its source, and may stand for no record', async () => {
     gateway.read(partView, { ...press, rowId }, null);
   assert.equal((await pressed('2026-05:line/7'))?.kind, 'ask');
   assert.equal(await pressed(null), null);
+});
+
+test('what a scan starts is said on the button, reads in words and is one button only', () => {
+  const { authored, option } = placeOf(
+    entries.find(({ kind }) => kind === 'addCode')!,
+  );
+  const when = {
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'equal',
+    left: {
+      kind: 'field',
+      schemaVersion: 'v6',
+      fieldId: `${N}field.${KILN}_kiln`,
+      select: 'value',
+    },
+    right: {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: { kind: 'text', value: 'North' },
+    },
+  };
+  const scan = { on: 'record', at: ['anyPage'], when };
+  const make = (more: Row) =>
+    popupCommand([option], PopupCommandSchema.parse(command(option, more)));
+  const made = make({ scan });
+  const after = applied(authored, made);
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const said = scanStartSentences(defOf(after), revision).join(' ');
+  assert.match(said, /It starts when a record of this page is scanned/u);
+  assert.match(said, /only where/u);
+  assert.match(said, /still waits for one press/u);
+  assert.equal(sameScanStart([made, make({ scan })])?.[0], made);
+  // Another condition, or a tag alone, is another start.
+  for (const other of [
+    { on: 'record', at: ['link'], when },
+    { on: 'record', at: ['anyPage'] },
+  ])
+    assert.equal(sameScanStart([made, make({ scan: other })]), null);
+  // What it asks is no record: nothing scanned can answer it.
+  assert.throws(
+    () => make({ scan: { on: 'page', fills: option.fields[0]!.id } }),
+    /cannot be answered by a scan/u,
+  );
+  assert.ok(!('scan' in make({})));
 });
 
 test('a button stands where its act can, and nowhere else', () => {

@@ -54,7 +54,9 @@ test('codes come in with the rows of a file, each once', async () => {
       'Name,Code\nGreen valve,GV-1\nOther valve,GV-1\nOld valve,RV 100\n',
     );
     const words = said(wrong.html);
-    assert.match(words, /in use here, on another record/u, words);
+    assert.match(words, /4 This code is on another record already/u, words);
+    assert.match(words, /3 The same Code as row 2\. One of the two/u, words);
+    assert.match(words, /Rows ready to add 1/u, words);
     const second = await w.secondCompany();
     assert.deepEqual(await find('RV 100', second), []);
     // The same words are free in the other company.

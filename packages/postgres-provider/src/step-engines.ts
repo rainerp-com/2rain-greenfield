@@ -1180,8 +1180,13 @@ export function createStepButtonGateway(options: {
     let answers: StepAnswers = typed
       ? { ...start, ...taken(button, typed.answers) }
       : start;
-    // Nothing is left to ask: the button opens on its review.
-    const nothingAsked = !wordedAsks(button).top.some(({ open }) => open);
+    // Nothing is left to ask: the button opens on its review, or on its page
+    // where only a question is left that may stay without an answer.
+    const nothingAsked = !wordedAsks(button).top.some(
+      ({ ask, open }) =>
+        open &&
+        (ask.type === 'lines' || ask.required || !button.entry.button.opens),
+    );
     const filled = nothingAsked || (!editing && typed !== null);
     const search = typed?.search ?? {};
     // Two choices that depend on one another are filled in one after the other.

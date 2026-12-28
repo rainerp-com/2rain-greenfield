@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 150 s)
+// postgres-suite: postgres-842 (estimate 210 s)
 /**
  * SCAN-1 slice 3 in Chromium and over HTTP, on a record type no line of the
  * program names: a tea house makes a label for its kettles in Customize and
@@ -215,6 +215,149 @@ test(
             assert.equal(many.status, 422);
             assert.match(many.text, /At most 50 labels/u);
           });
+
+          await t.test(
+            'a button over the ticked kettles opens their labels, and another one makes codes',
+            async () => {
+              const putButton = async (does: string, label: string) => {
+                await page.goto(`${app.baseUrl}/?customize`);
+                const form = page.locator('form').filter({
+                  has: page.getByText('Add a button', { exact: true }),
+                });
+                await form.locator('select[name=popup]').selectOption({
+                  label: 'Kettles — one action (over the ticked rows)',
+                });
+                await form
+                  .getByRole('button', { name: 'Choose fields' })
+                  .click();
+                await loaded();
+                await page.getByLabel('Button label').fill(label);
+                await page
+                  .getByLabel('What it does on each ticked row')
+                  .selectOption({ label: `${does} (each by itself)` });
+                await page.getByLabel('When one row is refused').selectOption({
+                  label: 'The others are done: each row by itself',
+                });
+                await page
+                  .getByRole('button', { name: 'Draft button' })
+                  .click({ timeout: 120_000 });
+                await loaded();
+                const review = await said();
+                for (const step of ['Approve', 'Activate now']) {
+                  await page
+                    .getByRole('button', { name: step, exact: true })
+                    .first()
+                    .click({ timeout: 180_000 });
+                  await loaded();
+                }
+                return review;
+              };
+              assert.match(
+                await putButton('Print labels', 'Tags for these'),
+                /it asks for no yes/u,
+              );
+              await putButton('Make a code', 'Codes for these');
+              const tick = async (...names: string[]) => {
+                await page.goto(
+                  `${app.baseUrl}/?surface=${N}surface.${KETTLES}_list&${N}parameter.${KETTLES}_list_legal_entity_scope=${COMPANY}`,
+                );
+                for (const name of names)
+                  await page
+                    .locator('tr[data-record-id]', { hasText: name })
+                    .getByRole('checkbox')
+                    .check();
+              };
+              const press = async (name: string) => {
+                await page
+                  .getByRole('button', { name, exact: true })
+                  .first()
+                  .click();
+                await loaded();
+              };
+              await tick('Red kettle', 'Blue kettle', 'Bare kettle');
+              await press('Tags for these');
+              const answer = await said();
+              assert.match(answer, /Left out Bare kettle: .*no code yet/u);
+              assert.match(answer, /Open Kettle tag: 2 rows/u);
+              const paper = await fetch(
+                new URL(
+                  (await page
+                    .locator('[data-tick-paper]')
+                    .getAttribute('href'))!,
+                  app.baseUrl,
+                ),
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+              );
+              const words = documentPdfText(
+                Buffer.from(await paper.arrayBuffer()),
+              );
+              for (const code of ['KT-100', 'KT-200'])
+                assert.ok(words.includes(code), words);
+              assert.ok(!words.includes('Bare kettle'), words);
+              // An act that writes keeps its yes.
+              const spare = await kettle('Spare kettle', null);
+              const codes = async () =>
+                (await app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    app.runtime.recordCodes.codesOf(view, COMPANY, {
+                      entityId: ENTITY,
+                      recordId: spare,
+                    }),
+                ))!.codes.length;
+              await tick('Spare kettle');
+              await press('Codes for these');
+              assert.equal(await codes(), 0);
+              await press('Confirm: Codes for these, 1 row');
+              assert.match(await said(), /Done: 1 row/u);
+              assert.equal(await codes(), 1);
+            },
+          );
+
+          await t.test(
+            'a label with our address: its QR code is larger, its words are the code',
+            async () => {
+              await page.goto(
+                `${app.baseUrl}/?customize=1&documentTemplate=${encodeURIComponent(ENTITY)}`,
+              );
+              await page
+                .getByRole('link', { name: 'New label with its code' })
+                .click();
+              await loaded();
+              await page.getByLabel('Name of the label').fill('Phone tag');
+              await page
+                .getByLabel('Its code as a QR code', { exact: true })
+                .uncheck();
+              await page
+                .getByLabel('Instead: a QR code with your address')
+                .check();
+              await page.getByLabel('Heading').fill('Tea house');
+              await page.getByRole('button', { name: 'Draft label' }).click();
+              await loaded();
+              assert.match(await said(), /address/u);
+              for (const step of ['Approve', 'Activate now']) {
+                await page
+                  .getByRole('button', { name: step, exact: true })
+                  .first()
+                  .click({ timeout: 180_000 });
+                await loaded();
+              }
+              await page.goto(
+                `${app.baseUrl}/?surface=${N}surface.${KETTLES}_detail&record=${red}&${N}parameter.${KETTLES}_get_legal_entity_scope=${COMPANY}`,
+              );
+              const href = await page
+                .locator('a', { hasText: 'Print label: Phone tag' })
+                .getAttribute('href');
+              const paper = await fetch(new URL(href!, app.baseUrl), {
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              });
+              assert.equal(paper.status, 200);
+              const words = documentPdfText(
+                Buffer.from(await paper.arrayBuffer()),
+              );
+              assert.ok(words.includes('KT-100'), words);
+            },
+          );
 
           await t.test(
             'none without a code, none of another company, none kept, none for who may not',

@@ -233,7 +233,11 @@ test(
               await live();
               await home();
               await scan('G-77');
-              await page.waitForURL(`**record=${walk}**`);
+              await page
+                .waitForURL(`**record=${walk}**`)
+                .catch(async () =>
+                  assert.fail(`${page.url()}: ${await said()}`),
+                );
               assert.match(await said(), /Garden walk/u);
               // The address on a badge says the same to whoever is signed in.
               await page.goto(`${app.baseUrl}/?code=G-77`);
@@ -270,9 +274,8 @@ test(
                   queryId: `${N}query.${TOURS}_lines_list`,
                   arguments: {
                     includeArchived: false,
-                    [`${N}parameter.${TOURS}_lines_list_legal_entity_scope`]: [
+                    [`${N}parameter.${TOURS}_lines_list_legal_entity_scope`]:
                       COMPANY,
-                    ],
                   },
                 } as never),
               )

@@ -97,8 +97,14 @@ test('every type with a page and an edit is offered, built in or made up', () =>
   assert.ok(!types.has(LINES));
   const now = recordCodesOffers(authoredWith([...orderTypes(), has(PLAIN)]));
   assert.deepEqual(
-    now.filter((one) => one.entityId === PLAIN).map((one) => one.codes),
-    ['add', 'none'],
+    now
+      .filter((one) => one.entityId === PLAIN)
+      .map(({ codes, camera }) => [codes, camera]),
+    [
+      ['add', undefined],
+      ['none', undefined],
+      ['addAndMake', 'on'],
+    ],
   );
 });
 
@@ -125,6 +131,31 @@ test('the approver reads who may use codes and that they give no right', () => {
   assert.match(recordCodesSentences(to, only)[0]!, /no codes are made here/u);
   assert.match(recordCodesSentences(to, from)[0]!, /no longer have codes/u);
   assert.deepEqual(recordCodesSentences(to, to), []);
+});
+
+test('the camera is turned on by itself, stays when the codes change, and is told in words', () => {
+  const eye = { ...has(PLAIN), camera: 'on' };
+  const codes = authoredWith([...orderTypes(), has(PLAIN)]);
+  const on = authoredWith([...orderTypes(), has(PLAIN), eye]);
+  assert.deepEqual(on.recordCodes, [
+    { entityId: PLAIN, makes: true, camera: true },
+  ]);
+  assert.deepEqual(
+    authoredWith([...orderTypes(), eye, has(PLAIN, 'add')]).recordCodes,
+    [{ entityId: PLAIN, makes: false, camera: true }],
+  );
+  assert.deepEqual(
+    authoredWith([...orderTypes(), eye, { ...has(PLAIN), camera: 'off' }]),
+    codes,
+  );
+  assert.match(refused(eye, eye).message, /already/u);
+  const said = recordCodesSentences(codes, on).join(' ');
+  assert.match(said, /The pictures stay on the phone/u);
+  assert.match(said, /iPhones among them, are told so/u);
+  assert.match(
+    recordCodesSentences(on, codes).join(' '),
+    /no longer lets the camera of a phone read codes/u,
+  );
 });
 
 test('the form and the drafter give the same change', async () => {
