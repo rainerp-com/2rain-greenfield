@@ -29,6 +29,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
@@ -558,6 +559,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];

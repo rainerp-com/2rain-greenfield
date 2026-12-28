@@ -205,6 +205,7 @@ import {
   withNewEnd,
   type DatesReview,
 } from './booking-dates-review.js';
+import { farDatesSaid, type AskedDate } from './far-dates.js';
 import { earlyHoursNotice } from './booking-early-charge.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
@@ -7984,7 +7985,58 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      // GOING-OUT-1: a date that is far away is said, whatever asked for it.
+      const farZone =
+        bookingZone(current.data) ?? current.data.companyZone ?? null;
+      const typedDates = (
+        asked: readonly (typeof current.action.inputs)[number][],
+        values: Readonly<Record<string, string>>,
+      ): AskedDate[] =>
+        asked.flatMap((input) => {
+          const value = values[input.inputId];
+          if (!value) return [];
+          if (input.type === 'interval') {
+            const typed = intervalValue(value);
+            return typed
+              ? [
+                  { label: `${input.label}: start`, value: typed.start },
+                  { label: `${input.label}: end`, value: typed.end },
+                ]
+              : [];
+          }
+          return input.type === 'instant' ||
+            ['dateFieldType', 'dateTimeFieldType'].includes(
+              boundInputField(view, current.action, input.inputId)?.kind ?? '',
+            )
+            ? [{ label: input.label, value }]
+            : [];
+        });
+      const wallDay = (instant: string | null) =>
+        instant && momentWords(instant, farZone ?? 'UTC');
+      const farSaid = farDatesSaid(
+        view,
+        current.data.record.entityId,
+        [
+          ...typedDates(current.action.inputs, inputs),
+          ...includedRows.flatMap((rowId) =>
+            typedDates(perRowInputs, preparedRows[rowId] ?? {}),
+          ),
+          ...(move
+            ? [
+                { label: whenLabel(move.operation), value: wallDay(statedAt) },
+                { label: whenLabel('until'), value: wallDay(statedUntil) },
+              ]
+            : []),
+          ...(laterInterval
+            ? [{ label: whenLabel('newEnd'), value: current.newEnd?.at }]
+            : []),
+        ],
+        farZone,
+      );
       const warned = [
+        ...farSaid.map(
+          (sentence) => `<p role="alert" data-far-date>${h(sentence)}</p>`,
+        ),
         ...(looked.length
           ? [
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
@@ -8121,7 +8173,13 @@ async function submitTaskStage(
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
-      if (apply && !earlyNotice && !arriving.length && !shortOfKind)
+      if (
+        apply &&
+        !farSaid.length &&
+        !earlyNotice &&
+        !arriving.length &&
+        !shortOfKind
+      )
         applyPrepared = true;
       else
         return taskDocument(
@@ -9424,15 +9482,10 @@ export function keptWords(
   );
 }
 
-/** BOOKING-TIMES-1: one optional time, the zone named under it. */
-export function renderWhenInput(
-  operation: StatableMove['operation'] | 'until' | 'newEnd',
-  typed: { readonly at: string; readonly offset: string },
-  zone: string | null,
-  problem: string,
-  focus: boolean,
-): string {
-  const label = {
+type AskedTime = StatableMove['operation'] | 'until' | 'newEnd';
+/** What a form calls the time it asks for. */
+const whenLabel = (operation: AskedTime): string =>
+  ({
     start: 'When it was handed over',
     return: 'When it came back',
     swap: 'When they were exchanged',
@@ -9447,7 +9500,17 @@ export function renderWhenInput(
     collected: 'When it was collected',
     correctStop: 'When the charge really stopped',
     correctCollected: 'When it was really collected',
-  }[operation];
+  })[operation];
+
+/** BOOKING-TIMES-1: one optional time, the zone named under it. */
+export function renderWhenInput(
+  operation: AskedTime,
+  typed: { readonly at: string; readonly offset: string },
+  zone: string | null,
+  problem: string,
+  focus: boolean,
+): string {
+  const label = whenLabel(operation);
   const corrects = operation.startsWith('correct');
   const until = operation === 'until';
   const newEnd = operation === 'newEnd';

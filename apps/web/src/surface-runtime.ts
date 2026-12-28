@@ -376,6 +376,12 @@ import {
   opensSentence,
 } from './linked-step-review.js';
 import { unsignedSentence } from './exchange-asks.js';
+import {
+  datesAmong,
+  FAR_DATES_READ,
+  farDatesRead,
+  farDatesSaid,
+} from './far-dates.js';
 import { ruleSentences, type RaisedWords } from './company-rule-words.js';
 import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
 import {
@@ -11329,12 +11335,26 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
-        await heldWarning(
-          operation.operationId,
-          (prepared.review.linkedSteps ?? []).flatMap((entry) =>
-            runsStep(entry) ? [] : [entry.stepId],
-          ),
-        ),
+        [
+          ...(await farDatesTyped(
+            view,
+            gateways,
+            binding,
+            operation,
+            {
+              arguments: moveArguments ?? {},
+            },
+            requestUrl,
+          )),
+          (await heldWarning(
+            operation.operationId,
+            (prepared.review.linkedSteps ?? []).flatMap((entry) =>
+              runsStep(entry) ? [] : [entry.stepId],
+            ),
+          )) ?? [],
+        ]
+          .flat()
+          .join(' ') || undefined,
         standing +
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
@@ -11485,6 +11505,31 @@ async function submitSurfaceRuntimeIntentInContext(
     );
     return { ...page, statusCode: 422 };
   }
+  // GOING-OUT-1: a date that is far away is said before the yes. Where the
+  // form has a review it stands there; a form that saves at once shows it
+  // first, and the same button goes on.
+  const farSaid =
+    typeof submission.confirmationGrant === 'string'
+      ? []
+      : await farDatesTyped(
+          view,
+          gateways,
+          binding,
+          operation,
+          input,
+          requestUrl,
+        );
+  if (
+    farSaid.length &&
+    operation.confirmation !== 'humanRequired' &&
+    submission[FAR_DATES_READ] !== farDatesRead(farSaid)
+  )
+    return renderFarDatesQuestion(
+      operation.label,
+      submission,
+      requestUrl,
+      farSaid,
+    );
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
       const asked = await askApproval(input);
@@ -11625,11 +11670,16 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { input, summary: voidReview.summary, columns: [], rows: [] }
           : undefined,
         false,
-        operation.transition
-          ? warned
-          : operation.intent === 'archive'
-            ? await heldWarning(operation.operationId)
-            : await operationNotice(operation.operationId),
+        [
+          ...farSaid,
+          (operation.transition
+            ? warned
+            : operation.intent === 'archive'
+              ? await heldWarning(operation.operationId)
+              : await operationNotice(operation.operationId)) ?? [],
+        ]
+          .flat()
+          .join(' ') || undefined,
         voidReview?.due ?? '',
         (operation.transition
           ? (await unpaidBefore(operation.operationId)) +
@@ -17617,24 +17667,123 @@ function renderFollowsQuestion(
   requestUrl: string,
   asked: RecordFollowsReview,
 ): SurfaceRuntimeResponse {
+  return renderReadFirst(label, submission, requestUrl, {
+    step: 'follows',
+    asks: FOLLOWS_READ,
+    again: asked.changed ? FOLLOWS_AGAIN : null,
+    body: asked.sentences.length
+      ? followsFields(asked.sentences, asked.digest)
+      : '<p>It changes no other record now.</p>',
+  });
+}
+
+/** GOING-OUT-1: the same for a date that is far away. */
+const renderFarDatesQuestion = (
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  said: readonly string[],
+): SurfaceRuntimeResponse =>
+  renderReadFirst(label, submission, requestUrl, {
+    step: 'farDates',
+    asks: FAR_DATES_READ,
+    again: null,
+    body: `${said.map((one) => `<p role="alert" data-far-date>${escapeHtml(one)}</p>`).join('')}<input type="hidden" name="${FAR_DATES_READ}" value="${escapeHtml(farDatesRead(said))}">`,
+  });
+
+/** The dates a form or an action asked for that are far away, in words. An
+ * edit says it of a date that is changed, not of one that stood there. */
+async function farDatesTyped(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  input: SurfaceOperationInput,
+  requestUrl: string,
+): Promise<readonly string[]> {
+  const values = (input.values ??
+    input.patch ??
+    input.arguments ??
+    {}) as Record<string, unknown>;
+  const labels = recordApprovalFieldLabels(view);
+  const typed = datesAmong(operation.inputFields, values, (id) =>
+    labels.get(id),
+  );
+  if (!typed.length) return [];
+  const written = operation.systemInputArgumentKey
+    ? input[operation.systemInputArgumentKey]
+    : undefined;
+  const company =
+    typeof written === 'string'
+      ? written
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+  const entityId = binding.query.sourceEntityId;
+  const zone =
+    (await gateways.pressTold?.zoneOf(view, company ?? null)) ?? null;
+  const said = farDatesSaid(view, entityId, typed, zone);
+  if (!said.length || !input.patch) return said;
+  const read = pinnedRecordReadQuery(view, entityId);
+  const stood = read
+    ? await gateways.queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: read.queryId,
+          arguments: {
+            recordId: String(input.recordId),
+            ...(read.legalEntityScope &&
+              company && {
+                [read.legalEntityScope.operand.parameterId]:
+                  read.legalEntityScope.cardinality === 'exactlyOne'
+                    ? company
+                    : [company],
+              }),
+          },
+        })
+        .then(({ records }) => records[0]?.values)
+        .catch(() => undefined)
+    : undefined;
+  const before = new Set(
+    farDatesSaid(
+      view,
+      entityId,
+      datesAmong(operation.inputFields, stood ?? {}, (id) => labels.get(id)),
+      zone,
+    ),
+  );
+  return said.filter((sentence) => !before.has(sentence));
+}
+
+/** What a save says before it is done, with everything typed kept. */
+function renderReadFirst(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  asked: {
+    readonly step: string;
+    /** The field its yes is sent in; an earlier one is left out. */
+    readonly asks: string;
+    readonly again: string | null;
+    readonly body: string;
+  },
+): SurfaceRuntimeResponse {
   const { pathname, search } = new URL(
     requestUrl,
     'http://surface-runtime.local',
   );
   const action = escapeHtml(pathname + search);
   const kept = Object.entries(submission)
-    .filter(([key]) => key !== FOLLOWS_READ)
+    .filter(([key]) => key !== asked.asks)
     .map(
       ([key, value]) =>
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  const body = asked.sentences.length
-    ? followsFields(asked.sentences, asked.digest)
-    : '<p>It changes no other record now.</p>';
   return {
     statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${asked.step}"><h1>Confirm ${escapeHtml(label)}</h1>${asked.again ? `<p role="alert">${escapeHtml(asked.again)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${asked.body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
   };
 }
 

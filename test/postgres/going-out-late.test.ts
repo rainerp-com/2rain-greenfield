@@ -166,7 +166,16 @@ async function story(t: TestContext, w: ProofWorld): Promise<void> {
     const past = await handOver(old.id, { bookingNewEnd: day(-1, '12:00') });
     assert.match(past.review, /has to be still to come/u);
 
+    // A slip of the keyboard is said, and could be confirmed all the same.
+    const far = await handOver(old.id, { bookingNewEnd: day(400) });
+    assert.match(
+      far.review,
+      /“Until when it is out now” is \S+, 400 days from today\. That is further away than a year\./u,
+    );
+    assert.ok(far.offered, far.review);
+
     const read = await handOver(old.id, { bookingNewEnd: day(2) });
+    assert.doesNotMatch(read.review, /days from today/u);
     // It is billed from when it goes out, each day that has begun at 90.00.
     const days = Math.ceil((at(day(2)) - Date.now()) / 86_400_000);
     said = `${String(days * 90)}.00`;

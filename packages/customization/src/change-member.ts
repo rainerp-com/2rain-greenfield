@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // GOING-OUT-1: a word before the yes, never a refusal.
+  declareFarDates: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -274,6 +276,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',

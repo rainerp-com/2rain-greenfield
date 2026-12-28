@@ -48,7 +48,9 @@ import {
   draftSettlement,
   draftSupplierSettlement,
   LINE_CREDIT_LEFT_OUT,
+  draftSlotDates,
   draftSlotExchange,
+  draftSlotLate,
   draftSlotPeriod,
   draftSlotStock,
   draftTimeBilling,
@@ -62,7 +64,9 @@ import {
   linkedStepTargets,
   mapTargets,
   openedRecordTargets,
+  slotDatesTargets,
   slotExchangeTargets,
+  slotLateTargets,
   slotPeriodTargets,
   slotStockTargets,
   takenBillingTargets,
@@ -553,6 +557,13 @@ part(
   { needs: ['stages', 'raise.billTaken'] },
 );
 part(
+  'rule.billsPaid',
+  'An order finishes, and lets go of what it books, when its bills are paid',
+  'guardMove',
+  waits(ORDER, 'Finish', { kind: 'billsPaid', atOut: true }),
+  { needs: ['stages', 'raise.lines', 'books.bill'] },
+);
+part(
   'rule.creditLimit',
   "An order is agreed only within its customer's credit limit",
   'guardMove',
@@ -842,6 +853,32 @@ part(
     });
   },
   { needs: ['booking'] },
+);
+part(
+  'booking.dates',
+  'The dates of the booking can be changed',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotDatesTargets(authored);
+    return draftSlotDates(targets, {
+      action: 'allowDates',
+      slotId: slotOf(targets).slotId,
+    });
+  },
+  { needs: ['booking'] },
+);
+part(
+  'booking.late',
+  'The booked unit goes out after its booked end, with a new end',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotLateTargets(authored);
+    return draftSlotLate(targets, {
+      action: 'allowLate',
+      slotId: slotOf(targets).slotId,
+    });
+  },
+  { needs: ['booking.dates'] },
 );
 part(
   'booking.period',
@@ -2534,6 +2571,12 @@ part(
   'An order’s page lists its changes',
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
+);
+part(
+  'form.farDates',
+  'A date on an order says so when it is far away',
+  'declareFarDates',
+  { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
 );
 part(
   'view.fileImport',

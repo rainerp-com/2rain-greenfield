@@ -315,6 +315,8 @@ interface InTheWay extends Period {
   readonly state: string;
   readonly by: string | null;
 }
+/** The longest time one read of what is free looks at (`booking_availability`). */
+const LOOKED_AT = 400 * 86_400_000;
 /** The other bookings of one unit inside some dates, each by its record's name
  * where this person may read it; null when they may not see, or it is too long
  * to look at in one read. */
@@ -355,6 +357,9 @@ async function inTheWay(
   // What is over cannot be in the way; the engine looks at it by itself.
   const from = Math.max(Date.now(), Date.parse(dates.start));
   if (Date.parse(dates.end) <= from) return [];
+  // GOING-OUT-1: longer than one read looks at. What is in the way in the part
+  // that is read is named; of the rest it is said that nobody looked.
+  const until = Math.min(Date.parse(dates.end), from + LOOKED_AT);
   try {
     const { records } = await ask.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -369,7 +374,7 @@ async function inTheWay(
         }),
         availability: {
           from: new Date(from).toISOString(),
-          until: iso(dates.end),
+          until: new Date(until).toISOString(),
           taken: true,
         },
       },
@@ -379,6 +384,7 @@ async function inTheWay(
         (t) => t.recordId === unit,
       )?.bookings ?? []
     ).filter((b) => b.by?.recordId !== recordId);
+    if (!others.length && until < Date.parse(dates.end)) return null;
     return await Promise.all(
       others.slice(0, 3).map(async (b) => {
         const read = b.by && pinnedRecordReadQuery(view, b.by.entityId);

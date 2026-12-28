@@ -142,6 +142,7 @@ import {
   SavedDateTimeSchema,
 } from '@north-star/canonical-model';
 import type { CompiledPricedValue } from '../../../packages/canonical-model/src/line-totals.js';
+import { datesAmong, farDatesRead, farDatesSaid } from './far-dates.js';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -210,6 +211,8 @@ type Buffer = {
   version: number;
   touched: number;
   notice: string;
+  /** GOING-OUT-1: what was said of dates far away, and read. */
+  farDatesRead?: string;
   withheld: 'none' | 'operation' | 'partial';
   /** What presses said that nobody read before their yes (RECORD-FOLLOWS-1). */
   said: string[];
@@ -2498,6 +2501,49 @@ async function editorResponse(
     }
     return any;
   };
+  /** GOING-OUT-1: a date that is far away is said once before it is saved; the
+   * same button then goes on. A date that stood there already says nothing. */
+  const farDatesToRead = async (): Promise<boolean> => {
+    const zone = (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
+    const said = [
+      [buffer.header, definition.headerFields, definition.headerFormSurfaceId],
+      ...buffer.lines.map(
+        (line) =>
+          [line, definition.lineFields, definition.lineFormSurfaceId] as const,
+      ),
+    ].flatMap((one) => {
+      const [draft, fields, surfaceId] = one as readonly [
+        DraftRow,
+        SurfaceDocumentEditor['headerFields'],
+        string,
+      ];
+      if (draft.removed) return [];
+      const surface = surfaceFor(surfaces, surfaceId);
+      const { inputFields } = operationFor(
+        view,
+        surface,
+        draft.record ? 'update' : 'create',
+      );
+      const far = (values: Readonly<Record<string, unknown>>) =>
+        farDatesSaid(
+          view,
+          readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId,
+          datesAmong(
+            inputFields,
+            values,
+            (id) => fields.find((field) => field.fieldId === id)?.label,
+          ),
+          zone,
+        );
+      const before = new Set(draft.record ? far(draft.record.values) : []);
+      return far(draft.values).filter((sentence) => !before.has(sentence));
+    });
+    const seen = farDatesRead(said);
+    if (!said.length || buffer.farDatesRead === seen) return false;
+    buffer.farDatesRead = seen;
+    buffer.notice = `<div role="alert" class="draft-note" data-far-date>${said.map((one) => `<p>${h(one)}</p>`).join('')}<p>Nothing was saved yet. Correct the date, or save again to keep it.</p></div>`;
+    return true;
+  };
   const invalidTarget = () => {
     buffer.notice = warning({ code: 'OPERATION_INPUT_INVALID' });
     statusCode = 422;
@@ -3847,6 +3893,8 @@ async function editorResponse(
               } else if (await suggestLinks()) {
                 // Shown before it is saved: the person saves it, or another.
                 buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
+                statusCode = 422;
+              } else if (await farDatesToRead()) {
                 statusCode = 422;
               } else {
                 if (listed.size) spreadNumbers();

@@ -375,6 +375,7 @@
     "declare-document-email.ts": "stood on 27 December 2026",
     "declare-due-terms.ts": "stood on 27 December 2026",
     "declare-due.ts": "stood on 27 December 2026",
+    "declare-far-dates.ts": "the form block: how far ahead a date may lie before any form says so, for a record type (GOING-OUT-1)",
     "declare-file-import.ts": "stood on 27 December 2026",
     "declare-first-page.ts": "stood on 27 December 2026",
     "declare-follower.ts": "stood on 27 December 2026",

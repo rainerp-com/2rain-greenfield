@@ -197,6 +197,7 @@ const suiteDefinitions = [
       'test/unit/declare-cost-plan-customize.test.ts',
       'test/unit/declare-document-email-customize.test.ts',
       'test/unit/declare-due-terms-customize.test.ts',
+      'test/unit/declare-far-dates-customize.test.ts',
       'test/unit/declare-file-import-customize.test.ts',
       'test/unit/declare-follower-customize.test.ts',
       'test/unit/declare-held-money-customize.test.ts',

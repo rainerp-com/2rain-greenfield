@@ -93,6 +93,7 @@ export {
   type ChangeKindDescriptor,
   type DescribedChangeKind,
 } from './change-kinds/index.js';
+export { farDatesSentences } from './change-kinds/declare-far-dates.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';

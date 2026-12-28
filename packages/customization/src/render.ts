@@ -240,6 +240,7 @@ import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
+import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
@@ -1113,6 +1114,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // GOING-OUT-1: how far ahead a date may lie without a word.
+  lines.push(
+    ...farDatesSentences(from as unknown as Json, to as unknown as Json),
+  );
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),
