@@ -308,10 +308,19 @@ export async function verifyWorkflowReplay(
     const recorded = first.snapshot();
     journals.push(recorded.prefix);
     if (trace) {
-      const outcome = await runWorkflowIsolate(
-        trace.executable,
-        canonicalize({ event, prefix: recorded.prefix }),
-        { traceMethods: trace.methods },
+      // The same second attempt as every step has, where the machine was slow.
+      const outcome = await retryWorkflowStep(
+        async () => {
+          const traced = await runWorkflowIsolate(
+            trace.executable,
+            canonicalize({ event, prefix: recorded.prefix }),
+            { traceMethods: trace.methods },
+          );
+          if (traced.kind === 'cpu-limit')
+            throw new WorkflowCpuLimit('Workflow isolate CPU limit exceeded');
+          return traced;
+        },
+        () => undefined,
       );
       if (
         outcome.kind !== 'done' ||
