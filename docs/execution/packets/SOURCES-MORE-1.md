@@ -1,6 +1,6 @@
 # SOURCES-MORE-1 — approvals, working time and issued papers as rows of any list
 
-Status: BUILDING: read twice, ACCEPT at 7be4529c2 (28 Dec); its points E to H are done, the wide gates run on batch 283
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch). Read twice; ACCEPT at 7be4529c2, and of 7be4529c2..ad114c781 by the orchestrator
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, on more entries of `engine-sources.ts`; yes, a company makes,
@@ -47,7 +47,7 @@ The older tests of each page ask the lists and keep their figures and refusals; 
   Somebody kept to their own records beside an automation cannot be built today: Customize and the compiler refuse it; a test holds that.
 - **C.** `time_spans_of` asks for the right to the time on each type of its sum, a person's and their assistant's. No clock can stand on a shared record (Customize, compiler and database refuse; tested).
 - **D, F.** "My time" stands in the menu only where the list is there or can be made (`staffMakesLists`: every part a ready list needs is open). "Add it in Customize" is said only to whom Customize offers it.
-- 500 requests waiting: a page 318 ms, the other company's 328, the figure 366, the address 1,025 (13,485 before), with three companies 1,145.
+- 500 requests waiting: a page 294 ms, the other company's 272, the figure 332, the address 870 (13,485 before), with three companies 929.
 
 ## What is missing in the real sign-in
 Nobody there can make a list over an engine or its buttons yet (`listLabel`, `conditions`, `totals`, `engineAction`, `tickedRows` are closed). So people have **no page of their own hours** and
@@ -80,4 +80,7 @@ Blocks near this one: List over a source and figures in a List, widened (contrac
 - Migration 0381 is 0394, readers 265 and 276 are 277 and 278; the pins, golden pages (the stylesheet's name alone) and `db/schema.snapshot.json` are made again.
 
 ## Where this stands
-E to H are done, b3fdd18bcb is merged. Running on that tree: the PostgreSQL files it touches, unit, architecture, compiler and integration tests. Then BUILT.
+BUILT on b3fdd18bcb. To be read once more: the resolutions above, and what followed ad114c781: point P; the answer to a request is said at the list's address, so the page made for it by hand is gone and
+the list of old pages (`general-blocks.baseline.json`) lost two headings and two addresses, with one general heading and those two addresses under `general`; `list-told.ts` reads no page contract.
+Gates here: types, lint, `regen-shared --check`, 8,545 controls valid, the two new ones red as declared; unit 8,049; compiler 249; integration 485; 38 PostgreSQL files; the browser spec `purchase-approvals`.
+Architecture 492: red here only the four matrix tests that need a real Docker and the two leases that need a user who is not root, as on the base. Not run: the other browser specs, the PostgreSQL files it does not touch.
