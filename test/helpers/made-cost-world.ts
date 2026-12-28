@@ -136,7 +136,12 @@ export async function madeCostWorld(
     );
   const rate = (
     amount: string,
-    more: { work?: string; person?: true; currency?: string } = {},
+    more: {
+      work?: string;
+      person?: true;
+      currency?: string;
+      company?: string;
+    } = {},
   ) =>
     quietly(
       `INSERT INTO platform.labour_rate_lines(tenant_id,environment_id,line_id,block_id,entity_id,company_id,worker_entity_id,worker_record_id,effective_from,rate,currency,recorded_at,recorded_by,
@@ -147,7 +152,7 @@ export async function madeCostWorld(
         environment,
         block,
         entity(JOB),
-        company,
+        more.company ?? company,
         entity('party'),
         more.person ? worker : null,
         amount,

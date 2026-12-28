@@ -195,7 +195,11 @@ test(
                   )
                 ).rows[0]!.units,
               ]);
-              assert.deepEqual(lacking, [[], []]);
+              assert.deepEqual(
+                lacking,
+                [[], []],
+                'own equipment takes a piece of the shelf',
+              );
             },
           );
 
@@ -292,7 +296,7 @@ test(
           );
 
           await t.test(
-            'a piece that is out, or half its life ago in a closed month, is refused in words',
+            'a piece that is out, a wrong answer and a missing right are refused in words',
             async () => {
               const own = await w.item('CARTD', numbered);
               const { unit } = await cart(own);

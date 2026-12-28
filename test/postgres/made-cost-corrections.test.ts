@@ -284,10 +284,10 @@ test(
               const { id, item } = await job('1');
               await w.outside(id, '10');
               await w.clocked(id, 60, { work: 'welding' });
-              await w.clocked(id, 180, {
-                work: 'welding',
-                company: randomUUID(),
-              });
+              // The other company has the same rate, and its hour is still its own.
+              const other = randomUUID();
+              await w.rate('40', { work: 'welding', company: other });
+              await w.clocked(id, 180, { work: 'welding', company: other });
               await w.rate('30', { work: 'helping', currency: 'USD' });
               await w.clocked(id, 90, { work: 'helping' });
               const { summary } = await w.finish(id, item, '1');
