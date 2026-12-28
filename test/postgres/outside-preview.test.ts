@@ -941,7 +941,7 @@ test('linked records are read together, however many lines name them', async () 
     await withGateway(
       (real) => ({
         invoke: ((...one: Parameters<SemanticQueryGateway['invoke']>) => {
-          reads.push(one[1].queryId);
+          reads.push((one[1] as { readonly queryId: string }).queryId);
           return real.invoke(...one);
         }) as SemanticQueryGateway['invoke'],
       }),

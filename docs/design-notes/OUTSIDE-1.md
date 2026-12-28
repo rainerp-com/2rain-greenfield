@@ -66,13 +66,21 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 of the record ("Show on the site"), or both. A catalogue has no stages, so without this every internal and
 discontinued part would go out. A type may be shown in several ways, each a view with an identity of its own.
 
-**What of them.** A view holds a list of tagged parts. Built: `field`, `picture` and `lines`. `figure` (what is
+**What of them.** A view holds a list of tagged parts. Built: `field`, `picture`, `linked` and `lines`. `figure` (what is
 unpaid, from an engine) comes beside them without changing what is saved.
 **Lines** are up to eight fields of one kind of lines, for one view: another kind is another view. They are
 read only where one record is opened alone (`/?outside=<view>&record=<record>`), by the ordinary list of the
 lines, at most 100, by their line number. That record is asked for first, with every condition of the view, so
 an address never shows more than the list. A list of lines that leaves some out by itself is not used.
-A line that names its item only by a link shows no item: links are not offered, neither of a record.
+**Linked** is a field of the record that a link names (the machine of a job, the item of a line), one link
+away, beside the fields or among those of the lines. It uses what papers already use: the same choices
+(`linkedChoices`: no amount, no number of another record) and the same reader (`linkedRecordReads`: the
+person's own rights, a hundred records at once). The approver reads the link and the field. A record that is
+not this person's to see is "Not shown to you", an empty link is empty, and a failed read is told as one.
+**Costs.** An item's standard cost is followed through formulas, starting values and copies: a fill of lines, a
+button that makes a record, a step that opens one, as often as it is passed on. Staff who read an invoice may
+see a copied cost there; that exception is not made for people outside. A price with a mark-up, and what a
+bill button charges, is what the customer pays, so it stays offered.
 A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
 so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 

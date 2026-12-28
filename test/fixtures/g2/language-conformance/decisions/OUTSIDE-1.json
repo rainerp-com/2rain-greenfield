@@ -16,6 +16,7 @@
     "authoredLanguage:$.outsideViews[].only.$presence",
     "authoredLanguage:$.outsideViews[].only.kind",
     "authoredLanguage:$.outsideViews[].parts[].kind",
+    "authoredLanguage:$.outsideViews[].parts[].parts[].kind",
     "authoredLanguage:$.outsideViews[].schemaVersion",
     "authoredLanguage:$.outsideViews[].stateIds.$presence"
   ]
