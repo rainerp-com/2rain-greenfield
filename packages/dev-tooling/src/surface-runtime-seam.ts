@@ -667,6 +667,8 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
+    // OUTSIDE-1: any page made of parts for people outside.
+    'apps/web/src/outside-page.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and
