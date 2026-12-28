@@ -77,6 +77,11 @@
           "file": "test/postgres/workflow-query-told.test.ts",
           "name": "without the customers: not told and no yes, by the query as by the engine itself",
           "expected": "Tidewater"
+        },
+        {
+          "file": "test/postgres/workflow-query-told.test.ts",
+          "name": "the query is saved again without the customers: what was said of them before stays untold, and the owner still reads it",
+          "expected": "Tidewater"
         }
       ]
     },
