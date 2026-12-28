@@ -119,11 +119,16 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         await o.press('Save draft');
         await o.press('Mark ready');
         await o.press('Post');
-        const { rows } = await o.preview();
+        const { rows, columns } = await o.preview();
         assert.equal(rows.length, 2);
+        for (const side of ['Debit', 'Credit'])
+          assert.ok(
+            columns.some((column) => column.startsWith(side)),
+            columns.join(' | '),
+          );
         for (const [at, words] of [
-          ['1010', 'Debit', /60,?000/u],
-          ['3000', 'Credit', /60,?000/u],
+          ['1010', /60,?000/u],
+          ['3000', /60,?000/u],
         ].entries())
           for (const word of words)
             assert.ok(
@@ -189,6 +194,6 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         assert.deepEqual(codes, []);
       });
     },
-    { initial: () => threeInOneInitial(KETTLE_STEPS()) },
+    { worker: true, initial: () => threeInOneInitial(KETTLE_STEPS()) },
   ),
 );

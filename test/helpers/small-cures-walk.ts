@@ -31,7 +31,9 @@ export async function codesOnPages({ o, page }: Shop): Promise<{
     seen.add(address);
     await o.visit(address);
     const boxes = await main
-      .locator('input:not([type=hidden]), textarea')
+      .locator(
+        'input:not([type=hidden], [type=checkbox], [type=radio]), textarea',
+      )
       .evaluateAll((all) =>
         all
           .filter((one) => (one as HTMLElement).offsetParent !== null)

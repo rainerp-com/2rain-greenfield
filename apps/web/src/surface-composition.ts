@@ -152,8 +152,13 @@ import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
-import { choiceNames, lineNameJoins } from './choice-names.js';
+import {
+  choiceNames,
+  lineNameJoins,
+  withRecordsApart,
+} from './choice-names.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
+import { workspaceGet } from './workspace-entry.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,
@@ -9495,9 +9500,17 @@ async function referenceChoices(
   } while (cursor !== null);
   // A duplicate is never merged into itself (CATALOG-EXTRAS): the record is
   // not offered, so a submitted choice of it is refused as unavailable.
-  return input.excludeRecord
-    ? records.filter((record) => record.recordId !== recordId)
-    : records;
+  return [
+    ...(await withRecordsApart(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      input.excludeRecord
+        ? records.filter((record) => record.recordId !== recordId)
+        : records,
+      (queryId, one) =>
+        workspaceGet(view, gateways.queryGateway, queryId, scope, one),
+    )),
+  ];
 }
 
 /**

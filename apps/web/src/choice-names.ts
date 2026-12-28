@@ -23,6 +23,8 @@ export interface LabelJoin {
 }
 /** Of a page: its fields, and the form of its lines. */
 interface ChoicePage {
+  readonly surfaceId?: string;
+  readonly dataSourceQueryId?: string;
   readonly lifecycle: string;
   readonly fields?:
     | readonly {
@@ -36,6 +38,8 @@ interface ChoicePage {
   readonly documentEditor?:
     | {
         readonly lineQueryId: string;
+        readonly parentRelationId: string;
+        readonly recordSurfaceId: string;
         readonly lineNumberFieldId: string;
         readonly lineRelations?:
           | readonly {
@@ -54,6 +58,8 @@ interface LineType {
   readonly numberFieldId: string;
   /** What each line names, in the order of its form. */
   readonly links: readonly LabelJoin[];
+  /** The record it belongs to, by its name. */
+  readonly parent: LabelJoin | null;
 }
 
 const lineTypes = new WeakMap<
@@ -80,6 +86,14 @@ function lineTypesOf(
         fieldId: reference.labelFieldIds[0]!,
         queryId: reference.queryId,
       })),
+      parent: parentJoin(
+        view,
+        editor.parentRelationId,
+        typeOf(
+          surfaces.find(({ surfaceId }) => surfaceId === editor.recordSurfaceId)
+            ?.dataSourceQueryId ?? '',
+        ),
+      ),
     });
   }
   // What a line names is what it is of; another line says nothing by itself.
@@ -99,29 +113,57 @@ function lineTypesOf(
   return types;
 }
 
-/** The name a choice of these lines is read with; none for other records, and
- * none where the person may not read it. */
+/** A type's own list and the field it is called by. */
+function parentJoin(
+  view: RequestRuntimeView,
+  relationId: string,
+  type: string | undefined,
+): LabelJoin | null {
+  const queryId = type && `${type.replace(':entity.', ':query.')}_list`;
+  const list = queryId && registeredSemanticQueryFromPinnedView(view, queryId);
+  if (!type || !list || list.queryType !== 'list') return null;
+  const fields = list.selections.map(({ fieldId }) => fieldId);
+  const called = calledByNumber(
+    view.projections.query.payload,
+    type,
+  )?.numberFieldId;
+  const fieldId =
+    fields.find((id) => id === called) ??
+    fields.find((id) => id.endsWith('_name')) ??
+    fields.find((id) => id.endsWith('_number'));
+  return fieldId ? { relationId, fieldId, queryId } : null;
+}
+
+/** The names a choice of these lines is read with: what each is a line of, and
+ * the record it belongs to. None for other records, and none that the person
+ * may not read. */
 export async function lineNameJoins(
   view: RequestRuntimeView,
   surfaces: Pages,
   gateway: Pick<SemanticQueryGateway, 'previewEligibility'>,
   queryId: string,
   company: string | null,
+  /** One line that is chosen already stands beside no other. */
+  alone = false,
 ): Promise<readonly LabelJoin[]> {
   const type = registeredSemanticQueryFromPinnedView(view, queryId);
-  const link =
-    type && lineTypesOf(view, surfaces).get(type.sourceEntityId)?.links[0];
-  if (!link) return [];
-  return (await nameWithheld(
-    view,
-    gateway,
-    link.queryId,
-    company === null ? [] : [company],
-    'label',
-    [link.fieldId],
-  ))
-    ? []
-    : [link];
+  const line = type && lineTypesOf(view, surfaces).get(type.sourceEntityId);
+  if (!line) return [];
+  const joins = [];
+  for (const join of [line.links[0], alone ? null : line.parent])
+    if (
+      join &&
+      !(await nameWithheld(
+        view,
+        gateway,
+        join.queryId,
+        company === null ? [] : [company],
+        'label',
+        [join.fieldId],
+      ))
+    )
+      joins.push(join);
+  return joins;
 }
 
 /** One line read by itself, with the name of what it is of. */
@@ -153,6 +195,60 @@ export async function withLineName(
   }
   return { ...record, relationLabels };
 }
+
+/** Reads one record of a type by itself, as this person; null: not theirs. */
+export type ReadOne = (
+  queryId: string,
+  recordId: string,
+) => Promise<SemanticRecordDto | null>;
+
+/**
+ * Lines of several records that are called alike: each of those records by the
+ * name that tells it apart, which only its own page knows.
+ */
+export async function withRecordsApart(
+  view: RequestRuntimeView,
+  surfaces: Pages,
+  records: readonly SemanticRecordDto[],
+  read: ReadOne,
+): Promise<readonly SemanticRecordDto[]> {
+  const type = records[0]?.entityId;
+  const parent = type && lineTypesOf(view, surfaces).get(type)?.parent;
+  if (!parent) return records;
+  const at = (record: SemanticRecordDto) =>
+    record.relationLabels?.[parent.relationId];
+  const ids = new Map<string, Set<string>>();
+  for (const record of records) {
+    const { label, recordId } = at(record) ?? {};
+    if (label && recordId)
+      ids.set(label, (ids.get(label) ?? new Set()).add(recordId));
+  }
+  const alike = [...ids.values()].flatMap((all) =>
+    all.size > 1 ? [...all] : [],
+  );
+  if (!alike.length || alike.length > MOST_READ) return records;
+  const queryId = parent.queryId.replace(/_list$/u, '_get');
+  const found = (
+    await Promise.all(alike.map((id) => read(queryId, id).catch(() => null)))
+  ).filter((one) => one !== null);
+  const names = choiceNames(view, surfaces, found, (record) =>
+    words(record.values[parent.fieldId]),
+  );
+  return records.map((record) => {
+    const { recordId } = at(record) ?? {};
+    const label = recordId && names.get(recordId);
+    return label
+      ? {
+          ...record,
+          relationLabels: {
+            ...record.relationLabels,
+            [parent.relationId]: { recordId, label },
+          },
+        }
+      : record;
+  });
+}
+const MOST_READ = 20;
 
 const words = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number'
@@ -282,10 +378,18 @@ export function choiceNames(
         return rank === undefined ? [] : [{ id, rank }];
       })
       .sort((a, b) => a.rank - b.rank);
+    // The record a line belongs to is said before any field of the line.
+    const parent = lineTypesOf(view, surfaces).get(same[0]!.entityId)?.parent;
+    const of = (record: SemanticRecordDto) =>
+      parent ? words(record.relationLabels?.[parent.relationId]?.label) : '';
+    const parents = new Set(same.map(of));
     const added = new Map(
-      same.map(({ recordId }) => [recordId, [] as string[]]),
+      same.map((record) => [
+        record.recordId,
+        parents.size > 1 ? [of(record)] : ([] as string[]),
+      ]),
     );
-    let apart = 1;
+    let apart = parents.size;
     for (let said = 0; said < MOST_SAID && apart < same.length; said += 1) {
       // The one that tells most of them apart, the sooner one among equals.
       let best: { readonly id: string; readonly apart: number } | undefined;

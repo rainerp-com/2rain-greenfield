@@ -1,5 +1,10 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
-import { choiceNames, lineNameJoins, withLineName } from './choice-names.js';
+import {
+  choiceNames,
+  lineNameJoins,
+  withLineName,
+  withRecordsApart,
+} from './choice-names.js';
 import {
   accountsAsked,
   lineAccountAsked,
@@ -2156,6 +2161,10 @@ async function editorResponse(
    * authority, so a withdrawn read discloses nothing from earlier responses.
    */
   const lookupReads = new Map<string, ReferenceLookup>();
+  const apart = (records: readonly SemanticRecordDto[]) =>
+    withRecordsApart(view, surfaces, records, (queryId, recordId) =>
+      workspaceGet(view, gateways.queryGateway, queryId, scope, recordId),
+    );
   const namesOf = (
     field: SurfaceDocumentEditor['headerFields'][number],
     records: readonly SemanticRecordDto[],
@@ -2265,7 +2274,7 @@ async function editorResponse(
       queryContinues,
       displayLimitReached: state.pages >= maximumLookupPages,
       nextCursor: cursor,
-      names: namesOf(field, records),
+      names: namesOf(field, await apart(records)),
     };
     state.offered = new Set(records.map((record) => record.recordId));
     lookupReads.set(key, lookup);
@@ -3005,6 +3014,7 @@ async function editorResponse(
           gateways.queryGateway,
           getQueryId,
           scope,
+          true,
         );
         const record = await workspaceGet(
           view,
@@ -4432,7 +4442,7 @@ async function editorResponse(
           scope,
         ),
       );
-      const names = namesOf(field, records);
+      const names = namesOf(field, await apart(records));
       return `<select form="draft-editor-form" name="${h(inputName(draft, field.fieldId))}"${locked ? ' disabled' : ''}><option value="">Select ${h(field.label.toLowerCase())}</option>${records
         .map((record) => {
           const label = names.get(record.recordId);

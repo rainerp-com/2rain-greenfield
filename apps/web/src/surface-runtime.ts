@@ -609,7 +609,11 @@ import {
   refusalSentence,
 } from './plain-refusals.js';
 import { refusalWords } from './refusal-words.js';
-import { choiceNames, lineNameJoins } from './choice-names.js';
+import {
+  choiceNames,
+  lineNameJoins,
+  withRecordsApart,
+} from './choice-names.js';
 import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
   HousekeepingShown,
@@ -13679,8 +13683,21 @@ async function recordNames(
     const shared = requireSharedListResult(result);
     const displayFieldId = target.binding.displayFieldId;
     if (!labelShown(shared.records, displayFieldId)) return 'withheld';
-    const options = shared.records
-      .map(namedChoice(view, shared.records, displayFieldId))
+    const records = await withRecordsApart(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      shared.records,
+      (queryId, recordId) =>
+        workspaceGet(
+          view,
+          queryGateway,
+          queryId,
+          legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+          recordId,
+        ),
+    );
+    const options = records
+      .map(namedChoice(view, records, displayFieldId))
       .sort((left, right) => left.label.localeCompare(right.label));
     return Object.freeze({
       hasMore: shared.listCoverage.hasMore,
