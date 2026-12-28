@@ -334,7 +334,10 @@ test(
             const other = await f.company('SHED', 'Tool Shed');
             const theirs = await page(other);
             assert.ok(
-              !/Harbour dues|Paint|150\.00|Monthly fee/u.test(theirs.part),
+              !/Harbour dues|Paint|150\.00|Monthly fee|1,000\.00/u.test(
+                theirs.part,
+              ),
+              'another company’s figures are on this page',
             );
             await g.holds('buyer', null);
             const { rows } = await page(COMPANY, 'buyer');

@@ -59,19 +59,19 @@
       ]
     },
     {
-      "name": "bg1-money-in-another-company",
-      "claim": "A company in which a person may not post is answered as one that does not exist (company separation; silent harm: its accounts or that it is there are told).",
-      "file": "packages/postgres-provider/src/money-move-step.ts",
-      "original": "(company ? mayIn(view, company) :",
-      "replacement": "(company ? true :",
+      "name": "bg1-bank-lines-of-another-company",
+      "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
+      "file": "db/migrations/0393_books_gaps.sql",
+      "original": "(a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
+      "replacement": "(a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
       "test": {
-        "files": ["test/postgres/books-gaps-money.test.ts"]
+        "files": ["test/postgres/books-gaps-month.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/books-gaps-money.test.ts",
-          "name": "who holds a part of the rights, and another company",
-          "expected": "404"
+          "file": "test/postgres/books-gaps-month.test.ts",
+          "name": "another company, and who holds a part of the rights",
+          "expected": "another company.s figures"
         }
       ]
     },
