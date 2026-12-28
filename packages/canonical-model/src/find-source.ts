@@ -35,64 +35,130 @@ export const FITS = {
 export const findPartId = (entityId: string) =>
   `${P}:part.${entityId.split(':entity.')[1] ?? 'type'}`;
 
-/** Each type that has a list and a page of its own, with that list's query. */
-export function typesToFind(revision: unknown): readonly {
+/** What the reading half needs of one type, by its part (`detail`). */
+export interface FindType {
   readonly entityId: string;
+  /** The field its records are called by. */
+  readonly title: string;
+  /** It is a line or another part of a record, so never the thing itself. */
+  readonly ofAnother: boolean;
+  /** What the person reads beside each text. */
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+/** Each type that has a list and a page of its own and a text to be found by,
+ * with that list's query. */
+export function typesToFind(revision: unknown): readonly (FindType & {
   readonly label: string;
   readonly queryId: string;
   /** Its list is of one company at a time. */
   readonly scoped: boolean;
-}[] {
+})[] {
   const queries = new Map(
     rows(revision, 'queries')
       .filter((query) => active(query))
       .map((query) => [String(query.queryId), query]),
   );
-  const entityOf = (surface: Json) => {
-    const query = queries.get(target(surface.dataSource));
-    return query && target(query.sourceEntity);
-  };
-  const surfaces = rows(revision, 'surfaces').filter(
-    (surface) => surface.lifecycle !== 'retired',
+  const surfaces = rows(revision, 'surfaces').filter((surface) =>
+    active(surface),
   );
+  const typeOf = (surface: Json) =>
+    target(queries.get(target(surface.dataSource))?.sourceEntity);
   const pages = new Set(
     surfaces.flatMap((surface) =>
-      surface.surfaceRole === 'record' ? [entityOf(surface)] : [],
+      surface.surfaceRole === 'record' ? [typeOf(surface)] : [],
     ),
   );
+  const parts = new Set(
+    rows(revision, 'relations').flatMap((relation) =>
+      active(relation) && relation.ownership === 'parentScopedChild'
+        ? [target(relation.sourceEntity)]
+        : [],
+    ),
+  );
+  const lists = new Map<string, Json[]>();
+  for (const surface of surfaces) {
+    const query = queries.get(target(surface.dataSource));
+    const type = typeOf(surface);
+    if (
+      surface.surfaceRole === 'list' &&
+      !(surface.list as { readonly source?: unknown } | undefined)?.source &&
+      query?.queryType === 'list' &&
+      !query.readModel &&
+      pages.has(type)
+    )
+      lists.set(type, [...(lists.get(type) ?? []), surface]);
+  }
+  const texts = new Map<string, Json[]>();
+  for (const field of rows(revision, 'fields'))
+    if (
+      active(field) &&
+      (field.fieldType as { readonly kind?: unknown } | undefined)?.kind ===
+        'textFieldType'
+    ) {
+      const type = target(field.entity);
+      texts.set(type, [...(texts.get(type) ?? []), field]);
+    }
   return rows(revision, 'entities')
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
-      if (!active(entity) || !pages.has(entityId)) return [];
-      const lists = surfaces.flatMap((surface) => {
-        const queryId = target(surface.dataSource);
-        const query = queries.get(queryId);
-        const list = surface.list as { readonly source?: unknown } | undefined;
-        return surface.surfaceRole === 'list' &&
-          list &&
-          !list.source &&
-          entityOf(surface) === entityId &&
-          query?.queryType === 'list' &&
-          !query.readModel
-          ? [queryId]
-          : [];
-      });
       const own = `${entityId.replace(':entity.', ':query.')}_list`;
-      const queryId = lists.includes(own) ? own : lists[0];
-      return queryId
-        ? [
-            {
-              entityId,
-              label: String(entity.label ?? entityId),
-              queryId,
-              scoped:
-                (
-                  queries.get(queryId)!.legalEntityScope as
-                    { readonly cardinality?: unknown } | undefined
-                )?.cardinality === 'exactlyOne',
-            },
-          ]
-        : [];
+      const all = lists.get(entityId) ?? [];
+      const surface =
+        all.find((one) => target(one.dataSource) === own) ?? all[0];
+      if (!active(entity) || !surface) return [];
+      const queryId = target(surface.dataSource);
+      const query = queries.get(queryId)!;
+      const read = new Set(
+        rows(query, 'selections').map((one) => target(one.field)),
+      );
+      const shown = rows(surface.list, 'columns');
+      const named = [...(texts.get(entityId) ?? [])]
+        .filter((field) => read.has(String(field.fieldId)))
+        .sort((a, b) => Number(a.orderKey) - Number(b.orderKey));
+      // As its page names it; else its name, its number, its first text.
+      const keys = [...queries.values()]
+        .filter(
+          (one) =>
+            one.queryType === 'resolve' &&
+            target(one.sourceEntity) === entityId,
+        )
+        .flatMap((one) => rows(one, 'resolveMatchKeys'));
+      const known = (authority: string) =>
+        keys
+          .filter((key) => key.authority === authority)
+          .map((key) => target(key.field))
+          .find((field) => read.has(field));
+      const title =
+        shown.find(({ role }) => role === 'title')?.field ??
+        known('advisory') ??
+        known('identifier') ??
+        named[0]?.fieldId;
+      if (typeof title !== 'string' || named.length === 0) return [];
+      return [
+        {
+          entityId,
+          title,
+          ofAnother: parts.has(entityId),
+          labels: Object.fromEntries([
+            ...named.map((field) => [
+              String(field.fieldId),
+              String(field.label),
+            ]),
+            ...shown.map((column) => [
+              String(column.field),
+              String(column.label),
+            ]),
+          ]) as Record<string, string>,
+          label: String(entity.label ?? entityId),
+          queryId,
+          scoped:
+            (
+              query.legalEntityScope as
+                { readonly cardinality?: unknown } | undefined
+            )?.cardinality === 'exactlyOne',
+        },
+      ];
     })
     .sort(
       // The page of a list over a source says its company by its first right.
@@ -157,6 +223,14 @@ registerEngineSourceProvider({
         columns,
         standsFor: { columnId: FIND.record },
         answersText: true,
+        detail: {
+          types: Object.fromEntries(
+            types.map(({ entityId, title, ofAnother, labels }) => [
+              findPartId(entityId),
+              { entityId, title, ofAnother, labels } satisfies FindType,
+            ]),
+          ),
+        },
         parts: types.map(({ entityId, label, queryId }) => ({
           partId: findPartId(entityId),
           label,

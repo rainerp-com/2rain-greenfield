@@ -1,10 +1,11 @@
-// postgres-suite: postgres-652 (estimate 200 s)
+// postgres-suite: postgres-840 (estimate 220 s)
 /**
  * FIND-AND-NOTICE-1: one search over everything, made in Customize with one
  * press, on record types nobody named. What a person may not read is not found,
  * not counted and not told apart from what is not there.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -147,6 +148,13 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       assert.equal(rows[2]![2], 'Name: Repaint the Kestrel');
       assert.equal(rows[3]![2], 'Job: Repaint the Kestrel');
     });
+    await t.test('shared by all companies: a customer, a person', async () => {
+      const { rows } = await find(w.ben.name);
+      assert.ok(
+        rows.some(([name]) => name!.startsWith(`${w.ben.name} worker`)),
+        JSON.stringify(rows),
+      );
+    });
     await t.test('nothing typed: no rows, and what to do', async () => {
       const { rows, body } = await find('');
       assert.deepEqual(rows, []);
@@ -242,6 +250,42 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         );
       },
     );
+    await t.test('a merged record leads to the one that stayed', async () => {
+      const keepId = await w.made(MACHINE, { name: 'Saltmarsh loom' });
+      const duplicateId = await w.made(MACHINE, { name: 'Thornwick loom' });
+      const pair = { entityId: `${NS}:entity.${MACHINE}`, duplicateId, keepId };
+      const { recordMerges } = w.world.runtime;
+      const seen = await w.run(w.ana.actor, (view) =>
+        recordMerges.preview(view, pair),
+      );
+      assert.ok(
+        seen.kind === 'preview' && seen.confirmation,
+        JSON.stringify(seen),
+      );
+      const { confirmation } = seen;
+      const done = await w.run(w.ana.actor, (view) =>
+        recordMerges.confirm(view, {
+          ...pair,
+          ...confirmation,
+          requestKey: randomUUID(),
+        }),
+      );
+      assert.equal(done.kind, 'merged', JSON.stringify(done));
+      for (const typed of ['thornwick', 'thornwik'])
+        assert.deepEqual(
+          (await find(typed)).rows.map(([name]) => name),
+          ['Saltmarsh loom'],
+          typed,
+        );
+    });
+    await t.test('one or two letters: what begins with them', async () => {
+      assert.deepEqual(
+        (await find('ke')).rows.flatMap(([name, kind]) =>
+          kind === 'Machines' ? [name] : [],
+        ),
+        ['Kestrel', 'Kestrel kiln'],
+      );
+    });
     await t.test('an archived record is found no more', async () => {
       const old = await w.made(MACHINE, { name: 'Obsidian press' });
       assert.equal((await find('obsidian')).rows.length, 1);

@@ -9,8 +9,8 @@ import {
   FIND,
   FIND_OF_TYPE,
   FIND_PROVIDER,
-  findPartId,
   FITS,
+  type FindType,
 } from '../../canonical-model/src/find-source.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
 import {
@@ -54,7 +54,7 @@ interface Asked {
     readonly one: boolean;
   } | null;
   readonly most: number;
-  readonly list: SurfaceList;
+  readonly type: FindType;
   /** What it also finds a record by, as its page does: the names it links to,
    * and its other names. One that is kept from the person is not among them. */
   readonly links: readonly {
@@ -93,36 +93,24 @@ async function listsToAsk({
     known.set(question, asked);
     return asked;
   };
-  const parts = new Map(
-    (view.engines?.sources ?? [])
-      .filter(({ provider }) => provider === FIND_PROVIDER)
-      .flatMap(({ parts }) =>
-        parts.map(({ partId, rests }) => [partId, rests.queryIds[0]!] as const),
-      ),
+  const source = (view.engines?.sources ?? []).find(
+    ({ provider }) => provider === FIND_PROVIDER,
   );
+  const types = (source?.detail?.types ?? {}) as Record<string, FindType>;
   const pages = (
     view.projections.surface.payload as unknown as {
       readonly surfaces: readonly ListPage[];
     }
   ).surfaces;
-  const lists = partIds.flatMap((partId) => {
-    const queryId = parts.get(partId);
-    const query =
-      queryId === undefined
-        ? undefined
-        : registeredQueryFromPinnedView(view, queryId);
-    const list = pages.find(
-      (page) =>
-        page.dataSourceQueryId === queryId &&
-        page.surfaceRole === 'list' &&
-        page.lifecycle !== 'retired' &&
-        page.list &&
-        !page.list.source,
-    )?.list;
-    return query && list && findPartId(query.sourceEntityId) === partId
+  const lists = (source?.parts ?? []).flatMap(({ partId, rests }) => {
+    const type = types[partId];
+    const query = registeredQueryFromPinnedView(view, rests.queryIds[0]!);
+    return partIds.includes(partId) &&
+      type &&
+      query?.sourceEntityId === type.entityId
       ? [
           {
-            entityId: query.sourceEntityId,
+            entityId: type.entityId,
             queryId: query.queryId,
             scope: query.legalEntityScope
               ? {
@@ -131,13 +119,22 @@ async function listsToAsk({
                 }
               : null,
             most: Math.min(FIND_OF_TYPE, query.maximumResultCount),
-            list,
+            type,
+            /** How its own page is arranged, where it is. */
+            list: pages.find(
+              (page) =>
+                page.dataSourceQueryId === query.queryId &&
+                page.surfaceRole === 'list' &&
+                page.lifecycle !== 'retired' &&
+                page.list &&
+                !page.list.source,
+            )?.list,
           },
         ]
       : [];
   });
   return Promise.all(
-    lists.map(async (one): Promise<Asked> => {
+    lists.map(async ({ list, ...one }): Promise<Asked> => {
       const allowed = async (
         links: Asked['links'],
         read: 'label' | 'query',
@@ -150,7 +147,7 @@ async function listsToAsk({
       return {
         ...one,
         links: await allowed(
-          one.list.columns.flatMap(({ relation, reference, field }) =>
+          (list?.columns ?? []).flatMap(({ relation, reference, field }) =>
             relation && reference
               ? [
                   {
@@ -164,7 +161,7 @@ async function listsToAsk({
           'label',
         ),
         others: await allowed(
-          (one.list.searchChildren ?? []).map((child) => ({
+          (list?.searchChildren ?? []).map((child) => ({
             fieldId: child.field,
             queryId: child.query.targetId,
             relationId: child.relation,
@@ -178,15 +175,12 @@ async function listsToAsk({
 
 /** What of a record the words are in, the best first. */
 function fitOf(
-  { list }: Asked,
+  { type }: Asked,
   record: SemanticRecordDto,
   text: string,
 ): { readonly fit: 1 | 2 | 3; readonly where: string | null } {
   const { compact, tokens } = parseSearchText(text);
   let best: { fit: 1 | 2 | 3; where: string | null } = { fit: 3, where: null };
-  const labels = new Map<string, string>(
-    list.columns.map(({ field, label }) => [field, label]),
-  );
   const said: [string, unknown, boolean][] = [
     ...Object.entries({ ...record.values, ...record.displayValues }).map(
       ([id, value]): [string, unknown, boolean] => [id, value, true],
@@ -196,8 +190,11 @@ function fitOf(
       ([id, { label }]): [string, unknown, boolean] => [id, label, false],
     ),
   ];
-  for (const [id, value, own] of said) {
-    if (typeof value !== 'string' || !labels.has(id)) continue;
+  for (const [id, value, itself] of said) {
+    const label = type.labels[id];
+    if (typeof value !== 'string' || label === undefined) continue;
+    // A line that says it is not the thing that is called so.
+    const own = itself && !type.ofAnother;
     const here = normalizeSearchText(value);
     const fit =
       own && here === compact
@@ -209,7 +206,7 @@ function fitOf(
             ? 3
             : 0;
     if (fit && (fit < best.fit || best.where === null))
-      best = { fit, where: `${labels.get(id)!}: ${value.slice(0, 200)}` };
+      best = { fit, where: `${label}: ${value.slice(0, 200)}` };
   }
   return best;
 }
@@ -220,7 +217,6 @@ async function ask(
   search: string,
   matchMode: SharedListMatchMode,
 ) {
-  const title = asked.list.columns.find(({ role }) => role === 'title');
   try {
     return requireSharedListResult(
       await queryGateway.invoke(view as never, {
@@ -238,10 +234,7 @@ async function ask(
             search,
             matchMode,
             // An exact name stands before the longer ones that begin with it.
-            sort:
-              title && !title.relation && title.sortable
-                ? [{ fieldId: title.field, direction: 'ascending' }]
-                : [],
+            sort: [{ fieldId: asked.type.title, direction: 'ascending' }],
             relationLabels: asked.links,
             ...(asked.others.length && { searchChildren: asked.others }),
           },
@@ -278,12 +271,10 @@ async function find(
         : [])
         records.set(record.recordId, record);
     }
-    const title = asked.list.columns.find(({ role }) => role === 'title');
+    const { title } = asked.type;
     for (const record of records.values()) {
       const { fit, where } = fitOf(asked, record, text);
-      const name =
-        title &&
-        (record.displayValues?.[title.field] ?? record.values[title.field]);
+      const name = record.displayValues?.[title] ?? record.values[title];
       rows.push({
         rowId: `${asked.entityId} ${record.recordId}`,
         values: {
