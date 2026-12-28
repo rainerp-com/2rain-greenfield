@@ -1123,6 +1123,26 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'nullif(EXISTS (SELECT FROM platform.booking_moments_for_records($1,$2,$2,ARRAY[$3::uuid],ARRAY[$4::uuid])),false)',
         [CREATE.permission, CREATE.resource, some, w.west],
       ],
+      // CODE-FLOW-1: who answers what a workflow proposes, is told of its runs, or stops one.
+      // With rows to tell of and the rest in order: workflow-flow-kept.ts.
+      'north_star_internal.workflow_answerable': [
+        'north_star_internal.workflow_answerable($1,$2)',
+        [some, 'digest'],
+      ],
+      'platform.workflow_proposal_rows': [
+        'nullif(EXISTS (SELECT FROM platform.workflow_proposal_rows(NULL,NULL,NULL,10)),false)',
+        [],
+      ],
+      'platform.workflow_run_rows': [
+        'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10)),false)',
+        [],
+      ],
+      'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
+      'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
+      'north_star_internal.workflow_somebody_may': [
+        "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
+        [tenantId, environmentId],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>

@@ -9,7 +9,7 @@ import {
   listOverQuery,
   TRADES,
 } from './company-query-fixture.js';
-import { startedDrawing } from './drawing-world.js';
+import { startedDrawing } from './drawing-start.js';
 import {
   hide,
   installed,

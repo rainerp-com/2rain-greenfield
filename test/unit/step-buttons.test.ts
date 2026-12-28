@@ -63,7 +63,7 @@ import { preparedAuthored } from '../helpers/prepared-design.js';
 import { remindersAuthored } from '../helpers/reminders-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
-import { levyOver250 } from '../helpers/workflow-flow-levy.js';
+import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 

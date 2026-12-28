@@ -26,12 +26,12 @@ import {
   evaluateApprovedLogicBlock,
   releaseLogicBlockIssues,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
-import { NS } from '../agent/agent-world.js';
-import { startedDrawing } from '../helpers/drawing-world.js';
+import { startedDrawing } from '../helpers/drawing-start.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
 import { readApp } from '../helpers/time-totals-fixture.js';
 
 type Row = Record<string, unknown>;
+const NS = 'northstar.app';
 const LOCATION = 'custom_location';
 const LIST = `${NS}:surface.${LOCATION}_list`;
 const PLACE = `${NS}:field.${LOCATION}_place`;

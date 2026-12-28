@@ -12,6 +12,7 @@ import type { FlowDesk } from './workflow-flow-desk.js';
 import { DAY, J, RAISE, read, SAYS, trade, yes } from './workflow-flow-levy.js';
 import { entity, field, operation } from './workflow-flow-world.js';
 
+const SPARE = 'northstar.app:permission.held_by_a_robot';
 const UPDATE = operation('quillon_update');
 const [NAME, WEIGHT] = [field('quillon_name'), field('quillon_weight')];
 const BENCH = [
@@ -270,14 +271,18 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
           const { rows } = await client.query<Record<string, unknown>>(
             `SELECT (SELECT count(*)::int FROM platform.workflow_proposal_rows(NULL,NULL,$1,500)) AS proposals,
                     (SELECT count(*)::int FROM platform.workflow_run_rows(NULL,$1,NULL,500)) AS runs,
-                    platform.workflow_may_stop() AS may`,
-            [outing],
+                    platform.workflow_may_stop() AS may,
+                    (SELECT count(*)::int FROM platform.workflow_held_by_nobody(ARRAY[$2])) AS nobody`,
+            [outing, SPARE],
           );
           const stopped = await client.query<{ ok: boolean }>(
             'SELECT platform.workflow_stop_run($1) AS ok',
             [run!.run_id],
           );
-          return { ...rows[0], stopped: stopped.rows[0]!.ok };
+          return {
+            ...(rows[0] as Record<string, unknown>),
+            stopped: stopped.rows[0]!.ok,
+          } as Record<string, unknown>;
         } finally {
           await client.query('ROLLBACK');
           client.release();
@@ -287,13 +292,37 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
         proposals: 1,
         runs: 1,
         may: true,
+        nobody: 1,
         stopped: true,
       });
+      // A right that a robot alone holds is held by nobody; one person is enough.
+      const robot = (
+        await pool.query<{ id: string }>(
+          'SELECT automation_principal_id AS id FROM platform.workflow_definitions WHERE tenant_id=$1 LIMIT 1',
+          [tenantId],
+        )
+      ).rows[0]!.id;
+      const holds = (principalId: string) =>
+        `WITH held AS (INSERT INTO platform.current_policy_roles (tenant_id,environment_id,role_id,role_key)
+             VALUES ('${tenantId}','${environmentId}',gen_random_uuid(),'spare') RETURNING *),
+           given AS (INSERT INTO platform.current_policy_permission_grants (tenant_id,environment_id,role_id,permission_id,resource_id)
+             SELECT tenant_id,environment_id,role_id,'${SPARE}','${SPARE}' FROM held)
+         INSERT INTO platform.current_policy_memberships (tenant_id,environment_id,membership_id,principal_id,role_id)
+           SELECT tenant_id,environment_id,gen_random_uuid(),'${principalId}',role_id FROM held`;
+      assert.equal((await asked(holds(approver))).nobody, 0);
+      assert.equal((await asked(holds(robot))).nobody, 1);
       assert.deepEqual(
         await asked(
           `INSERT INTO north_star_internal.staff_store_mode(mode) VALUES ('pilot') ON CONFLICT (singleton) DO UPDATE SET mode='pilot'`,
         ),
-        { proposals: 0, runs: 0, may: false, stopped: false },
+        { proposals: 0, runs: 0, may: false, nobody: 0, stopped: false },
+      );
+      // The very same caller, were they the robot of a workflow and no person.
+      assert.deepEqual(
+        await asked(
+          `UPDATE platform.workflow_definitions SET automation_principal_id='${approver}' WHERE tenant_id='${tenantId}'`,
+        ),
+        { proposals: 0, runs: 0, may: false, nobody: 0, stopped: false },
       );
       // The latest word on their right came from a decision on designs alone.
       assert.deepEqual(
@@ -305,7 +334,7 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
                FROM platform.release_approver_eligibility_events e
               WHERE e.tenant_id='${tenantId}' AND e.principal_id='${approver}' ORDER BY e.policy_version DESC LIMIT 1`,
         ),
-        { proposals: 1, runs: 1, may: false, stopped: false },
+        { proposals: 1, runs: 1, may: false, nobody: 0, stopped: false },
       );
     },
   );

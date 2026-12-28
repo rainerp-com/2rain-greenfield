@@ -24,17 +24,17 @@ import {
   replayCustomizationPatches,
   replayReferencedIds,
 } from '../../packages/customization/src/upgrade-replay.js';
-import { NS } from '../agent/agent-world.js';
 import {
   compiledQuery,
   ownWorth,
   SKIFF,
 } from '../helpers/company-query-fixture.js';
-import { startedDrawing } from '../helpers/drawing-world.js';
+import { startedDrawing } from '../helpers/drawing-start.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
 import { readApp } from '../helpers/time-totals-fixture.js';
 
 type Row = Record<string, unknown>;
+const NS = 'northstar.app';
 const YAWL = 'custom_yawl';
 const entity = `${NS}:entity.${YAWL}`;
 const WORTH = `${NS}:field.${YAWL}_worth`;
