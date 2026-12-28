@@ -53,7 +53,7 @@ Next, in this order: (a) labels of ticked rows: the address prints 50 labels of 
 - The page has one script, whose hash it pins; the reader is a part of it, and a page without a script gets that one.
 
 ## Controls (`test/evidence/SCAN-1.expected-red.json`, 14)
-`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`. Red and restored in the sandbox: @@. Three older ones follow text that moved, claims unchanged, red again: `contract-number-only-optional-there`, `documents-renderer-page-bound`, `role-papers-never-in-part`.
+`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`. All 14 red and restored in the sandbox. Three older ones follow text that moved, claims unchanged, red again: `contract-number-only-optional-there`, `documents-renderer-page-bound`, `role-papers-never-in-part`.
 
 ## Gates
 In the sandbox: types 0 errors; eslint and prettier clean; `regen-shared --check` current; both schema snapshots as committed.
