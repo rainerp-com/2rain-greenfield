@@ -4,6 +4,7 @@
  */
 import { builderStarter } from '../../packages/customization/src/starter.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { asDrafted } from './as-drafted.js';
 import { composeSteps, entity, STEPS } from './three-in-one-setup.js';
 
 export const NS = 'northstar.app:';
@@ -12,11 +13,11 @@ export const BILL = 'custom_supplier_bills';
 
 const openBills = (local: string) => ({
   name: `Open bills on ${local}`,
-  draft: () => ({
-    kind: 'declareOpenItemCarryIn',
-    entity: entity(local),
-    dueDateField: 'new',
-  }),
+  draft: (authored: Record<string, unknown>) =>
+    asDrafted(authored, {
+      kind: 'declareOpenItemCarryIn',
+      entity: entity(local),
+    }),
 });
 export const MOVE_IN_STEPS = [
   ...STEPS.slice(0, builderStarter(DISTRIBUTION_STARTER).steps.length),

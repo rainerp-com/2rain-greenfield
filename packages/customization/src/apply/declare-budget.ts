@@ -3,6 +3,7 @@ import {
   companyBudgetProblem,
 } from '../../../canonical-model/src/company-budget.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { addPage } from './declare-file-import.js';
 import {
   type Json,
   type Outcome,
@@ -55,5 +56,7 @@ export function applyBudget(
   const problem = companyBudgetProblem(authored, budget);
   if (problem) return refuse(problem.message);
   authored.companyBudget = budget;
+  // The page the change holds, copied; a list that has one keeps its own.
+  if (patch.writes) addPage(authored, patch.entity, patch.writes);
   return null;
 }

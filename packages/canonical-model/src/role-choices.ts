@@ -14,7 +14,10 @@
  * added itself, which could hold a bank account.
  */
 import { compareCodeUnits } from './diagnostics.js';
-import { documentPaperPermission } from './documents.js';
+import {
+  documentPaperPermission,
+  documentSendPermission,
+} from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
@@ -31,6 +34,7 @@ export const ROLE_CHOICES = [
   'ownResult',
   'prepareMonth',
   'reportFigures',
+  'sendPapers',
   'takeStock',
 ] as const;
 /**
@@ -46,6 +50,8 @@ export type RoleChoice =
 export const ROLE_CHOICES_OPERATION_READER = 226;
 /** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
 export const ROLE_PAPERS_OPERATION_READER = 268;
+/** ROLE-SEND-1: nor the tick for sending them to customers. */
+export const ROLE_SENDS_OPERATION_READER = 273;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
@@ -439,6 +445,14 @@ export function declaresPressTicks(definition: Json): boolean {
   );
 }
 
+/** ROLE-SEND-1: true when any staff role may send papers by a tick. */
+export function declaresRoleSends(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('sendPapers'),
+  );
+}
+
 /** The record types whose own read permission is among `permissionIds`. */
 function typesRead(definition: Json, permissionIds: readonly string[]) {
   const chosen = new Set(permissionIds);
@@ -532,6 +546,9 @@ export function roleChoiceGrants(
   if (has('makePapers'))
     for (const entityId of reads)
       grants.push([documentPaperPermission(entityId), entityId]);
+  if (has('sendPapers'))
+    for (const entityId of reads)
+      grants.push([documentSendPermission(entityId), entityId]);
   if (has('reportFigures')) {
     const shown = new Set(
       opened.flatMap((entityId) => [...sharedRecordFieldIds(entityId)]),

@@ -59,7 +59,7 @@
     {
       "name": "sign-slot-retired-no-link-sql",
       "claim": "SQL refuses Request signature on a retired slot whatever the release's links say (SQL half; the compiler half is S1's C9).",
-      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "  IF slot IS NULL OR slot->>'lifecycle' IS NOT NULL OR publication.version_id IS NULL",
       "replacement": "  IF slot IS NULL OR publication.version_id IS NULL",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "sign-slot-c12",
       "claim": "A stored row with the slot's (consentId, revision) in any locale and other words is named at Request signature (C12), not returned as NULL.",
-      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    RETURN jsonb_build_object('refusal','consent-revision-taken','revision',(slot #>> '{consent,revision}')::integer,",
       "replacement": "    RETURN NULL; RETURN jsonb_build_object('refusal','consent-revision-taken','revision',(slot #>> '{consent,revision}')::integer,",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "sign-slot-rerequest-new-consent",
       "claim": "After a consent change, Request signature takes the terms' consent from the active slot, so a new request carries the new consent digest.",
-      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    'field',link #>> '{purpose,fieldId}','consent',slot->'consent','pointer',coalesce(o.pointer_revision,0)); END $$;",
       "replacement": "    'field',link #>> '{purpose,fieldId}','consent',coalesce((SELECT platform.signature_json(x.canonical_bytes) FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest)),slot->'consent'),'pointer',coalesce(o.pointer_revision,0)); END $$$$;",
       "test": {

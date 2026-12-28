@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { knownHtml, knownRows } from '../helpers/record-part-pages.js';
 import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
   openCustomizeService,
@@ -435,17 +436,12 @@ test(
             );
             const html = await response.text();
             assert.equal(response.status, 200, html);
-            const part = /<div data-linked-figures>([\s\S]*?)<\/div>/u.exec(
-              html,
-            )?.[1];
-            if (part === undefined) return null;
+            const source = 'northstar.costing:source.with_linked_records';
+            const part = knownHtml(html, source);
+            if (part === null) return null;
             return {
-              rows: [
-                ...part.matchAll(/<tr>((?:<td>[^<]*<\/td>)+)<\/tr>/gu),
-              ].map((row) =>
-                [...row[1]!.matchAll(/<td>([^<]*)<\/td>/gu)].map((c) => c[1]),
-              ),
-              words: part.replace(/<table>[\s\S]*<\/table>/u, ''),
+              rows: knownRows(html, source),
+              words: part.replace(/<table[\s\S]*<\/table>/u, ''),
             };
           };
           const quiet = await books_();

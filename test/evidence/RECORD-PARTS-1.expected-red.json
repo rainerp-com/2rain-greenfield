@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "packet": "RECORD-PARTS-1",
+  "entries": [
+    {
+      "name": "rp-condition-tells-amount",
+      "claim": "A part whose condition goes by a value the person may not see says so, whatever the value is; its being there tells nothing.",
+      "file": "packages/canonical-model/src/record-parts.ts",
+      "original": "record.withheld.has(one)",
+      "replacement": "false && record.withheld.has(one)",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a part shows by the one language of conditions: a stage, an amount in its currency, the company’s day",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-condition-other-currency",
+      "claim": "An amount in another currency than the one compared is never taken for it.",
+      "file": "packages/canonical-model/src/record-parts.ts",
+      "original": "currency: by ? text(by) : fixedCurrency(where, operand.fieldId),",
+      "replacement": "currency: fixedCurrency(where, operand.fieldId),",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a part shows by the one language of conditions: a stage, an amount in its currency, the company’s day",
+          "expected": "field.currency"
+        }
+      ]
+    },
+    {
+      "name": "rp-figure-without-right",
+      "claim": "A figure that rests on a list the person may not read is not told, and that is said.",
+      "file": "packages/postgres-provider/src/engine-figure-read.ts",
+      "original": "      if (may && whole) allowed.push({ figure, ...may });",
+      "replacement": "      allowed.push({ figure, own: new Map(), hidden: new Set(), ...may });",
+      "test": {
+        "files": ["test/postgres/record-parts-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rows.test.ts",
+          "name": "who may not open the closed days is told that, whether there is a day or not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-left-out-silently",
+      "claim": "Where a part of an engine's rows is kept from the person, the page says that something is left out.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "        leftOut: partIds.length < source.parts.length,",
+      "replacement": "        leftOut: false,",
+      "test": {
+        "files": ["test/postgres/record-parts-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rows.test.ts",
+          "name": "who may not open the closed days is told that, whether there is a day or not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-warning-taken-off",
+      "claim": "A warning that no press says yet cannot be taken off a page or hidden.",
+      "file": "packages/customization/src/layout-revision.ts",
+      "original": "    if (stays) throw new Error(stays);",
+      "replacement": "    if (stays && false) throw new Error(stays);",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a warning no press says yet is named and moved, and never taken off or hidden",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "rp-closed-for-staff",
+      "claim": "Arranging the parts of a page stays closed in the real sign-in until its own review.",
+      "file": "db/migrations/0392_closed_parts_together.sql",
+      "original": "      ('addLayoutRevision','$.**.kind ? (@ == \"placePart\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "what the owner keeps closed"
+        }
+      ]
+    },
+    {
+      "name": "rp-ledger-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the ledger is told that the costs are not shown, the same with and without anything posted.",
+      "file": "apps/web/src/engine-answers/costing.ts",
+      "original": "return company !== null && costsAreRead(at)",
+      "replacement": "return company === '' && costsAreRead(at)",
+      "test": {
+        "files": ["test/postgres/record-parts-rights.test.ts"],
+        "namePattern": "^placed parts: who may not read the ledger"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the ledger: his hours, and “Not shown to you.” for every cost",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the Time read as well: not one word tells the two repairs apart",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-time-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the time is told so, the same with and without any hours.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';",
+      "replacement": "if (error instanceof SemanticQueryPolicyDeniedError) return undefined;",
+      "test": {
+        "files": ["test/postgres/record-parts-rights.test.ts"],
+        "namePattern": "^placed parts: who may not read the ledger"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the Time read as well: not one word tells the two repairs apart",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-charge-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the prices or the invoices is told that the charge is not shown, the same where nothing was billed.",
+      "file": "apps/web/src/engine-answers/billing.ts",
+      "original": "      notTold(CHARGE_SOURCE, 'withheld'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "without the price permission, or without the invoice permission, nothing is shown",
+          "expected": "a placed part says nothing without"
+        }
+      ]
+    },
+    {
+      "name": "rp-credit-right-told-as-nothing",
+      "claim": "Whoever may not read what a return reads is told that a missing right keeps the expected credit back, the same where nothing waits.",
+      "file": "packages/postgres-provider/src/supplier-credits-waiting.ts",
+      "original": "return rows[0]?.withheld ? 'withheld'",
+      "replacement": "return rows[0]?.withheld && false ? 'withheld'",
+      "test": {
+        "files": ["test/postgres/supplier-credit-edges.test.ts"],
+        "namePattern": "SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit-edges.test.ts",
+          "name": "the return, the arrival, the order and the supplier say what waits",
+          "expected": "a person without the cost right was told"
+        }
+      ]
+    }
+  ]
+}

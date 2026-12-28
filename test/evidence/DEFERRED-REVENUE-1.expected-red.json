@@ -330,6 +330,11 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a run stays inside its company",
           "expected": "a review of one company read another company’s periods"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "PREPAID-SPREAD-1: nothing due and a line below zero are said in words for income too",
+          "expected": "a review of one company read another company’s periods"
         }
       ]
     },

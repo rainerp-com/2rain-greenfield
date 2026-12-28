@@ -14,7 +14,6 @@ import {
 } from '@north-star/canonical-model';
 import {
   ROLE_CHOICE_LABELS,
-  ROLE_CHOICE_ORDER,
   composeStaffRole,
   offeredRoleChoices,
   ownFieldsNotShown,
@@ -211,17 +210,19 @@ function lossesOfTicks(
             ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
             : id.includes(':permission.document_paper_')
               ? ROLE_CHOICE_LABELS.makePapers
-              : id.startsWith('northstar.documents:permission.')
-                ? ROLE_CHOICE_LABELS[
-                    id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-                  ]
-                : id.includes(':permission.document_attach_')
-                  ? ROLE_CHOICE_LABELS.addFiles
-                  : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                        id,
-                      )
-                    ? ROLE_CHOICE_LABELS.reportFigures
-                    : undefined;
+              : id.includes(':permission.document_send_')
+                ? ROLE_CHOICE_LABELS.sendPapers
+                : id.startsWith('northstar.documents:permission.')
+                  ? ROLE_CHOICE_LABELS[
+                      id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                    ]
+                  : id.includes(':permission.document_attach_')
+                    ? ROLE_CHOICE_LABELS.addFiles
+                    : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                          id,
+                        )
+                      ? ROLE_CHOICE_LABELS.reportFigures
+                      : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -362,9 +363,14 @@ export function staffRoleDraft(
     const opened = await drafts.openedKinds?.(context);
     const ticksOpen = opened?.has('roleChoices') === true;
     // A box may wait for a yes of its own beside theirs, each by its own name.
-    const waits = (tick: RoleChoice) => {
+    const waits = (tick: RoleChoice): boolean => {
       const part = ROLE_TICK_PARTS[tick];
-      return !ticksOpen || (part !== undefined && opened?.has(part) !== true);
+      return (
+        !ticksOpen ||
+        (part !== undefined && opened?.has(part) !== true) ||
+        // ROLE-SEND-1: nothing is sent where no paper is made.
+        (tick === 'sendPapers' && waits('makePapers'))
+      );
     };
     const ticked = new Set(
       (

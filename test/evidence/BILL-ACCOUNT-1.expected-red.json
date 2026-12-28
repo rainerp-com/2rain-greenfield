@@ -173,7 +173,7 @@
     {
       "name": "ba1-closed-in-sql",
       "claim": "In the real sign-in the part waits for its own review.",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "@.kind == \"declareOpenItemPosting\").lineAccounts",
       "replacement": "@.kind == \"declareOpenItemPosting\").lineAccounts_",
       "test": {

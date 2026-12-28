@@ -6,8 +6,8 @@
       "name": "batch-257-addressee-told-without-the-name",
       "file": "packages/postgres-provider/src/document-send.ts",
       "claim": "Crossed boundary: to whom a document was sent names its customer in free words, so it is told to nobody for whom that customer reads \"not shown to you\", on the page, the list, the export and to the assistant.",
-      "original": "            sentTo: shown ? row.sent_to : null,",
-      "replacement": "            sentTo: row.sent_to,",
+      "original": "              shown && (row.way !== 'email' || address) ? row.sent_to : null,",
+      "replacement": "              row.sent_to,",
       "test": {
         "files": ["test/postgres/document-sends.test.ts"]
       },

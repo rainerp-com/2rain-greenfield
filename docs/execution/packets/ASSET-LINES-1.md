@@ -1,7 +1,7 @@
 # ASSET-LINES-1 — Each bill line on a fixed asset account is a journal line of its own
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/ASSET-LINES-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, provisional. No question for the owner: no new account, role, permission, ledger role or tax rule. **Joined in BATCH-281: 0353 is `0374_asset_lines`.**
 
 ## What was wrong (TASKS-RENTAL, F1)

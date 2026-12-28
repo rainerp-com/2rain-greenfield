@@ -1,7 +1,7 @@
 # STAGE-BILLS-1 — When this stage is reached, prepare the bill
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/STAGE-BILLS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money. No new role, permission, ledger role, account or tax rule. No question is open. Design read (`origin/claude/review-STAGE-BILLS-1`): REVISE at b9d0f089a, eight rulings, answered below. Code read (6f3ab1aa9): REVISE at bf8a085d1, six points, all cured. Cures read (ff2cfffd8): **ACCEPT at cd35628c0**, with two small cures, J1 and J2, made after it and not read again.
 
 ## What an owner gets

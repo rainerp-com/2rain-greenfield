@@ -33,6 +33,8 @@ import {
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { linksAgain } from '../helpers/links-again.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const TYPE = 'custom_repair_estimate',
@@ -1089,6 +1091,8 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               (await page.innerText('main')).slice(0, 3000),
             );
             await f.customize.service.activate(draft.patchId);
+            const ended = linksAgain(f, company);
+            await ended.make();
 
             const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
               contactStaffOrigin: 'https://login.staff.test',
@@ -1103,13 +1107,22 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               }),
             );
             try {
-              const list = `http://127.0.0.1:${String((erp.address() as AddressInfo).port)}/?surface=${id(`surface.${TYPE}_list`)}&${id(`parameter.${TYPE}_list_legal_entity_scope`)}=${company}`;
-              await page.goto(list);
+              const erpUrl = `http://127.0.0.1:${String((erp.address() as AddressInfo).port)}`;
+              await page.goto(erpUrl + '/');
               await page
-                .getByRole('link', { name: /^Links to send again \(\d+\)$/u })
+                .locator('nav[data-nav-memory] details')
+                .evaluateAll((groups) => {
+                  for (const group of groups)
+                    (group as HTMLDetailsElement).open = true;
+                });
+              await page
+                .getByRole('navigation', { name: 'Release navigation' })
+                .getByRole('link', { name: 'Links to send again' })
+                .first()
                 .click();
+              await page.getByRole('link', { name: /^All\b/u }).click();
               const row = (name: string) =>
-                page.getByRole('listitem').filter({ hasText: name });
+                page.locator('tr[data-record-id]').filter({ hasText: name });
               await row('Still waiting').waitFor();
               assert.match(
                 await row('Repriced since').innerText(),
@@ -1117,24 +1130,26 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               );
               assert.equal(await row('Already answered').count(), 0);
               const listed = (companyId: string = company) =>
-                f.app.runtime.entry
-                  .run({}, (view) =>
-                    f.app.runtime.documents!.contactLinksEnded!(view, {
-                      companyId,
-                      entityId: id('entity.' + TYPE),
-                    }),
-                  )
-                  .then(({ links }) => links.map((link) => link.record));
+                ended
+                  .read('All', companyId)
+                  .then((links) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
-              assert.deepEqual(await listed(randomUUID()), []);
+              const { asked } = await oneListAway({
+                admin: f.pool,
+                gateway: f.app.runtime.queryGateway,
+                run: (work) =>
+                  f.app.runtime.entry.run({}, (view) => work(view as never)),
+                company: company,
+              });
+              assert.deepEqual(asked, ['northstar.links:source.send_again']);
+              await assert.rejects(listed(randomUUID()));
               const right = await f.pool.query(
                 `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
                 scope,
               );
               try {
-                assert.deepEqual(
-                  await listed(),
-                  [],
+                await assert.rejects(
+                  listed(),
                   'a person who may not send these links read the records',
                 );
               } finally {

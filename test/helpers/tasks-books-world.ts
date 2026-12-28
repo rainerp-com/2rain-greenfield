@@ -14,6 +14,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { RecordInquirySchema } from '../../packages/runtime/src/record-inquiry.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
@@ -253,6 +254,8 @@ export async function openTasksWorld(
     actor: DemoActor = OWNER,
     /** Money given back names the payment or credit it comes out of. */
     source?: string,
+    /** The company page's own press, opened by a tick of the role. */
+    tick?: 'tick',
   ) => {
     const operationId = `${N}operation.${operation}`;
     return runtime.entry.run(as(actor), async (view) => {
@@ -273,7 +276,9 @@ export async function openTasksWorld(
           confirmationGrant: grant,
           idempotencyKey: randomUUID(),
         },
-        runtime.operationMediation.issueInvocation(view, 'UI'),
+        tick
+          ? runtime.operationMediation.issueTickPress(view, COMPANY)
+          : runtime.operationMediation.issueInvocation(view, 'UI'),
       );
       assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       return review;
@@ -472,6 +477,31 @@ export async function openTasksWorld(
       amount: money(minor),
     }));
   };
+  /** Live records that every company shares: a list of no company. */
+  const shared = (
+    type: string,
+    parentScope?: { readonly recordId: string; readonly relationId: string },
+  ) =>
+    runtime.entry.run(as(OWNER), async (view) => {
+      const { records } = await runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: `${N}query.${type}_list`,
+        arguments: {
+          includeArchived: false,
+          list: {
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 100,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search: '',
+            sort: [],
+            ...(parentScope && { parentScope }),
+          },
+        },
+      });
+      return records;
+    });
   /** One of the company's statements for the month, as its page reads it. */
   const statement = (
     local: 'income_statement' | 'balance_sheet',
@@ -679,6 +709,7 @@ export async function openTasksWorld(
     app,
     pool,
     world,
+    shared,
     live,
     startClock,
     clock,

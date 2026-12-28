@@ -67,7 +67,7 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
   }
   if (said)
     out.push(
-      'This holds for records already there too. What is late is worked out when somebody opens Late: nothing is sent, moved or stored. It shows a record only to who may open its list, and, where closed days count, may open theirs; a role that sees only its own records sees only those.',
+      'This holds for records already there too. What is late is worked out when somebody looks: nothing is sent, moved or stored. It shows a record only to who may open its list, and, where closed days count, may open theirs; a role that sees only its own records sees only those. To see it, make a list of it: Customize, “Save a list view”, “New list: Due by a day”.',
     );
   if (counted)
     out.push(

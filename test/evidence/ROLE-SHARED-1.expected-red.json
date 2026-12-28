@@ -112,7 +112,7 @@
     },
     {
       "name": "role-shared-database-asks-the-tick",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "The database asks the tick again in the transaction that writes a contact.",
       "original": "  IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;\n",
       "replacement": "",
@@ -135,7 +135,7 @@
     },
     {
       "name": "role-shared-database-fields",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "The database refuses a field outside the closed list, whatever the gateway let through.",
       "original": "  IF EXISTS (SELECT FROM jsonb_object_keys(vals) f WHERE NOT may ? split_part(f,':field.',2))\n     OR EXISTS",
       "replacement": "  IF EXISTS",
@@ -158,7 +158,7 @@
     },
     {
       "name": "role-shared-database-kind",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "The database refuses to make a worker of a contact.",
       "original": "      WHERE jsonb_typeof(m.value)='array' AND (adds",
       "replacement": "      WHERE false AND (adds",
@@ -176,7 +176,7 @@
     },
     {
       "name": "role-shared-other-company-uses-it",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "A contact another company uses is not changed: all companies read one record, so it would change there at once.",
       "original": "  IF NOT north_star_internal.shared_of_one_company(root,owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
@@ -209,7 +209,7 @@
     },
     {
       "name": "role-shared-nobody-uses-it-yet",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "A contact the owner added and nobody uses yet may be meant for any company, so it stays the owner's.",
       "original": "  RETURN NOT elsewhere AND (ours OR here);",
       "replacement": "  RETURN NOT elsewhere;",
@@ -232,7 +232,7 @@
     },
     {
       "name": "role-shared-one-lock",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "A correction waits for another company's first order for the same contact, and then sees it.",
       "original": "  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.record.merge:'",
       "replacement": "  PERFORM pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'",
@@ -250,7 +250,7 @@
     },
     {
       "name": "role-shared-email-address-kept",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "Who may send papers cannot first change where they go: a field the design sends emails to is filled once, when the contact is added.",
       "original": "coalesce(design->'documentEmails','[]')) m WHERE NOT adds)",
       "replacement": "coalesce(design->'documentEmails','[]')) m WHERE false)",
@@ -350,7 +350,7 @@
     },
     {
       "name": "role-shared-adding-needs-seeing",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "claim": "The tick to add contacts brings nothing to a role that may not see them.",
       "original": "FROM ticks WHERE t ? 'addParties' AND t ? 'customers'",
       "replacement": "FROM ticks WHERE t ? 'addParties'",
@@ -368,7 +368,7 @@
     },
     {
       "name": "role-shared-waits-in-sql",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "claim": "Where people sign in, the database keeps each of the two ticks closed until its own name is opened.",
       "original": "      ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"addParties\")')),\n",
       "replacement": "",

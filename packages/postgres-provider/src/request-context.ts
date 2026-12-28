@@ -575,6 +575,31 @@ export function joinOrOpenReadSnapshot<T>(
 }
 
 /**
+ * BATCH-281: many reads an invocation makes before its door, in one snapshot
+ * of their own. It opens after the invocation began, never joins the page's,
+ * and ends with the live policy: when that moved, the reads are made again,
+ * the second time each in a transaction of its own. Inside a snapshot, an open
+ * write or a lent connection `work` runs as it always did.
+ */
+export async function withManyReads<T>(
+  pool: Pool,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (
+    currentReadSnapshot(pool) ||
+    lentConnections.getStore() ||
+    openTransactions.getStore()?.open
+  )
+    return work();
+  try {
+    return await withReadSnapshot(pool, work, { retry: false });
+  } catch (error) {
+    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
+    return work();
+  }
+}
+
+/**
  * SPEED-1: hold one read-only `REPEATABLE READ` snapshot for the reads `work`
  * makes on `pool`. It opens at the first joined read with one envelope (the
  * login-role check, the identity `set_config`, the snapshot's policy epoch)

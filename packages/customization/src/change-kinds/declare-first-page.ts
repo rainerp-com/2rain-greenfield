@@ -42,22 +42,27 @@ export function firstPageOffers(
   const choices = firstPageChoices(definition);
   const pages = firstPagesOf(definition);
   return roles
-    .map(({ roleKey, label, applicationPermissions: may }) => ({
-      roleKey,
-      roleLabel: label,
-      // A part the role has no right to would never be on its page.
-      parts: choices
-        .filter(
-          ({ permissionId }) =>
-            may === 'all' ||
-            permissionId === null ||
-            may.includes(permissionId),
-        )
-        .map(({ value, label: name }) => ({ value, label: name })),
-      now: (pages.find((page) => page.roleKey === roleKey)?.parts ?? []).map(
-        firstPagePartKey,
-      ),
-    }))
+    .map(({ roleKey, label, applicationPermissions: may }) => {
+      const now = (
+        pages.find((page) => page.roleKey === roleKey)?.parts ?? []
+      ).map(firstPagePartKey);
+      return {
+        roleKey,
+        roleLabel: label,
+        // A part the role has no right to would never be on its page. SMART-LIST-1:
+        // Late is a list like any other now; the older part stays where it is.
+        parts: choices
+          .filter(
+            ({ permissionId, part, value }) =>
+              (part.kind !== 'late' || now.includes(value)) &&
+              (may === 'all' ||
+                permissionId === null ||
+                may.includes(permissionId)),
+          )
+          .map(({ value, label: name }) => ({ value, label: name })),
+        now,
+      };
+    })
     .filter(({ parts, now }) => parts.length > 0 || now.length > 0)
     .sort((a, b) => a.roleLabel.localeCompare(b.roleLabel));
 }
@@ -69,7 +74,7 @@ export const firstPageKind = defineChangeKind({
     code: 'CUSTOMIZE_FIRST_PAGE_INVALID',
     repairable: true,
     rules: [
-      'declareFirstPage names a listed role and listed parts, each once, at most twelve, in the order they stand on the page. It states the whole page; no parts takes it off. It is refused when it changes nothing. A list, a saved view, a report, a form or the day of the last stage that a page still shows cannot be taken away: take it off the page first.',
+      'declareFirstPage names a listed role and listed parts, each once, at most twelve, in the order they stand on the page. It states the whole page; no parts takes it off. It is refused when it changes nothing. A list, a saved view, a report, a form or what gives the rows of a list that a page still shows cannot be taken away: take it off the page first.',
     ],
   },
   targets: { key: 'firstPageOffers', offers: firstPageOffers },
@@ -77,13 +82,13 @@ export const firstPageKind = defineChangeKind({
   drafter: {
     input: FirstPagePatch,
     guidance:
-      'Use declareFirstPage when the owner says what a role should meet first ("the workshop starts with its open jobs and what is late", "the office sees unpaid bills first"). roleKey is a listed role. parts are listed values of that role, in the order the owner wants: a number of records or a sum (card), the first rows of a list (list), a report, a button that makes a record (create), or late, which shows what is late and what is due today and needs declareStepDeadline first. State every part that should be on the page, also those there now; an empty list takes the page off and the role opens Today. A person with two such roles changes between both pages. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
+      'Use declareFirstPage when the owner says what a role should meet first ("the workshop starts with its open jobs and what is late", "the office sees unpaid bills first"). roleKey is a listed role. parts are listed values of that role, in the order the owner wants: a number of records or a sum (card), the first rows of a list (list), a report, or a button that makes a record (create). What is late is a list of its own like any other (saveListView over a source): make it first, then show it here. State every part that should be on the page, also those there now; an empty list takes the page off and the role opens Today. A person with two such roles changes between both pages. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
     examples: [
       {
         kind: 'declareFirstPage',
         roleKey: 'office',
         parts: [
-          'late',
+          'card northstar.app:surface.custom_late_list',
           'list northstar.app:surface.custom_example_list',
           'create northstar.app:surface.custom_example_form',
         ],

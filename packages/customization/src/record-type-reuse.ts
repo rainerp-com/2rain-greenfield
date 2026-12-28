@@ -351,7 +351,7 @@ function partsOf(
     if (m.kind === 'addLineTable' && subject === entity) {
       parts.tables.push({
         label: m.label.trim(),
-        entity: `${entity}_${parts.tables.length ? slug(m.label) : 'lines'}`,
+        entity: `${entity}_${m.key ?? (parts.tables.length ? slug(m.label) : 'lines')}`,
         member: m,
         origin: m,
       });
@@ -1071,8 +1071,11 @@ function planTables(ctx: Context, p: Plan): void {
         const r = resolveCurrency(ctx, p, f as CustomField, target);
         return typeof r === 'string' ? f : r;
       });
+      // Any key is chosen again, for the type it is added to.
+      const { key: _key, ...lines } = table.member!;
+      void _key;
       p.replaced.set(table.origin!, [
-        { ...table.member!, entity: target.entity, label, fields } as Member,
+        { ...lines, entity: target.entity, label, fields } as Member,
       ]);
       mapTable(ctx, table, to);
       p.parts.push({

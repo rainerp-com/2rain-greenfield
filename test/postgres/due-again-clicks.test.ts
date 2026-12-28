@@ -20,6 +20,8 @@ import {
   createJob,
   dueRelease,
   dueTypes,
+  dueView,
+  DUE_LIST,
 } from '../helpers/due-fixture.js';
 import { plusDays } from '../helpers/due-world.js';
 import {
@@ -222,16 +224,42 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
           await rename('job', 'Without a day', 'Corrected name');
         });
 
-        await t.test('from the Due page to a finished job', async () => {
-          await page.goto(app.baseUrl);
-          await page.locator('.shell-account > summary').click();
-          await page.getByRole('link', { name: 'Due', exact: true }).click();
+        await t.test('the list of what is due, by one press', async () => {
+          await page.goto(`${app.baseUrl}/?customize`);
+          const picker = page.locator('[data-customize-form="saveListView"]');
+          await picker
+            .locator('select')
+            .selectOption({ label: 'New list: Due again' });
+          await picker.getByRole('button', { name: 'Set up view' }).click();
+          await page.waitForLoadState('load');
+          await page
+            .getByRole('button', { name: 'Draft “Due”', exact: true })
+            .click();
+          await page.waitForLoadState('load', { timeout: 180_000 });
+          assert.match(await said(), /A new list, "Due", in the menu/u);
+          for (const step of ['Approve', 'Activate now']) {
+            await page
+              .getByRole('button', { name: step, exact: true })
+              .first()
+              .click({ timeout: 180_000 });
+            await page.waitForLoadState('load', { timeout: 180_000 });
+          }
+        });
+
+        await t.test('from what is due to a finished job', async () => {
+          const due = async (label: string) => {
+            await page.goto(
+              `${app.baseUrl}/?surface=${DUE_LIST}&view=${dueView(label)}`,
+            );
+            await page.waitForLoadState('load');
+          };
+          await due('Due now');
           // 360 - 100 = 260 of 250.
           assert.match(
             await said(),
-            /Service Oil · Press 7 Overdue .*at 350 Hours, 10 over/u,
+            /Oil Service Press 7 Overdue .*350 Hours -10 Hours/u,
           );
-          await page.getByRole('link', { name: 'Oil', exact: true }).click();
+          await page.getByRole('link', { name: /^Open Due Oil$/u }).click();
           await page
             .locator(
               'button[data-action-id$="action.custom_plan_job_generate"]',
@@ -248,9 +276,10 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
             .waitFor({ state: 'detached' });
           // The job in progress is named on the same row; open it from there.
           const openJob = async () => {
-            await page.goto(`${app.baseUrl}/?due&company=${COMPANY}`);
+            await due('Due now');
             await page
-              .locator('tr[data-due] td[data-column-label="In progress"] a')
+              .locator('td[data-column-label="In progress"] a')
+              .first()
               .click();
             await page.waitForLoadState('load');
           };
@@ -280,11 +309,8 @@ test('SERVICE-DUE-1 clicks', { timeout: 900_000 }, async (t) => {
             await page.getByRole('button', { name: /^Confirm /u }).click();
             await page.waitForLoadState('load');
           }
-          await page.goto(`${app.baseUrl}/?due&company=${COMPANY}&show=all`);
-          assert.match(
-            await said(),
-            new RegExp(`Not due yet .*at 615 Hours, 250 left.*${today}`, 'u'),
-          );
+          await due('Everything');
+          assert.match(await said(), /Not due yet .*615 Hours 250 Hours/u);
         });
       } finally {
         await browser.close();

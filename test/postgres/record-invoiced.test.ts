@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { knownText } from '../helpers/record-part-pages.js';
 import { escapeIdentifier } from 'pg';
 
 import {
@@ -223,15 +224,13 @@ test(
           /** The margin panel's part about invoices, as words. */
           const invoiced = async (recordId: string) => {
             const html = await page(JOB, recordId);
-            const part =
-              /<div data-record-invoiced="[a-z]+">([\s\S]*?)<\/div>/u.exec(
-                html,
-              );
+            const part = knownText(
+              html,
+              'northstar.costing:source.invoiced',
+              'northstar.costing:source.invoices',
+            );
             assert.ok(part, 'the margin panel says nothing about invoices');
-            return part[1]!
-              .replace(/<[^>]+>/gu, ' ')
-              .replace(/\s+/gu, ' ')
-              .trim();
+            return part;
           };
           const issue = async (invoice: string, total: string) => {
             const { rows } = await pool.query<{ day: string }>(
@@ -324,7 +323,7 @@ test(
           assert.match(
             linked,
             new RegExp(
-              `data-raised-from><h2>Raised from</h2><ul><li>[^<]*: <a href="[^"]*record=${first}[^"]*">Job 1</a>`,
+              `<h2>Raised from</h2><div data-known="northstar.origin:source.raised_from"><p[^>]*>[^<]*: <a href="[^"]*record=${first}[^"]*">Job 1</a>`,
               'u',
             ),
             'the invoice does not link back to its record',
@@ -403,7 +402,7 @@ test(
           });
           await without(JOB + '_read', async () => {
             const blind = await page(BILL, invoice);
-            assert.match(blind, /<li>A record you cannot open<\/li>/u);
+            assert.match(blind, />A record you cannot open<\/p>/u);
             assert.doesNotMatch(
               blind,
               /Job 1/u,
@@ -632,7 +631,10 @@ test(
             'Nothing is invoiced from this record.',
             'a voided invoice is still counted',
           );
-          assert.doesNotMatch(await page(BILL, invoice), /data-raised-from/u);
+          assert.doesNotMatch(
+            await page(BILL, invoice),
+            /origin:source\.raised_from/u,
+          );
           assert.deepEqual(
             await linkedTo(billLines.map((line) => line.recordId)),
             { status: 'ready', totals: [], invoices: [] },

@@ -451,6 +451,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly billAgain?: BillAgainBinding;
   /** SEND-MAIL-1: "Send by email". Worked out in the same way. */
   readonly documentEmail?: DocumentEmailBinding;
+  /** ROLE-SEND-1: the same email, by the tick of a role. */
+  readonly emailByRole?: true;
   readonly effect: {
     readonly capability: {
       readonly kind: string;

@@ -18,8 +18,7 @@ import {
   documentAttachOperation,
   documentGenerateOperation,
   documentPaperPermission,
-  staysOpenForDays,
-  staysReadableForDays,
+  documentSendPermission,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js';
@@ -27,8 +26,6 @@ import {
   DocumentRequestError,
   type DocumentGateway,
   type ContactRecordAccess,
-  type EndedCustomerLink,
-  type EndedCustomerLinks,
   type RecordSignatures,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
@@ -160,6 +157,14 @@ interface TickedPaper {
   readonly shown: readonly PaperShows[];
 }
 
+/** The state of everybody's rights before a question is asked under them. */
+const openingRights = async (client: PoolClient): Promise<string | null> =>
+  (
+    await client.query<{ rights: string | null }>(
+      'SELECT platform.paper_opening_rights()::text AS rights',
+    )
+  ).rows[0]!.rights;
+
 interface GoverningRecord {
   readonly entity: Entity;
   readonly record: SemanticRecordDto;
@@ -193,6 +198,17 @@ export function documentPaperBindings(
   return entities.map(({ entityId }) => ({
     action: 'paper',
     permissionId: documentPaperPermission(entityId),
+    resourceId: entityId,
+  }));
+}
+
+/** ROLE-SEND-1: the right that the tick for sending brings, for each type. */
+export function documentSendBindings(
+  entities: readonly { readonly entityId: string }[],
+): CurrentPolicyPermissionBinding[] {
+  return entities.map(({ entityId }) => ({
+    action: 'send',
+    permissionId: documentSendPermission(entityId),
     resourceId: entityId,
   }));
 }
@@ -241,12 +257,21 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess> {
-    return this.withRecord(
+    const { rights, asked, ...access } = await this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view],
+      [],
       documentDeadline(),
       async (c, record) => {
+        // ROLE-SEND-1: a role that may send papers reads their history too.
+        if (
+          !(await this.holds(c, view, record.scope, [
+            documentSendPermission(record.entity.entityId),
+          ]))
+        )
+          await this.authorizeFor(c, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]);
         const links =
           documentDefinition(view)?.customerLinks?.filter(
             (l) => l.entityId === record.entity.entityId,
@@ -256,14 +281,18 @@ export class PostgresDocumentGateway implements DocumentGateway {
           event: string;
           actor: string;
           actorLabel: string | null;
+          recipient: string | null;
           grant: string | null;
           version: string | null;
           at: Date;
         }>(
-          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",recipient_label AS recipient,grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
           [record.scope, record.entity.entityId, record.recordId],
         );
-        const commands = [];
+        const commands: ContactRecordAccess['commands'][number][] = [];
+        // ROLE-SEND-1: the papers this person would send by the tick alone.
+        const asked = new Map<string, readonly PaperShows[] | null>();
+        const rights = await openingRights(c);
         const incomplete: string[] = [];
         const scope = [record.scope, record.entity.entityId, record.recordId];
         const authority = links.length
@@ -274,7 +303,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
               )
             ).rows[0]
           : null;
-        for (const link of authority?.can_issue ? links : []) {
+        const papers = new Map<string, string>();
+        for (const link of links) {
+          if (
+            !(
+              await c.query<{ may: boolean }>(
+                'SELECT platform.contact_may_send($1,$2,$3,$4) AS may',
+                [...scope, link.definitionId],
+              )
+            ).rows[0]?.may
+          )
+            continue;
           const choices = await c.query<{ id: string; label: string }>(
             'SELECT version_id AS id,file_name AS label FROM platform.contact_publications($1,$2,$3,$4)',
             [
@@ -284,6 +323,22 @@ export class PostgresDocumentGateway implements DocumentGateway {
               link.definitionId,
             ],
           );
+          for (const { id, label } of choices.rows) {
+            papers.set(id, label);
+            if (
+              !asked.has(id) &&
+              (
+                await c.query<{ asks: boolean }>(
+                  'SELECT platform.contact_paper_asks($1,$2,$3,$4) AS asks',
+                  [...scope, id],
+                )
+              ).rows[0]!.asks
+            )
+              asked.set(
+                id,
+                (await this.wholePaper(c, record, id))?.shown ?? null,
+              );
+          }
           const newest = await c.query<{ left_out: boolean }>(
             'SELECT platform.contact_left_out($1,$2,$3,$4) AS left_out',
             [...scope, link.definitionId],
@@ -348,68 +403,40 @@ export class PostgresDocumentGateway implements DocumentGateway {
           : [];
         const notices = [...incomplete, ...held];
         return {
+          rights,
+          asked,
           commands,
-          events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+          events: events.rows.map((e) => ({
+            ...e,
+            at: e.at.toISOString(),
+            paper: (e.version && papers.get(e.version)) ?? null,
+          })),
           ...(notices.length && { notices }),
         };
       },
     );
-  }
-
-  /**
-   * LINK-DAYS-1, READ-LINK-90-1: asked only where the live design has such a
-   * link. The function itself asks, for each record, whether this person may
-   * send it; the count asks that once and judges no record.
-   */
-  async contactLinksEnded(
-    view: RequestRuntimeView,
-    target: { companyId: string; entityId: string; after?: string | undefined },
-  ): Promise<EndedCustomerLinks> {
-    const { companyId, entityId, after } = target;
-    if (
-      !sendsLinksOfDays(view, target) ||
-      (after !== undefined && !uuid.test(after))
-    )
-      return { links: [], next: null };
-    return withTrustedRequestTransaction(
-      this.pool,
-      trustedContextForRequestRuntimeView(view),
-      async (c) => {
-        const { rows } = await c.query<
-          Omit<EndedCustomerLink, 'recordId'> & {
-            place: string;
-            recordId: string | null;
-          }
-        >(
-          'SELECT grant_id AS place,record_id AS "recordId",record_label AS record,recipient,definition_id AS "definitionId",label,version_id AS "versionId",lapsed,again FROM platform.contact_links_ended($1,$2,$3)',
-          [companyId, entityId, after ?? null],
-        );
-        return {
-          links: rows.flatMap(({ recordId, ...link }) =>
-            recordId === null ? [] : [{ ...link, recordId }],
-          ),
-          next: rows.length === 50 ? rows[49]!.place : null,
-        };
-      },
-    );
-  }
-
-  async contactLinksEndedCount(
-    view: RequestRuntimeView,
-    target: { companyId: string; entityId: string },
-  ): Promise<number> {
-    if (!sendsLinksOfDays(view, target)) return 0;
-    return withTrustedRequestTransaction(
-      this.pool,
-      trustedContextForRequestRuntimeView(view),
-      async (c) =>
-        (
-          await c.query<{ count: number }>(
-            'SELECT platform.contact_links_ended_count($1,$2) AS count',
-            [target.companyId, target.entityId],
-          )
-        ).rows[0]?.count ?? 0,
-    );
+    // What is offered by the tick is what opens by it, asked as it is opened.
+    const opens = new Map<string, boolean>();
+    for (const [id, shown] of asked) {
+      const seen =
+        shown !== null &&
+        (await this.maySee(view, target, shown, documentDeadline()));
+      opens.set(id, seen);
+      if (seen) await this.noteOpening(view, target, id, rights);
+    }
+    return {
+      ...access,
+      commands: access.commands.map((command) => ({
+        ...command,
+        versions: command.versions.filter(({ id }) => opens.get(id) !== false),
+      })),
+      events: access.events.map((event) =>
+        // A signed paper opens by the files alone; who sent it is still told.
+        event.version && asked.get(event.version) && !opens.get(event.version)
+          ? { ...event, paper: null }
+          : event,
+      ),
+    };
   }
 
   /**
@@ -825,16 +852,33 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    const { shown, whole, byTick } = await this.withRecord(
+    const { shown, whole, byTick, rights, sent } = await this.withRecord(
       view,
       target,
       [],
       deadline,
       async (client, record) => {
+        // ROLE-SEND-1: who may send it by the tick and also opens it without.
+        let sent: readonly PaperShows[] | null = null;
+        let rights: string | null = null;
         if (await this.holdsPapers(client, view, record)) {
+          rights = await openingRights(client);
           const paper = await this.wholePaper(client, record, versionId);
           if (paper?.by_tick)
-            return { shown: paper.shown, whole: null, byTick: true };
+            return {
+              shown: paper.shown,
+              whole: null,
+              byTick: true,
+              rights,
+              sent,
+            };
+          if (
+            paper &&
+            (await this.holds(client, view, record.scope, [
+              documentSendPermission(record.entity.entityId),
+            ]))
+          )
+            sent = paper.shown;
         }
         await this.authorizeFor(client, view, record.scope, [
           DOCUMENT_PERMISSIONS.view,
@@ -842,10 +886,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return {
           ...(await this.paperAsked(client, view, record, versionId)),
           byTick: false,
+          rights,
+          sent,
         };
       },
     );
     await this.mayOpen(view, target, shown, deadline, byTick, whole);
+    if (byTick || (sent && (await this.maySee(view, target, sent, deadline))))
+      await this.noteOpening(view, target, versionId, rights);
     await this.withRecord(
       view,
       target,
@@ -989,19 +1037,21 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [],
       deadline,
       async (client, record) => {
-        const byTick = await this.onlyByTick(client, view, record, [
-          DOCUMENT_PERMISSIONS.view,
-          DOCUMENT_PERMISSIONS.upload,
-          OPERATION_BOUNDARY_PERMISSION_ID,
-          documentAttachPermission(record.entity.entityId),
-        ]);
+        const byTick = await this.makesByTick(client, view, record);
         if (!byTick)
           await this.authorizeFor(client, view, record.scope, [
             DOCUMENT_PERMISSIONS.view,
           ]);
         // ROLE-PDF-1: the tick makes papers for use here. An email is the one
         // caller that has nobody to answer for a part left out.
-        else if (agreedWithout === undefined)
+        // ROLE-SEND-1: but where the role may send them: a paper by the tick
+        // is whole, or it is not made.
+        else if (
+          agreedWithout === undefined &&
+          !(await this.holds(client, view, record.scope, [
+            documentSendPermission(record.entity.entityId),
+          ]))
+        )
           throw new DocumentRequestError(403, PAPER_NOT_EMAILED);
         const { rows } = await client.query<{
           metadata: DocumentMetadata | null;
@@ -1669,6 +1719,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
     };
   }
 
+  /**
+   * ROLE-SEND-1: this person was just found to open this paper by the tick.
+   * The database sends nothing by the tick without this note, by email or by
+   * a link; it ends with any change of rights or of the design. It is written
+   * for who holds the tick for sending, and does nothing for anybody else.
+   */
+  private async noteOpening(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    versionId: string,
+    rights: string | null,
+  ): Promise<void> {
+    if (rights === null) return;
+    await this.withRecord(view, target, [], documentDeadline(), (c, record) =>
+      c.query('SELECT platform.paper_opening_note($1,$2,$3,$4,$5,$6,$7)', [
+        record.scope,
+        record.entity.entityId,
+        record.recordId,
+        versionId,
+        view.release.releaseId,
+        view.pointer.fence,
+        rights,
+      ]),
+    );
+  }
+
   private async wholePaper(
     client: PoolClient,
     record: GoverningRecord,
@@ -1978,6 +2054,36 @@ export class PostgresDocumentGateway implements DocumentGateway {
       company &&
       (await this.holds(client, view, record.scope, permissions)) &&
       (await this.holds(client, view, 'shared', [company.permissionId]))
+    );
+  }
+
+  private makesByTick(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    record: GoverningRecord,
+  ): Promise<boolean> {
+    return this.onlyByTick(client, view, record, [
+      DOCUMENT_PERMISSIONS.view,
+      DOCUMENT_PERMISSIONS.upload,
+      OPERATION_BOUNDARY_PERMISSION_ID,
+      documentAttachPermission(record.entity.entityId),
+    ]);
+  }
+
+  /**
+   * ROLE-SEND-1: whether this person makes and opens the papers of a record
+   * by the tick of a role and by nothing else, and so sends them by it too.
+   */
+  papersByTick(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<boolean> {
+    return this.withRecord(
+      view,
+      target,
+      [],
+      documentDeadline(),
+      (client, record) => this.makesByTick(client, view, record),
     );
   }
 
@@ -2391,19 +2497,7 @@ function scopedUploadId(view: RequestRuntimeView, retryKey: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Whether the live design has a link that outlasts its first day. */
-const sendsLinksOfDays = (
-  view: RequestRuntimeView,
-  { companyId, entityId }: { companyId: string; entityId: string },
-): boolean =>
-  uuid.test(companyId) &&
-  documentDefinition(view)?.customerLinks?.some(
-    (link) =>
-      link.entityId === entityId &&
-      (staysOpenForDays(link) || staysReadableForDays(link)),
-  ) === true;
-
-function documentDefinition(view: RequestRuntimeView) {
+export function documentDefinition(view: RequestRuntimeView) {
   const projection = view.projections.documents;
   return projection
     ? DocumentsProjectionSchema.parse(projection.payload)

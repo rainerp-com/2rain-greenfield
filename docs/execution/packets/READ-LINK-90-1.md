@@ -1,7 +1,7 @@
 # READ-LINK-90-1 — a customer's link stays readable for 1 to 90 days
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by content: access from outside. Design accepted at `169f1957d` with eight rulings (`claude/review-READ-LINK-90-1`), all built; code accepted at `67d4a2943` (same branch). After it only two test files moved: the pin of the assistant's words and a reviewed decision for the new value. No question is open; no right, role or sign-in part is added.
 
 ## For the owner

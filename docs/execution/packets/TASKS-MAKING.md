@@ -1,7 +1,7 @@
 # TASKS-MAKING — ten of the forty everyday tasks, a fabrication shop from a quote to its own frame
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/TASKS-MAKING` from `packet/BATCH-277` 3d865036a. Tests and records only: no product file, migration, reader, role, permission, account or tax rule. Every amount below is the text's own and was reached to the cent; what is wrong or missing is about words, people and one press.
 
 ## Questions for the owner

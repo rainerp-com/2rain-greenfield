@@ -5,7 +5,7 @@
     {
       "name": "first-page-late-own-records-only",
       "claim": "A role kept to its own records is told of no other late record.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "file": "packages/postgres-provider/src/step-due-read.ts",
       "original": "  const conditions = own.map(",
       "replacement": "  const conditions = own.slice(own.length).map(",
       "test": {
@@ -23,9 +23,9 @@
     {
       "name": "first-page-late-needs-closed-days",
       "claim": "Whoever may not open the closed days is not told a day worked out from them.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "        if (days?.length !== 0) continue;",
-      "replacement": "        void days;",
+      "file": "packages/canonical-model/src/step-deadline-source.ts",
+      "original": "    queryIds: [rule.listQueryId, ...(closed ? [closed] : [])],",
+      "replacement": "    queryIds: [rule.listQueryId],",
       "test": {
         "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|a technician meets their own late jobs|who may not open the closed days"
@@ -34,16 +34,16 @@
         {
           "file": "test/postgres/step-late.test.ts",
           "name": "who may not open the closed days is told no day worked out from them",
-          "expected": "0 !== 1"
+          "expected": "false !== true"
         }
       ]
     },
     {
       "name": "first-page-late-hidden-date",
       "claim": "A date hidden from a role is told by no late record either.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "      if (by.kind === 'field' && hidden.has(by.fieldId)) continue;",
-      "replacement": "      if (by.kind === 'field' && hidden.has('')) continue;",
+      "file": "packages/canonical-model/src/step-deadline-source.ts",
+      "original": "    fieldIds: rule.by.kind === 'field' ? [rule.by.fieldId] : [],",
+      "replacement": "    fieldIds: [],",
       "test": {
         "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|a technician meets their own late jobs|a date hidden from the role"
@@ -52,14 +52,14 @@
         {
           "file": "test/postgres/step-late.test.ts",
           "name": "a date hidden from the role leaves its rule out, and no day is told",
-          "expected": "0 !== 1"
+          "expected": "false !== true"
         }
       ]
     },
     {
       "name": "first-page-late-no-guess",
       "claim": "A stage that no change tells of is not said to be late from the day the record was made.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "file": "packages/postgres-provider/src/step-due-read.ts",
       "original": "WHEN moved.at IS NULL AND $9 THEN",
       "replacement": "WHEN moved.at IS NULL AND ($9 OR true) THEN",
       "test": {
@@ -139,16 +139,16 @@
     {
       "name": "first-page-late-today-apart",
       "claim": "What is due today is not counted as late.",
-      "file": "packages/canonical-model/src/step-deadline.ts",
-      "original": "row.daysLate !== null && row.daysLate > 0",
-      "replacement": "row.daysLate !== null && row.daysLate >= 0",
+      "file": "packages/canonical-model/src/step-deadline-source.ts",
+      "original": "      right: today,\n",
+      "replacement": "      right: { ...today, add: 1 },\n",
       "test": {
         "files": ["test/unit/step-deadline.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/step-deadline.test.ts",
-          "name": "late, today and not known stand apart, the oldest first",
+          "name": "the ready list keeps late, today and not known apart",
           "expected": "Thursday"
         }
       ]
@@ -191,9 +191,9 @@
     {
       "name": "first-page-one-connection",
       "claim": "A page that shows Late asks for no second connection while it holds one.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "      withoutReadSnapshot(async (): Promise<LateAnswer> => {",
-      "replacement": "      (async (run: () => Promise<LateAnswer>) => run())(async (): Promise<LateAnswer> => {",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "      withoutReadSnapshot(async () => {\n        const { company, query } = request;",
+      "replacement": "      (async (run: () => Promise<SemanticQueryResultEnvelope | null>) => run())(async () => {\n        const { company, query } = request;",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
         "namePattern": "the page opens on one connection, for whoever may not open every list behind Late"
@@ -209,9 +209,9 @@
     {
       "name": "first-page-late-not-all",
       "claim": "The card says that something is not shown wherever the Late page would.",
-      "file": "apps/web/src/component-registry.ts",
-      "original": "answer.withheld ? ' · Not all is shown' : ''",
-      "replacement": "answer.withheld ? '' : ''",
+      "file": "apps/web/src/surface-launcher.ts",
+      "original": "if (coverage?.partly) note = NOT_ALL_SHOWN;",
+      "replacement": "if (coverage?.partly) note = '';",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
         "namePattern": "Late never says 0 without saying that something is not shown"
@@ -220,14 +220,14 @@
         {
           "file": "test/postgres/first-page.test.ts",
           "name": "Late never says 0 without saying that something is not shown",
-          "expected": "Not all is shown"
+          "expected": "Not everything is shown to you"
         }
       ]
     },
     {
       "name": "first-page-late-hidden-name",
       "claim": "A name hidden from a role is told by no late record.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "file": "packages/postgres-provider/src/step-due-read.ts",
       "original": "rule.titleFieldIds.filter((id) => !hidden.has(id))",
       "replacement": "rule.titleFieldIds.filter((id) => !hidden.has(id) || true)",
       "test": {
@@ -244,18 +244,18 @@
     },
     {
       "name": "first-page-late-one-bound",
-      "claim": "The bound counts the records of all stages together, so no part is shown as the whole.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "            room -= waiting.length;",
-      "replacement": "            room -= 0;",
+      "claim": "The bound counts the records of all stages together, so no part is shown as the whole. The list checks it again over all rows, so the probe stops in silence at half of it.",
+      "file": "packages/postgres-provider/src/step-due-read.ts",
+      "original": "    room -= waiting.length;",
+      "replacement": "    if (found.length >= STEP_DUE_LIMIT / 2) break;",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
-        "namePattern": "10,000 open records at a stage. worked out in time, 200 shown, the rest counted. one bound for all stages together"
+        "namePattern": "10,000 open records at a stage. worked out in time, a page shown, the rest counted. one bound for all stages together"
       },
       "kills": [
         {
           "file": "test/postgres/first-page.test.ts",
-          "name": "10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together",
+          "name": "10,000 open records at a stage: worked out in time, a page shown, the rest counted; one bound for all stages together",
           "expected": "a part is shown as the whole"
         }
       ]
@@ -335,9 +335,9 @@
     {
       "name": "first-page-late-clock",
       "claim": "The five seconds of Late hold for the questions about rights as well.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "      if (now() >= end) throw new TooMany();",
-      "replacement": "      if (now() < 0) throw new TooMany();",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "      if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');\n      const may = await ask(rests);",
+      "replacement": "      const may = await ask(rests);",
       "test": {
         "files": ["test/unit/step-deadline.test.ts"],
         "namePattern": "five seconds hold for the questions about rights too, and each list is asked once"
@@ -346,7 +346,7 @@
         {
           "file": "test/unit/step-deadline.test.ts",
           "name": "five seconds hold for the questions about rights too, and each list is asked once",
-          "expected": "the clock is not looked at"
+          "expected": "a right was asked after the time was over"
         }
       ]
     },

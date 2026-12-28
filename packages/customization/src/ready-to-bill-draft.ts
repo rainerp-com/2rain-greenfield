@@ -65,8 +65,8 @@ export const readySentence = (
   stages: readonly string[],
 ): string =>
   stages.length
-    ? `The list of ${type} gets a page “Ready to bill”: every ${type} record that is ${listOr(stages)} and of which “${button}” has not billed everything, with the amount still to bill, the one that got there first on top. A draft invoice counts as billed while it stands. The page is shown only to somebody who may read ${type}, its lines and that kind of invoice, and who may see the amounts. It bills nothing by itself. A record that leaves those stages leaves the page.`
-    : `The list of ${type} no longer has the page “Ready to bill” for “${button}”.`;
+    ? `The list “Ready to bill”, which you make with one press under “Save a list view”, holds every ${type} record that is ${listOr(stages)} and of which “${button}” has not billed everything, with the amount still to bill, the one that got there first on top. A draft invoice counts as billed while it stands. It is told only to somebody who may read ${type}, its lines and that kind of invoice. It bills nothing by itself. A record that leaves those stages leaves the list.`
+    : `The list “Ready to bill” no longer holds ${type} records for “${button}”.`;
 
 export function draftReadyStages(
   buttons: readonly ReadyButton[],

@@ -32,8 +32,10 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   documentSendOf,
+  mayReadAddress,
   mayReadAddressee,
 } from '../../runtime/src/document-send-operations.js';
+import { documentEmailOf } from '../../runtime/src/document-email-operations.js';
 import { readableRecordTypes } from '../../runtime/src/press-notes.js';
 import {
   parsePinnedOperationCatalog,
@@ -513,15 +515,23 @@ export type DocumentSendReader = (
 
 export function documentSendReader(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'previewEligibility' | 'previewNamesOnly' | 'previewWithheldFields'
+  >,
 ): DocumentSendReader {
   return async (view, entityId, companies, recordIds) => {
-    const send = documentSendOf(
-      parsePinnedOperationCatalog(view.projections.operation.payload),
-      entityId,
-    )?.documentSend;
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const send = documentSendOf(operations, entityId)?.documentSend;
     const shown =
       !!send && (await mayReadAddressee(view, queries, send, companies));
+    // ROLE-SEND-1: one that went by email names the customer's address.
+    const email = documentEmailOf(operations, entityId)?.documentEmail;
+    const address =
+      shown &&
+      (!email || (await mayReadAddress(view, queries, email, companies)));
     return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -557,7 +567,8 @@ export function documentSendReader(
             sendNo: row.send_no,
             sentOn: row.sent_on,
             way: row.way,
-            sentTo: shown ? row.sent_to : null,
+            sentTo:
+              shown && (row.way !== 'email' || address) ? row.sent_to : null,
             recordedBy: row.recorded_by,
             recordedOn: row.recorded_on,
             withdrawn:

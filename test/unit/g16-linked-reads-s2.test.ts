@@ -1095,7 +1095,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
     // FIRST-PAGE-1: on which day a record came into its stage; see below.
-    'packages/postgres-provider/src/step-late-read.ts',
+    'packages/postgres-provider/src/step-due-read.ts',
     'packages/postgres-provider/src/step-notes.ts',
     // STEPS-2: which presses posted, by their operation and key only.
     'packages/postgres-provider/src/step-postings.ts',
@@ -1170,7 +1170,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   // FIRST-PAGE-1: it compares the stage field, chosen by a parameter, with the
   // stage the record is in now, and answers with a day and the record's ID.
-  const late = source('step-late-read');
+  const late = source('step-due-read');
   assert.deepEqual(
     [late.match(/\bd\.changes\b[^\n]*/gu), late.match(/c->>'fieldId'[^\n]*/gu)],
     [['d.changes) c'], ["c->>'fieldId' = $8"]],

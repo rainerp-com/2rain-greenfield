@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "role-shared-meant-fields-refused",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "What a design means by a field (credit, terms, tax, a salesperson, an email address on a record that stands there) is refused to a tick even where somebody lists the field.",
       "original": "  IF vals ?| never THEN\n",
       "replacement": "  IF false THEN\n",
@@ -27,7 +27,7 @@
     },
     {
       "name": "role-shared-unlisted-type-refused",
-      "file": "db/migrations/0379_role_shared_wall.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "A shared record type nobody listed is not written by a tick.",
       "original": "  IF may IS NULL OR record IS NULL OR",
       "replacement": "  may:=coalesce(may,'{\"custom_account_name\":true}'); IF may IS NULL OR record IS NULL OR",

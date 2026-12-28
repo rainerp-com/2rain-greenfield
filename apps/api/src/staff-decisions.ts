@@ -652,6 +652,9 @@ async function verifiedAttempt(
 const WAITING_CODES = new Set([
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+  // ROLLBACK-DRIFT-2: a busy table (or a lost connection) stopped a storage
+  // step; what was done stays done and the next pass goes on from there.
+  'CUSTOMIZE_ACTIVATION_DATABASE_BUSY',
   // BATCH-250C fix round 1 (review J2): another change held the one storage
   // lock while this go-live ran its storage; it clears by itself.
   'MIGRATION_LOCK_TIMEOUT',
@@ -720,6 +723,8 @@ export function waitingReason(code: unknown): string {
     return `The staff worker cannot reach the database (${text}). It keeps trying; the approval stays usable.`;
   if (/^(53|57)/u.test(text))
     return `The database is busy or a statement was stopped (${text}). The staff worker keeps trying; the approval stays usable.`;
+  if (text === 'CUSTOMIZE_ACTIVATION_DATABASE_BUSY')
+    return 'Waiting for the database, tried again by itself. The approval stays usable.';
   if (text === 'CUSTOMIZE_ACTIVATION_WAITING')
     return 'Other changes were still being saved. The staff worker keeps trying.';
   if (text === 'CUSTOMIZE_ACTIVATION_UNCONFIRMED')

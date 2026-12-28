@@ -28,11 +28,16 @@ export const SANDBOX_DEFAULT_LIMITS = Object.freeze({
 
 export interface SandboxRequest {
   readonly acknowledgement: AcknowledgementInput;
-  /** The first-party authored application the chain applies to. */
-  readonly base: Readonly<Record<string, unknown>>;
+  /**
+   * The first-party authored application the chain applies to. WRITTEN-AT-
+   * APPLY-1: or `'tip'`: each change from `startAt` is applied to the release
+   * before it as that release is stored, and no change before it is applied
+   * again; those are only what later changes may ask about.
+   */
+  readonly base: Readonly<Record<string, unknown>> | 'tip';
   /** Every patch from the base to the candidate, in order. */
   readonly chain: readonly CustomizationPatch[];
-  /** The first-party release the base compiles to. */
+  /** The first-party release the base compiles to; the live one for `'tip'`. */
   readonly tip: SerializedRelease;
   /** Already reproduced chain prefix. The next step compiles its successor. */
   readonly startAt?: number;

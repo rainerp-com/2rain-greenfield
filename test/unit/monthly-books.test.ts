@@ -6,6 +6,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  REPEAT_STATES,
+  REPEATS,
+} from '../../packages/canonical-model/src/repeat-months-source.js';
+import { repeatRows } from '../../packages/postgres-provider/src/repeat-months-read.js';
+import {
   dayInMonth,
   monthsOn,
   repeatMonths,
@@ -14,26 +19,19 @@ import {
   type RepeatVersion,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
-  beforeWords,
   byRunWords,
-  cashFlowTables,
   dueMonths,
   isDay,
   lastMonthOf,
-  mixedWords,
   movedBy,
-  payDateProblem,
   repeatPreparedWords,
   repeatRefusal,
   repeatRunWords,
   repeatsAlready,
-  runRefusal,
   setUpWords,
   sumWords,
-  tickedBills,
   typedRepeat,
   undoneWords,
-  waitingWords,
 } from '../../apps/web/src/monthly-books.js';
 import type {
   RepeatingJournal,
@@ -327,6 +325,15 @@ test('JOURNAL-READY-1: what waits is named with its reason, and a tick says who 
       ],
     };
   };
+  /** The months that are not simply ready, as the list says them. */
+  const waitingWords = (now: RepeatingJournals) =>
+    repeatRows(now, 'x').flatMap(({ values }) =>
+      values[REPEATS.state] === REPEAT_STATES.waits
+        ? [
+            `${values[REPEATS.name]!}: ${values[REPEATS.month]!} waits. ${values[REPEATS.note]!}`,
+          ]
+        : [],
+    );
   assert.deepEqual(waitingWords(all(rent('2000'))), []);
   const stuck = all(rent('2000'), ['6000']);
   assert.equal(dueMonths(stuck).length, 0, 'it stands ready all the same');
@@ -397,9 +404,24 @@ test('months before the books start are named, and never stand before a later on
     repeats: [repeat],
     run: { runs: [], left: [] },
   };
-  assert.deepEqual(beforeWords(all), [
-    'Rent: January 2025 to May 2027 (29 months). The books start on 1 June 2027, so no journal is made.',
-  ]);
+  const early29 = repeatRows(all, 'x').filter(
+    ({ values }) => values[REPEATS.state] === REPEAT_STATES.before,
+  );
+  assert.deepEqual(
+    [early29.length, early29[0]!.values, early29.at(-1)!.values].map((one) =>
+      typeof one === 'number'
+        ? one
+        : [one[REPEATS.name], one[REPEATS.month], one[REPEATS.note]],
+    ),
+    [
+      29,
+      ...['January 2025', 'May 2027'].map((month) => [
+        'Rent',
+        month,
+        'The books start on 1 June 2027, so no journal is made.',
+      ]),
+    ],
+  );
   // The journal it came from repeats already; the form's own set-up does not count.
   assert.equal(repeatsAlready(all, 'j').length, 1);
   assert.equal(repeatsAlready(all, 'j', 'r').length, 0);
@@ -414,19 +436,6 @@ test('months before the books start are named, and never stand before a later on
   assert.equal(
     at([{ ...early, until: '2034-12-01' }, later], '2036-02-01').months.at(-1),
     '2036-01-01 due CAD 2,000.00',
-  );
-});
-
-test('a payment day after today is refused in words', () => {
-  assert.equal(payDateProblem('2027-04-10', '2027-04-10'), null);
-  assert.match(payDateProblem('', '2027-04-10')!, /Give the payment date/u);
-  assert.match(
-    payDateProblem('2027-04-11', '2027-04-10')!,
-    /the payment date is after today/u,
-  );
-  assert.match(
-    runRefusal(new Error('openItemPost.forwardDate')),
-    /the payment date is after today/u,
   );
 });
 
@@ -478,98 +487,7 @@ test('what a person types is refused in words before anything is kept', () => {
   );
 });
 
-test('the cash flow statement ties to the accounts, or says that it does not', () => {
-  const flow = {
-    kind: 'cashFlow' as const,
-    from: '2026-02-01',
-    through: '2026-02-28',
-    booksStart: '2026-01-01',
-    closedThrough: null,
-    accounts: [
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        code: '1010',
-        label: 'Bank',
-        opening: '100000',
-        debits: '30000',
-        credits: '27500',
-        closing: '102500',
-      },
-    ],
-    kinds: [
-      { currency: 'CAD', minorUnit: 2, kind: 'mixed', came: '0', went: '500' },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'account 1300 Deposits paid',
-        came: '0',
-        went: '2000',
-      },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'suppliers',
-        came: '0',
-        went: '25000',
-      },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'customers',
-        came: '30000',
-        went: '0',
-      },
-    ],
-    mixed: [
-      {
-        entry: '7',
-        day: '2026-02-03',
-        currency: 'CAD',
-        minorUnit: 2,
-        amount: '-500',
-      },
-    ],
-    mixedTotal: 1,
-  };
-  const [table] = cashFlowTables(flow);
-  assert.deepEqual(
-    table!.kinds.map((k) => k[0]),
-    [
-      'Customers and sales',
-      'Suppliers and costs owed',
-      'Not sorted: one entry for several kinds',
-      'Not sorted: 1300 Deposits paid',
-      'Movement',
-    ],
-  );
-  assert.deepEqual(table!.kinds.at(-1), [
-    'Movement',
-    '300.00',
-    '275.00',
-    '25.00',
-  ]);
-  assert.equal(table!.balanced, true);
-  assert.deepEqual(mixedWords(flow), [
-    'Journal entry 7 of 2026-02-03: CAD -5.00',
-  ]);
-  assert.match(
-    mixedWords({ ...flow, mixedTotal: 60 }).at(-1)!,
-    /the first 1 of 60: 59 more are counted above and not listed/u,
-  );
-  assert.match(
-    mixedWords({ ...flow, mixedTotal: 2 }).at(-1)!,
-    /1 more is counted above/u,
-  );
-  const [wrong] = cashFlowTables({
-    ...flow,
-    accounts: [{ ...flow.accounts[0]!, closing: '102499' }],
-  });
-  assert.equal(wrong!.balanced, false);
-  assert.match(wrong!.check, /do not agree/u);
-});
-
-test('what a run pays is added up for each currency, and a form names whole bills', () => {
+test('amounts are added up for each currency', () => {
   assert.equal(
     sumWords([
       { currency: 'CAD', amount: '100.10' },
@@ -578,16 +496,54 @@ test('what a run pays is added up for each currency, and a form names whole bill
     ]),
     'CAD 100.30 and USD 5.00',
   );
-  const id = '71000000-0000-4000-8000-000000000001';
-  assert.deepEqual(
-    tickedBills({
-      [`bill_${id}`]: '2',
-      [`bill_${id}x`]: '2',
-      bill_other: '1',
-      [`bill_${id.replace('1', '2')}`]: '0',
-    }),
-    [{ billId: id, revision: 2 }],
-  );
   assert.equal(isDay('2026-02-29'), false);
   assert.equal(isDay('2028-02-29'), true);
+});
+
+test('a list of the months: what each one is, why, and what it moves', () => {
+  const read = {
+    today: '2027-06-15',
+    closedThrough: '2027-04-30',
+    booksStart: '2027-03-01',
+  };
+  const versions = [{ ...year, from: '2027-02-01', until: '2027-12-01' }];
+  const made = { '2027-05-01': 'd1', '2027-04-01': 'd2' };
+  const rows = repeatRows(
+    {
+      ...read,
+      total: 1,
+      run: { runs: [], left: [] },
+      repeats: [
+        {
+          repeatId: 'r',
+          source: 'j',
+          removed: ['d2'],
+          versions,
+          byRun: null,
+          prepared: { d1: { by: null } },
+          ...repeatMonths({ ...read, versions, made }),
+        },
+      ],
+    },
+    'acme.app:entity.draft',
+  ).map(({ values }) => values);
+  assert.deepEqual(
+    rows.map((one) => [
+      one[REPEATS.month],
+      one[REPEATS.state]!.split('_')[1],
+      one[REPEATS.draft],
+      one[REPEATS.byRun],
+    ]),
+    [
+      ['February 2027', 'before', null, 'false'],
+      ['March 2027', 'closed', null, 'false'],
+      ['April 2027', 'removed', 'acme.app:entity.draft d2', 'false'],
+      ['May 2027', 'made', 'acme.app:entity.draft d1', 'true'],
+      ['June 2027', 'ready', null, 'false'],
+    ],
+  );
+  assert.match(
+    rows[1]![REPEATS.note]!,
+    /^The books are closed through 30 April 2027, .* if the books are reopened\.$/u,
+  );
 });

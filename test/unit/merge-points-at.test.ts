@@ -45,6 +45,9 @@ const ASKED: Answers = {
     fixed_assets`),
   'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
     tax_customer_proofs`),
+  'a customer or supplier that stands for one of our own companies: `intercompany_party_stands`':
+    words(`
+    intercompany_parties`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),
@@ -57,6 +60,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'goods that went to another own company: both documents are posted, and taking them back is refused in words once the part is merged away':
+    words(`
+    stock_company_moves`),
   'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
@@ -87,6 +93,8 @@ const HISTORY: Answers = {
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'the bill an invoice became; both are documents that are asked':
+    words('intercompany_bills'),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
     words('cost_plans'),
   'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had':
@@ -97,7 +105,8 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts file_import_records file_import_returns file_imports
+    credit_limit_starts file_import_changes file_import_records
+    file_import_returns file_imports
     ledger_journal_repeat_drafts ledger_journal_repeats
     ledger_journal_repeat_runs
     line_fill_claims linked_step_runs record_creation_occurrences
@@ -219,7 +228,7 @@ const NO_RECORD = [
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
-    pick_list_sources
+    paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
@@ -401,6 +410,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
+      'ownCompanyBills',
       'package',
       'permissions',
       'postingRules',

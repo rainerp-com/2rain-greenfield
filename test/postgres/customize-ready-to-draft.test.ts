@@ -2,7 +2,9 @@
 /**
  * BATCH-257 (CUSTOMIZE-OPEN-1, review note 7): the head start of a save, in
  * the real drafting service on the runtime login, against real go-lives made
- * by the staff worker. What it compiled is read from the step store.
+ * by the staff worker. What was compiled is read from the step store.
+ * WRITTEN-AT-APPLY-1: the live changes are never compiled again, so a head
+ * start compiles nothing and a save its own change alone, on any server.
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -32,7 +34,7 @@ const field = (label: string): unknown => ({
   screens: 'record',
 });
 
-test('the head start of a save compiles the live changes only, also across a go-live, and writes nothing', async () => {
+test('a save compiles its own change only, after any number of go-lives, and the head start writes nothing', async () => {
   await withStaffBrowser(
     async (f) => {
       const review = f.review;
@@ -50,8 +52,8 @@ test('the head start of a save compiles the live changes only, also across a go-
         await readFile(authoredPath, 'utf8'),
       ) as Record<string, unknown>;
       /** The ERP's drafting service with a store this test can read. */
-      const service = (maximumSteps?: number) => {
-        const steps = createSandboxStepCache(maximumSteps);
+      const service = () => {
+        const steps = createSandboxStepCache();
         const drafting = new PostgresCustomizationService(
           {
             draftingOnly: true,
@@ -134,11 +136,10 @@ test('the head start of a save compiles the live changes only, also across a go-
 
       const one = service();
       const before = await written();
-      // Without a staff session: nothing is read or compiled.
+      // Without a staff session: nothing is read.
       await one.drafting.readyToDraft({ ...owner }, first);
-      assert.equal(one.steps.size, 0, 'a caller without a session started it');
       await one.drafting.readyToDraft(owner, first);
-      assert.equal(one.steps.size, 1);
+      assert.equal(one.steps.size, 0, 'a live change was compiled again');
       assert.ok(before.length > 300);
       assert.deepEqual(await written(), before, 'the head start wrote');
 
@@ -150,28 +151,12 @@ test('the head start of a save compiles the live changes only, also across a go-
       await running;
       const second = (await live()).releaseId;
       assert.notEqual(second, first);
-      const late = service();
-      await late.drafting.readyToDraft(owner, first);
-      assert.equal(
-        late.steps.size,
-        0,
-        'a release that is no longer live got a head start',
-      );
       // The one that ran across the go-live is no obstacle to the next.
       await across.drafting.readyToDraft(owner, second);
-      assert.equal(across.steps.size, 2);
-      // The save takes both live changes as they are and adds its own.
+      assert.equal(across.steps.size, 0);
+      // Two live changes, and a server that has kept nothing.
       await save(across.drafting, 'Gate note');
-      assert.equal(across.steps.size, 3);
-
-      // More live changes than the store holds: no work done for nothing.
-      const small = service(1);
-      await small.drafting.readyToDraft(owner, second);
-      assert.equal(
-        small.steps.size,
-        0,
-        'a head start ran for more live changes than the store holds',
-      );
+      assert.equal(across.steps.size, 1, 'a save compiled a live change again');
     },
     { drafts: true },
   );

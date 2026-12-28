@@ -283,27 +283,40 @@ export async function rentalOver(w: ProofWorld) {
         [await principalOf(w.app.runtime, 'buyer')],
       )
     ).rows;
+  let rights = 0;
   /** Theo has the role of the hire desk and no other. An application that
    * starts gives the demo's people their full role back, so this comes after
    * the last one has started, and is asked again at the end. */
   const deskOnly = async () => {
     await c.role(DESK as never);
-    // The tick "Customers and suppliers" of the role, as its version gives it.
-    const { rowCount } = await pool.query(
+    // The ticks of the role, as its version gives them.
+    await pool.query(
       `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-       SELECT DISTINCT m.tenant_id,m.environment_id,m.role_id,'northstar.roles:permission.sees_party','northstar.app:entity.party'
-         FROM platform.current_policy_memberships m WHERE m.principal_id=$1 AND m.revoked_at IS NULL`,
-      [await principalOf(w.app.runtime, 'buyer')],
+       SELECT DISTINCT m.tenant_id,m.environment_id,m.role_id,pair->>0,pair->>1
+         FROM platform.current_policy_memberships m
+         JOIN platform.active_release_pointers p USING (tenant_id,environment_id),
+              jsonb_array_elements(north_star_internal.staff_choice_grants(
+                platform.document_app(m.tenant_id,m.environment_id,p.release_id),$2::jsonb)) pair
+        WHERE m.principal_id=$1 AND m.revoked_at IS NULL
+       ON CONFLICT DO NOTHING`,
+      [
+        await principalOf(w.app.runtime, 'buyer'),
+        JSON.stringify({
+          applicationPermissions: DESK.permissions,
+          choices: DESK.ticks,
+        }),
+      ],
     );
-    assert.equal(rowCount, 1);
+    rights = (await theosRoles())[0]!.rights;
+    // More than his rights by name, and the three that open the program.
+    assert.ok(rights > DESK.permissions.length + 3, String(rights));
     await onlyTheDesk();
   };
   const onlyTheDesk = async () => {
     const roles = await theosRoles();
     assert.equal(roles.length, 1, JSON.stringify(roles));
     assert.match(roles[0]!.role, /Hire desk/u);
-    // And the tick, and the three rights that open the program.
-    assert.equal(roles[0]!.rights, DESK.permissions.length + 4);
+    assert.equal(roles[0]!.rights, rights);
   };
   const nora = personAt(w, c, 'manager');
   const theo = personAt(w, c, 'buyer');

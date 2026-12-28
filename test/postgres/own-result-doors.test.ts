@@ -147,7 +147,6 @@ test(
             '/?home',
             '/?myTime',
             '/?recordApprovals',
-            '/?due',
             `/?openAccounts=receivable&company=${owner}&day=${PERIOD.asOf}`,
             `/?openAccounts=payable&company=${owner}&day=${PERIOD.asOf}`,
             `/?taxReport&company=${owner}`,

@@ -91,6 +91,7 @@ function fixture(
     registries?: Record<string, { base: string; main: string; packet: string }>;
     invalidPath?: boolean;
     redFinal?: boolean;
+    tierLine?: string;
   } = {},
 ) {
   const scratch = mkdtempSync(join(tmpdir(), 'packet-remerge-'));
@@ -192,7 +193,7 @@ function fixture(
       entries: [control, sqlControl],
     }),
   );
-  const recordBody = `# Example\n\nBranch \`${branch}\`.\n\nCI tier: full ${runUrl}/99/attempts/2\n`;
+  const recordBody = `# Example\n\nBranch \`${branch}\`.\n\n${options.tierLine ?? `CI tier: full ${runUrl}/99/attempts/2`}\n`;
   put(record, recordBody);
   put(rung, `${declaration}\n${options.extraRungText ?? ''}`);
   put('db/migrations/0002_packet.sql', migration);
@@ -345,6 +346,18 @@ test('re-merge pushes two parents and snapshots, then tests both fresh packet he
     result.stdout.endsWith(
       `REQUEUE_READY 165\n${branch} ${head} ${runUrl}/3\n`,
     ),
+  );
+});
+
+test('re-merge leaves a record that names its pull request alone and runs full once', (t) => {
+  const repo = fixture(t, { tierLine: 'CI tier: pull request' });
+  const result = repo.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const head = repo.head();
+  assert.equal(repo.show(`${head}:${record}`), repo.recordBody.trimEnd());
+  assert.deepEqual(
+    repo.dispatches().filter((line) => line.includes('ci.yml')),
+    [`2 ci.yml expected_head=${head}`],
   );
 });
 

@@ -83,7 +83,12 @@ import { changeHistorySchemas } from './change-history.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
+import {
+  SOURCE_REPORT_VERSION,
+  SourceReportChoicesSchema,
+} from './source-report.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
@@ -92,6 +97,8 @@ import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
+import { boundConditionSchema, conditionSchema } from './condition.js';
+import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -1872,6 +1879,9 @@ const listColumn = z.strictObject({
   field: CanonicalIdSchema,
   /** The column names a declared relation instead of a stored field. */
   relation: z.literal(true).optional(),
+  /** SMART-LIST-1: `field` is a figure an engine declares of the listed record
+   * (`engine-sources.ts`); it is read by the engine, never by the query. */
+  figure: z.literal(true).optional(),
   role: z.enum(['title', 'value', 'status']),
   priority: boundedOrderKey,
   sortable: z.boolean(),
@@ -1905,9 +1915,10 @@ const listColumn = z.strictObject({
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
   /**
    * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
-   * rate plan's quote query reads for the row's record, under the viewer's
-   * own grants, after paging. Its `field` is that query's explanation result.
-   * Optional v6 key (ADR-0047 §7).
+   * rate plan's quote query reads for the row's record. Its `field` is that
+   * query's explanation result. Optional v6 key (ADR-0047 §7). SMART-LIST-1: the
+   * older spelling of the figure `northstar.charge` (`charge-figure-source.ts`),
+   * kept as companies stored it; a new column says `figure`.
    */
   charge: z
     .strictObject({ query: compositionReference('queryReference') })
@@ -2305,10 +2316,26 @@ const listMadePlan = z.strictObject({
   draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
 });
+const conditionScalars = {
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+};
+/** SMART-LIST-1: the one language of conditions, as a design writes it. */
+export const ConditionSchema = conditionSchema(conditionScalars);
+export const BoundConditionSchema = boundConditionSchema(conditionScalars);
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
   pageSize: z.int().min(1).max(100),
+  /**
+   * SMART-LIST-1: the rows are those of an engine's source (`engine-sources.ts`)
+   * and not the records of the surface's query, which only says in which
+   * company the page is. Each column's `field` is then a column of the source.
+   */
+  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -2333,6 +2360,14 @@ export const SurfaceListSchema = z.strictObject({
           )
           .min(1)
           .max(MAXIMUM_LINKED_FILTERS)
+          .optional(),
+        /** SMART-LIST-1: by a condition (`condition.ts`). */
+        conditions: BoundConditionSchema.optional(),
+        /** SMART-LIST-1: columns added up under the rows of this view. */
+        totals: z
+          .array(CanonicalIdSchema)
+          .min(1)
+          .max(MAXIMUM_VIEW_TOTALS)
           .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
@@ -2786,11 +2821,27 @@ export const ReportBodyV4Schema = ReportBodyV3Schema.extend({
   columns: ReportColumnAxisSchema.optional(),
   subtotals: z.literal('firstDimension').optional(),
 });
+/** BOOKS-REPORT-1: a report over what an engine lists. It stands beside a list,
+ * which gives it its page, its company and the right to open it; its rows are
+ * the engine's, under the engine's own right. The keys of a report over
+ * records stay, empty: whoever reads those finds nothing of a record here. */
+export const ReportBodyV5Schema = z.strictObject({
+  version: z.literal(SOURCE_REPORT_VERSION),
+  source: ReportBodyV2Schema.shape.source,
+  engine: SourceReportChoicesSchema,
+  dimensions: z.tuple([]),
+  filters: z.tuple([]),
+  measures: z.tuple([]),
+  outputs: reportOutputs,
+  links: z.tuple([]),
+  operands: z.tuple([]),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
   ReportBodyV4Schema,
+  ReportBodyV5Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2819,6 +2870,7 @@ export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
 export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
 export type ReportBodyV4 = z.infer<typeof ReportBodyV4Schema>;
+export type ReportBodyV5 = z.infer<typeof ReportBodyV5Schema>;
 export type ReportColumnAxis = z.infer<typeof ReportColumnAxisSchema>;
 export type LinkedReportBody = ReportBodyV2 | ReportBodyV3 | ReportBodyV4;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
@@ -3802,6 +3854,8 @@ const fileImport = fileImportSchemas(CanonicalIdSchema);
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
 const catalogPricing = catalogPricingSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
@@ -4227,6 +4281,10 @@ export const RoleChoicesSchema = z
   .refine(
     (ticks) => !ticks.includes('addFiles') || ticks.includes('openFiles'),
     { message: 'Who may add files may open them' },
+  )
+  .refine(
+    (ticks) => !ticks.includes('sendPapers') || ticks.includes('makePapers'),
+    { message: 'Who may send papers may open them' },
   );
 
 const staffRoles = z
@@ -4340,6 +4398,7 @@ const v6NormalizedShape = {
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,
@@ -4540,6 +4599,7 @@ const v6AuthoredShape = {
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,

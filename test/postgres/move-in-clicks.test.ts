@@ -218,20 +218,25 @@ async function bringIn(
   await ownList(o, list);
   await o.open('Open bills at the start day');
   assert.equal(await o.heading(), 'Open bills at the start day');
-  await o.fill('Currency of these bills', 'CAD');
-  if (total) await o.fill('Total in the old system', total);
-  await o.fill(
-    'Or paste rows from a spreadsheet, with these five columns in this order',
-    rows.map((row) => row.join('\t')).join('\n'),
-  );
-  await o.press('Read the bills');
   assert.match(
     await o.text(),
-    /Tax inside an open bill is not worked out here/u,
+    /tax inside an open one is not worked out here/iu,
   );
-  const many = `${String(rows.length)} ${rows.length === 1 ? 'bill' : 'bills'}`;
-  await o.press(`Confirm: bring in ${many}`);
-  assert.match(await o.text(), new RegExp(`Brought in: ${many}`, 'u'));
+  // The page is the block “Records from a file” (IMPORT-BOOKS-1).
+  const form = o.form('Check the rows');
+  await o.fill('Currency of Amount left', 'CAD', form);
+  if (total) await o.fill('Total of Amount left in your list', total, form);
+  await o.fill(
+    'Rows copied from a spreadsheet',
+    rows.map((row) => row.join('\t')).join('\n'),
+    form,
+  );
+  await o.press('Check the rows');
+  const many = `${String(rows.length)} ${rows.length === 1 ? 'record' : 'records'}`;
+  await o.press(
+    `Bring in: ${String(rows.length)} ${rows.length === 1 ? 'row' : 'rows'} to Default legal entity`,
+  );
+  assert.match(await o.text(), new RegExp(`Added ${many}`, 'u'));
 }
 
 /** An opening count of the item, entered and reviewed. */

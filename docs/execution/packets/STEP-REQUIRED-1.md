@@ -1,7 +1,7 @@
 # STEP-REQUIRED-1 — A move that does a step on a linked record goes live when that link is required
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Lane 2026-12-26, `packet/STEP-REQUIRED-1` from `packet/BATCH-277` 13bc904ac. Critical: `release-verification-service.ts`. No migration, permission, role, account or tax rule. Finding: TASKS-RENTAL F2. Trades: deliveries of a hirer, repair visits.
 
 ## Traced

@@ -1,7 +1,7 @@
 # BILL-PRICE-1 — A supplier's bill at another price than the goods came in at: the difference follows the goods
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/BILL-PRICE-1` from `packet/COST-HOME-1` a17fc4750, joined with `packet/BATCH-276` d48331af3. Critical: money, stock, who sees a cost. One migration, **0348**, and reader **256**, both provisional. No new account, role, right or tax rule. Closed in the real sign-in.
 
 ## For the owner

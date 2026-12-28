@@ -20,7 +20,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { BUYING, ordersInAnyStage } from '../helpers/buying-orders.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { withBuyingList, buyingPages } from '../helpers/buying-orders-pages.js';
 import {
   ARRIVAL,
   companyDay,
@@ -69,14 +69,15 @@ test(
           ),
         );
         const w = await partForRecordService(
-          authored,
-          BUYING,
+          ...withBuyingList(authored, BUYING),
           'buying-orders-counting',
           connection,
           pool,
         );
         try {
           const p = buyingPages(w, pool);
+          /** The page that asks, for one item. */
+          const asked = async (item: string) => p.ask(await p.open(), [item]);
           /** An order for one item, moved as its buttons would. */
           const order = async (
             name: string,
@@ -110,7 +111,12 @@ test(
             return { recordId, lineId: line.recordId };
           };
           const toOrder = async (sku: string) =>
-            p.row(await p.open(), sku)['To order'] ?? 'nothing';
+            p.row(await p.open(), sku)['To order']!;
+          /** What will be there, how it is made up, and what is missing. */
+          const there = async (sku: string) => {
+            const row = p.row(await p.open(), sku);
+            return `${row['Will be there']!} (${row.Usable!} usable, ${row['On order']!} on order, ${row.Promised!} promised); drafts ${row['On drafts already']!}; order ${row['To order']!}`;
+          };
 
           await t.test(
             'a cancelled draft covers nothing, and covers again once it is reopened',
@@ -118,16 +124,16 @@ test(
               const nut = await w.item('NUT', { reorder_point: '10' });
               await order('Nuts on order', nut, '7', { moves: ['open'] });
               const { recordId: draft } = await order('Nuts drafted', nut, '3');
-              assert.equal(await toOrder('NUT'), 'nothing');
+              assert.equal(await toOrder('NUT'), '0 EA');
               await w.move(ORDER, draft, 'cancel_draft');
               const row = p.row(await p.open(), 'NUT');
               assert.equal(
-                `${row['To order'] ?? 'nothing'}, ${row['On drafts already']!}`,
-                '3 EA, None',
+                `${row['To order']!}, ${row['On drafts already']!}`,
+                '3 EA, —',
                 'a cancelled order covers the need',
               );
               await w.move(ORDER, draft, 'reopen');
-              assert.equal(await toOrder('NUT'), 'nothing');
+              assert.equal(await toOrder('NUT'), '0 EA');
             },
           );
 
@@ -138,18 +144,14 @@ test(
               const { recordId: sent } = await order('Pins', pin, '4', {
                 moves: ['open'],
               });
-              const there = async () => {
-                const row = p.row(await p.open(), 'PIN');
-                return `${row['Will be there']!}; drafts ${row['On drafts already']!}; order ${row['To order']!}`;
-              };
               assert.equal(
-                await there(),
-                '4 EA (0 usable, 4 on order, 0 promised); drafts None; order 6 EA',
+                await there('PIN'),
+                '4 EA (0 EA usable, 4 EA on order, 0 EA promised); drafts —; order 6 EA',
               );
               await w.move(ORDER, sent, 'send_back');
               assert.equal(
-                await there(),
-                '0 EA (0 usable, 0 on order, 0 promised); drafts 4 EA on Pins; order 6 EA',
+                await there('PIN'),
+                '0 EA (0 EA usable, 0 EA on order, 0 EA promised); drafts 4 EA on Pins; order 6 EA',
                 'an order sent back is not counted once',
               );
             },
@@ -197,19 +199,15 @@ test(
             const page = await p.open();
             const row = p.row(page, 'BELT');
             assert.equal(
-              `${row['Will be there']!}; order ${row['To order']!}`,
-              '12 EA (0 usable, 12 on order, 0 promised) 1 BOX (12 EA) on Belts on order; order 8 EA',
+              `${await there('BELT')}; ${row.Remarks!}`,
+              '12 EA (0 EA usable, 12 EA on order, 0 EA promised); drafts —; order 8 EA; On order: 1 BOX (12 EA) on Belts on order',
               'a box on order is counted as one',
             );
-            assert.match(
-              page.text,
-              /The Buying worklist itself counts a line in another unit as if it were the item’s own/u,
-            );
             // Thirty is the price of a box.
-            const review = await p.review(page, { [belt]: null });
-            assert.equal(review.fields[`line_${belt}_quantity`], '8');
+            const review = await p.ask(page, [belt]);
+            assert.equal(review.fields[`quantity_${belt}`], '8');
             assert.equal(
-              review.fields[`line_${belt}_price`],
+              review.fields[`price_${belt}`],
               '',
               'the price of a box became the price of one',
             );
@@ -226,8 +224,10 @@ test(
               const { recordId, lineId } = await order('Wires', wire, '10', {
                 moves: ['open'],
               });
-              const read = await p.review(await p.open(), { [wire]: null });
-              assert.equal(read.fields[`line_${wire}_quantity`], '4');
+              const start = await asked(wire);
+              assert.equal(start.fields[`quantity_${wire}`], '4');
+              const read = await p.read(start);
+              assert.match(read.text, /1 row, CAD 4\.00/u);
               const arrival = await w.world.create(
                 ARRIVAL,
                 { name: 'Truck', currency: 'CAD', received_at: w.now() },
@@ -251,22 +251,18 @@ test(
               );
               await w.move(ARRIVAL, arrival.recordId, 'mark_ready');
               await w.receive(arrival.recordId);
-              const there = async () => {
-                const row = p.row(await p.open(), 'WIRE');
-                return `${row['Will be there']!}; drafts ${row['On drafts already']!}; order ${row['To order'] ?? 'nothing'}`;
-              };
               assert.equal(
-                await there(),
-                '10 EA (4 usable, 6 on order, 0 promised); drafts None; order 4 EA',
+                await there('WIRE'),
+                '10 EA (4 EA usable, 6 EA on order, 0 EA promised); drafts —; order 4 EA',
               );
               // The press reads what arrived too, under its key.
               const late = await p.confirm(read);
               assert.equal(late.status, 422, late.text.slice(0, 300));
-              assert.match(late.text, /Something changed while you read/u);
+              assert.match(late.text, /changed since you read it/u);
               await w.move(ORDER, recordId, 'send_back');
               assert.equal(
-                await there(),
-                '4 EA (4 usable, 0 on order, 0 promised); drafts 6 of 10 EA on Wires; order 4 EA',
+                await there('WIRE'),
+                '4 EA (4 EA usable, 0 EA on order, 0 EA promised); drafts 6 of 10 EA on Wires; order 4 EA',
                 'what arrived is counted on the shelf and on the draft',
               );
             },
@@ -288,15 +284,18 @@ test(
                 [clip, 'CLIP', '2 PAIR on Clips on order'],
               ] as const) {
                 assert.equal(
-                  page.fields[`from_${id}`],
-                  undefined,
+                  p.box(page, id),
+                  false,
                   'an item is proposed beside a line that cannot be counted',
                 );
                 const row = p.row(page, sku);
-                assert.equal(row['To order'], undefined);
-                assert.equal(row['Cannot be counted'], line);
+                assert.equal(row['To order'], '—');
+                assert.ok(
+                  row.Remarks!.includes(`${line} cannot be counted in EA`),
+                  row.Remarks,
+                );
               }
-              const ticked = await p.review(page, { [hose]: w.supplier });
+              const ticked = await p.press({ [`tick_${hose}`]: '1' });
               assert.equal(ticked.status, 422);
               assert.match(
                 ticked.text,
@@ -322,8 +321,14 @@ test(
               const page = await p.open();
               assert.match(
                 page.text,
-                /LOAF · Sample LOAF \(6 CRUMB on Crumbs\)/u,
+                /LOAF · Sample LOAF.*Not looked at here, though it may have to be ordered: 6 CRUMB on Crumbs/u,
               );
+              assert.equal(p.box(page, loaf), false);
+              // Ticked all the same, it is not told that nothing is missing.
+              const forced = await p.press({ [`tick_${loaf}`]: '1' });
+              assert.equal(forced.status, 422);
+              assert.match(forced.text, /it may have to be ordered/u);
+              assert.doesNotMatch(forced.text, /Nothing more has to be/u);
             },
           );
 
@@ -331,23 +336,22 @@ test(
             'the last price is of an order that was really placed',
             async () => {
               const bolt = await w.item('BOLT', { reorder_point: '50' });
-              const asked = async () => {
-                const page = await p.open();
-                const review = await p.review(page, { [bolt]: w.supplier });
+              const known = async () => {
+                const { fields } = await asked(bolt);
                 return {
-                  chosen: page.fields[`from_${bolt}`],
-                  price: review.fields[`line_${bolt}_price`],
+                  chosen: fields[`supplier_${bolt}`],
+                  price: fields[`price_${bolt}`],
                 };
               };
               const none = { chosen: '', price: '' };
               await order('Bolts drafted', bolt, '1', { rate: '11' });
-              assert.deepEqual(await asked(), none, 'the price of a draft');
+              assert.deepEqual(await known(), none, 'the price of a draft');
               await order('Bolts dropped', bolt, '1', {
                 rate: '12',
                 moves: ['cancel_draft'],
               });
               assert.deepEqual(
-                await asked(),
+                await known(),
                 none,
                 'the price of a cancelled draft',
               );
@@ -357,7 +361,7 @@ test(
                 moves: ['open', 'cancel'],
               });
               assert.deepEqual(
-                await asked(),
+                await known(),
                 none,
                 'the price of a cancelled order',
               );
@@ -367,7 +371,7 @@ test(
                 moves: ['refuse'],
               });
               assert.deepEqual(
-                await asked(),
+                await known(),
                 none,
                 'the price of an order never placed',
               );
@@ -375,7 +379,7 @@ test(
                 rate: '3.5',
                 moves: ['open', 'close'],
               });
-              assert.deepEqual(await asked(), {
+              assert.deepEqual(await known(), {
                 chosen: w.supplier,
                 price: '3.5',
               });
@@ -390,9 +394,7 @@ test(
               const { queryGateway } = w.runtime;
               const ask = queryGateway.invoke.bind(queryGateway);
               const priceNow = async () =>
-                (await p.review(await p.open(), { [seal]: null })).fields[
-                  `line_${seal}_price`
-                ];
+                (await asked(seal)).fields[`price_${seal}`];
               assert.equal(await priceNow(), '77');
               // The order line, answered as for who may not read its price.
               queryGateway.invoke = async (...asked) => {
@@ -444,7 +446,7 @@ test(
               } finally {
                 db.release();
               }
-              const review = await p.review(await p.open(), { [ring]: null });
+              const review = await asked(ring);
               assert.equal(
                 /Last CAD 6\.00 on (\S+), Rings/u.exec(review.text)?.[1],
                 companyDay(2),
@@ -463,37 +465,42 @@ test(
               });
               const left = await w.item('LEFT', { reorder_point: '2' });
               const gone = await w.item('GONE', { reorder_point: '2' });
-              const review = await p.review(await p.open(), {
-                [gone]: w.supplier,
-                [left]: other,
-              });
-              // Nobody typed a currency or a price for the supplier left out.
               const typed = {
-                [`order_${other}_currency`]: 'CAD',
-                [`order_${other}_place`]: w.main,
-                [`line_${left}_price`]: '1',
+                [`supplier_${gone}`]: w.supplier,
+                [`supplier_${left}`]: other,
+                [`currency_${gone}`]: 'CAD',
+                [`currency_${left}`]: 'CAD',
+                [`price_${gone}`]: '5',
+                [`price_${left}`]: '1',
+                place: w.main,
               };
+              const review = await p.read(
+                await p.ask(await p.open(), [gone, left]),
+                typed,
+              );
               await order('Somebody else’s', gone, '2');
-              const told = await p.confirm(review, typed);
+              const before = await p.count();
+              const told = await p.confirm(review);
               assert.equal(told.status, 422);
-              assert.match(told.text, /Something changed while you read/u);
-              assert.equal(told.fields[`line_${gone}_quantity`], '0');
-              assert.match(told.text, /Confirm makes one draft of/u);
+              assert.match(told.text, /Sample GONE ?: it changed/u);
+              assert.equal(await p.count(), before);
+              // What is left is read again, and waits for a new yes.
+              assert.match(told.text, /1 row, CAD 2\.00/u);
               const made = await p.confirm(told);
               assert.equal(
                 made.status,
                 200,
                 `a supplier with nothing to order stops the others: ${made.text.slice(0, 400)}`,
               );
-              assert.match(made.text, /Drafts made.*for Supplier C: 1 line/u);
-              assert.doesNotMatch(made.text, /for Supplier A/u);
+              assert.match(made.text, /Done: 1 row, CAD 2\.00.*Supplier C/u);
+              assert.doesNotMatch(made.text, /Supplier A/u);
               assert.deepEqual(
                 (await p.stored(gone)).map((l) => l.name),
                 ['Somebody else’s'],
               );
               // Sent once more it names the one draft it made.
               const same = await p.confirm(told);
-              assert.match(same.text, /Made before.*Supplier C/u);
+              assert.match(same.text, /Done before.*Supplier C/u);
               assert.doesNotMatch(same.text, /Supplier A/u);
             },
           );

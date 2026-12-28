@@ -311,28 +311,30 @@ test('the pages say who has it; somebody who may not see the bookings learns onl
   const w = await shared();
   const unit = await w.trailer();
   const hire = await booked(w, HIRE, 'Hire on the page', unit);
-  assert.doesNotMatch(await w.page(TRAILER, unit), /data-who-has/u);
+  assert.doesNotMatch(await w.page(TRAILER, unit), /custody:source\.who_has/u);
   await hire.handOver();
   const when = String.raw`\d{4}-\d\d-\d\d \d\d:\d\d`;
   assert.match(
     await w.page(TRAILER, unit),
     new RegExp(
-      `data-who-has><h2>Who has it now</h2><p><a href="[^"]*${hire.id}[^"]*">Hire on the page</a> has it since ${when}, until it is given back \\(agreed until ${when}\\)\\.</p></section>`,
+      `<h2>Who has it now</h2><div data-known="northstar\\.custody:source\\.who_has"><p[^>]*><a href="[^"]*${hire.id}[^"]*">Hire on the page</a> has it since ${when}, until it is given back \\(agreed until ${when}\\)\\.</p></div></section>`,
       'u',
     ),
   );
   assert.match(
     await w.page(HIRE, hire.id),
-    /data-still-has><h2>What this record has now<\/h2><p><a [^>]*>Loader \d+<\/a> since /u,
+    /<h2>What this record has now<\/h2><div data-known="northstar\.custody:source\.still_has"><p[^>]*><a [^>]*>Loader \d+<\/a> since /u,
   );
   await w.without(`${HIRE}_bookings`, async () => {
     const page = await w.page(TRAILER, unit);
-    const said = /<section class="panel" data-who-has>.*?<\/section>/u.exec(
-      page,
-    )?.[0];
+    const said = /<h2>Who has it now<\/h2>.*?<\/section>/u
+      .exec(page)?.[0]
+      .replaceAll(/<[^>]*>/gu, ' ')
+      .replaceAll(/\s+/gu, ' ')
+      .trim();
     assert.equal(
       said,
-      '<section class="panel" data-who-has><h2>Who has it now</h2><p>A record that is not shown to you has it.</p></section>',
+      'Who has it now A record that is not shown to you has it.',
       'a person who may not see the bookings is told who has the unit',
     );
   });

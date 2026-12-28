@@ -201,7 +201,11 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               COMPANY,
             );
             await page.goto(url.href);
-            const told = page.locator('[data-draft-proofs]');
+            const told = page.locator('[data-record-part]', {
+              has: page.locator(
+                '[data-known="northstar.tax:source.not_charged"]',
+              ),
+            });
             assert.match(
               (await told.innerText()).replace(/\s+/gu, ' '),
               /not charged Tax B: “Paper <4471>” Keep the ordinary tax code/u,

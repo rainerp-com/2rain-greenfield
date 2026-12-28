@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 95 s)
+// postgres-suite: postgres-635 (estimate 95 s)
 /**
  * ROLE-SHARED-1, tick A: a role of one company adds a customer or supplier and
  * corrects the plain fields of one that no other company uses. Everything else
@@ -534,6 +534,13 @@ test('a role adds customers and suppliers for its own company', async (t) => {
     await t.test(
       'where the design sends emails to the contact text, it is filled once',
       async () => {
+        // BATCH-281: also for who sends papers by the tick of ROLE-SEND-1.
+        role = await w.giveRole(north, RIGHTS, [
+          'addParties',
+          'customers',
+          'makePapers',
+          'sendPapers',
+        ]);
         const mailed = party('C-303', 'Mailed Contact');
         await w.press(
           PRIYA,

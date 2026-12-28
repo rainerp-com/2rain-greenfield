@@ -1,0 +1,15 @@
+{
+  "packet": "SMART-LIST-1",
+  "rationale": {
+    "unobserved": "SMART-LIST-1: a list over an engine's source (`list.source`), a figure of an engine as a column (`columns[].figure`), a saved view by a condition (`views[].conditions`) and what is added up under it (`views[].totals`) are written only by saveListView and arrangeLayout for record types an owner built; no coverage sample binds any. test/unit/source-lists.test.ts, test/unit/view-conditions.test.ts and test/unit/engine-written.test.ts declare all of them and take them off; test/postgres/source-lists.test.ts, engine-figures.test.ts and view-conditions.test.ts read real rows by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.columns[].figure",
+    "authoredLanguage:$.surfaces[].list.columns[].figure.$presence",
+    "authoredLanguage:$.surfaces[].list.source.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.currencies.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].conditions.links.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].totals.$presence"
+  ]
+}
