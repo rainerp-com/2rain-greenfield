@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import {
   declaredListArguments,
   readDeclaredListState,
@@ -506,6 +507,32 @@ test(
                 ![...told.types].some((type) => type.endsWith('custom_claim')),
                 'a claim is told to somebody who may not open it',
               );
+            }
+            // The page of the list and its file say the same, and no more.
+            const address = await lea((view) => {
+              const surface = readCompiledSurfaceManifest(view).surfaces.find(
+                ({ surfaceId }) => surfaceId === LIST,
+              )!;
+              return Promise.resolve(
+                new URLSearchParams({
+                  surface: LIST,
+                  [readCompiledSurfaceDataBinding(view, surface).query
+                    .legalEntityScope!.operand.parameterId]: COMPANY,
+                }).toString(),
+              );
+            });
+            for (const as of ['', '&export=csv']) {
+              const { html, download } = await lea((view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  `/?${address}${as}`,
+                  c.app.runtime as never,
+                ),
+              );
+              const written = String(download?.body ?? html);
+              assert.ok(written.includes(says), `${as} ${written.slice(-400)}`);
+              for (const { recordId } of [first, second])
+                assert.ok(!written.includes(recordId), as);
             }
             // Neither answer is theirs, and the request is not told apart from
             // one that is not there.
