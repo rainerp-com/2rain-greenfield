@@ -1,4 +1,4 @@
-// postgres-suite: postgres-631 (estimate 300 s)
+// postgres-suite: postgres-645 (estimate 300 s)
 /**
  * WRITTEN-AT-APPLY-1, the migration, where people signed: what an approval
  * named before it is taken from the change as it stands, and only if that is

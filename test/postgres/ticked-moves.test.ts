@@ -1,4 +1,4 @@
-// postgres-suite: postgres-833 (estimate 150 s)
+// postgres-suite: postgres-521 (estimate 150 s)
 /**
  * TICK-ACT-1, a move over ticked rows, on record types no code names: what the
  * record's own page says before the yes stands on the review as well and is part

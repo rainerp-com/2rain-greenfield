@@ -1,4 +1,4 @@
-// postgres-suite: postgres-576 (estimate 90 s)
+// postgres-suite: postgres-646 (estimate 90 s)
 /**
  * BATCH-283, point 68: a role that opens customers and items by a tick alone
  * is shown their names, and not what the company added to them: an address, a
@@ -165,10 +165,15 @@ test(
           at: string | null = f.scope,
         ) => {
           const role = await papers.hold(
-            ['custom_job', 'custom_price_group', 'legal_entity', ...reads],
+            ['custom_job', 'legal_entity', ...reads],
             choices,
             { at },
           );
+          // Price groups it reads in all companies: only the link is in question.
+          await papers.hold(['custom_price_group'], [], {
+            at: null,
+            alone: false,
+          });
           await f.pool.query(
             `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
              VALUES ($1, $2, $3, $4, 'northstar.runtime:resource.report_export')`,
