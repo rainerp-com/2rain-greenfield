@@ -40,3 +40,5 @@ CODE REVIEW (28 Dec, 06:48Z): ACCEPT at 5a4981b2b, nothing blocking; origin/clau
 3. Filed ones that are a few lines: only companies whose name the person may see go on into taskCompanyOf; 20 hidden matches say "not made", not "none"; "Ask for the same name" is not offered where it asks nothing.
 The two questions stay with the owner; the narrow answer stays built.
 Then CODE FINAL with the range since 5a4981b2b.
+
+READ BY THE ORCHESTRATOR (28 Dec, 08:52Z): 5a4981b2b..805dd84cb is accepted: the restriction holds in the gateway and in the database, both doors of the month tick too, nothing new is granted. Now: merge b3fdd18bcb (batch 283; its 0393 is taken, yours moves above it, snapshots, CLASSIFIED and pins derived again; every function both sides restate from the newer text), the wide gates, all your controls, the record (all four slices, what ran on which commit), CODE FINAL. Only the hand resolutions of that merge are read again. In the record, for the owner's yes before the queue: north_star_runtime gets EXECUTE on platform.role_shared_press and platform.role_shared_offer, nothing else, nobody else.
