@@ -160,11 +160,12 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
 CREATE FUNCTION platform.record_code_did(form uuid)
 RETURNS TABLE(code text,entity_id text,record_id uuid,added boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT c.code_text,c.entity_id,c.record_id,did.added FROM platform.record_codes c
-    CROSS JOIN LATERAL (SELECT nullif(current_setting('north_star.principal_id',true),'')::uuid AS id) me
-    CROSS JOIN LATERAL (VALUES (true,c.added_by=me.id AND c.added_key=form),(false,c.removed_by=me.id AND c.removed_key=form)) did(added,mine)
-    WHERE (c.tenant_id,c.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-      AND ((c.added_by=me.id AND c.added_key=form) OR (c.removed_by=me.id AND c.removed_key=form)) AND did.mine
+  SELECT c.code_text,c.entity_id,c.record_id,false FROM platform.record_codes c
+    WHERE (c.tenant_id,c.environment_id,c.removed_key)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),form)
+      AND c.removed_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
+  UNION ALL SELECT c.code_text,c.entity_id,c.record_id,true FROM platform.record_codes c
+    WHERE (c.tenant_id,c.environment_id,c.added_key)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),form)
+      AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
 $$;
 
 -- The codes of one record, those taken off after the live ones; one more than a page shows, so that it can say so.

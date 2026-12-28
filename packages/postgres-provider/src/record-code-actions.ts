@@ -14,6 +14,7 @@ import { RecordCodeRefusal } from '../../runtime/src/record-codes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { wallDay } from '../../runtime/src/time-words.js';
+import { recordsNamed } from '../../runtime/src/named-records.js';
 import { recordChoices } from './record-choices.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import type {
@@ -122,22 +123,24 @@ export function recordCodeEngines({
           readonly dataSourceQueryId?: string;
         }[];
       }
-    ).surfaces?.find(
-      ({ surfaceRole, dataSourceQueryId }) =>
-        surfaceRole === 'record' &&
-        (
-          view.projections.query.payload as {
-            readonly queries?: readonly {
-              readonly queryId: string;
-              readonly sourceEntityId: string;
-            }[];
-          }
-        ).queries?.some(
-          (query) =>
-            query.queryId === dataSourceQueryId &&
-            query.sourceEntityId === entityId,
-        ),
-    )?.label ?? '';
+    ).surfaces
+      ?.find(
+        ({ surfaceRole, dataSourceQueryId }) =>
+          surfaceRole === 'record' &&
+          (
+            view.projections.query.payload as {
+              readonly queries?: readonly {
+                readonly queryId: string;
+                readonly sourceEntityId: string;
+              }[];
+            }
+          ).queries?.some(
+            (query) =>
+              query.queryId === dataSourceQueryId &&
+              query.sourceEntityId === entityId,
+          ),
+      )
+      ?.label?.replace(/ detail$/iu, '') ?? '';
 
   return [
     Object.freeze({
@@ -343,16 +346,37 @@ export function recordCodeEngines({
         const types = await targets(view, company);
         if (!filled) {
           const choices: StepChoice[] = [];
+          const looked = search.to?.trim();
+          // The label of the other record may be scanned as well.
+          for (const one of looked
+            ? (
+                await recordsNamed(
+                  { view, company, queries: queryGateway, codes },
+                  looked,
+                )
+              ).records
+            : [])
+            if (
+              one.recordId !== record.recordId &&
+              types.some(({ entityId }) => entityId === one.entityId)
+            )
+              choices.push({
+                id: one.recordId,
+                label: `${typeLabel(view, one.entityId)}: ${one.label ?? 'without a name'}`,
+              });
           for (const { entityId } of types)
             for (const found of await recordChoices(
               queryGateway,
               view,
               entityId,
-              search.to?.trim() ? [search.to.trim()] : [],
+              looked ? [looked] : [],
               [],
               company,
             ))
-              if (found.id !== record.recordId)
+              if (
+                found.id !== record.recordId &&
+                !choices.some(({ id }) => id === found.id)
+              )
                 choices.push({
                   id: found.id,
                   label: `${typeLabel(view, entityId)}: ${found.label}`,

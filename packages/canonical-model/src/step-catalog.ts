@@ -250,6 +250,8 @@ export interface StepAsk {
   /** `now`: it starts with what the thing has. */
   readonly starts: 'now' | 'empty';
   readonly maximumLength?: number;
+  /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
+  readonly takes?: 'code';
   /** What it offers depends on the answer to this one, asked before it. */
   readonly after?: string;
 }
@@ -1274,6 +1276,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           id: 'code',
           label: 'Code (scan it, or type it)',
           type: 'text',
+          takes: 'code',
           required: true,
           starts: 'empty',
           maximumLength: 120,

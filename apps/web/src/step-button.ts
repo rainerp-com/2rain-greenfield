@@ -156,7 +156,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
       return plain(
         '',
-        ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : '',
+        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
       );
     }
   }

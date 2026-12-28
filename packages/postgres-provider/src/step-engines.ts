@@ -351,6 +351,7 @@ export interface StepAskShown {
   readonly type: StepAskType;
   readonly required: boolean;
   readonly maximumLength?: number;
+  readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
 }
@@ -1034,6 +1035,7 @@ export function createStepButtonGateway(options: {
       type: ask.type,
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      ...(ask.takes && { takes: ask.takes }),
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),

@@ -50,6 +50,11 @@
           "file": "test/postgres/record-codes.test.ts",
           "name": "each company has codes of its own",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "moved: off there and on here, or neither",
+          "expected": "validation function"
         }
       ]
     },
@@ -108,8 +113,8 @@
       "name": "scan-form-of-another",
       "claim": "What a form did is told only to the person who sent it.",
       "file": "db/migrations/0393_record_codes.sql",
-      "original": "c.added_by=me.id AND c.added_key=form),(false,c.removed_by=me.id AND c.removed_key=form)) did(added,mine)",
-      "replacement": "c.added_key=form),(false,c.removed_key=form)) did(added,mine)",
+      "original": "      AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid\n$$;",
+      "replacement": "\n$$;",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
