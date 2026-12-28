@@ -570,7 +570,25 @@ test('the approval diff names a choice by its label and an empty field in plain 
             operator: 'equal',
             compareTo: { value: 'No-show' },
           }),
-          rule('To fill in', { operator: 'empty' }),
+          {
+            target: 'row',
+            tone: 'attention',
+            reason: 'To fill in',
+            when: {
+              schemaVersion: 'v6',
+              kind: 'not',
+              term: {
+                schemaVersion: 'v6',
+                kind: 'required',
+                operand: {
+                  schemaVersion: 'v6',
+                  kind: 'field',
+                  fieldId: `${ns}:field.custom_visit_outcome`,
+                  select: 'value',
+                },
+              },
+            },
+          },
         ],
       }),
     ]),

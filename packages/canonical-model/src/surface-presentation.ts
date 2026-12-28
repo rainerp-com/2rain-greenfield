@@ -4,13 +4,20 @@ import {
   formulaFieldType,
 } from './formula-validation-bindings.js';
 import {
-  inspectValidation,
   sameValidationValue,
   type ResolvedOperand,
-  type ValidationOperand,
+  type Truth,
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
+import {
+  conditionReads,
+  conditionTruth,
+  operandKey,
+  type Condition,
+  type ConditionOperand,
+  type ConditionValue,
+} from './condition.js';
 import type {
   EngineCatalogue,
   EngineColumnDeclaration,
@@ -434,14 +441,18 @@ export const placementKey = (p: Placement): string =>
 export function bindToneCondition(
   operands: readonly PresentationOperand[],
   ruleId: string,
-  when: ValidationPredicate,
+  when: Condition,
 ): Record<string, PresentationOperandType> {
   const byId = new Map(operands.map((o) => [o.fieldId, o]));
   const used = new Map<string, PresentationOperandType>();
   const fail = (subject: string, message: string): never => {
     throw new PresentationProblem(subject, message);
   };
-  const typeOf = (operand: ValidationOperand): PresentationOperandType => {
+  const typeOf = (operand: ConditionOperand): PresentationOperandType => {
+    if (operand.kind === 'today')
+      return fail(ruleId, 'A look cannot go by today; name a fixed day');
+    if (operand.kind === 'engine')
+      return fail(operand.valueId, 'Name this value as a field of the page');
     if (operand.kind === 'path' || operand.kind === 'link')
       return fail(
         ruleId,
@@ -483,7 +494,7 @@ export function bindToneCondition(
     }
     return found.type;
   };
-  const walk = (term: ValidationPredicate, depth: number): void => {
+  const walk = (term: Condition, depth: number): void => {
     if (depth > 4) fail(ruleId, 'The condition is nested too deeply');
     switch (term.kind) {
       case 'required':
@@ -926,16 +937,61 @@ export interface RowPresentation {
   readonly unavailable: readonly string[];
 }
 
-const holds = (
-  when: ValidationPredicate,
+/** What a condition says of these values; `unreadable` when it reads one that
+ * is withheld or malformed, so that nothing on the page tells what it is. */
+function judged(
+  when: Condition,
   operands: Readonly<Record<string, PresentationOperandType>>,
   values: Readonly<Record<string, unknown>>,
-) =>
-  inspectValidation(when, (operand) =>
-    operand.kind === 'field'
-      ? readValue(values, operand.fieldId, operands[operand.fieldId])
-      : { status: 'refused', code: 'VALIDATION_OPERAND_UNREADABLE' },
+): Truth | 'unreadable' {
+  const read = new Map<string, ValidationScalar | null>();
+  for (const operand of conditionReads(when)) {
+    if (operand.kind !== 'field') return 'unreadable';
+    const { fieldId } = operand;
+    const found = readValue(values, fieldId, operands[fieldId]);
+    if (found.status === 'refused') return 'unreadable';
+    read.set(
+      operandKey(operand),
+      found.status === 'present' ? found.scalar : null,
+    );
+  }
+  return conditionTruth(
+    when,
+    (operand) => read.get(operandKey(operand)) ?? null,
+    null,
   );
+}
+
+/** What the rules of a page or list can be asked of, in the one language. */
+export const lookValues = (
+  operands: readonly PresentationOperand[],
+): ConditionValue[] =>
+  operands.map(({ fieldId, label, type, options }) => ({
+    operand: { schemaVersion: 'v6', kind: 'field', fieldId, select: 'value' },
+    label,
+    ...(options
+      ? {
+          kind: 'choice',
+          options: options.map((one) => ({
+            optionId: one.id,
+            label: one.label,
+          })),
+        }
+      : type.kind === 'decimal'
+        ? type.currency
+          ? { kind: 'money', currency: { kind: 'fixed', code: type.currency } }
+          : { kind: 'number' }
+        : {
+            kind: (
+              {
+                boolean: 'yesNo',
+                date: 'day',
+                integer: 'number',
+                text: 'text',
+              } as const
+            )[type.kind],
+          }),
+  }));
 
 /** What a page shows of one record or line, by `placementKey`. */
 export interface PageJudgement {
@@ -965,12 +1021,10 @@ export function judgePage(
   const inert = new Set((compiled.inert ?? []).map((entry) => entry.id));
   const applies = (rule: { ruleId: string; when: ValidationPredicate }) => {
     if (inert.has(rule.ruleId)) return false;
-    const result = holds(
-      rule.when,
-      compiled.operands?.[rule.ruleId] ?? {},
-      values,
+    return (
+      judged(rule.when, compiled.operands?.[rule.ruleId] ?? {}, values) ===
+      'true'
     );
-    return result.status !== 'refused' && result.value === 'true';
   };
   for (const rule of compiled.revision.toneRules) {
     const key = placementKey(rule.target);
@@ -1005,12 +1059,12 @@ export function presentRow(
   let row: AppliedTone | null = null;
   const unavailable: string[] = [];
   for (const rule of rules) {
-    const result = holds(rule.when, rule.operands, values);
-    if (result.status === 'refused') {
+    const result = judged(rule.when, rule.operands, values);
+    if (result === 'unreadable') {
       unavailable.push(rule.ruleId);
       continue;
     }
-    if (result.value !== 'true') continue;
+    if (result !== 'true') continue;
     const applied: AppliedTone = {
       ruleId: rule.ruleId,
       tone: rule.tone,

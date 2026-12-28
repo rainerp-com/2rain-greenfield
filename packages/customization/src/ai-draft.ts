@@ -1,3 +1,4 @@
+import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
@@ -1403,10 +1404,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 ': ' +
                 one.values.map((v) => `${v.value} "${v.label}"`).join(', '),
             ),
-            (t.body.showWhen ?? []).map(
-              (rule) =>
-                `${rule.field} shows only when ${rule.on} is ${rule.values.join(' or ')}`,
-            ),
+            (t.body.showWhen ?? []).map((rule) => {
+              const asked = showWhenAnswers(rule);
+              return `${rule.field} shows only when ${asked?.on ?? 'another field'} is ${asked?.values.join(' or ') ?? 'answered'}`;
+            }),
           )
           .concat(knownPartLines(t))
           .join('; '),

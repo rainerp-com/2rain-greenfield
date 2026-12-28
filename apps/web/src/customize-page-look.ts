@@ -16,6 +16,8 @@ import {
   presentationMember,
   type PresentationTarget,
 } from '../../../packages/customization/src/presentation-revision.js';
+import { lookValues } from '../../../packages/canonical-model/src/surface-presentation.js';
+import { conditionFromForm, conditionRows } from './customize-condition.js';
 import { escapeHtml as h } from './html.js';
 
 /**
@@ -72,17 +74,6 @@ const WIDTH_WORDS = {
   wide: 'Wide',
   auto: 'As wide as it needs',
 } as const;
-const OPERATOR_WORDS = {
-  equal: 'is',
-  notEqual: 'is not',
-  lessThan: 'is less than, or before',
-  lessThanOrEqual: 'is at most, or up to',
-  greaterThan: 'is more than, or after',
-  greaterThanOrEqual: 'is at least, or from',
-  filled: 'has something in it',
-  empty: 'is empty',
-} as const;
-
 const select = (
   name: string,
   label: string,
@@ -137,7 +128,7 @@ export function lookEditor(target: PresentationTarget): string {
     hidden('looks', target.surfaceId) +
     hidden('source', digest(target));
   const now = active(target);
-  return `${target.page ? pageSizes(target, source) : listSizes(target, source)}${newRule(target, source)}${
+  return `${target.page ? pageSizes(target, source) : listSizes(target, source)}${newRules(target, source)}${
     (now?.toneRules.length ?? 0) + (now?.states?.length ?? 0)
       ? `<section class="panel"><h2>Rules now</h2><ul class="look-rules">${[
           ...(now?.toneRules ?? []).map(
@@ -364,30 +355,38 @@ function listSizes(target: PresentationTarget, source: string): string {
   )} <p>The order of the columns, and which show, are under “Arrange”.</p><button class="primary-action">Draft change</button></form>`;
 }
 
-function newRule(target: PresentationTarget, source: string): string {
+/** One form for what goes by the record or row, and one for each line table:
+ * a line is judged by the values of its own line. */
+function newRules(target: PresentationTarget, source: string): string {
   const page = target.page;
   const listed = (
     kind: string,
     of: readonly { readonly id: string; readonly label: string }[],
   ) => of.map((one, at): Choice => [`${kind}${String(at)}`, one.label]);
-  const parts: (readonly [string, readonly Choice[]])[] = page
-    ? [
-        ['Buttons', listed('button:', page.buttons)],
-        ['Fields', listed('field:', page.fields)],
-        ['Sections', listed('section:', page.sections)],
-        ...page.tables.map(
-          (table, at) =>
-            [
-              `Lines: ${table.label}`,
-              [
-                [`table:${String(at)}`, `All of ${table.label}`],
-                [`line:${String(at)}`, 'The line'],
-                ...listed(`cell:${String(at)}:`, table.columns),
-              ],
-            ] as const,
-        ),
-      ]
-    : [
+  const tones = TONES.map((tone): Choice => [`tone:${tone}`, TONE_WORDS[tone]]);
+  const form = (
+    title: string,
+    keep: string,
+    subject: string,
+    values: PresentationTarget['operands'],
+    parts: readonly (readonly [string, readonly Choice[]])[],
+    effects: readonly Choice[],
+  ) =>
+    values.length
+      ? `<form method="post" class="panel look-editor">${source}<input type="hidden" name="look" value="rule"><input type="hidden" name="of" value="${h(subject)}"><h2>${h(title)}</h2><p>It changes what people see, not what they may do: who may use a button, and when, stays as it is set.</p>${conditionRows(
+          lookValues(values),
+          false,
+          undefined,
+          { keep, id: `look-${subject || 'own'}` },
+        )}<div class="look-grid">${groups('part', 'Then', parts)}${select('effect', 'is', effects)}<label>and says <input name="reason" required maxlength="80" placeholder="Already invoiced"></label></div><p class="muted">Of several colours that hold, the first rule wins.${page && !subject ? ' Fields and sections are hidden on the record page; on a form, use “Show only for some answers” under Arrange.' : ''}</p><button class="primary-action">Draft rule</button></form>`
+      : '';
+  if (!page)
+    return form(
+      'Add a rule',
+      'It holds for a row when',
+      '',
+      target.operands,
+      [
         ['The list', [['row', 'The whole row']]],
         [
           'Columns',
@@ -396,49 +395,48 @@ function newRule(target: PresentationTarget, source: string): string {
             one.label,
           ]),
         ],
-      ];
-  const values = (kind: string, of: PresentationTarget['operands']): Choice[] =>
-    of.map((one, at) => [`${kind}${String(at)}`, one.label]);
-  const sources: (readonly [string, readonly Choice[]])[] = [
-    [
-      page ? `This ${pageName(target).toLowerCase()}` : 'The row',
-      values('own:', target.operands),
-    ],
-    ...(page?.tables ?? []).map(
-      (table, at) =>
-        [
-          `The line of ${table.label}`,
-          values(`of:${String(at)}:`, target.lines?.[table.id] ?? []),
-        ] as const,
-    ),
-  ];
-  const words = [
-    ...new Set(
-      [...target.operands, ...Object.values(target.lines ?? {}).flat()].flatMap(
-        (one) =>
-          one.type.kind === 'boolean'
-            ? ['Yes', 'No']
-            : (one.options ?? []).map((option) => option.label),
-      ),
-    ),
-  ];
-  return `<form method="post" class="panel look-editor">${source}<input type="hidden" name="look" value="rule"><h2>Add a rule</h2><p>It changes what people see, not what they may do: who may use a button, and when, stays as it is set.</p><div class="look-grid">${groups('value', 'When', sources)}${select(
-    'operator',
-    'compares',
-    Object.entries(OPERATOR_WORDS),
-  )}<label>this <input name="compare" list="look-words" maxlength="240" autocomplete="off"></label>${groups('part', 'then', parts)}${select(
-    'effect',
-    'is',
-    [
-      ...(page
-        ? ([
-            ['disable', 'Greyed out, with the reason'],
-            ['hide', 'Hidden'],
-          ] as const)
-        : []),
-      ...TONES.map((tone): Choice => [`tone:${tone}`, TONE_WORDS[tone]]),
-    ],
-  )}<label>and says <input name="reason" required maxlength="80" placeholder="Already invoiced"></label></div><datalist id="look-words">${words.map((word) => `<option value="${h(word)}"></option>`).join('')}</datalist><p class="muted">A date is written as 2026-12-31, a number without separators. Fields and sections are hidden on the record page; on a form, use “Show only for some answers” under Arrange. Of several colours that hold, the first rule wins.</p><button class="primary-action">Draft rule</button></form>`;
+      ],
+      tones,
+    );
+  return (
+    form(
+      'Add a rule',
+      'It holds when',
+      '',
+      target.operands,
+      [
+        ['Buttons', listed('button:', page.buttons)],
+        ['Fields', listed('field:', page.fields)],
+        ['Sections', listed('section:', page.sections)],
+        ['Lines', listed('table:', page.tables)],
+      ],
+      [
+        ['disable', 'Greyed out, with the reason'],
+        ['hide', 'Hidden'],
+        ...tones,
+      ],
+    ) +
+    page.tables
+      .map((table, at) =>
+        form(
+          `Colour the lines: ${table.label}`,
+          'It holds for a line when',
+          String(at),
+          target.lines?.[table.id] ?? [],
+          [
+            [
+              table.label,
+              [
+                [`line:${String(at)}`, 'The line'],
+                ...listed(`cell:${String(at)}:`, table.columns),
+              ],
+            ],
+          ],
+          tones,
+        ),
+      )
+      .join('')
+  );
 }
 
 /** The draft a submitted editor stands for, on the page it was opened on. */
@@ -624,31 +622,13 @@ function pageDraft(target: PresentationTarget, form: Form) {
 function ruleDraft(target: PresentationTarget, form: Form) {
   const page = target.page;
   const [part, first, second] = (form.part ?? '').split(':');
-  const [from, a, b] = (form.value ?? '').split(':');
   const table = page?.tables[Number(first)];
   const ofLine = part === 'line' || part === 'cell';
-  const valueTable = from === 'of' ? page?.tables[Number(a)] : undefined;
-  if (ofLine !== (from === 'of') || (ofLine && valueTable !== table))
-    throw new Error(
-      ofLine
-        ? 'A line is judged by the values of its own line: choose one of them after “When”.'
-        : 'Choose a value of the record itself after “When”; a value of a line decides only about that line.',
-    );
-  const value =
-    from === 'of'
-      ? target.lines?.[valueTable?.id ?? '']?.[Number(b)]
-      : target.operands[Number(a)];
-  if (!value) throw new Error('Choose the value the rule looks at.');
-  const operator = form.operator ?? '';
-  const compare = (form.compare ?? '').trim();
-  const alone = operator === 'filled' || operator === 'empty';
-  if (!alone && !compare) throw new Error('Say what it is compared with.');
-  const condition = {
-    fieldId: value.fieldId,
-    operator,
-    ...(alone ? {} : { compareTo: { value: compare } }),
-    reason: form.reason ?? '',
-  };
+  if (ofLine !== !!form.of || (ofLine && form.of !== first))
+    throw new Error('Choose one of the parts this rule is about.');
+  const { conditions: when } = conditionFromForm(form);
+  if (!when) throw new Error('Say when the rule holds.');
+  const condition = { when, reason: form.reason ?? '' };
   const effect = form.effect ?? '';
   if (effect.startsWith('tone:')) {
     if (part === 'table')

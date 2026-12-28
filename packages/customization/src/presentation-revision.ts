@@ -25,6 +25,7 @@ import {
 import {
   bindToneCondition,
   compilePresentation,
+  lookValues,
   placementKey,
   presentationOperands,
   typedByRule,
@@ -39,13 +40,22 @@ import {
   pageParts,
   type PageParts,
 } from '../../canonical-model/src/surface-page-look.js';
+import {
+  asksToday,
+  conditionProblem,
+  conditionReads,
+  type Condition,
+} from '../../canonical-model/src/condition.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
   ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
 import { withoutEdges } from '../../canonical-model/src/linear-text.js';
-import { SurfacePresentationRevisionSchema } from '../../canonical-model/src/schemas.js';
+import {
+  ConditionSchema,
+  SurfacePresentationRevisionSchema,
+} from '../../canonical-model/src/schemas.js';
 
 /** UI-CUSTOM-1: the persisted member, the revision plus its kind. */
 export const PresentationRevisionPatchSchema =
@@ -157,13 +167,11 @@ const COMPARISONS = [
   'greaterThan',
   'greaterThanOrEqual',
 ] as const;
-/** What a rule asks of a value: a comparison, or only whether there is one. */
-export const RULE_OPERATORS = [...COMPARISONS, 'filled', 'empty'] as const;
-
-const condition = {
-  fieldId: id,
-  operator: z.enum(RULE_OPERATORS),
-  /** Left out for filled and empty only. */
+/** A colour's condition as it was asked for before there was one language: one
+ * comparison. It is still read; what is offered now is `when`. */
+const comparison = {
+  fieldId: id.optional(),
+  operator: z.enum(COMPARISONS).optional(),
   compareTo: z
     .union([
       z.strictObject({ fieldId: id }),
@@ -197,7 +205,8 @@ export const PresentationDraftSchema = z.strictObject({
         cellFieldId: id.optional(),
         /** The field, section, button or line table that is coloured. */
         part: partId.optional(),
-        ...condition,
+        when: ConditionSchema.optional(),
+        ...comparison,
         tone: z.enum(TONES),
         reason: z.string().trim().min(1).max(80),
       }),
@@ -292,7 +301,7 @@ export const PresentationDraftSchema = z.strictObject({
         effect: z.enum(['hide', 'disable']),
         target: z.enum(['field', 'section', 'button', 'lineTable']),
         part: partId,
-        ...condition,
+        when: ConditionSchema,
         reason: z.string().trim().min(1).max(80),
       }),
     )
@@ -355,6 +364,85 @@ function literal(operand: PresentationOperand, raw: string): ValidationScalar {
     default:
       return { kind: 'text', value: raw };
   }
+}
+
+const comparedColumns = (
+  left: PresentationOperand,
+  right: PresentationOperand,
+) =>
+  new Error(
+    `Compare ${(left.engine ? left : right).label} with a value you type, not with another column.`,
+  );
+
+/**
+ * A condition in the one language, as a page's rule holds it: judged by the
+ * language's own check, and every literal in the type of what it stands beside.
+ */
+function lookCondition(
+  when: Condition,
+  among: readonly PresentationOperand[],
+  { label: rowLabel }: Pick<PresentationTarget, 'label'>,
+): ValidationPredicate {
+  const known = new Map(among.map((one) => [one.fieldId, one]));
+  if (asksToday(when))
+    throw new Error(
+      'What a page looks like cannot go by today. Compare with a fixed day.',
+    );
+  /** `each` gives the literal beside a value, on whichever side it stands. */
+  const walk = (
+    one: Condition,
+    each: (
+      scalar: ValidationScalar,
+      beside: PresentationOperand | undefined,
+    ) => ValidationScalar,
+  ): Condition => {
+    switch (one.kind) {
+      case 'required':
+        return one;
+      case 'not':
+        return { ...one, term: walk(one.term, each) };
+      case 'all':
+      case 'any':
+        return { ...one, terms: one.terms.map((term) => walk(term, each)) };
+      default: {
+        const { left, right } = one;
+        const beside =
+          left.kind === 'field' && left.select === 'value'
+            ? known.get(left.fieldId)
+            : undefined;
+        const other =
+          right.kind === 'field' ? known.get(right.fieldId) : undefined;
+        if (beside && other && (beside.engine || other.engine))
+          throw comparedColumns(beside, other);
+        return right.kind === 'literal'
+          ? { ...one, right: { ...right, scalar: each(right.scalar, beside) } }
+          : one;
+      }
+    }
+  };
+  // A choice may be named by its label, a whole number written as one.
+  const said = walk(when, (scalar, beside) =>
+    beside?.options && scalar.kind === 'text'
+      ? literal(beside, scalar.value)
+      : scalar.kind === 'integer'
+        ? {
+            kind: 'decimal',
+            value: scalar.value,
+            precision: 38,
+            scale: 18,
+            currency: null,
+            unit: null,
+          }
+        : scalar,
+  );
+  const problem = conditionProblem(said, lookValues(among), {
+    rowLabel,
+    ofCompany: false,
+  });
+  if (problem) throw new Error(problem);
+  return walk(said, (scalar, beside) =>
+    beside ? literal(beside, String(scalar.value)) : scalar,
+  ) as ValidationPredicate;
 }
 
 /** One of a page's fields, sections or buttons as a place of the member. */
@@ -433,31 +521,19 @@ export function presentationMember(
   const conditionOf = (
     asked: Pick<
       NonNullable<PresentationDraft['tones']>[number],
-      'fieldId' | 'operator' | 'compareTo'
+      'when' | 'fieldId' | 'operator' | 'compareTo'
     >,
     among: readonly PresentationOperand[],
   ): ValidationPredicate => {
+    if (asked.when) return lookCondition(asked.when, among, target);
+    if (!asked.fieldId || !asked.operator || !asked.compareTo)
+      throw new Error('Say when it holds.');
     const left = operand(asked.fieldId, among);
-    if (asked.operator === 'filled' || asked.operator === 'empty') {
-      const filled: ValidationPredicate = {
-        schemaVersion: v,
-        kind: 'required',
-        operand: field(left.fieldId),
-      };
-      return asked.operator === 'filled'
-        ? filled
-        : { schemaVersion: v, kind: 'not', term: filled };
-    }
-    if (!asked.compareTo)
-      throw new Error(`Say what ${left.label} is compared with.`);
     // What an engine works out has its type from its engine, which a stored
     // design does not ask: the value beside it says it.
     if ('fieldId' in asked.compareTo) {
       const right = operand(asked.compareTo.fieldId, among);
-      if (left.engine || right.engine)
-        throw new Error(
-          `Compare ${(left.engine ? left : right).label} with a value you type, not with another column.`,
-        );
+      if (left.engine || right.engine) throw comparedColumns(left, right);
     }
     return {
       schemaVersion: v,
@@ -516,7 +592,9 @@ export function presentationMember(
         ? (target.lines?.[part!] ?? [])
         : target.operands;
     const when = conditionOf(tone, among);
-    const cell = tone.cellFieldId ?? tone.fieldId;
+    const [read] = conditionReads(when as Condition);
+    const cell =
+      tone.cellFieldId ?? (read?.kind === 'field' ? read.fieldId : '');
     const columns =
       tone.target === 'lineCell'
         ? target.page!.tables.find((one) => one.id === part)!.columns

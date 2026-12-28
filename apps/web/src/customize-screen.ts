@@ -1,4 +1,8 @@
 import {
+  showWhenAnswers,
+  showWhenCondition,
+} from '../../../packages/canonical-model/src/layout.js';
+import {
   READY_SOURCE_REPORTS,
   type SourceReportHost,
   type SourceReportTargets,
@@ -390,16 +394,9 @@ import type { SavedViewTarget } from '../../../packages/customization/src/target
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
 import {
   conditionWords,
-  operandKey,
   type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
-import {
-  CONDITION_ROWS,
-  conditionHows,
-  conditionOfRows,
-  rowsOfCondition,
-} from '../../../packages/customization/src/condition-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -724,6 +721,11 @@ import {
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
+import {
+  conditionFromForm,
+  conditionRows,
+  customizeTable,
+} from './customize-condition.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
@@ -3786,29 +3788,6 @@ function askForm(service: CustomizeScreenService): string {
   return `<form method="post" data-customize-form="ask"><fieldset class="panel"><legend>Ask in plain English</legend>${note ? `<p class="hint" data-customize-describe-note>${escapeHtml(note)}</p>` : ''}<label>What should change?<textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button class="primary-action" type="submit">Draft it</button></p></fieldset></form>`;
 }
 
-function customizeTable(
-  headings: readonly string[],
-  rows: readonly { cells: readonly string[]; attributes?: string }[],
-  firstColumnIsRowHeading = false,
-): string {
-  const header = headings
-    .map((label) => `<th scope="col" role="columnheader">${label}</th>`)
-    .join('');
-  const body = rows
-    .map(({ cells, attributes }) => {
-      const content = cells
-        .map((cell, index) =>
-          firstColumnIsRowHeading && index === 0
-            ? `<th scope="row" role="rowheader">${cell}</th>`
-            : `<td role="cell">${headings[index] ? `<span class="customize-cell-label" aria-hidden="true">${headings[index]}</span>` : ''}${cell}</td>`,
-        )
-        .join('');
-      return `<tr${attributes ? ' ' + attributes : ''} role="row">${content}</tr>`;
-    })
-    .join('');
-  return `<table class="customize-table" role="table"><thead role="rowgroup"><tr role="row">${header}</tr></thead><tbody role="rowgroup">${body}</tbody></table>`;
-}
-
 function uniqueSelect(
   name: string,
   label: string,
@@ -4874,121 +4853,6 @@ async function savedViewForm(
     ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
     : '';
   return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}<p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
-}
-
-/**
- * SMART-LIST-1: the rows in which a condition is said. What it can be asked of
- * travels with the form, so that the draft needs no second read of the design.
- */
-function conditionRows(
-  values: readonly ConditionValue[],
-  ofCompany: boolean,
-  now?: Condition,
-  /** What keeps to it, and an ID of its own where a page has several. */
-  asked = { keep: 'Keep a record when', id: 'saved-view' },
-): string {
-  if (!values.length) return '';
-  const said = now ? rowsOfCondition(now, values) : null;
-  // One that no rows can say stays as it is until the person says another.
-  const kept =
-    now && !said
-      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">This view keeps only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
-      : '';
-  const option = (value: string, words: string, chosen?: string) =>
-    `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
-  const what = (chosen?: string) =>
-    values
-      .map(({ operand, label }) => option(operandKey(operand), label, chosen))
-      .join('');
-  const how = (chosen?: string) =>
-    conditionHows(values, ofCompany)
-      .map(([is, words]) => option(is, words, chosen))
-      .join('');
-  const codes = [
-    ...new Set(
-      values.flatMap(({ currency }) =>
-        !currency
-          ? []
-          : currency.kind === 'fixed'
-            ? [currency.code]
-            : currency.codes,
-      ),
-    ),
-  ];
-  const choices = [
-    ...new Set([
-      ...values.flatMap(({ options = [] }) =>
-        options.map(({ label }) => label),
-      ),
-      ...(values.some(({ kind }) => kind === 'yesNo') ? ['Yes', 'No'] : []),
-    ]),
-  ];
-  const row = (n: number) => {
-    const at = said?.rows[n - 1];
-    const typed = (value?: string) =>
-      value ? ` value="${escapeHtml(value)}"` : '';
-    return {
-      cells: [
-        `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what(at?.of)}</select>`,
-        `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how(at?.is)}</select>`,
-        `<input name="view_test_${n}_a" maxlength="240" list="${escapeHtml(asked.id)}-choices" aria-label="Condition ${n}: number, day or choice"${typed(at?.a)}>`,
-        `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to"${typed(at?.b)}>`,
-        ...(codes.length
-          ? [
-              `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => option(code, code, at?.currency)).join('')}</select>`,
-            ]
-          : []),
-      ],
-    };
-  };
-  const table = (from: number, to: number) =>
-    customizeTable(
-      [
-        'What',
-        'How',
-        'Number, day or choice',
-        'Up to',
-        ...(codes.length ? ['Currency'] : []),
-      ],
-      Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
-    );
-  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
-}
-
-/** The condition a form describes; Customize judges it. */
-function conditionFromForm(form: CustomizeScreenSubmission) {
-  const values = ((): readonly ConditionValue[] => {
-    try {
-      const said: unknown = JSON.parse(String(form.view_values ?? '[]'));
-      return Array.isArray(said) ? (said as ConditionValue[]) : [];
-    } catch {
-      return [];
-    }
-  })();
-  const condition = conditionOfRows(
-    Array.from({ length: CONDITION_ROWS }, (_, at) => {
-      const said = (part: string) =>
-        String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
-      return {
-        of: said('of'),
-        is: said('is'),
-        a: said('a'),
-        b: said('b'),
-        currency: said('currency'),
-      };
-    }),
-    form.view_match === 'any' ? 'any' : 'all',
-    values,
-  );
-  if (condition) return { conditions: condition };
-  try {
-    // As it stood, where no rows say it; Customize judges it like any other.
-    return form.view_condition
-      ? { conditions: JSON.parse(String(form.view_condition)) as Condition }
-      : {};
-  } catch {
-    return {};
-  }
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -6651,7 +6515,8 @@ function layoutEditor(target: LayoutTarget) {
   };
   // SCREENS-UPGRADE-1: which optional fields wait for an answer of another.
   const waitControls = (id: string, label: string, required: boolean) => {
-    const rule = body.showWhen?.find((one) => one.field === id);
+    const stood = body.showWhen?.find((one) => one.field === id);
+    const rule = stood && showWhenAnswers(stood);
     const offers = (target.answers ?? []).filter(
       (one) =>
         one.field !== id &&
@@ -6660,7 +6525,9 @@ function layoutEditor(target: LayoutTarget) {
     );
     if (
       required ||
-      (!rule && (!offers.length || body.showWhen?.some((r) => r.on === id)))
+      (!rule &&
+        (!offers.length ||
+          body.showWhen?.some((r) => showWhenAnswers(r)?.on === id)))
     )
       return '';
     const name = (field: string) =>
@@ -6792,6 +6659,14 @@ function layoutSubmission(
     target.body.parts?.find((part) => part.id === form.member)?.entries ??
     shownPage(target).defaults.get(form.member ?? '')?.entries ??
     [];
+  const { body } = target;
+  const answers = Object.keys(form).flatMap((key) =>
+    key.startsWith('answer:') && form[key] === 'yes'
+      ? [key.slice('answer:'.length)]
+      : [],
+  );
+  if (form.edit === 'showWhen' && form.on && !answers.length)
+    throw new Error('Choose at least one answer.');
   return layoutCommand(target, {
     ...((form.edit === 'addPart' || form.edit === 'changePart') && {
       part: partAsked(form, target, standing),
@@ -6800,12 +6675,17 @@ function layoutSubmission(
     member: form.member,
     destination: form.destination,
     label: form.label,
-    on: form.on,
-    values: Object.keys(form).flatMap((key) =>
-      key.startsWith('answer:') && form[key] === 'yes'
-        ? [key.slice('answer:'.length)]
-        : [],
-    ),
+    when:
+      form.edit === 'showWhen' && form.on
+        ? showWhenCondition(
+            form.on,
+            answers,
+            body.sections
+              .flatMap((section) => section.fields)
+              .find((field) => field.id === form.on)?.bindingType ===
+              'booleanFieldType',
+          )
+        : null,
   });
 }
 

@@ -9,8 +9,13 @@ import test from 'node:test';
 import {
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   layoutDigest,
+  showWhenAnswers,
+  showWhenCondition,
 } from '../../packages/canonical-model/src/index.js';
-import { layoutCommand } from '../../packages/customization/src/index.js';
+import {
+  layoutCommand,
+  LayoutRevisionSchema,
+} from '../../packages/customization/src/index.js';
 import { DRAFTER_SELECTION_SCHEMAS } from '../../packages/customization/src/ai-draft-kinds.js';
 import { layoutBindingsProblem } from '../../packages/postgres-provider/src/layout-admission.js';
 import {
@@ -31,8 +36,7 @@ const answer = (label: string) =>
 const wait = (member: string, on: string | undefined, ...values: string[]) => ({
   action: 'showWhen',
   member,
-  on,
-  values,
+  when: on === undefined ? null : showWhenCondition(on, values, false),
 });
 const waiting = fillFormApplication((authored) => [
   layoutCommand(
@@ -44,8 +48,15 @@ const waiting = fillFormApplication((authored) => [
 test('the form keeps the choice, and showing it always gives the same layout back', () => {
   const now = layoutOf(waiting.authored, FORM, 'create');
   assert.deepEqual(now.body.showWhen, [
-    { field: NOTES, on: KIND, values: [answer('Repair'), answer('Audit')] },
+    {
+      field: NOTES,
+      when: showWhenCondition(KIND, [answer('Repair'), answer('Audit')], false),
+    },
   ]);
+  assert.deepEqual(showWhenAnswers(now.body.showWhen![0]!), {
+    on: KIND,
+    values: [answer('Repair'), answer('Audit')],
+  });
   const always = layoutCommand(now, wait(NOTES, undefined));
   assert.equal(always.resultLayoutDigest, layoutDigest(target().body));
   assert.throws(
@@ -73,9 +84,23 @@ test('what would hide something needed is refused by name', () => {
   assert.match(refused(NOTES, visitField('fee'), '1'), /no list of choices/u);
   assert.match(refused(KIND, KIND, answer('Repair')), /only sometimes/u);
   assert.match(refused(NOTES, KIND, 'nowhere'), /listed answer/u);
+  // What the form cannot follow while somebody fills it in is refused.
+  const field = {
+    schemaVersion: 'v6',
+    kind: 'field',
+    fieldId: KIND,
+    select: 'value',
+  } as const;
   assert.throws(
-    () => layoutCommand(target(), wait(NOTES, KIND)),
-    /at least one answer/u,
+    () =>
+      fillFormApplication((authored) => [
+        layoutCommand(layoutOf(authored, FORM, 'create'), {
+          action: 'showWhen',
+          member: NOTES,
+          when: { schemaVersion: 'v6', kind: 'required', operand: field },
+        }),
+      ]),
+    /several answers of one other field/u,
   );
   // A record page has nothing to answer.
   const page = layoutOf(
@@ -99,6 +124,41 @@ test('an older reader refuses the layout instead of showing every field', () => 
     problem(LAYOUT_SHOW_WHEN_SURFACE_READER) ?? '',
     /reader floor/u,
   );
+});
+
+test('a saved change that holds the first writing is still read, and goes live as it was approved', () => {
+  const layout = target();
+  const made = layoutCommand(
+    layout,
+    wait(NOTES, KIND, answer('Repair'), answer('Audit')),
+  );
+  const { when: _when, ...edit } = made.edits[0] as { when?: unknown };
+  const values = [answer('Repair'), answer('Audit')];
+  const body = {
+    ...layout.body,
+    showWhen: [{ field: NOTES, on: KIND, values }],
+  };
+  const old = LayoutRevisionSchema.parse({
+    ...made,
+    edits: [{ ...edit, on: KIND, values }],
+    resultLayoutDigest: layoutDigest(body),
+  });
+  const now = layoutOf(
+    fillFormApplication(() => [old as never]).authored,
+    FORM,
+    'create',
+  );
+  assert.deepEqual(now.body.showWhen, body.showWhen);
+  assert.equal(
+    layoutCommand(now, wait(NOTES, undefined)).resultLayoutDigest,
+    layoutDigest(layout.body),
+  );
+  // Both writings at once, or neither, is no change.
+  for (const both of [{ ...edit, on: KIND, values, when: null }, edit])
+    assert.equal(
+      LayoutRevisionSchema.safeParse({ ...made, edits: [both] }).success,
+      false,
+    );
 });
 
 test('the drafter may ask for exactly what the screen offers', () => {

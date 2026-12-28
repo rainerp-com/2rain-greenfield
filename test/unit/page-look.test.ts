@@ -13,7 +13,10 @@ import {
   lookEditor,
   lookSubmission,
 } from '../../apps/web/src/customize-page-look.js';
-import { compilePresentation } from '../../packages/canonical-model/src/surface-presentation.js';
+import {
+  compilePresentation,
+  lookValues,
+} from '../../packages/canonical-model/src/surface-presentation.js';
 import {
   canonicalizeAndHash,
   normalizeApplicationPackage,
@@ -43,6 +46,15 @@ const draft = (input: Json) =>
     surface: order.surfaceId,
     ...input,
   });
+const v6 = { schemaVersion: 'v6' as const };
+const value = (fieldId: string) =>
+  ({ ...v6, kind: 'field', fieldId, select: 'value' }) as const;
+/** “… is empty”, in the one language of conditions. */
+const empty = (fieldId: string) => ({
+  ...v6,
+  kind: 'not',
+  term: { ...v6, kind: 'required', operand: value(fieldId) },
+});
 const values = (fields: Json, archived = false) =>
   ({ recordId: 'r1', archived, values: fields }) as never;
 /** A drafted member without one of its keys. */
@@ -173,25 +185,24 @@ test('a greyed-out button says why, a hidden one is not drawn, and a coloured on
   const rule = (extra: Json) => ({
     target: 'button',
     part: pay,
-    fieldId: field.fieldId,
-    operator: 'empty',
+    when: empty(field.fieldId),
     ...extra,
   });
   const dressed = (input: Json, held: Json) =>
     pageLook(shown(input), values(held))!.dress(pay, plain('Record payment'));
-  const empty = { [field.fieldId]: null };
+  const blank = { [field.fieldId]: null };
   const filled = { [field.fieldId]: 'x' };
   const off = { rules: [rule({ effect: 'disable', reason: 'Not yet' })] };
   assert.match(
-    dressed(off, empty),
+    dressed(off, blank),
     /<button type="button" disabled>Record payment<\/button><small class="button-off__why">Not yet/u,
   );
   assert.equal(dressed(off, filled), plain('Record payment'));
   const gone = { rules: [rule({ effect: 'hide', reason: 'Later' })] };
-  assert.equal(dressed(gone, empty), '');
+  assert.equal(dressed(gone, blank), '');
   assert.equal(dressed(gone, filled), plain('Record payment'));
   const red = { tones: [rule({ tone: 'blocked', reason: 'Overdue' })] };
-  assert.match(dressed(red, empty), /data-part-tone="blocked".*Overdue/su);
+  assert.match(dressed(red, blank), /data-part-tone="blocked".*Overdue/su);
   assert.equal(
     dressButton('no button here', undefined, undefined, 'why'),
     'no button here',
@@ -243,8 +254,7 @@ test('a drop-down leaves with its last button, and the rules stay when only size
         effect: 'hide',
         target: 'button',
         part: pay,
-        fieldId: field.fieldId,
-        operator: 'empty',
+        when: empty(field.fieldId),
         reason: 'Later',
       },
     ],
@@ -340,4 +350,79 @@ test('the Customize form drafts what the assistant would, and refuses a page tha
   const html = lookEditor(order);
   assert.match(html, /On every row, in its “…” menu/u);
   assert.match(html, /Press [^<]+ to open it/u);
+});
+
+test('a rule is said in the rows every condition is said in, and never tells a value that is kept back', () => {
+  const status = order.operands.find((one) => one.options?.length)!;
+  const [first] = status.options!;
+  const n = String(parts.buttons.findIndex((one) => one.id === pay));
+  const form = {
+    looks: order.surfaceId,
+    look: 'rule',
+    of: '',
+    source: canonicalizeAndHash(order as never).contentHash,
+    part: `button:${n}`,
+    effect: 'hide',
+    reason: 'Later',
+    view_values: JSON.stringify(lookValues(order.operands)),
+    view_test_1_of: status.fieldId,
+    view_test_1_is: 'isNot',
+    view_test_1_a: first!.label,
+    view_match: 'all',
+  };
+  const made = lookSubmission(targets, form);
+  const literal = (word: string) => ({
+    ...v6,
+    kind: 'comparison',
+    operator: 'notEqual',
+    left: value(status.fieldId),
+    right: { ...v6, kind: 'literal', scalar: { kind: 'text', value: word } },
+  });
+  assert.deepEqual(made.states![0]!.when, literal(first!.id));
+  const rule = {
+    effect: 'hide',
+    target: 'button',
+    part: pay,
+    when: literal(first!.label),
+    reason: 'Later',
+  };
+  assert.deepEqual(
+    bare(made, 'revisionId'),
+    bare(draft({ rules: [rule] }), 'revisionId'),
+  );
+  assert.throws(
+    () => lookSubmission(targets, { ...form, view_test_1_a: 'Nowhere' }),
+    /Choose one of/u,
+  );
+  assert.throws(
+    () => lookSubmission(targets, { ...form, part: 'line:0' }),
+    /this rule is about/u,
+  );
+  const day = order.operands.find((one) => one.type.kind === 'date')!;
+  assert.throws(
+    () =>
+      draft({
+        rules: [
+          {
+            ...rule,
+            when: {
+              ...v6,
+              kind: 'comparison',
+              operator: 'lessThan',
+              left: value(day.fieldId),
+              right: { ...v6, kind: 'today', of: 'day', add: 0 },
+            },
+          },
+        ],
+      }),
+    /cannot go by today/u,
+  );
+  // “Is empty” on a value kept back from this person hides nothing and says
+  // nothing: a button that is gone would tell that there is no value.
+  const text = order.operands.find((one) => one.type.kind === 'text')!;
+  const surface = shown({ rules: [{ ...rule, when: empty(text.fieldId) }] });
+  const drawn = (held: Json) =>
+    pageLook(surface, values(held))!.dress(pay, plain('Record payment'));
+  assert.equal(drawn({ [text.fieldId]: null }), '');
+  assert.equal(drawn({}), plain('Record payment'));
 });

@@ -1,3 +1,4 @@
+import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
   ButtonMenu,
@@ -3145,20 +3146,22 @@ export function renderReleaseDiff(input: {
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
         .concat(
-          (body.showWhen ?? []).map((rule) => {
+          (body.showWhen ?? []).flatMap((rule) => {
+            const asked = showWhenAnswers(rule);
+            if (!asked) return [];
             const label = (id: string) =>
               body.sections.flatMap((s) => s.fields).find((f) => f.id === id)!
                 .label.text;
             const type = [...to.fields, ...from.fields].find(
-              (f) => f.fieldId === rule.on,
+              (f) => f.fieldId === asked.on,
             )?.fieldType as
               { options?: { optionId: string; label: string }[] } | undefined;
-            const says = rule.values.map(
+            const says = asked.values.map(
               (value) =>
                 type?.options?.find((o) => o.optionId === value)?.label ??
                 (value === 'true' ? 'Yes' : value === 'false' ? 'No' : value),
             );
-            return `“${label(rule.field)}” shows only when “${label(rule.on)}” is ${says.join(' or ')}`;
+            return `“${label(rule.field)}” shows only when “${label(asked.on)}” is ${says.join(' or ')}`;
           }),
         )
         .join(' → ');

@@ -1,3 +1,8 @@
+import {
+  conditionSchema,
+  PLAIN_CONDITION_SCALARS,
+  type Condition,
+} from './condition.js';
 import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
@@ -64,6 +69,8 @@ const sectionSchema = z.strictObject({
   label: LayoutTextSchema,
   fields: z.array(memberSchema).max(256),
 });
+/** The one language of conditions, where no canonical schema is at hand. */
+export const LayoutConditionSchema = conditionSchema(PLAIN_CONDITION_SCALARS);
 export const LayoutBodySchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   surfaceId: id,
@@ -93,11 +100,15 @@ export const LayoutBodySchema = z.strictObject({
    */
   showWhen: z
     .array(
-      z.strictObject({
-        field: id,
-        on: id,
-        values: z.array(z.string().min(1).max(512)).min(1).max(64),
-      }),
+      z.union([
+        z.strictObject({ field: id, when: LayoutConditionSchema }),
+        // As it was first written; a saved design that holds it is still read.
+        z.strictObject({
+          field: id,
+          on: id,
+          values: z.array(z.string().min(1).max(512)).min(1).max(64),
+        }),
+      ]),
     )
     .min(1)
     .max(64)
@@ -117,6 +128,52 @@ export const declaresShowWhen = (surfaces: readonly object[]) =>
       (layout) => !!layout.body.showWhen,
     ),
   );
+const NODE = { schemaVersion: 'v6' as const };
+/** The condition that another field of the form has one of these answers. */
+export function showWhenCondition(
+  on: string,
+  values: readonly string[],
+  yesNo: boolean,
+): Condition {
+  const terms = values.map((value): Condition => ({
+    ...NODE,
+    kind: 'comparison',
+    operator: 'equal',
+    left: { ...NODE, kind: 'field', fieldId: on, select: 'value' },
+    right: {
+      ...NODE,
+      kind: 'literal',
+      scalar: yesNo
+        ? { kind: 'boolean', value: value === 'true' }
+        : { kind: 'text', value },
+    },
+  }));
+  return terms.length === 1 ? terms[0]! : { ...NODE, kind: 'any', terms };
+}
+/**
+ * Which answers of which field a rule asks for, however it is written; null
+ * for a condition the form cannot follow while somebody fills it in.
+ */
+export function showWhenAnswers(
+  rule: LayoutShowWhen | { readonly when: Condition },
+): { readonly on: string; readonly values: readonly string[] } | null {
+  if (!('when' in rule)) return rule;
+  const terms = rule.when.kind === 'any' ? rule.when.terms : [rule.when];
+  const answers = terms.map((term) =>
+    term.kind === 'comparison' &&
+    term.operator === 'equal' &&
+    term.left.kind === 'field' &&
+    term.left.select === 'value' &&
+    term.right.kind === 'literal' &&
+    (term.right.scalar.kind === 'text' || term.right.scalar.kind === 'boolean')
+      ? { on: term.left.fieldId, value: String(term.right.scalar.value) }
+      : null,
+  );
+  const on = answers[0]?.on;
+  return on !== undefined && answers.every((one) => one?.on === on)
+    ? { on, values: answers.map((one) => one!.value) }
+    : null;
+}
 function showWhenProblem(body: LayoutBody): string | null {
   const rules = body.showWhen;
   if (!rules) return null;
@@ -129,15 +186,18 @@ function showWhenProblem(body: LayoutBody): string | null {
     return 'A field waits for one other field.';
   for (const rule of rules) {
     const field = fields.get(rule.field);
-    const on = fields.get(rule.on);
+    const asked = showWhenAnswers(rule);
+    if (!asked)
+      return 'A field waits for one or several answers of one other field of its form.';
+    const on = fields.get(asked.on);
     if (!field || !on) return 'Both fields must stand on this form.';
     if (field.required)
       return `${field.label.text} must be filled in, so it always shows.`;
     if (!SHOW_WHEN_KINDS.includes(on.bindingType))
       return `${on.label.text} is no list of choices and no yes or no.`;
-    if (rules.some((r) => r.field === rule.on))
+    if (rules.some((r) => r.field === asked.on))
       return `${on.label.text} itself shows only sometimes. Choose a field that always shows.`;
-    if (new Set(rule.values).size !== rule.values.length)
+    if (new Set(asked.values).size !== asked.values.length)
       return 'Choose each answer once.';
   }
   return null;

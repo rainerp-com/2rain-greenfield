@@ -1,3 +1,8 @@
+import {
+  LayoutConditionSchema,
+  showWhenAnswers,
+  type LayoutShowWhen,
+} from '../../canonical-model/src/layout.js';
 import type { EditLocation, ReplayConflict } from './upgrade-diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -86,17 +91,27 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     shown: z.boolean(),
     expected: expect,
   }),
-  // SCREENS-UPGRADE-1: a field that shows only for some answers of another;
-  // `on` null: it always shows again.
-  z.strictObject({
-    kind: z.literal('showWhen'),
-    schemaVersion: version,
-    id,
-    parent: id,
-    on: id.nullable(),
-    values: z.array(z.string().min(1).max(512)).max(64),
-    expected: expect,
-  }),
+  // SCREENS-UPGRADE-1: a field that shows only while a condition holds;
+  // null: it always shows again. `on` and `values` are how it was first
+  // written: a saved change that holds them is still read.
+  z
+    .strictObject({
+      kind: z.literal('showWhen'),
+      schemaVersion: version,
+      id,
+      parent: id,
+      when: LayoutConditionSchema.nullable().optional(),
+      on: id.nullable().optional(),
+      values: z.array(z.string().min(1).max(512)).max(64).optional(),
+      expected: expect,
+    })
+    .refine(
+      (e) =>
+        e.when === undefined
+          ? e.on !== undefined && e.values !== undefined
+          : e.on === undefined && e.values === undefined,
+      'Say the condition once.',
+    ),
   // RECORD-PARTS-1: from here on this record page shows the parts its company
   // placed and no default; id and parent are the slot's.
   z.strictObject({
@@ -194,13 +209,21 @@ function layoutAnswers(def: LayoutDefinition, body: LayoutBody) {
       };
     });
 }
+/** What an edit asks to wait for, as it is written; null: it always shows. */
+function waitRule(
+  e: Extract<LayoutIntent, { kind: 'showWhen' }>,
+): LayoutShowWhen | null {
+  if (e.when !== undefined) return e.when && { field: e.id, when: e.when };
+  return e.on ? { field: e.id, on: e.on, values: e.values ?? [] } : null;
+}
 /** A field that left the form takes with it what waited on it. */
 function dropMissingShowWhen(body: LayoutBody) {
   const placed = new Set(
     body.sections.flatMap((s) => s.fields.map((f) => f.id)),
   );
   const kept = body.showWhen?.filter(
-    (rule) => placed.has(rule.field) && placed.has(rule.on),
+    (rule) =>
+      placed.has(rule.field) && placed.has(showWhenAnswers(rule)?.on ?? ''),
   );
   if (kept?.length) body.showWhen = kept;
   else delete body.showWhen;
@@ -437,14 +460,14 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
     if (!at || at.parent !== e.parent || !('binding' in at.item))
       throw new Error('Choose a field of this form.');
     const others = (b.showWhen ?? []).filter((rule) => rule.field !== e.id);
-    if (e.on === null && others.length === (b.showWhen?.length ?? 0))
+    const rule = waitRule(e);
+    if (!rule && others.length === (b.showWhen?.length ?? 0))
       throw new Error(`${at.item.label.text} always shows already.`);
-    if (e.on !== null && !e.values.length)
+    if (rule && 'values' in rule && !rule.values.length)
       throw new Error('Choose at least one answer.');
-    const next = [
-      ...others,
-      ...(e.on === null ? [] : [{ field: e.id, on: e.on, values: e.values }]),
-    ].sort((x, y) => x.field.localeCompare(y.field, 'en'));
+    const next = [...others, ...(rule ? [rule] : [])].sort((x, y) =>
+      x.field.localeCompare(y.field, 'en'),
+    );
     if (next.length) b.showWhen = next;
     else delete b.showWhen;
     return;
@@ -782,16 +805,13 @@ export function applyLayoutRevision(
           contracts,
         );
         applyEdit(original, edit, false);
-        if (
-          edit.kind === 'showWhen' &&
-          edit.on !== null &&
-          !conflict &&
-          !locate(body, edit.on)
-        ) {
+        const waits = edit.kind === 'showWhen' ? waitRule(edit) : null;
+        const asked = waits && showWhenAnswers(waits);
+        if (asked && !conflict && !locate(body, asked.on)) {
           replay.findings.push({
             code: 'RETIRED_TARGET',
-            subject: edit.on,
-            expected: edit.values,
+            subject: asked.on,
+            expected: asked.values,
             observed: null,
             editIndex,
           });
@@ -852,16 +872,17 @@ export function applyLayoutRevision(
         placeAfterBasePredecessor(body, section.fields, index);
   }
   const answers = layoutAnswers(def, body);
-  for (const edit of patch.edits)
-    if (
-      edit.kind === 'showWhen' &&
-      edit.on !== null &&
-      body.showWhen?.some((rule) => rule.field === edit.id)
-    ) {
-      const known = answers.find((one) => one.field === edit.on)?.values;
-      if (known && edit.values.some((v) => !known.some((k) => k.value === v)))
-        return 'Choose a listed answer of that field.';
-    }
+  for (const edit of patch.edits) {
+    const rule =
+      edit.kind === 'showWhen'
+        ? body.showWhen?.find((one) => one.field === edit.id)
+        : undefined;
+    const asked = rule && showWhenAnswers(rule);
+    if (!asked) continue;
+    const known = answers.find((one) => one.field === asked.on)?.values;
+    if (known && asked.values.some((v) => !known.some((k) => k.value === v)))
+      return 'Choose a listed answer of that field.';
+  }
   const layout = {
     body,
     ...(replay ? { placementRuleVersion: 1 as const } : {}),
@@ -1082,9 +1103,8 @@ export function layoutCommand(
     member?: string | undefined;
     destination?: string | undefined;
     label?: string | undefined;
-    /** showWhen: the field it waits on; none: it always shows. */
-    on?: string | undefined;
-    values?: readonly string[] | undefined;
+    /** showWhen: the condition it waits for; null: it always shows. */
+    when?: Condition | null | undefined;
     part?: PartAsked | undefined;
   },
 ) {
@@ -1172,8 +1192,7 @@ export function layoutCommand(
       schemaVersion: 'v6',
       id: member,
       parent: at.parent,
-      on: command.on ? command.on : null,
-      values: command.on ? [...(command.values ?? [])] : [],
+      when: command.when ?? null,
     });
   let destination = at.parent;
   let position: z.infer<typeof positionSchema>;

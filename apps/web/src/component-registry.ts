@@ -1,3 +1,4 @@
+import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
   LinePutBackAsk,
@@ -8649,9 +8650,10 @@ function renderFormFields(
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
       // SCREENS-UPGRADE-1: which answers of which field this one waits for.
       const waits = layout?.showWhen?.find((rule) => rule.field === fieldId);
+      const asked = waits && showWhenAnswers(waits);
       const waiting =
-        waits && !refused
-          ? ` data-show-when="value:${escapeHtml(waits.on)}" data-show-values="${escapeHtml(JSON.stringify(waits.values))}"`
+        asked && !refused
+          ? ` data-show-when="value:${escapeHtml(asked.on)}" data-show-values="${escapeHtml(JSON.stringify(asked.values))}"`
           : '';
       // SCREENS-UPGRADE-1: greyed out, a field keeps what it holds and is
       // sent as it is; the reason stands under it.
