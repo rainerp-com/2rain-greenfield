@@ -233,6 +233,7 @@ registerEngineSourceProvider({
         columns,
         standsFor: { columnId: FIND.record },
         answersText: true,
+        ownStep: true,
         detail: {
           types: Object.fromEntries(
             types.map(({ entityId, title, keys, ofAnother, labels }) => [

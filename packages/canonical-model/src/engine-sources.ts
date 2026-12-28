@@ -714,7 +714,6 @@ export function sourcesByRecordType({
 export const readsWhole = (source: EngineSourceDeclaration): boolean =>
   source.speaksOf === 'now' &&
   source.rows !== 'mine' &&
-  !source.answersText &&
   !source.judged &&
   !source.ofOneRecord &&
   !source.ownStep;
