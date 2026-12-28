@@ -6,8 +6,8 @@
       "name": "role-shared-company-of-the-press",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "claim": "A tick opens a press only in the company where it is held. Were any company the person has enough, the same role would add for, and book in, the other company.",
-      "original": "            row.legal_entity_id?.toLowerCase() === asked.companyId,\n",
-      "replacement": "            row.legal_entity_id !== null,\n",
+      "original": "          (row) => row.legal_entity_id?.toLowerCase() === asked.companyId,\n",
+      "replacement": "          (row) => row.legal_entity_id !== null,\n",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -42,8 +42,8 @@
       "name": "role-shared-closed-list-of-fields",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "The gateway refuses every field the tick does not name, before anything is written.",
-      "original": "              : pressTickAllows(pressed, request.input)));",
-      "replacement": "              : pressTickAllows(pressed, {})));",
+      "original": "              : pressTickAllows(pressed, request.input, this.pressList)));",
+      "replacement": "              : pressTickAllows(pressed, {}, this.pressList)));",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
