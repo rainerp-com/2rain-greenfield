@@ -1,6 +1,6 @@
 # OUTSIDE-1 · One design for the webstore and the customer portal
 
-Status: DESIGN, access decided by the owner 28 December 2026 (section 8). Written on `origin/main` 8cbfe2c74a. Slice 1 is being built; nothing
+Status: DESIGN, access decided by the owner 28 December 2026 (section 8). Written on `origin/main` 8cbfe2c74a. Slices 1 to 3 are built; nothing
 here is open to anybody outside. An independent read the same day found fourteen gaps; they are worked in
 below and listed in section 10. Owner, 28 December: "design both as one"; Stripe takes cards, later;
 email goes through Outlook, Gmail or Titan. Tier: **Critical** from slice 5 on (outside access, money).
@@ -91,7 +91,16 @@ order" is an entry of the step catalogue, so it is an ordinary button; it widens
 which already makes header and lines. **Open, and to be answered before slice 4:** "is it free" and "what
 does this come to" are about nothing that is saved, and none of the four catalogues holds such a question.
 Wired straight from a page to booking they would be a private wire. One of the four is widened by a question
-with declared inputs, answer and rights, and staff pages use the same entry. 
+with declared inputs, answer and rights, and staff pages use the same entry.
+
+*Found while building slice 3, to be judged by the design read of slice 4:* such a question may need no new
+kind of entry. "Is it free" is already a query of the release on any type that can be booked, with declared
+inputs, answer and right (`booking.availability`, `booking-availability.ts`), and staff pages ask it. Its
+answer says how much is left; outside only yes or no may leave. "What does this come to" can be a second
+query of that form on the thing that is asked for. Two calculations stand and must be the ones used: the
+engine that bills real time, already run on invented time (`quoteInventedTime`), and the one ranking of price
+lists (`rankedPriceSql`). `quoteInventedTime` counts from a fixed month without clock changes, so for real
+dates the engine must be given the real start, end and zone. 
 
 **Why the outside page is a block of its own.** It was measured against today's pages. A role's first page
 (`declareFirstPage`) holds staff lists, reports and Late, read with the rights of a member of staff, and has
@@ -169,8 +178,8 @@ Each line about money, bookings, permissions or company separation gets a contro
 | # | What a person sees at the end | Needs a yes? |
 |---|---|---|
 | **1** | In Customize: "Show outside", on any record type, checked and undone like every change. Nothing opens | no |
-| 2 | "See it as an outsider": staff see their own records as the site would show them | no |
-| 3 | Pages made of parts, by hand or by the assistant, seen inside the application | no |
+| **2** | "See it as an outsider": staff see their own records as the site would show them (built) | no |
+| **3** | Pages made of parts, by hand or by the assistant, seen inside the application (built) | no |
 | 4 | The price of a basket on given days, first for staff. Critical (money); the catalogue question first | no, unless it needs a new grant |
 | 5 | The window, the two logins, opening and closing | **yes: new access** |
 | 6 | The public site: pages, pictures, requests, "Make the order" | **yes: strangers** |
@@ -208,3 +217,8 @@ the claim that a cost or a note is refused, which was not true, is gone; hiding 
 longer blocks a customer's view. Before slice 4: the catalogue question. Before slice 5: the opener is asked
 at every read, a grant of its own, "ask us" where a rule needs saved work, the cap on how many. Before slice
 6: one record for each request, `documentGenerations` widened, email without a file.
+
+**The read of slices 2 and 3** found two ways the preview told staff more than the application does (own
+records in a type of all companies; a type seen only by a tick of a role), both closed with a test on a
+database. Left for before outsiders use the pages: a choice this release does not know prints its ID, which
+is right for staff and wrong for strangers; and one can look as one of the first 50 customers only.

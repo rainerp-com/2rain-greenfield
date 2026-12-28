@@ -21988,9 +21988,6 @@ export async function renderOutsidePreview(
       viewId: one.viewId,
       customer,
     });
-    if (answer.kind === 'unavailable') kept = true;
-    if (answer.kind === 'unavailable' || answer.kind === 'failed')
-      return unread;
     if (answer.kind === 'customers') {
       moreCustomers ||= answer.more;
       for (const id of answer.customerIds) {
@@ -22001,6 +21998,10 @@ export async function renderOutsidePreview(
         else kept = true;
       }
       return { rows: 'whose', more: false };
+    }
+    if (answer.kind !== 'records') {
+      kept ||= answer.kind === 'unavailable';
+      return unread;
     }
     const rows: OutsideValue[][] = [];
     for (const recordId of answer.recordIds) {

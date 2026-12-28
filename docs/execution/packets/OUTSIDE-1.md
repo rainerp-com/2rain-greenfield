@@ -1,63 +1,69 @@
-# OUTSIDE-1 — Show outside, the first block of the webstore and the customer portal
+# OUTSIDE-1 — Show outside, Outside page, and the preview for staff
 
-Status: BUILT, slice 1 of 9 (light gates in lane; the full CI has not run)
+Status: BUILT, slices 1 to 3 of 9 (light gates in lane; the full CI has not run)
 CI tier: pull request
 Branch `packet/OUTSIDE-1` from main 8cbfe2c74a, on the side; in no batch and no queue. Design:
 `docs/design-notes/OUTSIDE-1.md`. No migration, permission, grant, role, account, dependency or outside
 service. Surface reader 273 is provisional: open branches use up to 282, so it is renumbered at the join.
 
 ## What a company gets
-**Show outside** (`declareOutsideView`), in Customize by hand or by the assistant, on any record type: to
-everyone or to the customer it belongs to, under which name, which fields in which order, in which stages,
-and only records that say yes in a chosen field. A type can be shown in several ways.
-**It is a choice only.** No site or portal exists yet, nobody gets a right, nothing reads it.
+- **Show outside** (`declareOutsideView`): on any record type, to everyone or to the customer it belongs to:
+  which fields in which order, in which stages, only records that say yes in a chosen field.
+- **Outside page** (`declareOutsidePage`): a page with a name, up to eight texts and up to sixteen parts in
+  order: words, a view as cards or as a table, a button to another page. By hand, or written by the assistant.
+- **See it as it stands now**: staff open the page or the view (`/?outside=…`), also as one customer.
+
+**No site or portal exists yet.** Nobody outside can open anything and nobody gets a right.
 
 ## Claims
-1. A design without it, or with it taken off again, has the same bytes.
-2. What everyone sees never is every record: it needs stages or a yes-or-no field. A type with stages always
-   names them, so a stage or a field added later is not shown.
-3. An item's standard cost and what is worked out from it is never offered. **A field a company made is not
-   known to be a cost or a note**: the approver reads the name of each, and that sentence.
-4. Every view "for the customer" points at one and the same kind of record.
-5. A field, stage or link that is shown cannot be taken away first; the sentence says what to do.
-6. A field hidden from a role of the company may still be shown to a customer, and the reverse.
-7. In the real sign-in the kind stays closed until its own review; an older program refuses such a release.
+1. A design without them, or with them taken off again, has the same bytes.
+2. What everyone sees never is every record: it needs stages or a yes-or-no field. A page for everyone never
+   holds a view that is for a customer; the compiler refuses it too.
+3. An item's standard cost is never offered. **A field a company made is not known to be a cost or a note**:
+   the approver reads the name of each, every word on a page, and all of a page that is taken off.
+4. A field, stage, link, view or page that is shown cannot be taken away first; the sentence says what to do.
+5. The preview shows a person no more than the application does: own records stay own, also in a type of all
+   companies; a type seen by a tick of a role, or a yes that is hidden from them, is not answered.
+6. What is kept from the person, failed or took over ten seconds is never told as "nothing here".
+7. Naming a page anew never takes it off. Its address stays.
 8. The form starts from what stands, and proposes the same member as the assistant.
+9. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
 
 ## RULE ZERO
-No record type is named in the code; the proof is on made-up types. No catalogue was added. The stored parts
-are tagged (`field` now) so lines, figures and pictures can stand beside them later. The general form of
-Customize now shows what stands for ticks, choices and texts, for every kind that says it.
+No record type, page or document is named in the code; the proof is on made-up types. The drawing
+(`outside-page.ts`) goes by the kind of each part and stands under `general` in `general-blocks.baseline.json`
+with its two addresses. No catalogue was added. Why it is not a role's first page: design, section 4.
 
 ## Also touched
-- `declareFirstPage`: its first line for the assistant is shorter. The assistant's first call was within a few
-  bytes of its 16,384 limit on main; **the next new kind of change meets the same limit.**
-- Customer B: the release is byte for byte the same. Its three digests of what Customize offers moved.
-  Without the new kind all three gave the old digests exactly (run before that line was shortened).
+- The assistant's first call is at its 16,384 limit on main, so the first lines of `declareFirstPage` and
+  `declareStartingValue` are shorter. **The next new kind of change meets the same limit.**
+- Customer B: the release is byte for byte the same. Its three digests of what Customize offers moved; without
+  the two new kinds and with the old lines all three are the earlier ones (run for each kind).
+- `dueStorage` takes a type of all companies when asked to; its other callers get the same text.
+- General form of Customize: a set of text boxes, and a link to what stands. Upgrades know a view and a page.
 
 ## Controls
-None in this slice: nothing is opened, read, booked or paid by it. The first come with slice 5.
+None are declared yet. The two rights findings of the read have a database test each; GATES_RED
 
 ## Gates (laptop)
-- Typecheck of the whole repository clean; eslint and prettier on every touched file; `regen-shared --check`;
-  language coverage.
-- `outside-view-customize` 11 of 11, on made-up types. The other blocks' own tests: 372 of 372. Registries,
-  assistant gates, form and customer B: green. Architecture: the eight files this touches, 90 of 90.
-- Beside every other block (`part-pairs-generate`): all work but one. A link that "may be changed later" cannot
-  be the link to the customer of a view: refused either way round, with a sentence. Slice 7 has to answer it.
-- **Not run:** the full CI, PostgreSQL, a browser. Of `customization-upgrade` only the four cases that concern
-  this ran (green). The ten `part-pairs` files were not run to a result here.
+GATES
 
-## Undo
-Take the view off, or roll the release back. No record is touched.
+## Review
+One independent read of slices 2 and 3 (verdict: revise). Four things to fix now, all fixed: own records in
+a type of all companies, a ticked type, a page taken off by a new name, empties that were not true. Two are
+left for before outsiders use it (design, section 10).
 
 ## Limits
-- A built-in type whose stage is a plain choice, not a set of stages, has no stage filter: use the yes-or-no field.
-- A type with two sets of stages is not offered.
-- The words "the customer" are checked as one kind of record, not yet that a contact belongs to it (slice 7).
+- One can look as one of the first 50 customers; a part shows 24 records and says that there are more.
+- No pictures, no colours of the company, no request, basket or price for given days: later slices.
+- A type with two sets of stages is not offered. "May be changed later" on the link to the customer and a view
+  by that link refuse each other, with a sentence (slice 7).
+
+## Undo
+Take the page or the view off, or roll the release back. No record is touched.
 
 ## Test it yourself (five minutes, in the demo)
-1. Customize, a record type you made: add a yes-or-no field "Show on the site". Approve, activate.
-2. Customize, "Show outside", that type, to everyone: choose a name and two fields. Leave the yes-or-no field out:
-   it is refused and says why. Choose it, draft the change, and read what the approver reads.
-3. Open "Show outside" again: the form shows what you chose. Empty all the fields: it is taken off.
+1. Customize, a record type you made: add a yes-or-no field "Show on the site". Approve, activate, say yes on two.
+2. "Show outside", that type, to everyone: a name, two fields, "Show on the site". Approve, activate.
+3. "New page for everyone": a name, a first text that begins with "# ", then text 1 and the view as cards.
+4. Open that page again in Customize and press "See it as it stands now". Say no on one record and look again.
