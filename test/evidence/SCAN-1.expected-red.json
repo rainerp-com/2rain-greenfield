@@ -49,12 +49,12 @@
         {
           "file": "test/postgres/record-codes.test.ts",
           "name": "each company has codes of its own",
-          "expected": "Missing expected rejection"
+          "expected": "validation function"
         },
         {
           "file": "test/postgres/record-codes.test.ts",
           "name": "moved: off there and on here, or neither",
-          "expected": "Missing expected rejection"
+          "expected": "validation function"
         }
       ]
     },
@@ -71,6 +71,11 @@
         {
           "file": "test/postgres/record-codes.test.ts",
           "name": "each company has codes of its own",
+          "expected": "already in use here"
+        },
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a shared record and an own one at the same moment: the later waits, and is refused",
           "expected": "already in use here"
         }
       ]
