@@ -30,6 +30,7 @@ const KETTLES = 'custom_kettles';
 const GUESTS = 'custom_guests';
 const CRATES = 'custom_crates';
 const LOANS = 'custom_loans';
+const SWAPS = 'custom_swaps';
 const entity = (local: string) => `${N}entity.${local}`;
 const type = (label: string, more: readonly object[] = []) => ({
   kind: 'addRecordType',
@@ -69,6 +70,13 @@ const DESIGN = [
     target: entity(GUESTS),
     label: 'Guest',
   },
+  type('Swaps'),
+  ...['Goes out', 'Comes back'].map((label) => ({
+    kind: 'addLink',
+    entity: entity(SWAPS),
+    target: entity(KETTLES),
+    label,
+  })),
   { kind: 'declareRecordCodes', entity: entity(KETTLES), codes: 'add' },
   { kind: 'declareRecordCodes', entity: entity(GUESTS), codes: 'add' },
 ] as unknown as CustomizationPatch[];
@@ -117,7 +125,7 @@ test(
             return recordId;
           };
           const red = await made(KETTLES, 'Red kettle', '5901234123457');
-          await made(KETTLES, 'Blue kettle', 'KT 200');
+          const blue = await made(KETTLES, 'Blue kettle', 'KT 200');
           const anna = await made(GUESTS, 'Guest Anna', 'G-77');
           const context = await browser.newContext();
           await context.addCookies([
@@ -206,6 +214,18 @@ test(
               await scan('KT 200', 'Tab');
               await did.filter({ hasText: 'How many 3' }).waitFor();
               assert.equal(await many.inputValue(), '3');
+              assert.deepEqual(sent, []);
+            },
+          );
+
+          await t.test(
+            'two quick signs and Enter in a number box could be either: not sent',
+            async () => {
+              const boxes = page.getByLabel('Boxes');
+              await boxes.selectText();
+              await scan('34');
+              await page.waitForTimeout(300);
+              assert.equal(await boxes.inputValue(), '34');
               assert.deepEqual(sent, []);
             },
           );
@@ -302,6 +322,32 @@ test(
           );
 
           await t.test(
+            'two boxes that take it: the page asks which, and a selected one is not asked',
+            async () => {
+              await form(SWAPS);
+              const out = page.locator('select[data-takes-label="Goes out"]');
+              const back = page.locator(
+                'select[data-takes-label="Comes back"]',
+              );
+              await page.locator('h1').first().click();
+              await scan('KT 200');
+              await told
+                .filter({ hasText: 'Where does Kettles: Blue kettle go?' })
+                .waitFor();
+              await told.getByRole('button', { name: 'Comes back' }).click();
+              await told.filter({ hasText: 'Comes back: Blue' }).waitFor();
+              assert.equal(await back.inputValue(), blue);
+              assert.equal(await out.inputValue(), '');
+              await out.focus();
+              await scan('5901234123457');
+              await told.filter({ hasText: 'Goes out: Red' }).waitFor();
+              assert.equal(await out.inputValue(), red);
+              assert.equal(await back.inputValue(), blue);
+              assert.deepEqual(sent, []);
+            },
+          );
+
+          await t.test(
             'with the yes in focus a scan presses nothing; by hand Enter still does',
             async () => {
               await page.goto(
@@ -329,8 +375,8 @@ test(
                 page.keyboard.press('Enter'),
               ]);
               assert.equal(sent.length, 1);
+              assert.ok(sent[0]!.includes(blue), sent[0]);
               assert.match(await said(), /Loan by hand/u);
-              assert.match(await said(), /Blue kettle/u);
             },
           );
         } finally {
