@@ -118,7 +118,7 @@ export const COMPANY_CODE_PLACES = Object.freeze({
  * A program that DECIDES never gives way, whatever else it has: a price, a check
  * or a step hangs on it.
  */
-export const GIVES_WAY_PARTS: readonly string[] = ['looksUp'];
+export const GIVES_WAY_PARTS: readonly string[] = ['looksUp', 'draws'];
 export const givesWay = (program: object): boolean => {
   const { uses, ...parts } = program as Readonly<Record<string, unknown>>;
   return (
@@ -297,6 +297,8 @@ export type LooksUp = z.infer<typeof LooksUpSchema>;
 
 /** The parts of a block this contract speaks of, without a cycle through
  * `logic-block.ts`. */
+/** What a name in a sentence of the platform may not hold. */
+export const CLOSES_A_QUOTATION = /["“”„‟«»\p{Cc}\u2028\u2029]/u;
 interface Port {
   readonly key: string;
   readonly type: string;
@@ -332,7 +334,7 @@ const PORT_OF: Readonly<Record<GivenValue['kind'], string>> = {
   record: 'text',
 };
 /** The shape of a record's ID, with or without its hyphens. */
-const RECORD_ID =
+export const RECORD_ID =
   /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/iu;
 /** The IDs of companies' queries as sources; a query rests on no query. */
 export const COMPANY_QUERY_SOURCE = 'company.query:source.';
@@ -360,7 +362,7 @@ export function looksUpProblem(block: LooksUpBlock): string | null {
     return 'a program that looks up sets no field, checks no save and proposes no step';
   // The platform names it between quotation marks: it can never close them and
   // go on as if the platform spoke.
-  if (/["“”„‟«»\p{Cc}\u2028\u2029]/u.test(block.label))
+  if (CLOSES_A_QUOTATION.test(block.label))
     return 'the name of a query has no quotation mark and no line break';
   if (/-(?:-|$)/u.test(block.logicBlockId))
     return 'the ID has single hyphens between its words';

@@ -185,6 +185,8 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { drawingGateway } from './drawings.js';
+import type { DrawingGateway } from '../../runtime/src/drawings.js';
 import { preparedBills } from './prepared-bills.js';
 import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
@@ -383,6 +385,9 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** CODE-SCREEN-1: the local demo only, until a company's programs run in a
+   * process without logins (ADR-0096, 10). */
+  readonly drawings: DrawingGateway;
   readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
@@ -794,6 +799,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      drawings: drawingGateway(runtimePool),
       preparedBills: preparedBills(runtimePool, queryGateway),
       stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
       returnCredit: returnCreditRead(

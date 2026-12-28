@@ -8,10 +8,13 @@ import {
   logicBlockTargetProblems,
   logicBlockTotalProblems,
   logicBlockUseFieldProblem,
-  logicBlockValuesProblem,
+  logicBlockExamplePassed,
+  logicBlockShown,
+  pictureProblem,
   type LogicBlockCatalogOperation,
   type LogicBlockDefinition,
   type LogicBlockUseField,
+  type Picture,
 } from '@north-star/canonical-model';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -79,15 +82,14 @@ export async function verifyLogicBlockInSandbox(
     const result = response.examples[index]!;
     const passed =
       'values' in result.actual &&
-      logicBlockValuesProblem(block.outputs, result.actual.values) === null &&
-      canonicalize(result.actual.values) === canonicalize(example.output);
+      logicBlockExamplePassed(block, example, result.actual.values);
     return {
       label: example.label,
       passed,
       expected: example.output,
       actual:
         'values' in result.actual
-          ? { values: result.actual.values }
+          ? drawnOrPlain(block, example.input, result.actual.values)
           : {
               code: result.actual.code as never,
               message: result.actual.message,
@@ -102,6 +104,22 @@ export async function verifyLogicBlockInSandbox(
     examples,
     ...(response.executable ? { executable: response.executable } : {}),
   });
+}
+
+/** CODE-SCREEN-1: a drawing is told by what it shows, and kept to look at. */
+function drawnOrPlain(
+  block: LogicBlockDefinition,
+  input: Readonly<Record<string, unknown>>,
+  given: Readonly<Record<string, unknown>>,
+) {
+  if (!block.draws) return { values: given };
+  const picture = given[block.outputs[0]!.key];
+  return pictureProblem(picture) === null
+    ? {
+        values: logicBlockShown(block, input, given),
+        picture: picture as Picture,
+      }
+    : { values: given };
 }
 
 /**

@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "packet": "CODE-SCREEN-1",
+  "entries": [
+    {
+      "name": "drawing-parts-closed",
+      "file": "packages/canonical-model/src/picture.ts",
+      "claim": "A drawing is made of listed parts alone. The mutant lets an unlisted part stand; a script or a form would be written.",
+      "original": "    if (!Object.hasOwn(CHILDREN, tag)) {\n      fault(`has no part ${quoted(tag)}`);\n      continue;\n    }\n",
+      "replacement": "    if (!Object.hasOwn(CHILDREN, tag)) continue;\n",
+      "test": {
+        "files": ["test/unit/picture.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "a part, attribute or place outside the lists refuses the whole drawing",
+          "expected": "a part let through"
+        }
+      ]
+    },
+    {
+      "name": "drawing-attributes-closed",
+      "file": "packages/canonical-model/src/picture.ts",
+      "claim": "A part holds listed attributes alone. The mutant says nothing of an unlisted one; an address or a key press could be written.",
+      "original": "      if (!check) fault(`has no attribute ${quoted(name)} on <${tag}>`);\n",
+      "replacement": "      if (!check) continue;\n",
+      "test": {
+        "files": ["test/unit/picture.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "a part, attribute or place outside the lists refuses the whole drawing",
+          "expected": "an attribute let through"
+        }
+      ]
+    },
+    {
+      "name": "drawing-style-functions",
+      "file": "packages/canonical-model/src/picture.ts",
+      "claim": "A style's value is made of known words and functions alone. The mutant takes any word; url(...) would load an address.",
+      "original": "      if (!(call ? FUNCTIONS : WORDS).has(word)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/picture.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "a style is written anew from numbers, colours and known words; nothing else stands in it",
+          "expected": "a style let through"
+        },
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "whoever writes a drawing with faults gets nothing",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "drawing-link-handed-only",
+      "file": "packages/canonical-model/src/picture.ts",
+      "claim": "A link opens a record of the rows that were handed in and no other. The mutant writes a link to whatever the program names.",
+      "original": "    if (name === undefined) {\n      linksLeftOff += 1;\n      return null;\n    }\n    links.push(record);\n",
+      "replacement": "    links.push(record);\n",
+      "test": {
+        "files": ["test/unit/picture.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "a link is a record of the rows; another is left off and the shape stays; links do not nest",
+          "expected": "a link nobody was handed"
+        }
+      ]
+    },
+    {
+      "name": "drawing-frame-ours-alone",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "Only our own page, for its frame, is answered with a drawing. The mutant answers any site's frame.",
+      "original": " &&\n    headers['sec-fetch-site'] === 'same-origin'\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "only our own page, putting the drawing into its frame, is answered with one",
+          "expected": "a drawing for somebody else than our own page"
+        }
+      ]
+    },
+    {
+      "name": "drawing-frame-policy",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "The frame's own policy holds the sandbox, whoever puts it on a page. The mutant leaves it to the tag.",
+      "original": "      `sandbox ${DRAWING_SANDBOX}`,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a place first, then the reading, then the program with nothing open, and the place is given back",
+          "expected": "the frame may do more than show"
+        }
+      ]
+    },
+    {
+      "name": "drawing-hidden-value",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "A value kept from the person in one record is told as not shown. The mutant hands it on as empty.",
+      "original": "        record.withheldFieldIds?.includes(column.field) === true ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a value kept from the person is told apart from an empty one, or the drawing is not made",
+          "expected": "a value kept from the person was handed on as empty"
+        }
+      ]
+    },
+    {
+      "name": "drawing-hidden-link",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "A link to a record that is not the person's own is told as not shown. The mutant hands on the words that stand in its place, so two hidden records are drawn as one.",
+      "original": "        linked?.label === NOT_VISIBLE_TO_YOU ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a link to a record that is not the person’s own is told as not shown, never as a name",
+          "expected": "a link kept from the person was handed on as a name"
+        }
+      ]
+    },
+    {
+      "name": "drawing-needs-what-is-hidden",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "A drawing that cannot do without a value is not made for who may not see it. The mutant draws it.",
+      "original": "      if (hidden && !canBeHidden) return 'notShown';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a value kept from the person is told apart from an empty one, or the drawing is not made",
+          "expected": "drawn without what it needs"
+        },
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a link to a record that is not the person’s own is told as not shown, never as a name",
+          "expected": "drawn without a link it needs"
+        }
+      ]
+    },
+    {
+      "name": "drawing-no-record-id",
+      "file": "packages/canonical-model/src/logic-block.ts",
+      "claim": "No record's ID stands in a drawing's design, so none travels with a copy to another company. The mutant lets it stand.",
+      "original": "  if (RECORD_ID.test(JSON.stringify(block)))\n    return 'the ID of a record stands in it; the examples are invented, and a record comes with its row';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-block.test.ts",
+          "name": "a drawing draws and does nothing else: no use, no other output, no column it does not name",
+          "expected": "a record of this company would travel with a copy"
+        }
+      ]
+    },
+    {
+      "name": "drawing-only-own-said",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "Who sees only their own records reads so above the drawing. The mutant leaves the line out; a part would pass as the whole.",
+      "original": "    ...(onlyOwn ? [DRAWING_WORDS.onlyOwn] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/drawing-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/drawing-rights.test.ts",
+          "name": "a drawing gets what its reader may read: hidden values, own records, companies, too many rows",
+          "expected": "Only your own records"
+        }
+      ]
+    }
+  ]
+}

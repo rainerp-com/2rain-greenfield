@@ -5,7 +5,7 @@ import type * as QuickJS from 'quickjs-emscripten';
 /**
  * SANDBOXED-LOGIC-1: one evaluation of one logic block in a fresh QuickJS
  * context with a fixed WASM memory, a guest heap of 4 MiB (12 MiB for a
- * company's own query, CODE-READ-1), a bounded stack and
+ * company's own query or drawing, CODE-READ-1), a bounded stack and
  * an instruction budget (SANDBOXED-LOGIC-2; it replaced a wall-clock CPU
  * deadline that a loaded host could hit with a trivial block). The guest keeps only the pure language globals (no clock, no
  * randomness, no host object of any kind); it receives a deep-frozen copy of
@@ -19,6 +19,8 @@ const data = workerData as {
   readonly heapBytes: number;
   readonly maximumOutputBytes: number;
   readonly overSize: 'invalid-output' | 'too-large';
+  /** How deep plain values may be nested on their way out. */
+  readonly maximumDepth: number;
 };
 
 const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
@@ -95,7 +97,7 @@ function program(executable: string, input: string): string {
         return stringify(value);
       }
       function encode(value, depth) {
-        if (depth > 8) throw rejectOutput;
+        if (depth > ${data.maximumDepth}) throw rejectOutput;
         if (value === null || typeof value === 'boolean') return stringify(value);
         if (typeof value === 'string') return quote(value);
         // SANDBOXED-LOGIC-2 (review S4): -0 (Math.round(-0.4), 0 * -1) is 0.

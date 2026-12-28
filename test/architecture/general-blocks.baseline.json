@@ -106,7 +106,15 @@
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
-    "'importPage'": "the file import block: which of the pages a company made for the rows of a type"
+    "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
+    "apps/web/src/customize-screen.ts | Draw a view | 1": "test/postgres/drawing-clicks.test.ts",
+    "DRAWING": "the list block: how a view that is drawn stands: in its frame, as a table, or over the whole window",
+    "DRAWING_DRAFT": "the list block: a drawing not agreed to yet, seen on the view it is of with the reader's own records",
+    "DRAWING_PROGRAM": "the list block: which text of the drawing's program a frame was opened for",
+    "'drawView'": "Customize: the view of any list a drawing starts from",
+    "'changeDrawing'": "Customize: the drawing whose form is opened again",
+    "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
+    "'copy'": "Customize: a calculation or query opened again as a new one"
   },
   "handMadePages": {
     "BOOKS": {

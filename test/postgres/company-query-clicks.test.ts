@@ -65,8 +65,8 @@ test('a pottery writes, tries, publishes and takes off a query of its own', asyn
     await page.getByRole('button', { name: 'Set up a calculation' }).click();
     const { compiled, ...query } = coldKilns();
     void compiled;
-    const { uses, ...typed } = logicBlockForm(query);
-    assert.equal(uses, '');
+    const { uses, draws, ...typed } = logicBlockForm(query);
+    assert.equal(uses + draws, '');
     const form = page.locator('[data-customize-form="logicBlock"]');
     for (const [name, value] of Object.entries(typed))
       await form.locator(`[name="${name}"]`).fill(value);

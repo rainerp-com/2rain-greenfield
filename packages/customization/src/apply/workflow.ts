@@ -9,10 +9,18 @@ import {
 } from '../../../canonical-model/src/logic-block-use.js';
 import {
   isCompanyRule,
+  isDrawing,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { type Json, type Outcome, list, refusal } from './shared.js';
+import { declareList } from './editor.js';
+import {
+  type Json,
+  type Outcome,
+  isListWithoutColumns,
+  list,
+  refusal,
+} from './shared.js';
 
 export function saveWorkflow(
   authored: Json,
@@ -29,20 +37,82 @@ export function saveWorkflow(
   return null;
 }
 
+/**
+ * CODE-SCREEN-1: the columns a drawing's change holds for a list nobody
+ * arranged, copied. Whether the drawing goes with its list was asked when it
+ * was drafted (`drawing-draft.ts`): here a list that is gone or arranged by now
+ * is left alone, and so is a column of it that is gone, so that no upgrade ever
+ * stops at a drawing.
+ */
+export function declareArranged(
+  authored: Json,
+  {
+    block,
+    arranged,
+  }: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
+): void {
+  const { draws } = block;
+  if (!draws || !arranged) return;
+  const surface = list(authored, 'surfaces').find((one) =>
+    isListWithoutColumns(one, draws.surfaceId),
+  );
+  if (!surface || surface.layouts) return;
+  const query = list(authored, 'queries').find(
+    (one) => one.queryId === (surface.dataSource as Json).targetId,
+  );
+  const selected = new Set(
+    ((query?.selections ?? []) as Json[]).map(
+      (one) => (one.field as Json).targetId,
+    ),
+  );
+  const dated = new Set(
+    list(authored, 'fields')
+      .filter(({ fieldType }) =>
+        ['dateFieldType', 'dateTimeFieldType'].includes(
+          String((fieldType as Json).kind),
+        ),
+      )
+      .map(({ fieldId }) => fieldId),
+  );
+  // Nor one written as a day whose field holds a day no more.
+  const columns = arranged.columns.filter(
+    ({ field, format }) =>
+      selected.has(field) && (format !== 'date' || dated.has(field)),
+  );
+  if (!query || !columns.length) return;
+  const titled = columns.some(({ role }) => role === 'title');
+  declareList(
+    surface,
+    columns.map((column, index) => ({
+      ...structuredClone(column),
+      ...(titled || index !== 0 ? {} : { role: 'title' }),
+    })),
+    Math.min(arranged.pageSize, Number(query.maximumResultCount)),
+  );
+}
+
 /** SANDBOXED-LOGIC-1: a new block, or the next version of one with its ID. */
 export function saveLogicBlock(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
 ): Outcome | null {
-  const what = isCompanyRule(patch.block) ? 'rule' : 'calculation';
+  const what = isCompanyRule(patch.block)
+    ? 'rule'
+    : isDrawing(patch.block)
+      ? 'drawing'
+      : 'calculation';
   const before = (
     authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
   )?.find(({ logicBlockId }) => logicBlockId === patch.block.logicBlockId);
   // The next version of a calculation is a calculation, and of a rule a rule.
-  if (before && isCompanyRule(before) !== isCompanyRule(patch.block))
+  if (
+    before &&
+    (isCompanyRule(before) !== isCompanyRule(patch.block) ||
+      isDrawing(before) !== isDrawing(patch.block))
+  )
     return refusal(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-      `“${before.label}” is a ${what === 'rule' ? 'calculation' : 'company rule'} already. Give the ${what} an ID of its own.`,
+      `“${before.label}” is a ${isCompanyRule(before) ? 'company rule' : isDrawing(before) ? 'drawing' : 'calculation'} already. Give the ${what} an ID of its own.`,
     );
   // CODE-READ-1: nor does a query turn into either, or either into a query:
   // whoever uses the one would silently get the other.
@@ -51,6 +121,7 @@ export function saveLogicBlock(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
       `“${before.label}” is ${looksUp(before) ? 'a query' : 'no query'} already. Give this one an ID of its own.`,
     );
+  declareArranged(authored, patch);
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
     if (
@@ -155,7 +226,8 @@ export function saveLogicBlock(
 }
 
 /**
- * COMPANY-RULES-1: takes a company rule off, and CODE-READ-1 a query. The last block takes the optional
+ * COMPANY-RULES-1: takes a company rule off, CODE-READ-1 a query, and
+ * CODE-SCREEN-1 a drawing: its view is a table again. The last block takes the optional
  * part with it, so the definition is byte for byte what it was before.
  */
 export function removeCompanyRule(
@@ -167,10 +239,10 @@ export function removeCompanyRule(
   const rule = blocks.find(
     ({ logicBlockId }) => logicBlockId === patch.logicBlockId,
   );
-  if (!rule || !(isCompanyRule(rule) || looksUp(rule)))
+  if (!rule || !(isCompanyRule(rule) || looksUp(rule) || isDrawing(rule)))
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
-      `There is no company rule ${patch.logicBlockId}.`,
+      `There is no company rule, query or drawing ${patch.logicBlockId}.`,
     );
   const left = blocks.filter((block) => block !== rule);
   if (left.length) authored.logicBlocks = left as unknown as Json[];

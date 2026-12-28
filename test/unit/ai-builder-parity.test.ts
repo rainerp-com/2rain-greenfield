@@ -821,6 +821,11 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         'The screen writes the member inline; the drafter builds it with addressFieldMember.',
     },
   },
+  // CODE-SCREEN-1: the form takes a drawing off; the assistant not yet.
+  'screen removeCompanyRule': {
+    kind: 'removeCompanyRule',
+    status: { exception: true },
+  },
   'screen addBoardViewRevision': {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
@@ -1361,12 +1366,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       }),
     },
   },
-  // CODE-READ-1: a query is taken off by a click; the assistant takes nothing
-  // off yet.
-  'screen removeCompanyRule': {
-    kind: 'removeCompanyRule',
-    status: { exception: true },
-  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -1682,8 +1681,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',
-  // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
-  'removeCompanyRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

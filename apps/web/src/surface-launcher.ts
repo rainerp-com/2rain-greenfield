@@ -124,7 +124,13 @@ export type FirstPageShown =
       /** What is not in the number, who worked it out, or why there is none. */
       readonly note?: string;
     }
-  | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
+  | {
+      readonly kind: 'list';
+      readonly key: string;
+      readonly tile: LauncherTile;
+      /** CODE-SCREEN-1: the view's drawing, in the place of its first rows. */
+      readonly drawing?: string;
+    }
   | {
       readonly kind: 'report' | 'create';
       readonly key: string;

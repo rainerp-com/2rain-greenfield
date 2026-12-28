@@ -1,6 +1,8 @@
 import {
   canonicalize,
+  logicBlockExamplePassed,
   type LogicBlockDefinition,
+  type Picture,
 } from '@north-star/canonical-model';
 
 import {
@@ -42,7 +44,10 @@ function compiled(
  * and only typed values come back.
  */
 export async function evaluateLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'body' | 'looksUp'>,
+  block: Pick<
+    LogicBlockDefinition,
+    'inputs' | 'outputs' | 'body' | 'looksUp' | 'draws'
+  >,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions = {},
 ): Promise<LogicBlockEvaluation> {
@@ -62,7 +67,12 @@ export interface LogicBlockExampleResult {
   readonly expected: Readonly<Record<string, unknown>>;
   /** What the block returned, or why it returned nothing. */
   readonly actual:
-    | { readonly values: Readonly<Record<string, unknown>> }
+    | {
+        /** Of a drawing: what it links to, says and had left out. */
+        readonly values: Readonly<Record<string, unknown>>;
+        /** Of a drawing: the picture itself, for the author to look at. */
+        readonly picture?: Picture;
+      }
     | { readonly code: LogicBlockRefusalCode; readonly message: string };
 }
 
@@ -111,9 +121,9 @@ export async function checkLogicBlock(
       evaluation.status === 'evaluated'
         ? {
             label: example.label,
-            passed:
-              canonicalize(evaluation.values) === canonicalize(example.output),
+            passed: logicBlockExamplePassed(block, example, evaluation.values),
             expected: example.output,
+            // The picture itself: the parent judges it, and draws it.
             actual: { values: evaluation.values },
           }
         : {

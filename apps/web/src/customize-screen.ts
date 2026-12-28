@@ -573,6 +573,7 @@ interface CustomizationTargets {
     readonly id: string;
     readonly label: string;
   }[];
+  readonly drawings?: ServiceTargets['drawings'];
   readonly metricLists?: readonly {
     readonly surfaceId: string;
     readonly label: string;
@@ -795,6 +796,7 @@ import {
   RHYTHM_CHOICE,
 } from '../../../packages/customization/src/rhythm-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
+import { drawingStart } from '../../../packages/customization/src/drawing-start.js';
 import {
   COMPANY_CODE_WORDS,
   type CompanyAnswer,
@@ -1245,6 +1247,23 @@ export async function renderCustomizeScreen(
               : {},
           ) + backLink(),
         );
+      }
+      // CODE-SCREEN-1: a drawing of a view, begun or changed in the same form.
+      const drawn = url.searchParams.get('drawView');
+      const changed = url.searchParams.get('changeDrawing');
+      if (drawn !== null || changed !== null) {
+        const targets = await loadTargets();
+        const form =
+          changed === null
+            ? drawingOffers(targets)
+                .find(({ value }) => value === drawn)
+                ?.start()
+            : targets.drawings
+                ?.filter(({ logicBlockId }) => logicBlockId === changed)
+                .map(logicBlockForm)[0];
+        return form
+          ? page('Draw a view', logicBlockEditor(form) + backLink())
+          : failure('Choose a list to draw.');
       }
       // UNIVERSAL-CALCULATIONS-1: the formula editor.
       const formula = url.searchParams.get('formula');
@@ -3221,7 +3240,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -3494,6 +3513,7 @@ function overviewGroups(
       content: [
         arrangePicker(targets),
         savedViewPicker(targets),
+        drawingPicker(targets),
         collectionViewPicker(targets),
         mapLinks ? `<div class="panel">${mapLinks}</div>` : '',
       ].join(''),
@@ -4824,6 +4844,42 @@ function readyLists(list: SavedList): string {
     .join('');
 }
 
+/** CODE-SCREEN-1: every view of every list, and a drawing to start from. */
+function drawingOffers(targets: CustomizationTargets) {
+  return targets.lists.flatMap((list) => {
+    const columns = list.savedView?.columns;
+    // A list that is not made yet has no page to draw on.
+    if (!columns?.length || list.ofSource?.isNew) return [];
+    const views =
+      targets.metricLists?.find((one) => one.surfaceId === list.surfaceId)
+        ?.views ?? [];
+    const drawable = { surfaceId: list.surfaceId, label: list.label, columns };
+    return (views.length ? views : [null]).map((view) => ({
+      value: view ? `${list.surfaceId} ${view.viewId}` : list.surfaceId,
+      label: view ? `${list.label}, ${view.label}` : list.label,
+      start: () => drawingStart(drawable, view),
+    }));
+  });
+}
+function drawingPicker(targets: CustomizationTargets): string {
+  const offers = drawingOffers(targets);
+  if (!offers.length) return '';
+  const now = (targets.drawings ?? [])
+    .map(
+      ({ logicBlockId, label, idle }) =>
+        `<li>${escapeHtml(label)}${idle ? ` <span data-drawing-idle>draws nothing now, its view is a table: ${escapeHtml(idle)}</span>` : ''} <a class="secondary-action" href="/?customize&amp;changeDrawing=${encodeURIComponent(logicBlockId)}">Change</a> <form method="post" data-customize-form="removeDrawing"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form></li>`,
+    )
+    .join('');
+  return `<form method="get" data-customize-form="drawView"><fieldset class="panel"><legend>Draw a view your own way</legend><p>A small program of your own draws the records of a view: a plan of the yard, a wall of the week, whatever you like, with links to the records. It can change nothing. The table stays one press away. For most lists the columns, colours, board, calendar and map are enough: use this where they are not.</p><input type="hidden" name="customize" value=""><label for="draw-view">View</label> <select id="draw-view" name="drawView" required>${offers
+    .map(
+      ({ value, label }) =>
+        `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`,
+    )
+    .join(
+      '',
+    )}</select><p><button class="primary-action">Start a drawing</button></p></fieldset></form>${now ? `<section class="panel" aria-label="Drawings"><h3>Drawings</h3><ul>${now}</ul></section>` : ''}`;
+}
+
 async function savedViewForm(
   loadTargets: LoadTargets,
   surfaceId: string,
@@ -5347,6 +5403,8 @@ export function patchFromForm(
         limit: String(form.limit ?? ''),
         message: String(form.message ?? ''),
       });
+    case 'removeCompanyRule':
+      return { kind: form.kind, logicBlockId: String(form.logicBlockId ?? '') };
     case 'narrowPermission':
     case 'unNarrowPermission':
       return {
@@ -5640,7 +5698,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -5884,7 +5942,7 @@ function describe(patch: PatchSummary): string {
     case 'narrowPermission':
       return `Action restriction for "${label}"`;
     case 'removeCompanyRule':
-      return `Company rule or query "${label}" taken off`;
+      return `“${label}” taken off`;
     case 'unNarrowPermission':
       return `Removed action restriction for "${label}"`;
     // BOOKING-SLOT-1: the release diff of a resource alone is empty (§3.1).
@@ -5983,6 +6041,13 @@ function changeSetMembers(set: ChangeSetReview | undefined): string {
     .join('')}</section>`;
 }
 
+/** CODE-SCREEN-1: a drawing is looked at before anybody says yes to it, by the
+ * person at the screen with the records they may see. What an author wrote
+ * stands behind a mark in the text, so no author can begin such a line. */
+const seeDrawing = (patchId: string, text: string): string =>
+  /^(?:Adds|Updates) drawing “/mu.test(text)
+    ? `<p><a class="secondary-action" href="/?drawingDraft=${encodeURIComponent(patchId)}" target="_blank" rel="noopener">See it with your own records</a></p>`
+    : '';
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
 }
@@ -10688,6 +10753,7 @@ const EMPTY: LogicBlockForm = {
   body: '',
   examples: '',
   uses: '',
+  draws: '',
   looksUp: '',
 };
 
@@ -10772,11 +10838,32 @@ export function logicBlockEditor(
 ): string {
   const value = { ...EMPTY, ...form };
   const field = (name: keyof LogicBlockForm) => escapeHtml(value[name]);
+  // CODE-SCREEN-1: the same form; a drawing says which view it draws.
+  if (value.draws.trim()) return drawingEditor(field, check, problem);
   return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. A query also says what it looks up, and gives rows to lists and reports. Money is a whole number of the smallest unit (cents).</p>${
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
   }${check ? results(check) : ''}${trial}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><label>What it looks up (optional JSON, for a query: the lists it reads, with their columns and what narrows them; the questions it asks and how each starts; and what each column of its rows is. It reads as the person who asks, and changes nothing. Invent the examples: they are part of the design and travel with a copy.) <textarea name="looksUp" rows="8" spellcheck="false">${field('looksUp')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button name="intent" value="try">Try it with your records</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+}
+
+function drawingEditor(
+  field: (name: keyof LogicBlockForm) => string,
+  check?: LogicBlockCheckView,
+  problem?: string,
+): string {
+  const area = (
+    name: keyof LogicBlockForm,
+    words: string,
+    rows: number,
+    required = true,
+  ) =>
+    `<label>${words} <textarea name="${name}"${required ? ' required' : ''} rows="${String(rows)}" spellcheck="false">${field(name)}</textarea></label>`;
+  return `<h1>Draw a view</h1><p>This program gets the rows of the view that the person looking may see, and gives back a picture. It can read nothing else and change nothing. Write invented names in the examples: they are part of the design and travel with a copy.</p>${
+    problem
+      ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
+      : ''
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}"></label>${area('description', 'What it shows', 3)}${area('body', 'Code: rows.map(...) to parts { tag, class, style, attributes, record, children }; a part with the record of its row opens it. HTML and SVG parts; rules give classes a style, also on hover, dark, narrow, wide and print. A place without a row reads “nothing you can see here”, never “free”.', 24)}${area('examples', 'Examples (one per line: Label | {inputs} | {"drawing": {"links": [records in order], "texts": [words in it]}})', 6)}${area('inputs', 'What it gets (one per line: key | text, integer, date or boolean, with ? where it may be empty | Label)', 10)}${area('outputs', 'What it gives', 1)}${area('draws', 'The view it draws, which column fills what, and how tall it stands (small, medium, large, long, veryLong). “hidden” names the yes-or-no column that says a value is not shown to the person; without it, that person is shown the table.', 16)}<p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft drawing</button></p></form>`;
 }
 
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */

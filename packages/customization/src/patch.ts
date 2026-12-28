@@ -151,6 +151,7 @@ import {
   ConsentTextSchema,
   ConsentTitleSchema,
   RoleChoicesSchema,
+  SurfaceListSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
@@ -1193,6 +1194,12 @@ const singlePatchKinds = [
   z.strictObject({
     kind: z.literal('saveLogicBlock'),
     block: LogicBlockDefinitionSchema,
+    /** CODE-SCREEN-1: the columns of a drawn list nobody arranged before,
+     * written when it is drafted (`drawing-draft.ts`); applying copies them. */
+    arranged: SurfaceListSchema.pick({
+      columns: true,
+      pageSize: true,
+    }).optional(),
   }),
   // COMPANY-RULES-1: takes one company rule off, and with it the steps it may
   // propose. What it asked for before stays as it is.

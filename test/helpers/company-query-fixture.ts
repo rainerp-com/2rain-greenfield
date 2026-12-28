@@ -382,7 +382,7 @@ export const trades = (...changes: readonly unknown[]) =>
 type Row = Record<string, unknown>;
 /** The ordinary List of kilns once more, with the query's rows in it: what the
  * list block writes when a company chooses a source for a list. */
-const listOverQuery = (
+export const listOverQuery = (
   authored: Row,
   logicBlockId: string,
   record: string,
@@ -394,7 +394,7 @@ const listOverQuery = (
   )!;
   const local = logicBlockId.replaceAll('-', '_');
   const column = (field: string, label: string, at: number) => ({
-    columnId: `northstar.app:list_column.${local}_${String(at)}`,
+    columnId: field,
     field,
     label,
     orderKey: at * 10,

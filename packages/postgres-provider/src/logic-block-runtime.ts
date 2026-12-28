@@ -8,9 +8,13 @@ import {
   COMPANY_CODE_PLACES,
   givesWay,
   isCompanyRule,
+  isDrawing,
   LOGIC_BLOCK_LIMITS,
+  logicBlockExamplePassed,
+  logicBlockShown,
   logicBlockValuesProblem,
   looksUp,
+  PICTURE_LIMITS,
   projectLogicBlockInput,
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
@@ -50,6 +54,8 @@ export interface LogicBlockLimits {
   readonly inputBytes: number;
   readonly outputBytes: number;
   readonly rows: number;
+  /** How deep plain values may be nested on their way out. */
+  readonly depth: number;
 }
 export const CALCULATION_LIMITS: LogicBlockLimits = Object.freeze({
   instructionBudget: LOGIC_BLOCK_INSTRUCTION_BUDGET,
@@ -58,6 +64,7 @@ export const CALCULATION_LIMITS: LogicBlockLimits = Object.freeze({
   inputBytes: MAXIMUM_INPUT_BYTES,
   outputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
   rows: LOGIC_BLOCK_LIMITS.rows,
+  depth: 8,
 });
 /**
  * CODE-READ-1: a company's own query is handed up to 5,000 rows, so it gets
@@ -72,13 +79,28 @@ export const COMPANY_QUERY_LIMITS: LogicBlockLimits = Object.freeze({
   inputBytes: COMPANY_CODE_LIMITS.inputBytes,
   outputBytes: COMPANY_CODE_LIMITS.outputBytes,
   rows: COMPANY_CODE_LIMITS.rowsOfARead,
+  depth: 8,
+});
+/** CODE-SCREEN-1: a drawing gets the rows of one view and gives back a picture,
+ * within the same figures. Its reader is told to narrow the view. */
+export const DRAWING_LIMITS: LogicBlockLimits = Object.freeze({
+  ...COMPANY_QUERY_LIMITS,
+  outputBytes: PICTURE_LIMITS.bytes,
+  rows: PICTURE_LIMITS.rows,
+  // An element and its list of children are two levels.
+  depth: 2 * PICTURE_LIMITS.depth + 4,
 });
 /** The kind of the block alone decides its limits, wherever it runs: its
  * examples at drafting, at approval and at release, and the run itself. */
 export const logicBlockLimits = (block: {
   readonly looksUp?: unknown;
+  readonly draws?: LogicBlockDefinition['draws'];
 }): LogicBlockLimits =>
-  looksUp(block) ? COMPANY_QUERY_LIMITS : CALCULATION_LIMITS;
+  looksUp(block)
+    ? COMPANY_QUERY_LIMITS
+    : isDrawing(block)
+      ? DRAWING_LIMITS
+      : CALCULATION_LIMITS;
 
 export type LogicBlockRun =
   | { readonly kind: 'done'; readonly output: string }
@@ -110,6 +132,7 @@ export async function runLogicBlockIsolate(
   input: string,
   options: {
     readonly rows?: number;
+    readonly depth?: number;
     readonly instructionBudget?: number;
     readonly wallMs?: number;
     readonly heapBytes?: number;
@@ -138,7 +161,7 @@ export async function runLogicBlockIsolate(
       resourceLimits: { maxOldGenerationSizeMb: 32, stackSizeMb: 2 },
       workerData: {
         instructionBudget:
-          options.instructionBudget ?? LOGIC_BLOCK_INSTRUCTION_BUDGET,
+          options.instructionBudget ?? CALCULATION_LIMITS.instructionBudget,
         engine:
           options.engine ??
           (typeof import.meta.resolve === 'function'
@@ -151,6 +174,7 @@ export async function runLogicBlockIsolate(
         heapBytes: options.heapBytes ?? CALCULATION_LIMITS.heapBytes,
         maximumOutputBytes,
         overSize,
+        maximumDepth: options.depth ?? CALCULATION_LIMITS.depth,
       },
     },
   );
@@ -206,7 +230,7 @@ export async function runLogicBlockIsolate(
   }
 }
 
-export type CompanyProgramKind = 'calculation' | 'rule' | 'query';
+export type CompanyProgramKind = 'calculation' | 'rule' | 'query' | 'drawing';
 /**
  * The ONE place where a company's program is run, whatever kind it is
  * (ADR-0096, condition 10; ADR-0073 "Pure compute while a person waits"). Today
@@ -225,8 +249,15 @@ export function runCompanyCode(
 const programKind = (block: {
   readonly looksUp?: unknown;
   readonly uses?: LogicBlockDefinition['uses'];
+  readonly draws?: LogicBlockDefinition['draws'];
 }): CompanyProgramKind =>
-  looksUp(block) ? 'query' : isCompanyRule(block) ? 'rule' : 'calculation';
+  looksUp(block)
+    ? 'query'
+    : isDrawing(block)
+      ? 'drawing'
+      : isCompanyRule(block)
+        ? 'rule'
+        : 'calculation';
 
 export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_BUSY'
@@ -266,7 +297,10 @@ export function deepFreezeLogicBlockValue<T>(value: T): T {
 }
 
 export async function evaluateCompiledLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'looksUp' | 'uses'>,
+  block: Pick<
+    LogicBlockDefinition,
+    'inputs' | 'outputs' | 'looksUp' | 'uses' | 'draws'
+  >,
   executable: string,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions,
@@ -304,7 +338,7 @@ export async function evaluateCompiledLogicBlock(
         'The calculation ran longer than allowed and was stopped.',
       );
     // A calculation keeps the one refusal it always had for both.
-    if (run.kind === 'too-large' && looksUp(block))
+    if (run.kind === 'too-large' && givesWay(block))
       return refusedLogicBlock(
         'LOGIC_BLOCK_OUTPUT_TOO_LARGE',
         'The program returned more than it may.',
@@ -523,7 +557,7 @@ export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots(
 export async function evaluateApprovedLogicBlock(
   block: Pick<
     LogicBlockDefinition,
-    'inputs' | 'outputs' | 'compiled' | 'looksUp' | 'uses'
+    'inputs' | 'outputs' | 'compiled' | 'looksUp' | 'uses' | 'draws'
   >,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions & {
@@ -567,7 +601,7 @@ export async function evaluateApprovedLogicBlock(
  * with any issue is not admitted, so a block that fails its own examples can
  * never go live, however it got there.
  *
- * One that gives way is left out (CODE-READ-1): it decides nothing that is saved,
+ * One that gives way is left out (CODE-READ-1, CODE-SCREEN-1): it decides nothing that is saved,
  * and an example that passes the time limit on a busy server must not stop a
  * change to something else. A new or changed one is proved when it is drafted and
  * when it is approved (`changedLogicBlockIssues`). The staff worker proves none:
@@ -593,9 +627,9 @@ export async function releaseLogicBlockIssues(
         issues.push(
           `“${block.label}”, example “${example.label}”: ${evaluation.message}`,
         );
-      else if (canonicalize(evaluation.values) !== canonicalize(example.output))
+      else if (!logicBlockExamplePassed(block, example, evaluation.values))
         issues.push(
-          `“${block.label}”, example “${example.label}”: gave ${canonicalize(evaluation.values)}, expected ${canonicalize(example.output)}.`,
+          `“${block.label}”, example “${example.label}”: gave ${canonicalize(logicBlockShown(block, example.input, evaluation.values))}, expected ${canonicalize(example.output)}.`,
         );
     }
   return issues;

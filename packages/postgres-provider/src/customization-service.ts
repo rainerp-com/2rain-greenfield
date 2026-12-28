@@ -95,6 +95,7 @@ import {
   matchesPriceRule,
   recordsAsStored,
   savedRecordAdditions,
+  draftedDrawing,
   recordedChange,
   withoutWritten,
   pinCompiledPostings,
@@ -3752,10 +3753,20 @@ export class PostgresCustomizationService {
       if (admitted.status !== 'admitted') return admitted;
       await this.#assertCurrentBase(context, active);
       const live = await this.#live(context, active);
-      const provisional = recordedChange(
-        admitted.change,
-        parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      const design = parseNormalizedApplicationPackageJson(
+        live.normalizedDefinitionBytes,
       );
+      // CODE-SCREEN-1: whether a drawing goes with its list is asked here and
+      // never again; the columns of a list nobody arranged go into the change.
+      const drawing = draftedDrawing(
+        canonicalAuthoredProjection(design) as unknown as Record<
+          string,
+          unknown
+        >,
+        admitted.change,
+      );
+      if (drawing.status !== 'drafted') return drawing;
+      const provisional = recordedChange(drawing.change, design);
       // PUBLISH-SET-1: a set too large to record is refused before compiling.
       const tooLarge = oversizedChange(provisional);
       if (tooLarge) return tooLarge;
@@ -3772,7 +3783,7 @@ export class PostgresCustomizationService {
       return {
         status: 'prepared' as const,
         workflowReview: admitted.workflowReview,
-        change: admitted.change,
+        change: drawing.change,
         provisional,
         step,
         candidate,

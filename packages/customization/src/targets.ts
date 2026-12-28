@@ -2,6 +2,7 @@ import { knownForPages } from './known-for-page.js';
 import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import {
   isCompanyRule,
+  isDrawing,
   type LogicBlockDefinition,
 } from '../../canonical-model/src/logic-block.js';
 import {
@@ -81,6 +82,7 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import {
   paperFieldIds,
@@ -854,6 +856,11 @@ export interface CustomizationTargets {
       readonly ofCompany?: true;
     };
   }[];
+  /** CODE-SCREEN-1: the drawings of saved views, to change or take off. */
+  readonly drawings?: readonly (LogicBlockDefinition & {
+    /** Why it draws nothing now; its view is a table meanwhile. */
+    readonly idle?: string;
+  })[];
   readonly recordTypes: readonly {
     readonly parent?: {
       readonly entityId: string;
@@ -2543,6 +2550,7 @@ export function customizationTargets(definition: {
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
     lists,
+    ...drawingsOf(definition),
     recordTypes,
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
@@ -2817,7 +2825,7 @@ function formOffers(
         (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
           .logicBlocks ?? []
       )
-        .filter((block) => !isCompanyRule(block))
+        .filter((block) => !isCompanyRule(block) && !isDrawing(block))
         .map(({ compiled, ...block }) => {
           void compiled;
           return block;
@@ -3324,4 +3332,18 @@ function postingRuleTargetsOf(
       ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+/** CODE-SCREEN-1: nothing at all for a design without a drawing. */
+function drawingsOf(definition: object): {
+  readonly drawings?: NonNullable<CustomizationTargets['drawings']>;
+} {
+  const { logicBlocks = [] } = definition as {
+    logicBlocks?: readonly LogicBlockDefinition[];
+  };
+  const drawings = logicBlocks.filter(isDrawing).map((block) => {
+    const list = drawnListOf(definition, block);
+    return typeof list === 'string' ? { ...block, idle: list } : block;
+  });
+  return drawings.length ? { drawings } : {};
 }

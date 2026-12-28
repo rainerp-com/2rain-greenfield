@@ -18,7 +18,10 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
-import { GIVES_WAY_PARTS } from '../../canonical-model/src/company-code.js';
+import {
+  GIVES_WAY_PARTS,
+  givesWay,
+} from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -110,12 +113,10 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // `description` or `examples` key elsewhere still counts for conflicts.
 // CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
 // promise 8). One that an upgrade leaves without its field goes idle alone.
-const logicBlockProseKeys = [
-  ...proseKeys,
-  'description',
-  'examples',
-  ...GIVES_WAY_PARTS,
-];
+// CODE-SCREEN-1: nor the columns a drawing's change holds for its list. One that
+// decides (`uses`) never gives way, whatever else it has.
+const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+const givesWayKeys = [...logicBlockProseKeys, ...GIVES_WAY_PARTS, 'arranged'];
 
 function referencedIds(
   value: unknown,
@@ -137,7 +138,9 @@ function referencedIds(
     if (kind === 'engineAction') return out;
     const keys =
       kind === 'saveLogicBlock'
-        ? logicBlockProseKeys
+        ? givesWay((value as { block?: object }).block ?? {})
+          ? givesWayKeys
+          : logicBlockProseKeys
         : changeKindDescriptor(kind)?.brings
           ? [...skipped, 'buttons']
           : skipped;
@@ -1157,6 +1160,11 @@ export function replayCustomizationPatches(
             !(
               patch.kind === 'addRecordType' &&
               id.endsWith(':module.custom_record-types')
+            ) &&
+            // CODE-SCREEN-1: a list that has its columns by now keeps them.
+            !(
+              patch.kind === 'saveLogicBlock' &&
+              patch.arranged?.columns.some(({ columnId }) => columnId === id)
             )
           )
             conflicts.push({

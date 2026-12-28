@@ -1,4 +1,5 @@
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
 import {
   looksUp,
   type LooksUp,
@@ -6,8 +7,9 @@ import {
 } from '../../canonical-model/src/company-code.js';
 import {
   isCompanyRule,
+  isDrawing,
   type LogicBlockDefinition,
-  type LogicBlockPort,
+  type LogicBlockOutputPort,
 } from '../../canonical-model/src/logic-block.js';
 
 /**
@@ -21,15 +23,16 @@ const TYPE_WORDS = Object.freeze({
   boolean: 'yes or no',
   date: 'date',
   rows: 'list',
+  picture: 'picture',
 });
 
-function port(entry: LogicBlockPort): string {
+function port(entry: LogicBlockOutputPort): string {
   const columns =
     entry.type === 'rows' ? ` of ${entry.columns.map(port).join(', ')}` : '';
   // SANDBOXED-LOGIC-2 (owner ruling 1): an optional input is null when its
   // field is empty; its null example below shows what the block gives then.
   const optional =
-    entry.type !== 'rows' && entry.optional ? ', optional: empty is null' : '';
+    'optional' in entry && entry.optional ? ', optional: empty is null' : '';
   return `${visible(entry.label)} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns}${optional})`;
 }
 
@@ -192,21 +195,69 @@ export const codeLines = (block: LogicBlockDefinition): string[] => [
   ...block.body.split('\n').map((line) => `  | ${visible(line)}`),
 ];
 
+/**
+ * CODE-SCREEN-1: what the approver reads of a drawing: which view, which
+ * columns, what happens where one is kept from a person, and the code.
+ */
+function drawingSummary(
+  block: LogicBlockDefinition,
+  design: unknown,
+): string[] {
+  const draws = block.draws!;
+  const list = drawnListOf(design, block);
+  const of = (columnId: string) =>
+    typeof list === 'string'
+      ? columnId
+      : `“${visible(list.columns.get(columnId) ?? columnId)}”`;
+  const needed = draws.columns.filter(({ hidden }) => hidden === undefined);
+  const told = draws.columns.filter(({ hidden }) => hidden !== undefined);
+  const names = (columns: typeof draws.columns) =>
+    columns.map(({ columnId }) => of(columnId)).join(', ');
+  return [
+    ...describedLines(block),
+    typeof list === 'string'
+      ? `It draws nothing for now: ${list}`
+      : `Draws ${list.view === null ? 'all rows' : `the view “${visible(list.view)}”`} of the list “${visible(list.label)}”, beside its table: one press shows the table.`,
+    `Reads only the rows the person looking may see in that view, and of them: ${names(draws.columns)}${draws.today === undefined ? '' : '; and the company’s own day'}.`,
+    ...(needed.length
+      ? [
+          `Whoever may not see ${names(needed)} is shown the table instead of the drawing.`,
+        ]
+      : []),
+    ...(told.length
+      ? [
+          `Where ${names(told)} is kept from a person, the drawing is told “not shown”.`,
+        ]
+      : []),
+    'A record a person may not see is not there. A place without a row must read “nothing you can see here”, never “free”.',
+    'It can change, send, post and approve nothing: it gives back a picture, and a link in it opens a record of these rows. Above it stands that your company’s own program drew it.',
+    ...block.examples.map(
+      (example) =>
+        `Example “${visible(example.label)}”: ${values(example.input)} shows ${values(example.output)}.`,
+    ),
+    ...codeLines(block),
+  ];
+}
+
 const isQuery = (
   block: LogicBlockDefinition,
 ): block is LogicBlockDefinition & { readonly looksUp: LooksUp } =>
   looksUp(block);
 
-/** Calculations and queries; a company rule is `companyRuleReviewLines`' to
+/** Calculations, queries and drawings; a company rule is `companyRuleReviewLines`' to
  * say. */
 export function logicBlockReviewLines(
   fromBlocks: readonly LogicBlockDefinition[] | undefined,
   toBlocks: readonly LogicBlockDefinition[] | undefined,
   labels: LogicBlockLabels = () => undefined,
+  /** The design as it would be, for the names of what is drawn. */
+  design: unknown = {},
 ): string[] {
   const calculation = (block: LogicBlockDefinition) => !isCompanyRule(block);
   const from = fromBlocks?.filter(calculation);
   const to = toBlocks?.filter(calculation);
+  const what = (block: LogicBlockDefinition) =>
+    isQuery(block) ? 'query' : isDrawing(block) ? 'drawing' : 'calculation';
   const lines: string[] = [];
   for (const block of to ?? []) {
     const previous = from?.find(
@@ -214,16 +265,18 @@ export function logicBlockReviewLines(
     );
     if (previous && canonicalize(previous) === canonicalize(block)) continue;
     lines.push(
-      `${previous ? 'Updates' : 'Adds'} ${isQuery(block) ? 'query' : 'calculation'} “${visible(block.label)}” (${block.logicBlockId}).`,
+      `${previous ? 'Updates' : 'Adds'} ${what(block)} “${visible(block.label)}” (${block.logicBlockId}).`,
       ...(isQuery(block)
         ? companyQuerySummary(block, labels)
-        : logicBlockSummary(block, labels)),
+        : block.draws
+          ? drawingSummary(block, design)
+          : logicBlockSummary(block, labels)),
     );
   }
   for (const block of from ?? [])
     if (!to?.some(({ logicBlockId }) => logicBlockId === block.logicBlockId))
       lines.push(
-        `Removes ${isQuery(block) ? 'query' : 'calculation'} “${visible(block.label)}” (${block.logicBlockId}).${isQuery(block) ? ' Lists and reports on it have no rows any more.' : ''}`,
+        `Removes ${what(block)} “${visible(block.label)}” (${block.logicBlockId}).${isQuery(block) ? ' Lists and reports on it have no rows any more.' : block.draws ? ' Its view is a table from then on.' : ''}`,
       );
   return lines;
 }

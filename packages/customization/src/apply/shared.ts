@@ -108,6 +108,15 @@ export function isTenantId(id: string): boolean {
     : false;
 }
 
+/** A list that nobody arranged yet: its columns are not written down. */
+export const isListWithoutColumns = (
+  surface: Readonly<Json>,
+  surfaceId: string,
+): boolean =>
+  surface.surfaceId === surfaceId &&
+  surface.surfaceRole === 'list' &&
+  !surface.list;
+
 export type Outcome =
   | Omit<CustomizationRefusal, 'patchIndex' | 'memberIndex' | 'memberTitle'>
   | UnsupportedCustomization;

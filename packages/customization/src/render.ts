@@ -1986,14 +1986,19 @@ export function renderReleaseDiff(input: {
   }
   const queryLabels = companyQueryLabels(to, relationLabels(to));
   lines.push(
-    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
-      const label: unknown =
-        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-        to.entities.find(({ entityId }) => entityId === id)?.label ??
-        // CODE-READ-1: a query also names lists, links, choices and stages.
-        queryLabels(id);
-      return typeof label === 'string' ? label : undefined;
-    }),
+    ...logicBlockReviewLines(
+      from.logicBlocks,
+      to.logicBlocks,
+      (id) => {
+        const label: unknown =
+          to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+          to.entities.find(({ entityId }) => entityId === id)?.label ??
+          // CODE-READ-1: a query also names lists, links, choices and stages.
+          queryLabels(id);
+        return typeof label === 'string' ? label : undefined;
+      },
+      to,
+    ),
     ...companyRuleReviewLines(from, to),
   );
   const sources = engineSourceIndex(to);

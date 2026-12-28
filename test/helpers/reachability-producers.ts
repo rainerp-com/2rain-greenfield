@@ -336,6 +336,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/stored-release-proof.test.ts',
     'test/unit/stored-parents.test.ts',
+    'test/unit/drawing-block.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -408,6 +409,7 @@ export const reachabilityProducers = [
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/company-query-screen.test.ts',
+    'test/unit/drawing-upgrade.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -480,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
     'test/unit/company-query-who.test.ts',
+    'test/unit/picture.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -665,6 +668,7 @@ export const reachabilityProducers = [
     'test/unit/line-fill-member.test.ts',
     'test/unit/company-code.test.ts',
     'test/unit/company-query-design.test.ts',
+    'test/unit/drawing-frame.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

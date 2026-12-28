@@ -1,5 +1,11 @@
 import { companyCodeRefused } from '../../../packages/canonical-model/src/company-code.js';
 import {
+  answerFrame,
+  asksFromOurFrame,
+  DRAWING,
+  DRAWING_DRAFT,
+} from './drawings.js';
+import {
   isStaffFieldType,
   isStaffLineValueType,
   isStaffLineFormat,
@@ -149,6 +155,7 @@ import {
   renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
+  drawingDraftAddress,
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
@@ -2258,6 +2265,35 @@ async function handleRequest(
       });
       return;
     }
+    // CODE-SCREEN-1: a draft's drawing is looked at by whoever may open
+    // Customize, on the list it is of, with the rows they may see.
+    const draftId = url.searchParams.get(DRAWING_DRAFT);
+    const draftGateway = gateways?.drawings;
+    if (draftId !== null && request.method === 'GET') {
+      // Its address, or null where it is none, or not theirs to look at.
+      const address =
+        gateways && draftGateway && customize
+          ? await entry.run({ headers: request.headers }, async (view) => {
+              const draft = (await customize(view))
+                ? await draftGateway.ofDraft(view, draftId)
+                : null;
+              return (
+                draft && drawingDraftAddress(view, gateways, draft, draftId)
+              );
+            })
+          : null;
+      if (address === null) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' }),
+        );
+        return;
+      }
+      if (!url.searchParams.has('surface')) {
+        writeHtml(response, { statusCode: 303, html: '', location: address });
+        return;
+      }
+    }
     // Only a user-activated document navigation or the owned same-origin Map
     // form can issue a handle. Programmatic reads still get the linked stops.
     const pageGateways = gateways && {
@@ -2270,6 +2306,46 @@ async function handleRequest(
     };
     // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
     let pageView: RequestRuntimeView | undefined;
+    // CODE-SCREEN-1: the drawing of a view, asked by our own page for its
+    // frame. Whoever else asks at this address gets the list, and no program
+    // runs. A place is taken before a connection, and the reading is closed
+    // before the program runs.
+    const drawings = pageGateways?.drawings;
+    if (
+      drawings &&
+      readSnapshot &&
+      url.pathname === '/' &&
+      url.searchParams.get(DRAWING) === 'frame' &&
+      asksFromOurFrame(request.method, request.headers)
+    ) {
+      const answer = await answerFrame(drawings, {
+        place: () =>
+          entry.run({ headers: request.headers }, (view) =>
+            drawings.place(view),
+          ),
+        read: async () =>
+          (
+            await readSnapshot((finishReads) =>
+              entry.run({ headers: request.headers }, (view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  url.href,
+                  pageGateways,
+                  null,
+                  { finishReads, drawing: true },
+                ),
+              ),
+            )
+          ).drawing,
+        url,
+      });
+      response.setHeader('content-security-policy', answer.policy);
+      response.setHeader('referrer-policy', 'no-referrer');
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.statusCode = answer.statusCode;
+      response.end(answer.html);
+      return;
+    }
     const rendered = pageGateways
       ? submission
         ? taskStep(submission)
@@ -2352,6 +2428,11 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
+    if (page.holdsDrawing)
+      response.setHeader(
+        'content-security-policy',
+        `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
+      );
     const toured =
       roleGuide && request.method === 'GET' && page.statusCode === 200
         ? await withTourOnPage(
