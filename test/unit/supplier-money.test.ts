@@ -339,10 +339,9 @@ test('a bill that waits for a yes and money paid before the bill stand in one de
   ]);
   const compiled = compileOpenItems(both, customPermissionBindings(both));
   assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
-  const operations = projectionPayload<{ operations: Json[] }>(
-    compiled,
-    PROJECTION_FAMILY_IDS.operationCatalog,
-  );
+  const operations = projectionPayload<{
+    operations: { effect: Record<string, unknown> }[];
+  }>(compiled, PROJECTION_FAMILY_IDS.operationCatalog);
   const queries = projectionPayload(
     compiled,
     PROJECTION_FAMILY_IDS.queryCatalog,
@@ -363,7 +362,7 @@ test('a bill that waits for a yes and money paid before the bill stand in one de
   assert.equal(problem(), 'catalog');
   issue.effect = {
     ...without,
-    approval: { ...approval, deciderResourceId: PAYMENT_TYPE },
+    approval: { ...(approval as object), deciderResourceId: PAYMENT_TYPE },
   };
   assert.equal(problem(), 'catalog');
 });
