@@ -453,6 +453,7 @@ import {
 import {
   STAFF_APPROVAL_CURRENCIES,
   STAFF_APPROVAL_LIMITS,
+  STAFF_APPROVAL_LINES,
   STAFF_APPROVAL_OWNER,
   STAFF_APPROVAL_STAGES,
   type StaffApprovalChoice,
@@ -2840,6 +2841,98 @@ function approvalLimits(screen: StaffApprovalScreen): string {
   );
 }
 
+type ByLines = NonNullable<StaffApprovalChoice['byLines']>;
+const figureValue = (
+  { of, relationId }: Pick<ByLines, 'of' | 'relationId'>,
+  fieldId: string,
+) => `${of}|${relationId}|${fieldId}`;
+const againstValue = (through: readonly string[], fieldId: string) =>
+  [...through, fieldId].join('|');
+
+/** BILL-CONTROL-1: how far a figure of the lines may be above another record's. */
+function approvalLines(screen: StaffApprovalScreen): string {
+  const offered = screen.types.filter((type) => type.lines?.length);
+  if (!offered.length) return '';
+  const chosen = (screen.request ?? screen.saved)?.byLines;
+  const option = (value: string, label: string, picked: boolean) =>
+    `<option value="${escapeHtml(value)}"${picked ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const grouped = (
+    of: (
+      type: (typeof offered)[number],
+      lines: NonNullable<(typeof offered)[number]['lines']>[number],
+    ) => string,
+  ) =>
+    offered
+      .flatMap((type) =>
+        type.lines!.map(
+          (lines) =>
+            `<optgroup label="${escapeHtml(`${type.label}: ${lines.label}`)}">${of(type, lines)}</optgroup>`,
+        ),
+      )
+      .join('');
+  const by = chosen
+    ? chosen.approver.kind === 'owner'
+      ? STAFF_APPROVAL_OWNER
+      : chosen.approver.roleKey
+    : undefined;
+  return (
+    '<fieldset data-approval-lines><legend>By its lines (optional)</legend>' +
+    '<p>Compare a figure of each line with a figure of the record that line names, such as a price with the price that was agreed, or a quantity with what came. While no line is further above it than you say, nobody is asked for this. A line that is waits until the person below lets it through and says why. With a percentage and an amount, over either one is over. What is posted does not change.</p>' +
+    STAFF_APPROVAL_LINES.map((names, at) => {
+      const check = chosen?.checks[at];
+      const n = String(at + 1);
+      return (
+        `<label>Figure of the lines (${n})<select name="${names.figure}">` +
+        option('', 'None', !check) +
+        grouped((type, lines) =>
+          lines.figures
+            .map(({ fieldId, label }) => {
+              const value = figureValue(
+                { of: type.entity, relationId: lines.relationId },
+                fieldId,
+              );
+              return option(
+                value,
+                `${lines.label}: ${label}`,
+                !!check && figureValue(chosen!, check.fieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>May not be above (${n})<select name="${names.against}">` +
+        option('', 'Choose', !check) +
+        grouped((type, lines) =>
+          lines.against
+            .map(({ through, fieldId, label }) => {
+              const value = againstValue(through, fieldId);
+              return option(
+                value,
+                label,
+                !!check &&
+                  chosen!.of === type.entity &&
+                  againstValue(check.through, check.againstFieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>By more than, in percent (${n})<input name="${names.percent}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.percent ?? '')}"></label>` +
+        `<label>By more than, as an amount (${n})<input name="${names.amount}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.amount ?? '')}"></label>` +
+        `<label><input type="checkbox" name="${names.together}" value="yes"${check?.together ? ' checked' : ''}> Count all lines that name the same record together, also of other records (${n})</label>` +
+        `<label><input type="checkbox" name="${names.none}" value="yes"${check?.whenNone ? ' checked' : ''}> A line that names no such record goes through (${n})</label>`
+      );
+    }).join('') +
+    '<label>Who lets a line through that is above<select name="previewApprovalThrough">' +
+    option('', 'Choose', by === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) => option(roleKey, label, by === roleKey))
+      .join('') +
+    option(STAFF_APPROVAL_OWNER, 'The owner', by === STAFF_APPROVAL_OWNER) +
+    '</select></label></fieldset>'
+  );
+}
+
 function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
@@ -2857,6 +2950,34 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
           .map((step, at) => {
             const [above, by] = STAFF_APPROVAL_LIMITS[at]!;
             return hidden(above, step.above) + hidden(by, byValue(step));
+          })
+          .join('')
+      : '') +
+    (choice.byLines
+      ? hidden(
+          'previewApprovalThrough',
+          choice.byLines.approver.kind === 'owner'
+            ? STAFF_APPROVAL_OWNER
+            : choice.byLines.approver.roleKey,
+        ) +
+        choice.byLines.checks
+          .map((check, at) => {
+            const names = STAFF_APPROVAL_LINES[at];
+            if (!names) return '';
+            return (
+              hidden(
+                names.figure,
+                figureValue(choice.byLines!, check.fieldId),
+              ) +
+              hidden(
+                names.against,
+                againstValue(check.through, check.againstFieldId),
+              ) +
+              hidden(names.percent, check.percent ?? '') +
+              hidden(names.amount, check.amount ?? '') +
+              (check.together ? hidden(names.together, 'yes') : '') +
+              (check.whenNone ? hidden(names.none, 'yes') : '')
+            );
           })
           .join('')
       : '') +
@@ -2923,11 +3044,12 @@ export function approvalForm(
           readonly roleKey?: string;
           readonly requesterMayDecide: boolean;
           readonly byAmount?: true;
+          readonly byLines?: true;
         }
       | undefined,
   ) =>
     approval
-      ? ` (approved by ${approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      ? ` (approved by ${approval.byLines ? (approval.byAmount ? 'its lines and by amount' : 'its lines') : approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
       : '';
   const refusal = (field: 'move' | 'approver') =>
     screen.refusal?.field === field
@@ -2979,6 +3101,7 @@ export function approvalForm(
       .join('') +
     `</select></label>${refusal('approver')}` +
     approvalLimits(screen) +
+    approvalLines(screen) +
     '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
     `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
     '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +

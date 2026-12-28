@@ -1,3 +1,7 @@
+import {
+  lineLimitOffers,
+  type LineLimitOffer,
+} from '../../canonical-model/src/approval-lines.js';
 import { knownForPages } from './known-for-page.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
@@ -742,8 +746,16 @@ export interface CustomizationTargets {
     readonly action: string;
     readonly roleKey?: string;
     readonly byAmount?: true;
+    readonly byLines?: true;
     readonly requesterMayDecide: boolean;
   }[];
+  /**
+   * BILL-CONTROL-1: the lines an approval can look at (requireApproval `lines`),
+   * their figures and what each can be compared with.
+   */
+  readonly comparedLines?: readonly (LineLimitOffer & {
+    readonly entityId: string;
+  })[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
@@ -2304,10 +2316,21 @@ export function customizationTargets(definition: {
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
+          ...(approval.lines !== undefined && { byLines: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
     });
+  });
+  const comparedLines = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return lineLimitOffers(definition, entityId).map((offer) => ({
+      entityId,
+      ...offer,
+    }));
   });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
@@ -2521,6 +2544,7 @@ export function customizationTargets(definition: {
         }
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
+    ...(comparedLines.length ? { comparedLines } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),

@@ -690,6 +690,12 @@ export function composeServingGateways(
         recordId,
         ...(companyId ? { companyId } : {}),
       }),
+    linesOver: (view, operationId, recordId, companyId) =>
+      approvals.linesOver(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
     async worklist(view) {

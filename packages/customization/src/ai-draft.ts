@@ -1116,7 +1116,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
           ...targets.approvedMoves.map(
             (move) =>
-              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byLines ? (move.byAmount ? 'by its lines and by amount' : 'by its lines') : move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+          ),
+        ]
+      : []),
+    ...(targets.comparedLines?.length
+      ? [
+          'Lines an approval may look at (requireApproval lines: relationId, then in each check fieldId, and through with againstFieldId):',
+          ...targets.comparedLines.map(
+            ({ entityId, relationId, label, figures, against }) =>
+              `- ${entityId} lines ${relationId} — ${label}: figures ${figures.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}; against ${against.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ')}`,
           ),
         ]
       : []),

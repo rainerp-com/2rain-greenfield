@@ -2194,24 +2194,35 @@ function operationCatalogPayload(
         // so the single state writer never walks the definition.
         effect: withLinkedSteps(
           linkedSteps.get(operation.operationId),
-          approval || args
-            ? {
-                ...(approval
-                  ? { approval }
-                  : { argumentFieldIds: args!.fieldIds }),
-                ...(resolvedEffect(
-                  operation.effect,
-                  packageRevision,
-                  original,
-                ) as object),
+          approval && operation.effect.kind === 'registeredCapabilityEffect'
+            ? // BILL-CONTROL-1: the act of an engine that makes the move itself.
+              {
+                approval,
+                approvedMove: approvals.acts.get(operation.operationId)!,
+                capability: operation.effect.capability,
+                kind: operation.effect.kind,
+                schemaVersion: operation.effect.schemaVersion,
               }
-            : capabilityDeclarations.operations.has(operation.operationId) &&
-                operation.effect.kind === 'registeredCapabilityEffect'
-              ? compiledCapabilityEffect(
-                  operation.effect,
-                  capabilityDeclarations.operations.get(operation.operationId)!,
-                )
-              : resolvedEffect(operation.effect, packageRevision, original),
+            : approval || args
+              ? {
+                  ...(approval
+                    ? { approval }
+                    : { argumentFieldIds: args!.fieldIds }),
+                  ...(resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                  ) as object),
+                }
+              : capabilityDeclarations.operations.has(operation.operationId) &&
+                  operation.effect.kind === 'registeredCapabilityEffect'
+                ? compiledCapabilityEffect(
+                    operation.effect,
+                    capabilityDeclarations.operations.get(
+                      operation.operationId,
+                    )!,
+                  )
+                : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -3994,9 +4005,12 @@ function verificationPlanPayload(
   }
   // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
   // REFUSED without a decision on a fresh record, through the real writer.
-  for (const [operationId, approval] of [
-    ...compiledApprovalBindings(packageRevision).moves,
-  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+  // BILL-CONTROL-1: an engine's act needs books to run at all, so its refusal is
+  // the state writer's, tested on the engine and not witnessed here.
+  const approvalsOf = compiledApprovalBindings(packageRevision);
+  for (const [operationId, approval] of [...approvalsOf.moves]
+    .filter(([operationId]) => !approvalsOf.acts.has(operationId))
+    .sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: approval.deciderResourceId,
       kind: 'moveApprovalRefusal',

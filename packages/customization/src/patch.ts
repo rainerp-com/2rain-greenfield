@@ -98,6 +98,7 @@ import {
   OperationRoleKeySchema,
   ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalLinesSchema,
   ApprovalStepSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
@@ -479,6 +480,9 @@ const requireApproval = z
     // approves.
     amount: ApprovalAmountSchema.optional(),
     steps: z.array(ApprovalStepSchema).min(1).max(3).optional(),
+    // BILL-CONTROL-1: asked while a line is over a limit, and who lets it
+    // through. Alone, or before the steps by amount.
+    lines: ApprovalLinesSchema.optional(),
     required: z.boolean().optional(),
   })
   .refine(
@@ -489,7 +493,7 @@ const requireApproval = z
   )
   .refine(
     (patch) =>
-      !patch.steps ||
+      (!patch.steps && !patch.lines) ||
       (patch.action !== undefined &&
         patch.required !== false &&
         !patch.approver &&
@@ -497,7 +501,7 @@ const requireApproval = z
         patch.requesterMayDecide !== true),
     {
       message:
-        'an approval by amount is put on one action, names who approves in its steps only, and the person who asks does not decide',
+        'an approval by amount or by its lines is put on one action, names who approves in its steps only, and the person who asks does not decide',
     },
   )
   .refine((patch) => !patch.approver || patch.required !== false, {

@@ -17,6 +17,8 @@ export interface StaffApprovalChoice {
   readonly requesterMayDecide: boolean;
   /** APPROVE-BY-AMOUNT-1: who approves from which amount, in this order. */
   readonly byAmount?: StaffApprovalByAmount;
+  /** BILL-CONTROL-1: how far its lines may be above, and who lets one through. */
+  readonly byLines?: StaffApprovalByLines;
   /** PAIRS-FIX-1: where Take works, asked when the record takes stock. */
   readonly stock?: {
     readonly takeIn: readonly string[];
@@ -37,6 +39,23 @@ export interface StaffApprovalByAmount {
   }[];
 }
 
+type StaffApprover = StaffApprovalByAmount['steps'][number]['approver'];
+export interface StaffApprovalByLines {
+  readonly of: string;
+  readonly relationId: string;
+  readonly checks: readonly {
+    readonly fieldId: string;
+    /** Changed by nobody; the shared model writes it as a plain list. */
+    readonly through: string[];
+    readonly againstFieldId: string;
+    readonly percent?: string | undefined;
+    readonly amount?: string | undefined;
+    readonly together?: true | undefined;
+    readonly whenNone?: 'allow' | undefined;
+  }[];
+  readonly approver: StaffApprover;
+}
+
 export interface StaffApprovalOffer {
   readonly types: readonly {
     readonly entity: string;
@@ -47,7 +66,22 @@ export interface StaffApprovalOffer {
         readonly roleKey?: string;
         readonly requesterMayDecide: boolean;
         readonly byAmount?: true;
+        readonly byLines?: true;
       };
+    }[];
+    /** BILL-CONTROL-1: offered only where it was opened. */
+    readonly lines?: readonly {
+      readonly relationId: string;
+      readonly label: string;
+      readonly figures: readonly {
+        readonly fieldId: string;
+        readonly label: string;
+      }[];
+      readonly against: readonly {
+        readonly through: readonly string[];
+        readonly fieldId: string;
+        readonly label: string;
+      }[];
     }[];
     /** APPROVE-BY-AMOUNT-1: offered only where it was opened. */
     readonly amounts?: readonly {
@@ -153,6 +187,15 @@ export const STAFF_APPROVAL_LIMITS = [
   ['previewApprovalAbove2', 'previewApprovalBy2'],
   ['previewApprovalAbove3', 'previewApprovalBy3'],
 ] as const;
+/** BILL-CONTROL-1: the comparisons of the lines, and who lets one through. */
+export const STAFF_APPROVAL_LINES = [1, 2, 3, 4].map((at) => ({
+  figure: `previewApprovalFigure${String(at)}`,
+  against: `previewApprovalAgainst${String(at)}`,
+  percent: `previewApprovalPercent${String(at)}`,
+  amount: `previewApprovalMore${String(at)}`,
+  together: `previewApprovalTogether${String(at)}`,
+  none: `previewApprovalNone${String(at)}`,
+}));
 /** The owner's seat in "who approves"; no staff role has this key. */
 export const STAFF_APPROVAL_OWNER = '@owner';
 export const STAFF_APPROVAL_CURRENCIES = ['CAD', 'USD'] as const;
@@ -166,6 +209,8 @@ export const STAFF_APPROVAL_CONTROLS = [
   'previewApprovalAmount',
   'previewApprovalCurrency',
   ...STAFF_APPROVAL_LIMITS.flat(),
+  'previewApprovalThrough',
+  ...STAFF_APPROVAL_LINES.flatMap((names) => Object.values(names)),
   ...STAFF_APPROVAL_STAGES,
 ] as const;
 
@@ -247,6 +292,93 @@ function amountAnswers(
   };
 }
 
+const approverOf = (by: string): StaffApprover =>
+  by === STAFF_APPROVAL_OWNER
+    ? { kind: 'owner' }
+    : { kind: 'role', roleKey: by };
+
+/** Undefined: no line is looked at. Null: not this page's form. */
+function lineAnswers(
+  form: Readonly<Record<string, string>>,
+): StaffApprovalByLines | null | undefined {
+  const rows = STAFF_APPROVAL_LINES.map((names) => ({
+    figure: form[names.figure] ?? '',
+    against: form[names.against] ?? '',
+    percent: (form[names.percent] ?? '').trim(),
+    amount: (form[names.amount] ?? '').trim(),
+    together: form[names.together],
+    none: form[names.none],
+  }));
+  const by = form.previewApprovalThrough ?? '';
+  if (
+    by.length > 64 ||
+    rows.some(
+      (row) =>
+        row.figure.length > 600 ||
+        row.against.length > 800 ||
+        row.percent.length > 30 ||
+        row.amount.length > 30 ||
+        (row.together !== undefined && row.together !== 'yes') ||
+        (row.none !== undefined && row.none !== 'yes'),
+    )
+  )
+    return null;
+  const used = rows.filter((row) => row.figure !== '');
+  if (!used.length) return undefined;
+  const parsed = used.map((row) => {
+    const [of = '', relationId = '', fieldId = ''] = row.figure.split('|');
+    const ids = row.against.split('|').filter(Boolean);
+    return {
+      of,
+      relationId,
+      check: {
+        fieldId,
+        through: ids.slice(0, -1),
+        againstFieldId: ids.at(-1) ?? '',
+        // `5.0` is `5`; anything that is no number is refused in words.
+        ...(row.percent && { percent: plainNumber(row.percent) }),
+        ...(row.amount && { amount: plainNumber(row.amount) }),
+        ...(row.together && { together: true as const }),
+        ...(row.none && { whenNone: 'allow' as const }),
+      },
+    };
+  });
+  const { of, relationId } = parsed[0]!;
+  const known = (id: string) => CanonicalIdSchema.safeParse(id).success;
+  if (
+    !parsed.every(
+      (one) =>
+        one.of === of &&
+        one.relationId === relationId &&
+        known(one.check.fieldId) &&
+        one.check.through.length <= 2 &&
+        [...one.check.through, one.check.againstFieldId].every(
+          (id) => id === '' || known(id),
+        ),
+    ) ||
+    !known(of) ||
+    !known(relationId)
+  )
+    return null;
+  return {
+    of,
+    relationId,
+    checks: parsed.map(({ check }) => check),
+    approver: approverOf(by),
+  };
+}
+
+/** `1,000.50` is `1000.5`; what is no number stays as it was typed. */
+function plainNumber(typed: string): string {
+  const match = /^(\d{1,15}|\d{1,3}(?:,\d{3}){1,4})(?:\.(\d{1,6}))?$/u.exec(
+    typed,
+  );
+  if (!match) return typed;
+  const whole = match[1]!.replaceAll(',', '').replace(/^0+(?=\d)/u, '');
+  const part = (match[2] ?? '').replace(/0+$/u, '');
+  return part ? `${whole}.${part}` : whole;
+}
+
 /** Undefined: another form. Null: not a form this page renders. */
 export function previewApproval(
   form: Readonly<Record<string, string>>,
@@ -276,7 +408,8 @@ export function previewApproval(
   const required = need === 'yes';
   const stock = stageAnswers(form);
   const byAmount = amountAnswers(form);
-  if (stock === null || byAmount === null) return null;
+  const byLines = lineAnswers(form);
+  if (stock === null || byAmount === null || byLines === null) return null;
   return {
     entity,
     action,
@@ -284,6 +417,7 @@ export function previewApproval(
     ...(required && roleKey && { roleKey }),
     requesterMayDecide: required && asker === 'yes',
     ...(required && byAmount && { byAmount }),
+    ...(required && byLines && { byLines }),
     ...(required && stock && { stock }),
   };
 }
@@ -301,6 +435,26 @@ const amountKey = ({ byAmount }: StaffApprovalChoice) =>
     ],
   );
 
+const linesKey = ({ byLines }: StaffApprovalChoice) =>
+  JSON.stringify(
+    byLines && [
+      byLines.of,
+      byLines.relationId,
+      byLines.checks.map((check) => [
+        check.fieldId,
+        check.through,
+        check.againstFieldId,
+        check.percent ?? '',
+        check.amount ?? '',
+        check.together === true,
+        check.whenNone ?? '',
+      ]),
+      byLines.approver.kind === 'owner'
+        ? STAFF_APPROVAL_OWNER
+        : byLines.approver.roleKey,
+    ],
+  );
+
 export function sameApproval(
   a: StaffApprovalChoice,
   b: StaffApprovalChoice,
@@ -312,6 +466,7 @@ export function sameApproval(
     a.roleKey === b.roleKey &&
     a.requesterMayDecide === b.requesterMayDecide &&
     amountKey(a) === amountKey(b) &&
+    linesKey(a) === linesKey(b) &&
     JSON.stringify([a.stock?.takeIn, a.stock?.early]) ===
       JSON.stringify([b.stock?.takeIn, b.stock?.early])
   );

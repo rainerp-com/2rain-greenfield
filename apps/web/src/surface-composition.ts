@@ -1,3 +1,6 @@
+import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
+import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import { linesOverHtml } from './lines-over.js';
 import {
   PAGE_ROWS,
   type PageRows,
@@ -525,6 +528,12 @@ export interface CompositionData {
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
+  /** BILL-CONTROL-1: its lines above a limit, by the action that waits. */
+  linesOver?: readonly {
+    readonly action: string;
+    readonly count: number;
+    readonly rows?: readonly LineOver[];
+  }[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
@@ -1834,6 +1843,7 @@ export async function loadSurfaceComposition(
         action.steps.some((step) => step.operation.targetId === operationId),
     );
   data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
+  data.linesOver = await linesOverNow(view, gateways, record, scope);
   const agreed = await agreedPriceStop(
     view,
     gateways.unbilledLines,
@@ -2345,6 +2355,44 @@ export async function loadSurfaceComposition(
       );
   }
   return data;
+}
+
+/**
+ * BILL-CONTROL-1: the lines above a limit, for each action of this record that
+ * waits for them where it stands now. Asked by the approval itself, so the page
+ * says what the press will ask. A read that fails says nothing: the press still
+ * asks.
+ */
+async function linesOverNow(
+  view: RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<NonNullable<CompositionData['linesOver']>> {
+  const read = gateways.recordApprovals?.linesOver;
+  if (!read) return [];
+  const waits = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).filter((operation) => {
+    const move =
+      operation.lifecycle === 'active' ? approvedMoveOf(operation) : undefined;
+    return (
+      move?.entityId === record.entityId &&
+      move.approval.lines !== undefined &&
+      record.values[move.stateFieldId] === move.fromStateId
+    );
+  });
+  const found = await Promise.all(
+    waits.map(async ({ operationId, label }) => ({
+      action: label ?? 'This action',
+      over: await read(view, operationId, record.recordId, company).catch(
+        () => undefined,
+      ),
+    })),
+  );
+  return found.flatMap(({ action, over }) =>
+    over?.count ? [{ action, ...over }] : [],
+  );
 }
 
 /**
@@ -4288,6 +4336,12 @@ export function renderCompositionActions(
         `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
     )
     .concat(
+      (data.linesOver ?? []).map((one) =>
+        linesOverHtml(
+          one,
+          `“${one.action}” waits until somebody lets these lines through:`,
+        ),
+      ),
       (data.billStops ?? []).map(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
       ),
@@ -6388,8 +6442,7 @@ async function submitTaskStage(
           (operation) =>
             operation.lifecycle === 'active' &&
             ((operation.operationId === taskOperationId &&
-              operation.effect.kind === 'transitionStateEffect' &&
-              operation.effect.approval !== undefined) ||
+              approvedMoveOf(operation) !== undefined) ||
               ('changeApproval' in operation &&
                 operation.changeApproval !== undefined &&
                 (operation.operationId === taskOperationId ||
@@ -10591,22 +10644,35 @@ export function recordApprovalFacts(
         : '';
   // APPROVE-BY-AMOUNT-1: what is approved, and which of the steps this is.
   const { amountStep } = request;
+  const over = amountStep?.over
+    ? linesOverHtml(
+        { count: amountStep.over.length, rows: amountStep.over },
+        'These lines are above what they may be. A yes lets them through as they are now:',
+      )
+    : amountStep?.overCount
+      ? linesOverHtml(
+          { count: amountStep.overCount },
+          'Lines of this record are above what they may be.',
+        )
+      : '';
   const amount = amountStep
-    ? (amountStep.amount === null
-        ? row(
-            'Amount',
-            request.amountUnread === 'missing'
-              ? 'The amount is missing.'
-              : request.amountUnread
-                ? 'Not shown: it could not be read just now.'
-                : 'Not shown: you may not see it.',
-            ' data-approval-amount-hidden',
-          )
-        : row(
-            'Amount',
-            `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
-            ' data-approval-amount',
-          )) +
+    ? (amountStep.amount === undefined
+        ? ''
+        : amountStep.amount === null
+          ? row(
+              'Amount',
+              request.amountUnread === 'missing'
+                ? 'The amount is missing.'
+                : request.amountUnread
+                  ? 'Not shown: it could not be read just now.'
+                  : 'Not shown: you may not see it.',
+              ' data-approval-amount-hidden',
+            )
+          : row(
+              'Amount',
+              `${groupedAmount(amountStep.amount ?? '')}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
+              ' data-approval-amount',
+            )) +
       (request.amountNow
         ? row(
             'Changed since',
@@ -10621,6 +10687,7 @@ export function recordApprovalFacts(
   return (
     row('Requested by', request.requestedByName ?? request.requestedBy) +
     amount +
+    (over && `<div data-approval-lines-over>${over}</div>`) +
     inputs
   );
 }

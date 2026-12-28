@@ -91,9 +91,14 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
+import { consumeMoveApproval } from './move-approval.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
+  ModuleRuntimeInterpreterError,
+  readApprovalAmount,
 } from './module-runtime-interpreter.js';
 import {
   currentPolicyVersionOf,
@@ -1712,6 +1717,52 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       },
       unsupportedReason: null,
     };
+  }
+
+  /**
+   * BILL-CONTROL-1: Issue that waits for an approval uses it up here, under the
+   * document's own lock and before anything is read or written of it. The yes
+   * is for the document and its lines exactly as they are stored now, and for
+   * the lines that are over a limit now. Without one the whole press is undone;
+   * the state writer refuses the stage as well (`assertRecordStateMove`).
+   */
+  async #useApproval(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+  ): Promise<void> {
+    const move = approvedMoveOf(request.definition);
+    if (!move) return;
+    const used = await consumeMoveApproval(
+      client,
+      this.#storage.target,
+      this.#storage.entity(move.entityId),
+      {
+        view: request.view,
+        definition: request.definition,
+        // What the act itself reads (its total, its accounts) is confirmed by
+        // whoever presses it; an approval is of the document.
+        input: {},
+        amountNow: () =>
+          readApprovalAmount(
+            client,
+            this.#storage.target,
+            request.view,
+            request.definition,
+            prepared.recordId,
+            prepared.company,
+            true,
+          ),
+      },
+      prepared.recordId,
+      prepared.company,
+    );
+    if (!used)
+      throw new ModuleRuntimeInterpreterError(
+        MOVE_APPROVAL_REQUIRED,
+        'This action needs an approval of the current version of the record.',
+        request.definition.operationId,
+      );
   }
 
   /** One item row, locked; refused unless it is live in the prepared company. */
@@ -4255,6 +4306,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
+      await this.#useApproval(client, request, prepared);
       return this.#draftAmounts(
         client,
         request,

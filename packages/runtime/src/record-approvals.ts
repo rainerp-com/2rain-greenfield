@@ -1,3 +1,4 @@
+import type { LineOver } from '../../canonical-model/src/approval-lines.js';
 import type { DescribeStepDraft } from './semantic-operation-gateway.js';
 import type { StepFigures } from './step-actions.js';
 import type { ApprovalLinkedStep } from './approval-linked-step.js';
@@ -63,8 +64,13 @@ export interface RecordApprovalRequest {
   readonly amountStep?: {
     readonly step: number;
     readonly of: number;
-    readonly amount: string | null;
-    readonly currency: string | null;
+    /** Absent: this approval goes by no amount. */
+    readonly amount?: string | null;
+    readonly currency?: string | null;
+    /** BILL-CONTROL-1: the lines over their limit, with both figures. */
+    readonly over?: readonly LineOver[];
+    /** How many they are, to whoever is not shown them. */
+    readonly overCount?: number;
   };
   /** APPROVED-AMOUNT-1: the approval stands, and the amount is another one now:
    * this one (null: none). Said only to who is shown the amount. */
@@ -417,6 +423,19 @@ export interface RecordApprovalGateway {
     recordId: string,
     companyId?: string | null,
   ): Promise<number | null | undefined>;
+  /**
+   * BILL-CONTROL-1: the lines of the record that are over a limit now, for
+   * whoever may press the action; without `rows` for a person who may not read
+   * what they are compared with. Undefined where nothing is compared.
+   */
+  linesOver?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    companyId?: string | null,
+  ): Promise<
+    { readonly count: number; readonly rows?: readonly LineOver[] } | undefined
+  >;
 }
 
 /** APPROVE-BY-AMOUNT-1: said to an approver who may not see the amount. */

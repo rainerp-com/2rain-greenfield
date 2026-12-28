@@ -1,3 +1,5 @@
+import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import { linesOverHtml } from './lines-over.js';
 import {
   compiledTickActions,
   type CompiledTickAction,
@@ -10471,8 +10473,9 @@ async function submitSurfaceRuntimeIntentInContext(
   // pressed. Asking stores a request and moves nothing; who may decide it, and
   // that the asker may not, is the approval service's rule, not this page's.
   // ONE-DOOR-1: a move that also does a linked step is asked for the same way.
+  // BILL-CONTROL-1: and so is an engine's act that waits, such as Issue.
   const approvalMove =
-    (!issue || linked) && !boardOperation && gateways.recordApprovals
+    !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
   // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
@@ -10566,6 +10569,20 @@ async function submitSurfaceRuntimeIntentInContext(
       requestUrl,
       step,
     );
+  };
+  /** BILL-CONTROL-1: the lines that make it wait, above what it asks. */
+  const linesOverBefore = async () => {
+    const over = await gateways
+      .recordApprovals!.linesOver?.(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        approvalCompany,
+      )
+      .catch(() => undefined);
+    return over
+      ? linesOverHtml(over, 'These lines are above what they may be:')
+      : '';
   };
   /** What this person's requests for this record say, newest open one first. */
   const approvalStep = async (): Promise<{
@@ -11326,10 +11343,38 @@ async function submitSurfaceRuntimeIntentInContext(
       return reviewRefused(error);
     }
   };
+  /** An engine's act that waits: the page that asks, or null to go on. */
+  const actWaits = async (): Promise<SurfaceRuntimeResponse | null> => {
+    if (submission[ASK_APPROVAL_FIELD] === 'yes') {
+      const asked = await askApproval({
+        recordId: submission.recordId ?? '',
+        expectedRevision: Number(submission.expectedRevision),
+      });
+      if (asked !== 'confirm') return asked;
+    }
+    const { step, declined } = await approvalStep();
+    if (!step) return null;
+    return renderMoveApproval(
+      selection.selected,
+      operation,
+      submission,
+      requestUrl,
+      step,
+      declined,
+      undefined,
+      undefined,
+      step === 'asked' ? '' : await linesOverBefore(),
+    );
+  };
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
-      if (!linked) return showIssue();
+      if (!linked) {
+        // BILL-CONTROL-1: asked for before there is a yes to give. What Issue
+        // asks itself (its accounts, a credit) comes once it may be pressed.
+        const waits = approvalMove && (await actWaits());
+        return waits ?? showIssue();
+      }
       if (approvalMove && submission[ASK_APPROVAL_FIELD] === 'yes') {
         const asked = await askApproval({
           recordId: submission.recordId ?? '',
@@ -11483,6 +11528,7 @@ async function submitSurfaceRuntimeIntentInContext(
           step === 'asked'
             ? undefined
             : await heldWarning(operation.operationId),
+          step === 'asked' ? '' : await linesOverBefore(),
         );
     }
   }
@@ -17717,18 +17763,19 @@ function moveNeedingApproval(
   view: RuntimeViewContract.RequestRuntimeView,
   operationId: string,
 ): { readonly entityId: string; readonly byAmount: boolean } | undefined {
-  const effect = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find(
-    (candidate) =>
-      candidate.operationId === operationId && candidate.lifecycle === 'active',
-  )?.effect;
-  return effect?.kind === 'transitionStateEffect' && effect.approval
-    ? {
-        entityId: effect.entity.targetId,
-        byAmount: effect.approval.steps !== undefined,
-      }
-    : undefined;
+  const move = approvedMoveOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (candidate) =>
+        candidate.operationId === operationId &&
+        candidate.lifecycle === 'active',
+    ),
+  );
+  return (
+    move && {
+      entityId: move.entityId,
+      byAmount: move.approval.steps !== undefined,
+    }
+  );
 }
 
 /**
@@ -19799,10 +19846,9 @@ function shellDocument(
   const recordApprovals = shellCatalog.some(
     (operation) =>
       operation.lifecycle === 'active' &&
-      (operation.effect.kind === 'transitionStateEffect'
-        ? operation.effect.approval !== undefined
-        : 'changeApproval' in operation &&
-          operation.changeApproval !== undefined),
+      (approvedMoveOf(operation) !== undefined ||
+        ('changeApproval' in operation &&
+          operation.changeApproval !== undefined)),
   );
   // TIME-CLOCK §6.4: the top bar asks for the viewer's clock only when the
   // release declares a time block, so other releases pay no read for it.

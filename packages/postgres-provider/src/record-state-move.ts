@@ -48,6 +48,7 @@ import {
 } from '../../canonical-model/src/cancel-effects.js';
 import { bookingReleaseGuards } from '../../canonical-model/src/booking.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
@@ -96,20 +97,19 @@ function refused(code: string, message: string, subjectId: string): never {
   throw new ModuleRuntimeInterpreterError(code, message, subjectId);
 }
 
-/** The active approved generic moves of a record type's lifecycle. */
+/** The active approved moves of a record type's lifecycle, whoever makes them. */
 function approvedMoves(
   catalog: Catalog,
   entityId: string,
   stateFieldId: string,
 ) {
-  return catalog.filter(
-    (operation) =>
-      operation.lifecycle !== 'retired' &&
-      operation.effect.kind === 'transitionStateEffect' &&
-      operation.effect.approval !== undefined &&
-      operation.effect.entity.targetId === entityId &&
-      operation.effect.stateFieldId === stateFieldId,
-  );
+  return catalog.flatMap((operation) => {
+    const move =
+      operation.lifecycle === 'retired' ? undefined : approvedMoveOf(operation);
+    return move?.entityId === entityId && move.stateFieldId === stateFieldId
+      ? [{ operation, move }]
+      : [];
+  });
 }
 
 /**
@@ -133,7 +133,13 @@ export async function assertRecordStateMove(
         candidate.fromStateId === move.fromStateId &&
         candidate.toStateId === move.toStateId,
     );
-    if (!declared && (effect.moves !== undefined || approved.length > 0))
+    // BILL-CONTROL-1: a document of the books is moved by its own acts alone;
+    // what its approved Issue leaves from is held below.
+    if (
+      !declared &&
+      (effect.moves !== undefined ||
+        approved.some(({ move: { byEngine } }) => !byEngine))
+    )
       refused(
         CAPABILITY_MOVE_UNDECLARED,
         'This action moves the record by a transition it does not declare.',
@@ -151,40 +157,37 @@ export async function assertRecordStateMove(
       'This action moves the record by a transition it does not declare.',
       writer.operationId,
     );
-  for (const operation of approved) {
+  for (const { operation, move: gate } of approved) {
     if (
       effect.kind === 'transitionStateEffect' &&
       operation.operationId !== writer.operationId
     )
       continue;
-    if (operation.effect.kind !== 'transitionStateEffect') continue;
+    // Whatever stage an engine's act leads to from there (a total of nothing is
+    // settled at once), it is the act that was approved.
     if (
-      operation.effect.fromStateId !== move.fromStateId ||
-      operation.effect.toStateId !== move.toStateId
+      gate.fromStateId !== move.fromStateId ||
+      (operation.effect.kind === 'transitionStateEffect' &&
+        operation.effect.toStateId !== move.toStateId)
     )
       continue;
     if (rehearsedForApproval(writer)) continue;
     const consumed = await client.query<{ consumed: boolean }>(
       'SELECT north_star_internal.move_approval_consumed_here($1, $2, $3, $4) AS consumed',
-      [
-        move.entityId,
-        move.recordId,
-        move.legalEntityId,
-        operation.effect.transition.targetId,
-      ],
+      [move.entityId, move.recordId, move.legalEntityId, gate.transitionId],
     );
     if (
       consumed.rows[0]?.consumed !== true &&
       // APPROVE-BY-AMOUNT-1: or the gate of this very move, in this transaction,
-      // found that the amount needs nobody. A capability never asks it.
+      // found that the amount needs nobody. No other act ever asks it.
       !(
-        effect.kind === 'transitionStateEffect' &&
-        operation.effect.approval?.steps &&
+        operation.operationId === writer.operationId &&
+        gate.approval.steps &&
         (await movesBelowLimits(
           client,
           move.entityId,
           move.recordId,
-          operation.effect.transition.targetId,
+          gate.transitionId,
         ))
       )
     )

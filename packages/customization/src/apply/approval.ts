@@ -87,7 +87,10 @@ function namedApprover(
 
 /** APPROVE-BY-AMOUNT-1: every staff role the steps name exists. */
 function namedSteps(authored: Json, patch: Patch): Outcome | null {
-  for (const { approver } of patch.steps ?? [])
+  for (const { approver } of [
+    ...(patch.lines ? [patch.lines] : []),
+    ...(patch.steps ?? []),
+  ])
     if (approver.kind === 'role') {
       const named = namedApprover(authored, approver);
       if (isOutcome(named)) return named;
@@ -99,8 +102,15 @@ function namedSteps(authored: Json, patch: Patch): Outcome | null {
 function putSteps(approval: Json, patch: Patch): void {
   delete approval.approver;
   delete approval.requesterMayDecide;
-  approval.amount = { ...patch.amount };
-  approval.steps = structuredClone(patch.steps);
+  if (patch.steps) {
+    approval.amount = { ...patch.amount };
+    approval.steps = structuredClone(patch.steps);
+  } else {
+    delete approval.amount;
+    delete approval.steps;
+  }
+  if (patch.lines) approval.lines = structuredClone(patch.lines);
+  else delete approval.lines;
 }
 
 const isOutcome = (value: Json | Outcome): value is Outcome =>
@@ -117,7 +127,8 @@ function renameApprover(
   same: boolean,
 ): Outcome | null | undefined {
   // Named by amount: one name for every amount is another approval.
-  if (!patch.approver || !same || approval.steps) return undefined;
+  if (!patch.approver || !same || approval.steps || approval.lines)
+    return undefined;
   const approver = namedApprover(authored, patch.approver);
   if (isOutcome(approver)) return approver;
   if (
@@ -181,18 +192,24 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     }
     if (transition.approval) {
       const approval = transition.approval as Json;
-      if (patch.steps) {
+      if (patch.steps || patch.lines) {
         const missing = namedSteps(authored, patch);
         if (missing) return missing;
         if (
           canonicalize([
             approval.amount ?? null,
             approval.steps ?? null,
-          ] as never) === canonicalize([patch.amount, patch.steps] as never)
+            approval.lines ?? null,
+          ] as never) ===
+          canonicalize([
+            patch.amount ?? null,
+            patch.steps ?? null,
+            patch.lines ?? null,
+          ] as never)
         )
           return refusal(
             'CUSTOMIZE_DUPLICATE_LABEL',
-            'This action is already approved by exactly these amounts and people.',
+            'This action is already approved by exactly these limits and people.',
           );
         putSteps(approval, patch);
         return null;
@@ -271,7 +288,8 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       ...(patch.requesterMayDecide ? { requesterMayDecide: true } : {}),
       schemaVersion: version,
     };
-    if (patch.steps) putSteps(transition.approval as Json, patch);
+    if (patch.steps || patch.lines)
+      putSteps(transition.approval as Json, patch);
     return null;
   }
   // changes: the record type's update operation.

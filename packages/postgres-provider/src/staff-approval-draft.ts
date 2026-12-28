@@ -137,13 +137,18 @@ export function staffApprovalDraft(
     )
       return null;
     // APPROVE-BY-AMOUNT-1: closed until it is opened by its own name.
-    const amountOpen =
-      (await drafts.openedKinds?.(context))?.has('approvalAmount') === true;
+    const opened = await drafts.openedKinds?.(context);
+    const amountOpen = opened?.has('approvalAmount') === true;
+    const linesOpen = opened?.has('approvalLines') === true;
     const types: Omit<MoveApprovalTarget, 'queryId'>[] = [];
-    for (const { queryId, amounts, ...plain } of moveApprovalTargets(
+    for (const { queryId, amounts, lines, ...plain } of moveApprovalTargets(
       definition,
     )) {
-      const type = { ...plain, ...(amountOpen && amounts && { amounts }) };
+      const type = {
+        ...plain,
+        ...(amountOpen && amounts && { amounts }),
+        ...(linesOpen && lines && { lines }),
+      };
       if (await readable([queryId])) types.push(type);
     }
     // READ-RIGHT-1: roles of the live design that may approve, not read. As the
@@ -182,7 +187,8 @@ export function staffApprovalDraft(
         .find((choice) => choice !== undefined && offered(choice));
       const saved =
         (found?.stock && !(await stockOpen())) ||
-        (found?.byAmount && !amountOpen)
+        (found?.byAmount && !amountOpen) ||
+        (found?.byLines && !linesOpen)
           ? undefined
           : found;
       // PAIRS-FIX-1: the saved answers stand beside the saved approval.
@@ -196,13 +202,13 @@ export function staffApprovalDraft(
         ...(stockQuestion && { stockQuestion }),
       };
     }
-    if (request.byAmount && !amountOpen)
+    if ((request.byAmount && !amountOpen) || (request.byLines && !linesOpen))
       return {
         status: 'invalid' as const,
         ...offer,
         refusal: {
           field: 'approver' as const,
-          message: `This approval goes by the amount. ${STAFF_PRICE_PART_CLOSED}`,
+          message: `This approval goes by ${request.byAmount && !amountOpen ? 'the amount' : 'its lines'}. ${STAFF_PRICE_PART_CLOSED}`,
         },
       };
     // PAIRS-FIX-1: the one question left open is asked on this form.

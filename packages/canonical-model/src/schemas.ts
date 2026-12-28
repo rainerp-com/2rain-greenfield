@@ -35,6 +35,7 @@ import {
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
 import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
@@ -822,6 +823,15 @@ export const ApprovalAmountSchema = z.strictObject({
   currencyCode: CurrencyCodeSchema.optional(),
   fieldId: CanonicalIdSchema.optional(),
 });
+/**
+ * BILL-CONTROL-1: asked, whatever the amount, while a line of the record is over
+ * a limit: who lets it through. A step of its own, before those by amount.
+ */
+export const ApprovalLinesSchema = z.strictObject({
+  approver: ApprovalStepSchema.shape.approver,
+  checks: z.array(LineLimitSchema).min(1).max(MAX_LINE_LIMITS),
+  relationId: CanonicalIdSchema,
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -830,6 +840,7 @@ const moveApprovalDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
+  lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
   steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
