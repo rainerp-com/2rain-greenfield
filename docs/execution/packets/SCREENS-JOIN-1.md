@@ -46,7 +46,7 @@ Accepted at `b4c58c484` (fourth read); the join and the two filed points were re
 1, cured: the page that says a record was changed meanwhile says what was typed too. 2, cured: only fields of the form are named there, whatever a request posts. Both in `refused-edit-agreed`. 3, open: a company's rule on an optional text that is empty says "Enter a value for ..." and not its own sentence. 4, open: after "Back" the row shows the stored values, and what was typed is typed once more.
 
 ## Small faults
-Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; a list without one: by name. A field kept back from a person gives no order.
+Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; a list without one: by name. A field kept back from a person gives no order. The separate process that checks a change (compile, workflow, calculation): one that never comes up is stopped after a third of its limit and started once more, with the whole limit; before, a person waited 90 s and read a refusal (batch 283's run 52342550661). Its limits, rights and environment are as they were.
 
 ## Rights
 `screens-keep-back`: one person reads moorings and not berths. A chart says "Restricted", a grouped table says that berths are not shown, a Gantt says it is not available, a board card names none; no page holds a name or an ID of a berth.

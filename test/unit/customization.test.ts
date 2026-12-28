@@ -11,6 +11,7 @@ import type { CompiledPopup } from '../../packages/canonical-model/src/popup-act
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { CONTEXT_OPERAND_IDS } from '../../packages/canonical-model/src/index.js';
 import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
 import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
@@ -635,6 +636,53 @@ test('the runner kills the worker at its wall clock', async () => {
     (error: unknown) =>
       error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT',
   );
+});
+
+test('a worker that never comes up is stopped and started once more', async () => {
+  const launched: ReturnType<typeof fork>[] = [];
+  const starts: number[] = [];
+  const run = (silent: number) =>
+    compileInSandbox(sandboxRequest([equipment]), {
+      launch: (path, execArgv, environment) => {
+        const child = fork(
+          launched.length < silent
+            ? fileURLToPath(new URL('../helpers/silent.mjs', import.meta.url))
+            : path,
+          [],
+          {
+            env: environment,
+            execArgv: launched.length < silent ? [] : [...execArgv],
+            serialization: 'advanced',
+            stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+          },
+        );
+        launched.push(child);
+        return child;
+      },
+      startTimer: (milliseconds, onExpiry) => {
+        starts.push(milliseconds);
+        // The time to come up runs out at once for the silent one, and so does
+        // the whole limit of a second silent one.
+        const now =
+          launched.length <= silent &&
+          milliseconds === (launched.length === 1 ? 30_000 : 90_000);
+        const handle = setTimeout(onExpiry, now ? 50 : milliseconds);
+        return () => {
+          clearTimeout(handle);
+        };
+      },
+    });
+  assert.equal((await run(1)).status, 'compiled');
+  assert.equal(launched.length, 2);
+  assert.equal(launched[0]!.killed, true, 'the silent one is stopped');
+  assert.deepEqual(starts, [90_000, 30_000, 90_000], 'started again only once');
+  launched.length = 0;
+  await assert.rejects(
+    run(2),
+    (error: unknown) =>
+      error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT',
+  );
+  assert.equal(launched.length, 2);
 });
 
 test('Equipment drafts deterministically into a new table and a plain diff naming only its own constructs', async () => {
