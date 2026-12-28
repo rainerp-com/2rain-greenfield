@@ -407,7 +407,8 @@ test('a list over an engine only this test knows', async (t) => {
         const answer = await w.list(w.ben, BILL, { source: MONEY_OUT });
         // Nor the currency beside it, which would say that there is one.
         assert.doesNotMatch(
-          JSON.stringify(answer),
+          // Without the IDs, whose digits are chance.
+          JSON.stringify(answer).replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, '#'),
           /120|column\.left|column\.currency/u,
         );
       },
