@@ -235,17 +235,31 @@ export function isQueueRun(eventName, ref) {
 // quick jobs at each push and no full run, until it is marked ready for review
 // (ci.yml listens to that event). `withheld` keeps its CI gate red until then: a
 // green one would still stand on the commit in the first minutes after the mark.
-export function withPromotion(plan, { forced, mainPush, draft }) {
+// CI-ONCE-2: a packet whose own record does not say BUILT is in progress too.
+export function withPromotion(
+  plan,
+  { forced, mainPush, draft, unfinished = false },
+) {
   const full = !mainPush && !forced && plan.tier === 'full';
-  if (full && draft)
+  if (full && (draft || unfinished))
     return {
       tier: 'quick',
       files: [],
-      reason: `draft; ready for review runs full (${plan.reason})`,
+      reason: `${draft ? 'draft; ready for review' : 'not finished; "Status: BUILT" in its packet record'} runs full (${plan.reason})`,
       promote: false,
       withheld: true,
     };
   return { ...plan, promote: full, withheld: false };
+}
+
+// A pull request from packet/<ID> is finished when docs/execution/packets/<ID>.md
+// says so in its Status line. Other branches have no such record and no such rule.
+export function unfinishedPacket(headRef, read) {
+  const id = /^packet\/([\w.-]+)$/u.exec(headRef ?? '')?.[1];
+  if (!id) return false;
+  return !/^Status:\s*\**\s*BUILT\b/mu.test(
+    read(`docs/execution/packets/${id}.md`) ?? '',
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -301,6 +315,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     forced,
     mainPush,
     draft: pr?.draft === true,
+    unfinished:
+      Boolean(pr) &&
+      unfinishedPacket(pr.head.ref, (path) =>
+        git('ls-tree', 'HEAD', '--', path) ? git('show', `HEAD:${path}`) : '',
+      ),
   });
   // A lane opened before CI-3 may still have CI-2 on its head. Dispatch
   // from the parent that supplies the workflow GitHub actually selected.

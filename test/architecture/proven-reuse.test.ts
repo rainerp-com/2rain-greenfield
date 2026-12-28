@@ -38,6 +38,7 @@ type World = {
   full?: object[];
   queue?: object[];
   earlier?: object[];
+  nights?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
 };
@@ -132,6 +133,7 @@ async function decide(w: World = {}) {
       return `${at === 'HEAD' ? QUEUE : TREE}\n`;
     },
     get: (path: string) => {
+      if (path.includes('event=schedule')) return list(w.nights ?? []);
       if (path.includes('event=merge_group&created='))
         return list([
           { id: 60, head_branch: BRANCH },
@@ -325,6 +327,104 @@ test('another main, other files, any red and any doubt run full', async () => {
   }
 });
 
+test('a red of the same files in the queue stands until one later repeat is green', async () => {
+  const early = '2026-12-28T10:00:00Z';
+  const red = (more: object[] = []): World => {
+    const world = redQueue(TREE);
+    const entry = { status: 'completed', updated_at: '2026-12-28T11:00:00Z' };
+    return {
+      ...world,
+      queue: [...world.queue!.map((run) => ({ ...run, ...entry })), ...more],
+    };
+  };
+  const later = '2026-12-28T12:00:00Z';
+  const cases: [string, boolean, World][] = [
+    [
+      'its red part was repeated',
+      true,
+      { ...small, ...red(), run: { created_at: later } },
+    ],
+    [
+      'the green full run came first, its red part was repeated',
+      true,
+      {
+        ...small,
+        ...red(),
+        run: { created_at: later },
+        full: [{ ...full, created_at: early }],
+      },
+    ],
+    [
+      'everything was repeated',
+      true,
+      { ...red(), full: [{ ...full, created_at: later }] },
+    ],
+    [
+      'nothing was repeated',
+      false,
+      {
+        ...red(),
+        run: { created_at: early },
+        full: [{ ...full, created_at: early }],
+      },
+    ],
+    [
+      'a second red',
+      false,
+      {
+        ...small,
+        run: { created_at: later },
+        ...red([
+          {
+            id: 10,
+            run_attempt: 1,
+            status: 'completed',
+            conclusion: 'failure',
+            head_sha: OTHER,
+            head_branch: BRANCH,
+          },
+        ]),
+      },
+    ],
+  ];
+  for (const [name, proven, world] of cases) {
+    const decision = await decide(world);
+    assert.equal(decision.proven, proven, `${name}: ${decision.reason}`);
+    if (!proven) assert.match(decision.reason!, /of the same files/u, name);
+  }
+});
+
+test('main runs full once a night, and not again on a commit that was green', async () => {
+  const env = { GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' };
+  const night = {
+    id: 70,
+    run_attempt: 1,
+    head_sha: QUEUE,
+    display_title: `CI full · ${QUEUE}`,
+    status: 'completed',
+    conclusion: 'success',
+  };
+  const rollUp = (conclusion: string): Job => ({
+    name: `Executed-file reachability (full ${QUEUE})`,
+    conclusion,
+  });
+  const at = (runs: object[], jobs: Job[] = [rollUp('success')]) =>
+    decide({ env, nights: runs, jobs: { 70: jobs } });
+  assert.equal((await at([night])).proven, true);
+  assert.equal((await at([])).proven, false, 'the first night');
+  assert.equal((await at([{ ...night, id: 60 }])).proven, false, 'itself');
+  assert.equal((await at([night], [rollUp('skipped')])).proven, false);
+  for (const changes of [
+    { conclusion: 'failure' },
+    { status: 'in_progress', conclusion: null },
+    { run_attempt: 2 },
+    { head_sha: OTHER },
+  ])
+    assert.equal((await at([{ ...night, ...changes }])).proven, false);
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(ci, /^ {2}schedule:\n {4}- cron: '17 10 \* \* \*'$/mu);
+});
+
 test('main takes the green queue run of its own commit, and no other', async () => {
   const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' };
   const landed = {
@@ -379,29 +479,105 @@ test('the gate takes the proof only from the queue, with everything else left ou
   assert.equal(gateOf({}, 'workflow_dispatch'), false);
 });
 
+test('after a landing the gate asks for the scans, on main only', async () => {
+  const { passesGate } = await load<{
+    passesGate: (event: string, ref: string, jobs: object) => boolean;
+  }>('ci-gate.mjs');
+  const main = 'refs/heads/main';
+  const gateOf = (
+    {
+      landed = 'true',
+      proven = '50',
+      promote = 'true',
+      scans = 'success',
+    } = {},
+    event = 'push',
+    ref = main,
+    rollUp = 'skipped',
+  ) =>
+    passesGate(event, ref, {
+      select: {
+        result: 'success',
+        outputs: { tier: 'quick', promote, proven, landed },
+      },
+      promote: { result: 'skipped' },
+      reachability: { result: rollUp },
+      security: { result: scans },
+    });
+  assert.equal(gateOf(), true);
+  assert.equal(gateOf({}, 'schedule'), true);
+  for (const scans of ['failure', 'cancelled', 'skipped'])
+    assert.equal(gateOf({ scans }), false, scans);
+  assert.equal(gateOf({ proven: '' }), false);
+  assert.equal(gateOf({ promote: 'false' }), false);
+  assert.equal(gateOf({ landed: 'yes' }), false);
+  assert.equal(gateOf({}, 'push', main, 'failure'), false);
+  assert.equal(gateOf({}, 'pull_request', 'refs/pull/7/merge'), false);
+  assert.equal(gateOf({}, 'merge_group', `refs/heads/${BRANCH}`), false);
+  assert.equal(gateOf({}, 'workflow_dispatch'), false);
+});
+
+test('a packet that does not say BUILT is not finished and gets no full run', async () => {
+  const { unfinishedPacket, withPromotion } = await load<{
+    unfinishedPacket: (ref: string, read: (path: string) => string) => boolean;
+    withPromotion: (plan: object, asked: object) => Record<string, unknown>;
+  }>('ci-selection.mjs');
+  const says = (text: string, ref = 'packet/LANE-1') =>
+    unfinishedPacket(ref, (path) => {
+      assert.equal(path, 'docs/execution/packets/LANE-1.md');
+      return text;
+    });
+  assert.equal(says('# L\n\nStatus: BUILT (gates green)\n'), false);
+  assert.equal(says('# L\n\nStatus: **BUILT**\n'), false);
+  for (const text of [
+    '',
+    '# L\n\nStatus: STOP (still being joined)\n',
+    '# L\n\nStatus: BUILDING\n',
+    '# L\n\nStatus: not yet BUILT\n',
+  ])
+    assert.equal(says(text), true, text);
+  assert.equal(says('', 'candidate/x'), false, 'no packet, no record');
+  const plan = { tier: 'full', reason: 'db/' };
+  const asked = { forced: false, mainPush: false, draft: false };
+  const held = withPromotion(plan, { ...asked, unfinished: true });
+  assert.deepEqual(
+    [held.tier, held.promote, held.withheld],
+    ['quick', false, true],
+  );
+  assert.equal(withPromotion(plan, asked).promote, true);
+  // The queue, main and a full run asked for by hand do not read the record.
+  const forced = withPromotion(plan, {
+    ...asked,
+    forced: true,
+    unfinished: true,
+  });
+  assert.deepEqual([forced.tier, forced.withheld], ['full', false]);
+});
+
 test('ci.yml asks in the queue and on main, and starts nothing on a proof', async () => {
   const { provenOutputs, REUSED_STEP } = await load<{
     provenOutputs: (runId: number, event: string) => string;
     REUSED_STEP: string;
   }>('proven-reuse.mjs');
   assert.equal(provenOutputs(50, 'merge_group'), 'promote=true\nproven=50\n');
-  // Main still runs its quick jobs after the landing.
-  assert.match(
-    provenOutputs(50, 'push'),
-    /^tier=quick\n[\s\S]*promote=false\n/u,
-  );
+  // Main runs its security scans after the landing, and nothing else.
+  for (const event of ['push', 'schedule'])
+    assert.match(
+      provenOutputs(50, event),
+      /^tier=quick\n[\s\S]*promote=true\nproven=50\nlanded=true\n/u,
+    );
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(
     ci,
-    /- id: proven\n {8}if: github\.event_name == 'merge_group' \|\| \(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && steps\.reuse\.outputs\.reused_run == ''\)\n/u,
+    /- id: proven\n {8}if: github\.event_name == 'merge_group' \|\| github\.event_name == 'schedule' \|\| \(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && steps\.reuse\.outputs\.reused_run == ''\)\n/u,
   );
   assert.match(
     ci,
-    /^ {6}promote: \$\{\{ steps\.proven\.outputs\.promote \|\| /mu,
+    /^ {6}promote: \$\{\{ steps\.reuse\.outputs\.promote \|\| steps\.proven\.outputs\.promote \|\| /mu,
   );
   assert.match(
     ci,
-    /^ {6}proven: \$\{\{ steps\.proven\.outputs\.proven \}\}$/mu,
+    /^ {6}proven: \$\{\{ steps\.reuse\.outputs\.proven \|\| steps\.proven\.outputs\.proven \}\}$/mu,
   );
   assert.match(
     ci,

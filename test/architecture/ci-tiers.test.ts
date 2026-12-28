@@ -798,7 +798,7 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
   assert.equal(policy(main, 'b', promoted).group, 'ci-CI-pr-7-auto');
 });
 
-test('the required CI gate always reports the conclusions of its three dependencies', () => {
+test('the required CI gate always reports the conclusions of its four dependencies', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(
     workflow,
@@ -811,7 +811,10 @@ test('the required CI gate always reports the conclusions of its three dependenc
   const gate = workflow.match(/^ {2}ci-gate:\n((?: {4}[^\n]*\n)+)/mu)?.[1];
   assert.ok(gate);
   assert.match(gate, /^ {4}name: CI gate$/mu);
-  assert.match(gate, /^ {4}needs: \[select, promote, reachability\]$/mu);
+  assert.match(
+    gate,
+    /^ {4}needs: \[select, promote, reachability, security\]$/mu,
+  );
   assert.match(gate, /^ {4}if: always\(\)$/mu, 'CI gate must use always()');
   assert.match(gate, /CI_JOB_RESULTS: \$\{\{ toJSON\(needs\) \}\}/u);
   assert.match(gate, /^ {8}run: node \.github\/scripts\/ci-gate\.mjs$/mu);

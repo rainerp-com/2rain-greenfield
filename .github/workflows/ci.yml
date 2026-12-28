@@ -10,6 +10,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
+  # CI-ONCE-2: main runs full once a night (4:17 in Edmonton in winter), unless
+  # this commit had its green night run. It is the net under the small runs.
+  schedule:
+    - cron: '17 10 * * *'
   push:
     branches:
       - main
@@ -99,12 +103,13 @@ jobs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
       tier: ${{ steps.reuse.outputs.tier || steps.proven.outputs.tier || steps.records_reuse.outputs.tier || steps.narrow_reuse.outputs.tier || steps.select.outputs.tier }}
-      promote: ${{ steps.proven.outputs.promote || steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
+      promote: ${{ steps.reuse.outputs.promote || steps.proven.outputs.promote || steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
       withheld: ${{ steps.select.outputs.withheld }}
       files: ${{ steps.reuse.outputs.files || steps.proven.outputs.files || steps.records_reuse.outputs.files || steps.narrow_reuse.outputs.files || steps.select.outputs.files }}
       browser: ${{ steps.reuse.outputs.browser || steps.proven.outputs.browser || steps.records_reuse.outputs.browser || steps.narrow_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.proven.outputs.reused_run || steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}
-      proven: ${{ steps.proven.outputs.proven }}
+      proven: ${{ steps.reuse.outputs.proven || steps.proven.outputs.proven }}
+      landed: ${{ steps.reuse.outputs.landed || steps.proven.outputs.landed }}
     steps:
       - name: Download the commit under test
         env:
@@ -120,8 +125,8 @@ jobs:
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
-      # dispatch or merge-group run skips the full-only jobs. Security scans, quality and
-      # architecture still run. Any mismatch or lookup failure runs normally.
+      # dispatch or merge-group run runs the security scans only (CI-ONCE-2).
+      # Any mismatch or lookup failure runs normally.
       - id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -132,7 +137,7 @@ jobs:
       # that the pull request passed on, on the same main: not run again. A main
       # that moved, a red of the same files or any doubt runs normally.
       - id: proven
-        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused_run == '')
+        if: github.event_name == 'merge_group' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused_run == '')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
@@ -149,10 +154,11 @@ jobs:
           PLAN_TIER: ${{ steps.select.outputs.tier }}
           PLAN_PROMOTE: ${{ steps.select.outputs.promote }}
         run: node .github/scripts/pr-records-reuse.mjs
-      # CI-SMALL-CHANGES-1: when only tests, test helpers, controls and records
-      # changed since a full run on the same base, run the quick jobs with the
+      # CI-SMALL-CHANGES-1: when only tests, test helpers, controls, records and
+      # listed files of words changed since a full run on the same base, run the quick jobs with the
       # changed tests and the database shards that were not green, not all of
-      # full again. A red queue run on this base counts as such a full run. Any
+      # full again. A red queue run on this base counts as such a full run, and one
+      # that is well under way is waited for (CI-ONCE-2). Any
       # doubt runs full. Queue and main never take this step.
       - id: narrow_reuse
         if: github.event_name == 'pull_request' && steps.records_reuse.outputs.reused_run == ''
@@ -2693,7 +2699,7 @@ jobs:
 
   security:
     needs: select
-    if: needs.select.outputs.promote == 'false'
+    if: needs.select.outputs.promote == 'false' || needs.select.outputs.landed == 'true'
     name: Dependency and secret scans (${{ matrix.history }})
     strategy:
       fail-fast: false
@@ -3113,7 +3119,7 @@ jobs:
 
   ci-gate:
     name: CI gate
-    needs: [select, promote, reachability]
+    needs: [select, promote, reachability, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:

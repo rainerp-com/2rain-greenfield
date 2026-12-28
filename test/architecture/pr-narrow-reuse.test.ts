@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -174,6 +175,13 @@ function world(t: TestContext) {
     let match = /head_sha=([0-9a-f]{40})&event=workflow_dispatch/u.exec(path);
     if (match) return listing(runs[match[1]!] ?? []);
     if (path.includes('event=merge_group')) return listing(queue);
+    match = /^actions\/runs\/(\d+)$/u.exec(path);
+    if (match)
+      return Promise.resolve(
+        Object.values(runs)
+          .flat()
+          .find((run) => (run as { id: number }).id === Number(match![1])),
+      );
     match = /^git\/commits\/([0-9a-f]{40})$/u.exec(path);
     if (match && commits[match[1]!]) return Promise.resolve(commits[match[1]!]);
     match = /^actions\/runs\/(\d+)\/attempts\/1\/jobs\?/u.exec(path);
@@ -184,7 +192,12 @@ function world(t: TestContext) {
   };
   const decide = async (
     head: string,
-    { onto = base, plan = { tier: 'full', promote: 'true' }, env = {} } = {},
+    {
+      onto = base,
+      plan = { tier: 'full', promote: 'true' },
+      env = {},
+      clock = {},
+    } = {},
   ) => {
     const { decideNarrow } = await narrow();
     const { runGit } = await load<{ runGit: (cwd: string) => Git }>(
@@ -208,6 +221,7 @@ function world(t: TestContext) {
       plan,
       git: runGit(dir),
       get,
+      ...clock,
     });
   };
   return {
@@ -285,6 +299,70 @@ test('anything but tests, helpers, controls and records runs full', async (t) =>
       assert.equal(decision.narrow, false, Object.keys(files)[0]);
     }
   }
+});
+
+test('a change of words repeats the tests that name the file or quote its old words', async (t) => {
+  const w = world(t);
+  const words = 'apps/web/src/plain-refusals.ts';
+  const before = w.commit({
+    [words]: "export const a = 'The unit is out already.';\n",
+    [pg('quotes')]: w.tagged(3, 50, '// The unit is out already\n'),
+    [pg('names')]: w.tagged(3, 50, "import '../../plain-refusals.js';\n"),
+  });
+  const cured = "export const a = 'This unit was handed over.';\n";
+  w.ran(before, { [shard(2)]: 'failure' });
+  const decision = await w.decide(w.commit({ [words]: cured }));
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(
+    decision.files,
+    ['names', 'quotes', 'second-too', 'second'].map(pg).sort(),
+  );
+  const other = w.commit({ 'apps/web/src/surface-runtime.ts': cured });
+  assert.equal((await w.decide(other)).narrow, false, 'any other program file');
+  const { WORDS } = await load<{ WORDS: Set<string> }>('pr-narrow-reuse.mjs');
+  for (const path of WORDS) assert.ok(existsSync(path), `${path} is gone`);
+});
+
+test('a small push waits for a full run that is well under way, and only for that', async (t) => {
+  const started = Date.parse('2026-12-28T10:00:00Z');
+  const asked = async (minutes: number, ends: string | null) => {
+    const w = world(t);
+    const id = w.ran(
+      w.previous,
+      { [shard(2)]: 'failure' },
+      { status: 'in_progress', created_at: new Date(started).toISOString() },
+    );
+    let time = started + minutes * 60_000;
+    let waits = 0;
+    const decision = await w.decide(
+      w.commit({ [pg('second')]: w.tagged(2, 100, '// cured\n') }),
+      {
+        clock: {
+          now: () => time,
+          say: () => {},
+          wait: () => {
+            time += 60_000;
+            if (++waits === 3 && ends)
+              Object.assign(w.runs[w.previous]![0]!, {
+                status: 'completed',
+                conclusion: ends,
+              });
+            return Promise.resolve();
+          },
+        },
+      },
+    );
+    return { decision, waits, id };
+  };
+  const { decision, waits, id } = await asked(40, 'failure');
+  assert.equal(waits, 3);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.equal(decision.runId, id);
+  assert.deepEqual(decision.notGreen, [shard(2)]);
+  assert.equal((await asked(10, 'failure')).waits, 0, 'a young run');
+  assert.equal((await asked(95, 'failure')).waits, 0, 'a run that hangs');
+  const hangs = await asked(80, null);
+  assert.ok(hangs.waits > 0 && hangs.waits < 15, String(hangs.waits));
 });
 
 test('a red or unfinished job that is not a plain shard runs full', async (t) => {

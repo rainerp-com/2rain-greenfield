@@ -5,6 +5,8 @@
 // renamed or removed in ci.yml changes the answer with it.
 
 const SELECTED = "needs.select.outputs.promote == 'false'";
+// CI-ONCE-2: the security scans also run on main after a landing, alone.
+const SCANS = `${SELECTED} || needs.select.outputs.landed == 'true'`;
 // What each job condition of ci.yml means on a full run (tier full, promote
 // false, nothing failed). A condition that is not here is unknown: throw.
 const FULL_RESULT = new Map([
@@ -14,6 +16,7 @@ const FULL_RESULT = new Map([
   ["${{ !cancelled() && needs.select.outputs.promote != 'true' }}", 'success'],
   ['always()', 'success'],
   ["needs.select.outputs.promote == 'true'", 'skipped'],
+  [SCANS, 'success'],
   [
     "needs.select.outputs.promote == 'true' && needs.select.outputs.proven == ''",
     'skipped',
@@ -26,7 +29,7 @@ const FULL_RESULT = new Map([
 // Jobs with these conditions also run on a quick tier; every other job is
 // either skipped there or one of the two judges.
 export const runsOnQuick = (job) =>
-  job.condition === undefined || job.condition === SELECTED;
+  [undefined, SELECTED, SCANS].includes(job.condition);
 
 /** Every job of ci.yml: id, name template, condition, matrix and text. */
 export function readCiJobs(workflow) {

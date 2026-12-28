@@ -92,7 +92,8 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
     /tier: \$\{\{ steps\.reuse\.outputs\.tier \|\| steps\.proven\.outputs\.tier \|\| steps\.records_reuse\.outputs\.tier \|\| steps\.narrow_reuse\.outputs\.tier \|\| steps\.select\.outputs\.tier \}\}/u,
   );
   assert.match(ci, /node \.github\/scripts\/main-push-reuse\.mjs/u);
-  // Security, quality and architecture do not depend on the tier being full.
+  // These do not depend on the tier being full. The scans also run alone, on
+  // main, after a landing (CI-ONCE-2).
   for (const job of [
     'security',
     'quality',
@@ -106,13 +107,42 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
     const block = ci.match(
       new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n    if: ([^\\n]+)`, 'u'),
     );
-    assert.equal(block?.[1], "needs.select.outputs.promote == 'false'", job);
+    assert.equal(
+      block?.[1],
+      job === 'security'
+        ? "needs.select.outputs.promote == 'false' || needs.select.outputs.landed == 'true'"
+        : "needs.select.outputs.promote == 'false'",
+      job,
+    );
   }
   const selectJob = ci.slice(
     ci.indexOf('\n  select:'),
     ci.indexOf('\n  promote:'),
   );
   assert.doesNotMatch(selectJob, /: write\b/u, 'the lookup token is read-only');
+});
+
+test('a landing that ran only its scans leaves main healthy, a red scan does not', async () => {
+  const { lastMainConclusion } = (await import(
+    pathToFileURL(resolve('scripts/check-merge-window.mjs')).href
+  )) as {
+    lastMainConclusion: (
+      runs: object[],
+      previous: undefined,
+      jobs: () => object[],
+    ) => { conclusion: string };
+  };
+  const run = { status: 'completed', conclusion: 'success', head_sha: sha };
+  const after = (gate: string, scans: string, rollUp: string) =>
+    lastMainConclusion([run], undefined, () => [
+      { name: 'CI gate', conclusion: gate },
+      { name: 'Dependency and secret scans (ancestry)', conclusion: scans },
+      { name: `Executed-file reachability (quick ${sha})`, conclusion: rollUp },
+    ]).conclusion;
+  assert.equal(after('success', 'success', 'skipped'), 'success');
+  assert.notEqual(after('failure', 'success', 'skipped'), 'success');
+  assert.notEqual(after('success', 'skipped', 'skipped'), 'success');
+  assert.notEqual(after('success', 'success', 'failure'), 'success');
 });
 
 test('main-evidence.yml runs the changed controls on every push to main, read-only', () => {

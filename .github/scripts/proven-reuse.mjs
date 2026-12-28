@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
-import { repositoryGet, reuseOutputs } from './main-push-reuse.mjs';
+import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
 import { patiently, readJobs } from './pr-narrow-reuse.mjs';
 import {
   executedFull,
@@ -61,15 +61,21 @@ async function lookupQueue({
     baseSha: base,
   });
 
-  // A red of these very files in the queue stands. A second attempt hides the
+  // A red of these very files in the queue stands until a later run of the pull
+  // request repeated it green (CI-ONCE-2: one retry). A second attempt hides the
   // first, so it counts as red.
+  let red = null;
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   )) {
     if (run?.id === runId || greenAtOnce(run)) continue;
-    if ((await mergeCommit(run?.head_sha)).tree === tree)
+    if ((await mergeCommit(run?.head_sha)).tree !== tree) continue;
+    if (run.status !== 'completed' || red)
       return no(`queue run ${run.id} of the same files was not green`);
+    red = run;
   }
+  const repeatedLater = (run) =>
+    !red || Date.parse(run.created_at) > Date.parse(red.updated_at);
 
   const holdsTheseFiles = async (sha) => {
     const merge = await mergeCommit(sha);
@@ -114,14 +120,16 @@ async function lookupQueue({
       git('rev-parse', `${head}:.github/workflows/ci.yml`).trim() !== workflow
     )
       return no(`full run ${full.id} used another ci.yml`);
-    return executedFull(
-      full,
-      tested,
-      await readJobs(full, get),
-      git('show', 'HEAD:.github/workflows/ci.yml'),
+    if (
+      !executedFull(
+        full,
+        tested,
+        await readJobs(full, get),
+        git('show', 'HEAD:.github/workflows/ci.yml'),
+      )
     )
-      ? yes(full)
-      : no(`full run ${full.id} left something out`);
+      return no(`full run ${full.id} left something out`);
+    if (repeatedLater(full)) return yes(full);
   }
 
   // No full run of these very files. The pull request's own run answers when it
@@ -136,6 +144,8 @@ async function lookupQueue({
   )
     return no(`run ${run.id} is not of this pull request alone`);
   if (run.run_attempt !== 1) return no(`run ${run.id} was run again`);
+  if (!repeatedLater(run))
+    return no(`queue run ${red.id} of the same files was not green`);
   const jobs = await readJobs(run, get);
   if (
     jobs.filter(
@@ -190,6 +200,27 @@ async function lookupMain({ git, get, sha }) {
   return no('no green queue run of this commit');
 }
 
+// CI-ONCE-2: every night main runs full once. A commit that had its green night
+// run already is not run again; only the scans are.
+async function lookupNight({ git, get, sha, runId }) {
+  const { listed } = runReader({ git, get, baseSha: sha });
+  for (const run of await listed(`head_sha=${sha}&event=schedule`))
+    if (
+      run?.id !== runId &&
+      run?.head_sha === sha &&
+      fullTitle(run)?.[1] === sha &&
+      run.status === 'completed' &&
+      greenAtOnce(run) &&
+      (await readJobs(run, get)).some(
+        ({ name, conclusion }) =>
+          name === `Executed-file reachability (full ${sha})` &&
+          conclusion === 'success',
+      )
+    )
+      return yes(run);
+  return no('no green night run of this commit');
+}
+
 // Whatever goes wrong, the answer is the normal run.
 export async function decideProven({
   env,
@@ -202,7 +233,11 @@ export async function decideProven({
     const queue = env.GITHUB_EVENT_NAME === 'merge_group';
     const main =
       env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
-    if (!queue && !main) return no('neither the merge queue nor main');
+    const night =
+      env.GITHUB_EVENT_NAME === 'schedule' &&
+      env.GITHUB_REF === 'refs/heads/main';
+    if (!queue && !main && !night)
+      return no('neither the merge queue nor main');
     if (env.PLAN_TIER !== 'full') return no(`plan is ${env.PLAN_TIER}`);
     // A second attempt would hide the red of the first.
     if (queue && env.GITHUB_RUN_ATTEMPT !== '1')
@@ -210,6 +245,13 @@ export async function decideProven({
     const sha = env.GITHUB_SHA;
     if (!SHA.test(sha ?? '') || git('rev-parse', 'HEAD').trim() !== sha)
       return no('the checkout is not the commit of this run');
+    if (night)
+      return await lookupNight({
+        git,
+        get,
+        sha,
+        runId: Number(env.GITHUB_RUN_ID),
+      });
     return queue
       ? await lookupQueue({
           git,
@@ -228,12 +270,12 @@ export async function decideProven({
 
 // In the queue `promote` true skips every job that would run, and `proven`
 // keeps the promotion itself from starting one: the gate reads both. Main gets
-// the quick jobs, as after a full queue run.
+// the security scans, as after a full queue run.
 export const provenOutputs = (runId, eventName) => {
   if (!Number.isInteger(runId)) throw new Error('a proof needs a run id');
   return eventName === 'merge_group'
     ? `promote=true\nproven=${runId}\n`
-    : reuseOutputs(runId);
+    : landedOutputs(runId);
 };
 
 async function main() {

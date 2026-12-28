@@ -22,6 +22,9 @@ import {
 // as always. Anything else that changed, anything unclear and anything too
 // large runs full, as before. The merge queue does not repeat it when main has
 // not moved since (CI-ONCE-1, proven-reuse.mjs).
+//
+// CI-ONCE-2: a file of the program that holds only words or looks counts as
+// small too, and a full run that is well under way is waited for, not stopped.
 
 const SHA = /^[0-9a-f]{40}$/u;
 const RECORD = /^docs\/execution\/packets\/[^/]+\.md$/u;
@@ -31,6 +34,26 @@ const CONTROLS = /^test\/evidence\/[\w.-]+\.expected-red\.json$/u;
 const DOCUMENT =
   /^(?:docs\/(?:[\w.-]+\/)*[\w.-]+|AGENTS|CLAUDE|README|learnings)\.md$/u;
 const HELPER = /^test\/helpers\/[\w.-]+\.ts$/u;
+// CI-ONCE-2: program files that hold sentences, icons or styles and decide no
+// amount, stock, right or company. A closed list: any other program file runs
+// full. The tests that name the file or quote its old words run again.
+export const WORDS = new Set(
+  [
+    'design-tokens',
+    'document-tax-refusals',
+    'ledger-refusals',
+    'ledger-styles',
+    'message-catalog',
+    'navigation-icons',
+    'plain-refusals',
+    'press-notes',
+    'press-told',
+    'refusal-words',
+    'report-chart-geometry',
+    'role-guide',
+    'rule-notes',
+  ].map((name) => `apps/web/src/${name}.ts`),
+);
 const CONTRACT = 'apps/web/test/surface-runtime-contract.test.ts';
 const PERFORMANCE = 'test/compiler/performance-budget.test.ts';
 const RAW = /^:(?:000000|100644) 100644 [0-9a-f]{40} [0-9a-f]{40} ([AM])$/u;
@@ -46,6 +69,10 @@ const FILE_LIMIT = 60;
 // files run beside it, one after another, so up to 25 minutes add little wait.
 export const SECONDS_LIMIT = 1500;
 const SECONDS_WITHOUT_ESTIMATE = 180;
+// A full run takes about 50 minutes. One this old is done before a new one
+// would be; a younger one is replaced, as before.
+export const WAIT_FROM_MINUTES = 30;
+const WAIT_LIMIT_MINUTES = 90;
 
 const isTest = (path) =>
   path !== PERFORMANCE &&
@@ -55,7 +82,8 @@ const alwaysRuns = (path) =>
   /^test\/(?:architecture|compiler|unit)\//u.test(path);
 
 // The files one diff changes, or null when it does more than add or edit
-// regular test files, test helpers, controls, packet records and documents.
+// regular test files, test helpers, controls, packet records, documents and
+// the program's files of words.
 export function smallDiff(git, from, to) {
   const fields = git(
     'diff',
@@ -78,7 +106,7 @@ export function smallDiff(git, from, to) {
         DOCUMENT.test(path) ||
         CONTROLS.test(path) ||
         isTest(path) ||
-        (HELPER.test(path) && status === 'M')
+        ((HELPER.test(path) || WORDS.has(path)) && status === 'M')
       )
     )
       return null;
@@ -160,6 +188,32 @@ export function testsReaching(git, helpers) {
   return { tests: [...tests] };
 }
 
+// The tests that a change of words can turn red: those that name the file, and
+// those that quote a run of three or more words it no longer holds. Unit tests
+// run whole on the quick tier. What reads a sentence in pieces only is found by
+// the next batch's full run or by the night run.
+export function testsOfWords(git, paths, from, to) {
+  const tests = new Set();
+  const collect = (found) => {
+    for (const path of found) if (isTest(path)) tests.add(path);
+  };
+  for (const path of paths) {
+    const stem = path.split('/').pop().replace(/\.ts$/u, '');
+    collect(grep(git, '-lwF', '-e', stem, '--', 'test', 'apps/web/test'));
+    const now = git('show', `${to}:${path}`);
+    const phrases = new Set(
+      git('diff', '--no-renames', '-U0', from, to, '--', path)
+        .split('\n')
+        .filter((line) => /^-(?!--)/u.test(line))
+        .flatMap((line) => line.match(/[A-Za-z]+(?: [A-Za-z]+){2,}/gu) ?? [])
+        .filter((phrase) => !now.includes(phrase)),
+    );
+    for (const phrase of phrases)
+      collect(grep(git, '-lF', '-e', phrase, '--', 'test', 'apps/web/test'));
+  }
+  return [...tests];
+}
+
 /** path -> { suite, seconds } from the first line of each database test. */
 export function shardTags(git) {
   const tags = new Map();
@@ -235,6 +289,47 @@ export async function readJobs(run, get) {
   if (jobs.length !== first.total_count)
     throw new Error(`incomplete job listing of run ${run.id}`);
   return jobs;
+}
+
+// CI-ONCE-2: a push of tests, records or words used to stop the full run that
+// was still going, and with it every answer it had. Now it waits for that run
+// and then repeats only what was not green. Returns the run it waited for.
+export async function waitForFullRun({
+  git,
+  get,
+  head,
+  baseSha,
+  now = Date.now,
+  wait = () => pause(60_000),
+  say = console.log,
+}) {
+  const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
+  const { dispatched, mergeCommit } = runReader({ git, get, baseSha });
+  const fromBase = await dispatched(baseSha);
+  for (const { candidate } of smallSteps(git, head))
+    for (const run of [...(await dispatched(candidate)), ...fromBase]) {
+      const mergeSha = fullTitle(run)?.[1];
+      if (!mergeSha || run.status === 'completed') continue;
+      const { parents } = await mergeCommit(mergeSha);
+      const age = (now() - Date.parse(run.created_at)) / 60_000;
+      if (
+        parents[0] !== baseSha ||
+        parents[1] !== candidate ||
+        !(age >= WAIT_FROM_MINUTES && age < WAIT_LIMIT_MINUTES) ||
+        git('rev-parse', `${run.head_sha}:.github/workflows/ci.yml`).trim() !==
+          workflow
+      )
+        continue;
+      say(`waiting for full run ${run.id}, ${Math.round(age)} minutes old`);
+      for (;;) {
+        const { status } = await get(`actions/runs/${run.id}`);
+        if (status === 'completed') return run.id;
+        if (now() - Date.parse(run.created_at) > WAIT_LIMIT_MINUTES * 60_000)
+          return null;
+        await wait();
+      }
+    }
+  return null;
 }
 
 export async function lookupNarrow({ git, get, head, baseSha, number }) {
@@ -354,7 +449,7 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const oldest = steps.filter(({ used }) => used).at(-1);
   if (smallDiff(git, mergedTree(oldest.candidate), 'HEAD') === null)
     return no(
-      'the merge under test differs in more than tests, records and documents',
+      'the merge under test differs in more than tests, records, documents and words',
     );
 
   const again = [...red, ...open];
@@ -372,7 +467,16 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   if (reached.tests.includes(PERFORMANCE))
     return no('a changed helper reaches the performance budget');
   const tags = shardTags(git);
-  const files = new Set([...oldest.changed.filter(isTest), ...reached.tests]);
+  const files = new Set([
+    ...oldest.changed.filter(isTest),
+    ...reached.tests,
+    ...testsOfWords(
+      git,
+      oldest.changed.filter((path) => WORDS.has(path)),
+      oldest.candidate,
+      head,
+    ),
+  ]);
   for (const [prefix, tests] of documentReaders)
     if (oldest.changed.some((path) => path.startsWith(prefix)))
       for (const path of tests) files.add(path);
@@ -397,7 +501,14 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
 }
 
 // Whatever goes wrong, the answer is the normal full run.
-export async function decideNarrow({ env, event: given, plan, git, get }) {
+export async function decideNarrow({
+  env,
+  event: given,
+  plan,
+  git,
+  get,
+  ...clock
+}) {
   const no = (reason) => ({ narrow: false, reason });
   try {
     const event =
@@ -421,13 +532,9 @@ export async function decideNarrow({ env, event: given, plan, git, get }) {
       parents[1] !== head.sha
     )
       return no('checkout is not the PR merge commit');
-    return await lookupNarrow({
-      git,
-      get,
-      head: head.sha,
-      baseSha: base.sha,
-      number,
-    });
+    const asked = { git, get, head: head.sha, baseSha: base.sha };
+    await waitForFullRun({ ...asked, ...clock });
+    return await lookupNarrow({ ...asked, number });
   } catch (error) {
     return no(`lookup failed (${error.message})`);
   }
@@ -464,7 +571,7 @@ async function main() {
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     [
-      `Only tests, controls, records and documents changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; everything else passed in the full run.`,
+      `Only tests, controls, records, documents and words changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; everything else passed in the full run.`,
       `Not green before: ${decision.notGreen.join(', ') || 'nothing'}.`,
       ...decision.files.map((path) => `- ${path}`),
       '',

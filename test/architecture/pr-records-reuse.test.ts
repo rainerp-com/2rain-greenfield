@@ -933,7 +933,7 @@ test('reuse only downgrades to quick with no files, and the record readers still
   );
   assert.match(
     ci,
-    /promote: \$\{\{ steps\.proven\.outputs\.promote \|\| steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
+    /promote: \$\{\{ steps\.reuse\.outputs\.promote \|\| steps\.proven\.outputs\.promote \|\| steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
   );
   // The jobs a reused head still runs, by the conditions ci.yml has today.
   const { readCiJobs, runsOnQuick } = await loadJobs();
@@ -1427,11 +1427,14 @@ test('no full-only test reads packet records', async () => {
     'the quick reader scan finds record-claim-fidelity.ts',
   );
   const offenders: string[] = [];
+  // CI-ONCE-2: the select job runs on every tier. It reads whether the record
+  // says BUILT, only to hold a full run back, never to judge a test.
+  const HOLDS_BACK = '.github/scripts/ci-selection.mjs';
   for (const path of files) {
     const code = codeOf(path);
     if (RECORD_READERS.includes(path) || RECORD_CALLERS.includes(path))
       continue;
-    if (READS_RECORDS.test(code))
+    if (READS_RECORDS.test(code) && path !== HOLDS_BACK)
       offenders.push(`${path} reads docs/execution/packets`);
     if (WALKS_DOCS.test(code)) offenders.push(`${path} walks docs/`);
     for (const reader of RECORD_READERS)
