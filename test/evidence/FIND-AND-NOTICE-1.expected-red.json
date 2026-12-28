@@ -37,6 +37,16 @@
           "file": "test/postgres/notice-to-a-person.test.ts",
           "name": "500 notices: all counted, a page shown",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a card, the assistant and a report say the same",
+          "expected": "metric.custom_told"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a page waits for no number",
+          "expected": "strictly equal"
         }
       ]
     },

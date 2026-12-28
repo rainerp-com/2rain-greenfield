@@ -230,6 +230,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
     await w.roleKey(w.ben, TECHNICIAN);
     const ben = w.ben.actor;
     const ana = w.ana.actor;
+    let press = '';
     const job = await w.made(
       JOB,
       { name: 'Reline the kiln', value: '10' },
@@ -257,7 +258,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       assert.equal((await told(ben)).rows.length, 1);
     });
     await t.test('a day that passed, and one that has not', async () => {
-      await w.made(
+      press = await w.made(
         MACHINE,
         { name: 'Old press', check_by: '2020-01-01' },
         { keeper: w.ben.worker },
@@ -283,7 +284,7 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
           });
           const row = body
             .split('\r\n')
-            .find((line) => line.startsWith('Reline the kiln,'));
+            .find((line) => line.startsWith('Old press,'));
           assert.ok(row, body.slice(0, 400));
           return Date.parse(row.split(',').at(-1)!);
         };
@@ -294,20 +295,22 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
         );
         const first = await changed();
         assert.ok(Math.abs(Date.now() - first) < 600_000);
+        const write = async (patch: Record<string, unknown>) => {
+          const read = await w.get(w.ana, MACHINE, press);
+          const done = await w.invokeAs(w.ana, `${MACHINE}_update`, {
+            recordId: press,
+            expectedRevision: read!.revision,
+            patch,
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        };
         // A value the view does not go by says nothing new.
-        const read = await w.get(w.ana, JOB, job);
-        const updated = await w.invokeAs(w.ana, `${JOB}_update`, {
-          recordId: job,
-          expectedRevision: read!.revision,
-          patch: { [field(`${JOB}_value`)]: '11' },
-        });
-        assert.equal(updated.outcome, 'succeeded', JSON.stringify(updated));
+        await write({ [field(`${MACHINE}_remark`)]: 'Oiled' });
         assert.equal(await changed(), first);
-        await w.act(w.ana, JOB, 'action_reopen', job);
-        await w.act(w.ana, JOB, 'action_finish', job);
+        await write({ [field(`${MACHINE}_check_by`)]: '2020-02-02' });
         assert.ok((await changed()) > first);
         // The newest stands first.
-        assert.equal((await told(ben)).rows[0]![0], 'Reline the kiln');
+        assert.equal((await told(ben)).rows[0]![0], 'Old press');
       },
     );
     await t.test('another company is told there alone', async () => {
