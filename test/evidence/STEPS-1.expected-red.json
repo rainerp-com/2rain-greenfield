@@ -455,8 +455,8 @@
       "name": "step-edges-stage-after-own-move",
       "claim": "The stage of a linked record is compared after the list’s own move of it. The mutant compares only the pressed record’s.",
       "file": "packages/canonical-model/src/linked-step.ts",
-      "original": "      const stage = link === undefined ? ownStage : moved.get(link);\n",
-      "replacement": "      const stage = link === undefined ? ownStage : undefined;\n",
+      "original": "            : moved.get(link);\n      if (stateIds && stage && !stateIds.includes(stage) && madeBy)",
+      "replacement": "            : undefined;\n      if (stateIds && stage && !stateIds.includes(stage) && madeBy)",
       "test": {
         "files": ["test/unit/step-edges.test.ts"],
         "namePattern": "^(?:a\\ button\\ is\\ not\\ a\\ step\\ where\\ the\\ list\\ has\\ moved\\ the\\ linked\\ record\\ out\\ of\\ its\\ stages|the\\ rule\\ of\\ a\\ list,\\ on\\ every\\ short\\ list,\\ against\\ a\\ plain\\ run\\ of\\ it)$"
