@@ -13,8 +13,16 @@ import {
   lineAccountSentence,
   lineKindsMissing,
 } from '../../packages/canonical-model/src/said-account.js';
+import {
+  ReleaseRoutingOperationGateway,
+  ReleaseRoutingQueryGateway,
+} from '../../packages/postgres-provider/src/serving-gateways.js';
+import { SemanticOperationGateway } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 
 // SMALL-CURES-1, without a database: what a person reads. The record type is
 // made up: no code names it.
@@ -170,6 +178,23 @@ test('a list whose figures are not all theirs is not offered', async () => {
   // A list without figures asks nothing more than before.
   assert.equal(await mayOpenList(view, gateway(true, false), plain, 'c'), true);
   assert.equal(asked.length, 2);
+});
+
+test('every question of a gateway is asked of the release that is live', () => {
+  // One that is not passed on is answered by the installed application, which
+  // knows no type a company made: the owner's own lists left the menu.
+  for (const [routed, asked] of [
+    [ReleaseRoutingQueryGateway, SemanticQueryGateway],
+    [ReleaseRoutingOperationGateway, SemanticOperationGateway],
+  ] as const) {
+    const own = new Set(Object.getOwnPropertyNames(routed.prototype));
+    assert.deepEqual(
+      Object.getOwnPropertyNames(asked.prototype).filter(
+        (name) => !own.has(name),
+      ),
+      [],
+    );
+  }
 });
 
 test('no refusal of these blames somebody who was not there', () => {

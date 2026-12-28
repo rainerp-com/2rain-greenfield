@@ -1407,6 +1407,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // SMALL-CURES-1: the same.
+  override async previewListFigures(
+    ...args: Parameters<SemanticQueryGateway['previewListFigures']>
+  ): ReturnType<SemanticQueryGateway['previewListFigures']> {
+    return (await this.#gateway(args[0])).previewListFigures(...args);
+  }
+
   // READ-SCOPE-1: the same.
   // SMART-LIST-1: one reader for every release; it goes by the view it is given.
   override listSourcesWith(
