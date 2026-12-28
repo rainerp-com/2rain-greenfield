@@ -7,11 +7,32 @@
       "claim": "What a record books goes out only when its bills are paid, asked again in the transaction of the hand-over. Without it a payment taken back between the page and the yes lets the thing go unpaid.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
       "original": "      if (!why) return;\n      try {\n        refused('booking.notPaid'",
-      "replacement": "      if (why) return;\n      try {\n        refused('booking.notPaid'",
+      "replacement": "      if (!why || why) return;\n      try {\n        refused('booking.notPaid'",
       "test": {
         "files": ["test/postgres/going-out-paid.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "money held for the job counts, until it is let go",
+          "expected": "is missing"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "a payment that is taken back stops the hand-over",
+          "expected": "is missing"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "the pages say what is missing, and lead to it",
+          "expected": "Nothing was handed over"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "one action lets a job go, with a reason",
+          "expected": "Barn is not paid yet"
+        }
+      ]
     },
     {
       "name": "going-out-credit-is-no-payment",
@@ -43,7 +64,7 @@
         {
           "file": "test/postgres/going-out-stock.test.ts",
           "name": "the bill of another company pays nothing here",
-          "expected": ""
+          "expected": "Nothing was taken from stock"
         }
       ]
     },
@@ -60,7 +81,7 @@
         {
           "file": "test/postgres/going-out-paid.test.ts",
           "name": "who may not read the bills is told no figure",
-          "expected": ""
+          "expected": "The bills of Fence are not paid"
         }
       ]
     },
@@ -77,7 +98,7 @@
         {
           "file": "test/postgres/going-out-late.test.ts",
           "name": "promised to somebody else: neither happens",
-          "expected": ""
+          "expected": "newEndTaken"
         }
       ]
     },
@@ -88,9 +109,15 @@
       "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
       "replacement": "",
       "test": {
-        "files": ["test/unit/closed-parts-kept.test.ts"]
+        "files": ["test/unit/staff-review-kinds.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "billsPaid"
+        }
+      ]
     }
   ]
 }
