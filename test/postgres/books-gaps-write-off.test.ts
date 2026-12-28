@@ -160,6 +160,33 @@ test(
           day: today(),
           account: lost,
         };
+        /** A draft of the credit note on its own page, by hand. */
+        const byHand = async () => {
+          const recordId = randomUUID();
+          const own = (local: string) => `${NS}:field.${LOST}_${local}`;
+          await g.done(`${LOST}_create`, {
+            recordId,
+            legalEntityId: COMPANY,
+            values: {
+              [own('name')]: 'By hand',
+              [own('currency')]: 'CAD',
+              [own('document_date')]: today(),
+            },
+            relations: { [`${NS}:relation.${LOST}_customer`]: member },
+          });
+          await g.done(`${LOST}_lines_create`, {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [own('lines_line_number')]: '1',
+              [own('lines_item')]: 'By hand',
+              [own('lines_amount')]: '10',
+              [own('lines_account_number')]: '6950',
+            },
+            relations: { [`${NS}:relation.${LOST}_lines_parent`]: recordId },
+          });
+          return recordId;
+        };
         const state = async (id: string) => {
           const found = (await w.documents(type(MOORING))).find(
             (one) => one.id === id,
@@ -407,29 +434,7 @@ test(
             const review = await at(withTax).review(asked);
             assert.match(review.text, /for your accountant to decide/u);
             // By the credit note's own page: made and issued by hand, then used.
-            const recordId = randomUUID();
-            const own = (local: string) => `${NS}:field.${LOST}_${local}`;
-            await g.done(`${LOST}_create`, {
-              recordId,
-              legalEntityId: COMPANY,
-              values: {
-                [own('name')]: 'By hand',
-                [own('currency')]: 'CAD',
-                [own('document_date')]: today(),
-              },
-              relations: { [`${NS}:relation.${LOST}_customer`]: member },
-            });
-            await g.done(`${LOST}_lines_create`, {
-              recordId: randomUUID(),
-              legalEntityId: COMPANY,
-              values: {
-                [own('lines_line_number')]: '1',
-                [own('lines_item')]: 'By hand',
-                [own('lines_amount')]: '10',
-                [own('lines_account_number')]: '6950',
-              },
-              relations: { [`${NS}:relation.${LOST}_lines_parent`]: recordId },
-            });
+            const recordId = await byHand();
             await w.issue(LOST, recordId);
             await assert.rejects(
               g.done('custom_never_paid_use_create', {
@@ -488,6 +493,25 @@ test(
                 `written off without ${right}`,
               );
             }
+            // Past the act, by the Issue of a credit note made by hand.
+            const note = await byHand();
+            const issued = () =>
+              w.issue(LOST, note, undefined, COMPANY, 'buyer');
+            await g.holds('buyer', COMPANY, [
+              'northstar.ledger:permission.journal_post',
+            ]);
+            await assert.rejects(
+              issued(),
+              /Only somebody who may post journals/u,
+              'a write-off made by hand was issued without the right to post journals',
+            );
+            const stands = async () =>
+              (await w.documents(type(LOST))).find(({ id }) => id === note)
+                ?.state;
+            assert.equal(await stands(), 'draft');
+            await g.holds('buyer', COMPANY);
+            await issued();
+            assert.equal(await stands(), 'open', 'with the right it is issued');
           },
         );
       },

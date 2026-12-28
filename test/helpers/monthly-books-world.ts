@@ -339,10 +339,11 @@ async function worldOf(
       recordId: string,
       account?: string,
       company: string = COMPANY,
+      actor = 'manager',
     ) {
       const operationId = `${NS}:operation.${type}_action_issue`;
       return app.runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        { headers: { cookie: `northstar-demo-actor=${actor}` } },
         async (view) => {
           const { review, grant } =
             await app.runtime.operationGateway.prepareIssueConfirmation(

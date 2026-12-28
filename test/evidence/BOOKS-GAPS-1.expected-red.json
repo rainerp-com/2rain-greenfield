@@ -97,6 +97,11 @@
       "kills": [
         {
           "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "carried in before any paper was issued here: refused, for nobody can say its tax",
+          "expected": "for your accountant to decide"
+        },
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
           "name": "sales tax on it: refused in words, by every door",
           "expected": "for your accountant to decide"
         }
@@ -194,6 +199,23 @@
           "file": "test/postgres/books-gaps-write-off.test.ts",
           "name": "carried in before any paper was issued here: refused, for nobody can say its tax",
           "expected": "a carried-in invoice may be written off"
+        }
+      ]
+    },
+    {
+      "name": "bg1-write-off-issued-without-the-right",
+      "claim": "The Issue of a credit note that writes off, made by hand, asks the right to post journals itself (rights; silent harm: a cost is booked by somebody who may not decide it).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (isWriteOff(binding.item))\n",
+      "replacement": "    if (isWriteOff(binding.item) && binding.item.scale < 0)\n",
+      "test": {
+        "files": ["test/postgres/books-gaps-write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "who holds a part of the rights, and another company",
+          "expected": "was issued without the right"
         }
       ]
     }

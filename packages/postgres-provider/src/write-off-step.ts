@@ -486,7 +486,10 @@ export function writeOffEngine(options: {
               label: `${code} ${label}`,
             })),
           },
-          hints: [`${row.currency} ${left} is left to pay.`],
+          hints: [
+            `${row.currency} ${left} is left to pay.`,
+            'Sales tax that this application does not know of is not seen here: in an invoice brought in from another system, or in a line that only names a tax. Look at the paper first, and ask your accountant if there is tax in it.',
+          ],
           problem: null,
         };
       }

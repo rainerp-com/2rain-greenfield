@@ -12,7 +12,8 @@ Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by cont
 4. **The month's list.** There: parts of a page from sources, "Journals still to be reversed", the customer and supplier accounts beside the books on the company page. Missing: drafts, unmatched bank lines and the kept-twice figures as sources. Slice: four sources; the page is the company's.
 
 ## Where this stands
-- All four points are built. Batch 283 is not on main yet (main is 8cbfe2c74), so main is not merged in.
+- All four points are built. The code was read twice: REVISE at 9f39346f5, cured at 547216f55 and ACCEPTED there (`claude/review-BOOKS-GAPS-1-r2`); its four small points are done after that.
+- Batch 283 is merged in at 60c93ea75. It is not on main yet (main is 8cbfe2c74).
 
 ## How each works
 1. **"Turn back this journal"** (act `turnBack`, any page of a journal). The person names a day; the exact opposite is read; one yes posts it once and each page names the other entry. Refused in words: a closed month, a day before the journal or after today, a second time, a journal that names its own day. A paper's entry is not turned back there: the posted lines have a column "Where it is taken back" that says the paper, the journal or a new journal.
@@ -22,11 +23,12 @@ Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by cont
 
 ## Decisions
 - No new right. Points 1 and 2 ask the journal's own Post and the ledger's `journal_post`. Point 3 asks `journal_post` beside the rights to the credit note: it is a cost nobody billed. By every door: the act, the credit note's Issue and its use.
-- Sales tax on the invoice, or an invoice carried in from another system by a type that has tax: STOP, refused in words, by every door.
+- Sales tax: STOP. An invoice with tax on it, or one carried in from another system whose type has or had tax, is written off by no door. A write-off itself never carries tax: refused when either is set up, in both orders, and at its Issue and use. Other expense stands alone on such a credit, never beside income. The form says that tax this application does not know of is not seen.
 - A customer credit still never goes against an expense: the tests that say so (`credit-note-draft`, `open-item-posting-customize`, the form in `surface-runtime-contract`) stand untouched. Writing off is a named choice of its own, as "line by line" is; behind it is an account of the kind Other expense that each credit names.
 - A company that places nothing keeps every page and figure. What it sees more: choices in Customize. Two digests in `company-rule-pins.json` (`targets`, `prompt`) moved for that alone; compared line by line with the base: only additions.
 - Comparisons speak of now, not of a chosen day: papers keep no balance of an earlier day.
-- Migration 0394 (number provisional): functions only. No table, role or right.
+- The list of bank lines answers, as the review of a match does since 0378, to the bank's own right and to the tick "prepares the month", in the company of that tick.
+- Migration 0394 (provisional): functions only; no table, role or right. EXECUTE, for the owner's yes: `north_star_runtime` on `platform.ledger_turn_back_review`, `ledger_turned_back`, `ledger_apply_turn_back` (point 1), `ledger_own_money` (2), `open_item_write_off_refusal` (3); `north_star_module_runtime` on `north_star_internal.bank_source_not_matched`, `stock_source_beside_books` (4).
 
 ## Blocks near this one
 "Post the reversal" (0278): the journal's own day. "Repeat a journal": writes new ones. "Settle ticked rows": pays, on lists. "Use a credit": an existing credit on an invoice. "Open accounts": the reading of what is owed. All share the catalogue, `ledger_write_entry` and `commitConfirmedSteps`.
@@ -41,22 +43,29 @@ Rent 350.00 taken back: bank 0.00, rent 0.00. Bank 1,000.00, moved 400.00: 600.0
 4. Customize, the company page, "Add a part", and pick the four sources. Leave a draft open: it is there, and gone once it is posted.
 
 ## Gates
-Run in the lane's sandbox (4 cores, about three times slower than the estimates; no real docker).
-- Own PostgreSQL tests: journals 6/6, money 7/7, write-off 7/7, month 6/6; a small year and, for the turning back, December closed and January open.
-- PostgreSQL files near the change, 41 more, green: reversal by hand, journals, repeating journals, payment run, open items, credits, bank, statements, sources and rights over every source, record parts, reports, stock figures, tenant isolation, grants, ticked rows, step actions.
-- Red here and in the same way on the base 462244ce2: `migrations` 3 (this sandbox sorts one pair of functions the other way; all rows are equal), `step-buttons-clicks` and `record-parts-made-up` (click time limits; the same times on both), `logistics-discovery` 1 (90 s limit), `dependency-boundaries` 3 and `repository-hygiene` 1 (docker).
-- Expected-red controls: 8 of 8 turn red and are restored (`BOOKS-GAPS-1.expected-red.json`); all 700 manifests still name live text, none was changed.
-- Unit and architecture: UNIT_HERE. Web contracts 93/93.
-- Both type checks, eslint and prettier on every touched file, the boundary check, the application and the demo release: clean. Schema snapshot: only lines added.
-- Tests changed, none weaker: `step-buttons` has a design for the write-off and answers a text no longer than its field takes; `source-report-rights` counts the three new engines; `one-list-away` (helper) passes over a source that no list shows, and each caller still names what was asked; `company-rule-pins`, see above; the count of classified controls.
+In the lane's sandbox (4 cores, about three times slower than the estimates; no real docker).
+- Own tests: journals 6/6, money 7/7, write-off 8/8, month 6/6 on PostgreSQL, `write-off` 6/6 without. A small year; for turning back also December closed and January open.
+- PostgreSQL near the change: PG_HERE.
+- Red here and the same on the base: `migrations` 3 (this sandbox sorts one pair of functions the other way; all rows are equal), `step-buttons-clicks` and `record-parts-made-up` (click time limits; same times on both), `logistics-discovery` 1 (90 s limit), `dependency-boundaries` 3 and `repository-hygiene` 1 (docker).
+- Expected-red controls: 11 of 11 red and restored (`BOOKS-GAPS-1.expected-red.json`). All 700 manifests still name live text; none of another packet was changed.
+- Unit and architecture: UNIT_HERE. Web contracts CONTRACT_HERE.
+- Both type checks, eslint, prettier, boundaries, application and demo release: clean. Snapshot: only lines added.
+- 5,000 bank lines in the books: the list opens in 0.6 s, the page with all four parts in 2.0 s.
+- Tests changed, none weaker: `step-buttons`, `source-report-rights`, `link-set-later` and the count of controls know the new pieces; `one-list-away` passes over a source no list shows; `company-rule-pins`, see above.
 
 ## Not verified
-- `check:language-coverage` and `check:reachability` (they need the evidence of a whole CI run); `test-lock-observability` (docker; over 15 minutes here).
-- No browser test of its own: the four points are proved through the served pages and forms, not by a mouse. The step by step above was not walked by a person.
-- No control for "turned back twice" and for a month that closes meanwhile: two guards hold each, so no single line can break it. Both are tested.
+- `check:language-coverage` and `check:reachability` (they need a whole CI run); `test-lock-observability` (docker); `customization-upgrade`, `part-pairs-3` to `-6` and about 150 unit files that name nothing of this.
+- The steps above were not walked by a person, nor by a mouse in a browser: the served pages and forms were read and sent.
+- No control for "turned back twice" and for a month that closes meanwhile: two guards hold each, so no single line breaks it. Both are tested.
+
+## For the accountant
+- May the sales tax of an invoice that is never paid be claimed back, when, and on which day? Until then it is refused.
+- Is Other expense the right kind of account for such a loss here?
 
 ## Filed
 - A transfer that was turned back stands as two lines not matched on each of its accounts (one out, one in).
 - Two write-off types in one company: the act uses the first by its ID.
 - The posted lines say where an entry is taken back, but have no button there.
 - No ready-made "month's list" is shipped: only the four sources.
+- That a write-off never carries tax is held by the engine, the only writer, and not by the database as well.
+- A write-off made by hand and never used lowers what the customer owes in all, also beside an invoice with tax.
