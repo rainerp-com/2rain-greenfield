@@ -8,7 +8,9 @@ import {
   nextChain,
   nextRunAct,
   RUN_LIMITS,
+  runDueAt,
   runEnded,
+  runHeard,
   runLeft,
   RunRefusal,
   runStanding,
@@ -502,6 +504,50 @@ function work(dieAt: number, deeds: number) {
   }
   return { died, committed, tries, run: foldRun(store)! };
 }
+
+test('a run is due when a worker has something to do in it, and not before', () => {
+  const worked = begun();
+  assert.equal(
+    runDueAt(worked, worked.at),
+    worked.at + RUN_LIMITS.silentMilliseconds + 1,
+  );
+  assert.equal(runDueAt(play([{ kind: 'released' }], worked), 100), 100);
+  const waits = begun(
+    { kind: 'waits', waitId: 't', for: { kind: 'time' }, until: 500 },
+    { kind: 'slept', until: 'one' },
+    { kind: 'released' },
+  );
+  assert.equal(runDueAt(waits, 100), 500);
+  assert.equal(runDueAt(waits, 500), 500);
+  const kept = begun(
+    { kind: 'read', count: 0 },
+    { kind: 'slept', until: 'word' },
+  );
+  assert.ok(kept.worker);
+  assert.equal(runDueAt(kept, 100), null, 'asleep, though a worker has it');
+  // All its money is with a helper: due only when that one has ended. Were it
+  // due now, a worker would take it and put it down without end.
+  const lent = begun(
+    { kind: 'helperBegan', runId: 'h', limit: 1000 },
+    { kind: 'released' },
+  );
+  assert.equal(runDueAt(lent, 100), null);
+  const back = play(
+    [{ kind: 'helperEnded', runId: 'h', end: 'done', spent: 10 }],
+    lent,
+  );
+  assert.equal(runDueAt(back, 100), 100);
+});
+
+test('a sign of life kept beside the events counts for the worker that gave it', () => {
+  const run = begun();
+  const alive = runHeard(run, { fence: 1, at: 70_000 });
+  assert.deepEqual(alive, play([{ kind: 'heard', at: 70_000 }], run));
+  assert.equal(nextRunAct(alive, 'w2', 100_000).do, 'nothing');
+  assert.equal(nextRunAct(run, 'w2', 100_000).do, 'take');
+  const next = play([{ kind: 'taken', workerId: 'w2', at: 100_000 }], run);
+  assert.equal(runHeard(next, { fence: 1, at: 110_000 }), next);
+});
 
 test('killed at any moment of a job of 20 deeds: each is done once, none is lost', () => {
   const deeds = 20;

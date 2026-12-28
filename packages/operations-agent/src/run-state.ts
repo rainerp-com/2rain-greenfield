@@ -768,8 +768,6 @@ export function nextRunAct(
   if (over.length > 0)
     return { do: 'endWaits', waitIds: over.map((w) => w.waitId) };
   const mine = run.worker?.id === workerId;
-  if (!mine && !runFree(run, now))
-    return nothing(run.worker!.heardAt + RUN_LIMITS.silentMilliseconds + 1);
   const underWay = stepsIn(run, 'underWay');
   const working = run.helpers.filter((h) => h.state === 'working');
   const nextEnd = openWaits(run).reduce<number | null>(
@@ -779,10 +777,22 @@ export function nextRunAct(
   );
   const stopping = run.status === 'stopping';
   // Nothing to do for it: leave it where it is, without a worker or a cost.
+  // Also when a worker still has it, or it would be looked at for nothing once
+  // that one has been silent for a minute, and again each time after.
   if (underWay.length === 0 && !stopping) {
     if (run.status === 'paused') return nothing(nextEnd);
     if (sleeping(run)) return nothing(nextEnd);
+    // All its money is with its helpers. Said before `take`: a worker that
+    // took it could only put it down again, and would find it due at once.
+    if (
+      runLeft(run) <= 0 &&
+      working.length > 0 &&
+      stepsIn(run, 'unknown', 'notDone').length === 0
+    )
+      return nothing(nextEnd);
   }
+  if (!mine && !runFree(run, now))
+    return nothing(run.worker!.heardAt + RUN_LIMITS.silentMilliseconds + 1);
   if (!mine) return { do: 'take' };
   if (underWay.length > 0) return { do: 'lookUp', steps: underWay };
   if (stopping)
@@ -793,10 +803,37 @@ export function nextRunAct(
   if (unknown.length > 0) return { do: 'askAbout', steps: unknown };
   const again = stepsIn(run, 'notDone');
   if (again.length > 0) return { do: 'tryAgain', steps: again };
-  // What helpers do not spend comes back; until then the lead waits.
-  if (runLeft(run) <= 0)
-    return working.length > 0 ? nothing(nextEnd) : { do: 'pause' };
+  if (runLeft(run) <= 0) return { do: 'pause' };
   return { do: 'think', unread: run.unread };
+}
+
+/**
+ * When a worker should look at the run again, for whoever keeps it. `null`:
+ * not before something reaches it.
+ */
+export function runDueAt(run: RunState, now: number): number | null {
+  const act = nextRunAct(run, '', now);
+  return act.do === 'nothing' ? act.wakeAt : now;
+}
+
+/**
+ * The state with a sign of life that was kept beside the events. A worker says
+ * every few seconds that it is there; as events, two days of work would be
+ * mostly that. One of an earlier worker counts for nothing.
+ */
+export function runHeard(
+  run: RunState,
+  heard: { readonly fence: number; readonly at: number },
+): RunState {
+  if (!run.worker || heard.fence !== run.fence) return run;
+  return {
+    ...run,
+    worker: {
+      id: run.worker.id,
+      heardAt: Math.max(run.worker.heardAt, heard.at),
+    },
+    at: Math.max(run.at, heard.at),
+  };
 }
 
 /** What a person sees on the card. Words belong to the page. */

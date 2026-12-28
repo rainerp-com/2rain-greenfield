@@ -1,0 +1,797 @@
+/**
+ * AI-BASE-1: where the runs of the AI are kept (migration 0394).
+ *
+ * A run is loaded by folding its events. A change is folded first, on the
+ * locked run, and written only if the fold takes it; so what may follow what is
+ * said once, in `run-state.ts` and `task-list.ts`, and nothing here repeats it.
+ *
+ * Two doors, as there are two logins:
+ * - `AgentRunsOfPerson`: a signed-in person, in one company. They begin runs,
+ *   speak, answer, stop, read and erase, each only their own.
+ * - `AgentRunWorker`: the process that does the work. It takes runs that are
+ *   due and writes what the AI did. The database lets it say nothing that is a
+ *   person's to say.
+ *
+ * Locks: runs before task lists, several of a kind in the order of their ids.
+ */
+import type { Pool, PoolClient } from 'pg';
+import type { TrustedRequestContext } from '@north-star/runtime';
+
+import {
+  applyRunEvent,
+  nextChain,
+  nextRunAct,
+  runDueAt,
+  runEnded,
+  runFree,
+  runHeard,
+  RunRefusal,
+  runStanding,
+  type RunEvent,
+  type RunStanding,
+  type RunState,
+} from '../../operations-agent/src/run-state.js';
+import {
+  applyTaskEvent,
+  NO_TASKS,
+  type TaskEvent,
+  type TaskList,
+} from '../../operations-agent/src/task-list.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withWorkflowTransaction,
+  type WorkflowScope,
+} from './workflow-consumer.js';
+
+/** Words, a plan, an exact input: kept apart from the event, and erasable. */
+export interface RunWords {
+  readonly what: string;
+  readonly body: unknown;
+}
+
+/** A run as it was read. Give it back, and only what is new is read again. */
+export interface StoredRun {
+  readonly run: RunState;
+  readonly seq: number;
+  readonly companyId: string;
+  readonly ownerId: string;
+}
+
+/** A run that a worker holds. `fence` is the one it was given, never a newer. */
+export interface HeldRun extends StoredRun {
+  readonly fence: number;
+}
+
+type Omitted<E, K extends PropertyKey> = E extends unknown ? Omit<E, K> : never;
+type Of<K extends RunEvent['kind']> = Extract<RunEvent, { kind: K }>;
+
+export type PersonRunEvent = Omitted<
+  Of<'said' | 'answered' | 'settled' | 'paused' | 'goOn' | 'stopAsked'>,
+  'at'
+>;
+/** What takes a second run along has a method of its own. */
+export type WorkerRunEvent = Omitted<
+  | Exclude<
+      Extract<RunEvent, { fence: number }>,
+      { kind: 'heard' | 'told' | 'helperBegan' }
+    >
+  | Of<'paused'>,
+  'at' | 'fence'
+>;
+export interface RunEntry<E> {
+  readonly event: E;
+  readonly words?: readonly RunWords[];
+}
+
+export type PersonTaskEvent = Omitted<
+  Exclude<TaskEvent, { kind: 'taken' | 'runEnded' }>,
+  'runId'
+>;
+export type WorkerTaskEvent = Omitted<
+  Exclude<TaskEvent, { kind: 'reopened' | 'runEnded' }>,
+  'runId'
+>;
+export interface StoredTasks {
+  readonly tasks: TaskList;
+  readonly seq: number;
+  readonly words: readonly (RunWords & {
+    readonly taskId: string;
+    readonly erased: boolean;
+  })[];
+}
+
+/** It is not there, or not theirs. The two are never told apart. */
+export class AgentRunNotThere extends Error {
+  override readonly name = 'AgentRunNotThere';
+  constructor(options?: ErrorOptions) {
+    super('This is not there, or not yours.', options);
+  }
+}
+
+/** Somebody else wrote in between, and nothing was written. Read again. */
+export class AgentRunMovedOn extends Error {
+  override readonly name = 'AgentRunMovedOn';
+  constructor(options?: ErrorOptions) {
+    super('Somebody else wrote here in the meantime.', options);
+  }
+}
+
+/** The task still has to be done, so its words are still needed. */
+export class AgentTaskNotOver extends Error {
+  override readonly name = 'AgentTaskNotOver';
+  constructor() {
+    super('This task is not over yet.');
+  }
+}
+
+/**
+ * The kept events of a run do not fold: never expected, and nothing to try
+ * again. `claim` takes its id in `leaveOut`, so that it holds up no other run.
+ */
+export class AgentRunUnreadable extends Error {
+  override readonly name = 'AgentRunUnreadable';
+  constructor(
+    readonly runId: string,
+    options: ErrorOptions,
+  ) {
+    super('The history of this run cannot be read.', options);
+  }
+}
+
+/** The moment to write, from the database's own. Only timing tests give one. */
+export type RunClock = (database: number) => number;
+
+interface RunRow {
+  readonly companyId: string;
+  readonly ownerId: string;
+  readonly seq: number;
+  readonly heardAt: number | null;
+  readonly heardFence: number | null;
+  readonly now: number;
+  readonly events: readonly RunEvent[];
+}
+interface Opened extends StoredRun {
+  readonly now: number;
+}
+interface Written {
+  readonly event: RunEvent;
+  readonly words?: readonly RunWords[] | undefined;
+  /** For a message that arrived: the event that sent it. */
+  readonly from?: { readonly runId: string; readonly seq: number };
+}
+
+/** One transaction. `company`: the person's; `null` is the worker. */
+class Journal {
+  constructor(
+    private readonly client: PoolClient,
+    private readonly company: string | null,
+    private readonly clock: RunClock,
+  ) {}
+
+  async #ask<T>(call: string, values: unknown[]): Promise<T> {
+    try {
+      const { rows } = await this.client.query<{ answer: T }>(
+        `SELECT platform.${call} AS answer`,
+        values,
+      );
+      return rows[0]!.answer;
+    } catch (error) {
+      const said = error instanceof Error ? error.message : '';
+      if (said === 'agent.sequence')
+        throw new AgentRunMovedOn({ cause: error });
+      if (said === 'agent.unavailable' || said === 'agent.notYours')
+        throw new AgentRunNotThere({ cause: error });
+      throw error;
+    }
+  }
+
+  async open(
+    runId: string,
+    { known, locked }: { known?: StoredRun | undefined; locked: boolean },
+  ): Promise<Opened> {
+    const row = await this.#ask<RunRow | null>('agent_run_open($1,$2,$3,$4)', [
+      runId,
+      this.company,
+      known?.seq ?? 0,
+      locked,
+    ]);
+    if (!row) throw new AgentRunNotThere();
+    let run: RunState | null = known?.run ?? null;
+    try {
+      for (const event of row.events) run = applyRunEvent(run, event);
+    } catch (error) {
+      throw new AgentRunUnreadable(runId, { cause: error });
+    }
+    if (row.heardAt !== null)
+      run = runHeard(run!, { fence: row.heardFence!, at: row.heardAt });
+    return {
+      run: run!,
+      seq: row.seq,
+      companyId: row.companyId,
+      ownerId: row.ownerId,
+      now: Math.max(this.clock(row.now), run!.at),
+    };
+  }
+
+  /** Several at once, always locked in the same order. */
+  async openAll(
+    runIds: readonly string[],
+    known: StoredRun,
+  ): Promise<ReadonlyMap<string, Opened>> {
+    const opened = new Map<string, Opened>();
+    for (const runId of [...new Set(runIds)].sort())
+      opened.set(
+        runId,
+        await this.open(runId, {
+          known: runId === known.run.runId ? known : undefined,
+          locked: true,
+        }),
+      );
+    return opened;
+  }
+
+  /** The fold first; written is what it took, all of it or nothing. */
+  async add<S extends StoredRun>(
+    before: S,
+    entries: readonly Written[],
+  ): Promise<S> {
+    const run = entries.reduce(
+      (state, { event }) => applyRunEvent(state, event),
+      before.run,
+    );
+    return {
+      ...before,
+      run,
+      seq: await this.#append(run, before.seq, entries),
+    };
+  }
+
+  async begin(entries: readonly Written[]): Promise<void> {
+    const run = entries.reduce<RunState | null>(
+      (state, { event }) => applyRunEvent(state, event),
+      null,
+    );
+    await this.#append(run!, 0, entries);
+  }
+
+  #append(run: RunState, seq: number, entries: readonly Written[]) {
+    return this.#ask<number>('agent_run_append($1,$2,$3,$4,$5)', [
+      run.runId,
+      this.company,
+      seq,
+      JSON.stringify(
+        entries.map(({ event: { kind, at, ...data }, words, from }) => ({
+          kind,
+          at,
+          data,
+          contents: words ?? [],
+          from,
+        })),
+      ),
+      JSON.stringify({
+        status: run.status,
+        standing: runStanding(run),
+        nextAt: runDueAt(run, run.at),
+      }),
+    ]);
+  }
+
+  async now(): Promise<number> {
+    const { rows } = await this.client.query<{ now: string }>(
+      'SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now',
+    );
+    return this.clock(Number(rows[0]!.now));
+  }
+
+  due(now: number, leaveOut: readonly string[]) {
+    return this.#ask<string | null>('agent_run_due($1,$2)', [now, leaveOut]);
+  }
+
+  heard(run: RunState) {
+    return this.#ask<number>('agent_run_heard($1,$2,$3,$4)', [
+      run.runId,
+      run.fence,
+      run.at,
+      runDueAt(run, run.at),
+    ]);
+  }
+
+  runs(most: number) {
+    return this.#ask<readonly RunCard[]>('agent_runs_of($1,$2)', [
+      this.company,
+      most,
+    ]);
+  }
+
+  async words(runId: string, after: number, most: number) {
+    const words = await this.#ask<readonly StoredWords[] | null>(
+      'agent_run_words($1,$2,$3,$4)',
+      [runId, this.company, after, most],
+    );
+    if (!words) throw new AgentRunNotThere();
+    return words;
+  }
+
+  erase(runId: string) {
+    return this.#ask<number>('agent_run_erase($1,$2)', [runId, this.company]);
+  }
+
+  lists(runId: string | null) {
+    return this.#ask<readonly string[]>('agent_task_lists_of($1,$2)', [
+      this.company,
+      runId,
+    ]);
+  }
+
+  async tasks(
+    listId: string,
+    runId: string | null,
+    locked: boolean,
+  ): Promise<StoredTasks | null> {
+    const row = await this.#ask<{
+      readonly seq: number;
+      readonly events: readonly TaskEvent[];
+      readonly words: StoredTasks['words'];
+    } | null>('agent_tasks_open($1,$2,$3,$4)', [
+      listId,
+      this.company,
+      runId,
+      locked,
+    ]);
+    return (
+      row && {
+        tasks: row.events.reduce(applyTaskEvent, NO_TASKS),
+        seq: row.seq,
+        words: row.words,
+      }
+    );
+  }
+
+  /** A list begins with its first task. */
+  async changeTasks(
+    listId: string,
+    runId: string | null,
+    entries: readonly RunEntry<TaskEvent>[],
+  ): Promise<TaskList> {
+    const before = await this.tasks(listId, runId, true);
+    const tasks = entries.reduce(
+      (list, { event }) => applyTaskEvent(list, event),
+      before?.tasks ?? NO_TASKS,
+    );
+    await this.#ask<number>('agent_tasks_append($1,$2,$3,$4,$5)', [
+      listId,
+      this.company,
+      runId,
+      before?.seq ?? 0,
+      JSON.stringify(
+        entries.map(({ event: { kind, ...data }, words }) => ({
+          kind,
+          data,
+          contents: words ?? [],
+        })),
+      ),
+    ]);
+    return tasks;
+  }
+
+  /** What a run that is over still had is free for others. */
+  async freeTasksOf(runId: string): Promise<void> {
+    const lists = await this.#ask<readonly string[]>(
+      'agent_task_lists_worked($1)',
+      [runId],
+    );
+    for (const listId of lists) {
+      const list = await this.tasks(listId, runId, true);
+      if (list?.tasks.some((t) => t.state === 'taken' && t.runId === runId))
+        await this.changeTasks(listId, runId, [
+          { event: { kind: 'runEnded', runId } },
+        ]);
+    }
+  }
+
+  eraseTask(listId: string, taskId: string) {
+    return this.#ask<number>('agent_task_erase($1,$2,$3)', [
+      listId,
+      this.company,
+      taskId,
+    ]);
+  }
+}
+
+/** One line of the list of chats. */
+export interface RunCard {
+  readonly runId: string;
+  readonly leadId: string | null;
+  readonly lastAt: number;
+  readonly standing: RunStanding;
+  /** `null` when there is none, or it was erased. */
+  readonly title: unknown;
+}
+
+export interface StoredWords extends RunWords {
+  readonly seq: number;
+  readonly part: number;
+  readonly erased: boolean;
+  /** The other chat, for a message that arrived. */
+  readonly fromRunId: string | null;
+}
+
+/** A run that a person begins. */
+export interface NewRun {
+  readonly runId: string;
+  /** Millionths of a US dollar. */
+  readonly limit: number;
+  readonly mayWrite: boolean;
+  readonly title?: string;
+}
+
+const DATABASE_CLOCK: RunClock = (database) => database;
+
+export class AgentRunsOfPerson {
+  constructor(
+    private readonly pool: Pool,
+    private readonly person: TrustedRequestContext,
+    private readonly companyId: string,
+    private readonly clock: RunClock = DATABASE_CLOCK,
+  ) {}
+
+  #in<T>(work: (journal: Journal) => Promise<T>): Promise<T> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      this.person,
+      (client) => work(new Journal(client, this.companyId, this.clock)),
+      // What is read after waiting for a run must be what the other wrote.
+      'read committed',
+    );
+  }
+
+  /** A new chat, with the first thing said in it. */
+  begin(
+    { title, ...run }: NewRun,
+    words: readonly RunWords[],
+  ): Promise<StoredRun> {
+    return this.#in(async (journal) => {
+      const at = await journal.now();
+      await journal.begin([
+        {
+          event: { kind: 'began', ...run, leadId: null, at },
+          words: title === undefined ? [] : [{ what: 'title', body: title }],
+        },
+        { event: { kind: 'said', at }, words },
+      ]);
+      return journal.open(run.runId, { locked: false });
+    });
+  }
+
+  /** The person speaks, answers, pauses, stops. */
+  add(
+    runId: string,
+    entries: readonly RunEntry<PersonRunEvent>[],
+    known?: StoredRun,
+  ): Promise<StoredRun> {
+    return this.#in(async (journal) => {
+      const { now, ...run } = await journal.open(runId, {
+        known,
+        locked: true,
+      });
+      return journal.add(
+        run,
+        entries.map(({ event, words }) => ({
+          event: { ...event, at: now },
+          words,
+        })),
+      );
+    });
+  }
+
+  open(runId: string, known?: StoredRun): Promise<StoredRun> {
+    return this.#in((journal) => journal.open(runId, { known, locked: false }));
+  }
+
+  list(most = 50): Promise<readonly RunCard[]> {
+    return this.#in((journal) => journal.runs(most));
+  }
+
+  words(runId: string, after = 0, most = 200): Promise<readonly StoredWords[]> {
+    return this.#in((journal) => journal.words(runId, after, most));
+  }
+
+  /** Of a run that has ended, with its helpers. The number of parts erased. */
+  erase(runId: string): Promise<number> {
+    return this.#in((journal) => journal.erase(runId));
+  }
+
+  taskLists(): Promise<readonly string[]> {
+    return this.#in((journal) => journal.lists(null));
+  }
+
+  tasks(listId: string): Promise<StoredTasks | null> {
+    return this.#in((journal) => journal.tasks(listId, null, false));
+  }
+
+  changeTasks(
+    listId: string,
+    entries: readonly RunEntry<PersonTaskEvent>[],
+  ): Promise<TaskList> {
+    return this.#in((journal) =>
+      journal.changeTasks(listId, null, signed(entries, null)),
+    );
+  }
+
+  /** Only of a task that is over: until then a chat may need its words. */
+  eraseTask(listId: string, taskId: string): Promise<number> {
+    return this.#in(async (journal) => {
+      const list = await journal.tasks(listId, null, true);
+      const task = list?.tasks.find((t) => t.taskId === taskId);
+      if (!task) throw new AgentRunNotThere();
+      if (task.state !== 'done' && task.state !== 'dropped')
+        throw new AgentTaskNotOver();
+      return journal.eraseTask(listId, taskId);
+    });
+  }
+}
+
+/** Who ends or takes a task is filled in here, never by the caller. */
+const signed = (
+  entries: readonly RunEntry<PersonTaskEvent | WorkerTaskEvent>[],
+  runId: string | null,
+): readonly RunEntry<TaskEvent>[] =>
+  entries.map(({ event, words }) => ({
+    event: (['taken', 'done', 'givenBack', 'dropped'].includes(event.kind)
+      ? { ...event, runId }
+      : event) as TaskEvent,
+    ...(words ? { words } : {}),
+  }));
+
+export class AgentRunWorker {
+  constructor(
+    /**
+     * The worker's login (`workerScopes` lists where it may work). Whoever makes
+     * the pool calls `survivePoolClientErrors` on it: a connection that is cut would
+     * otherwise end the whole process.
+     */
+    private readonly pool: Pool,
+    private readonly scope: WorkflowScope,
+    /** Of this process since it started: a new one after every restart. */
+    readonly workerId: string,
+    private readonly clock: RunClock = DATABASE_CLOCK,
+  ) {
+    if (!workerId) throw new Error('a worker needs a name of its own');
+  }
+
+  #in<T>(work: (journal: Journal) => Promise<T>): Promise<T> {
+    return withWorkflowTransaction(this.pool, this.scope, (client) =>
+      work(new Journal(client, null, this.clock)),
+    );
+  }
+
+  /** The next run that is due, now held; `null` when there is none. */
+  async claim(leaveOut: readonly string[] = []): Promise<HeldRun | null> {
+    const seen = [...leaveOut];
+    for (;;) {
+      const found = await this.#in(async (journal) => {
+        const runId = await journal.due(await journal.now(), seen);
+        if (runId === null) return null;
+        seen.push(runId);
+        const { now, ...opened } = await journal.open(runId, { locked: true });
+        let run: StoredRun = opened;
+        let act = nextRunAct(run.run, this.workerId, now);
+        if (act.do === 'endWaits') {
+          run = await journal.add(
+            run,
+            act.waitIds.map((waitId) => ({
+              event: { kind: 'timeUp', waitId, at: now },
+            })),
+          );
+          act = nextRunAct(run.run, this.workerId, now);
+        }
+        if (act.do === 'nothing' || !runFree(run.run, now)) return 'next';
+        run = await journal.add(run, [
+          { event: { kind: 'taken', workerId: this.workerId, at: now } },
+        ]);
+        return { ...run, fence: run.run.fence };
+      });
+      if (found !== 'next') return found;
+    }
+  }
+
+  /** Locks the run, and others it takes along, if it is still this worker's. */
+  #held<T>(
+    held: HeldRun,
+    others: readonly string[],
+    work: (
+      journal: Journal,
+      mine: HeldRun,
+      now: number,
+      opened: ReadonlyMap<string, Opened>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.#in(async (journal) => {
+      const { runId } = held.run;
+      const opened = await journal.openAll([runId, ...others], held);
+      const { run, seq, companyId, ownerId, now } = opened.get(runId)!;
+      // Also for what carries no fence of its own, as `paused`.
+      if (!run.worker || run.fence !== held.fence)
+        throw new RunRefusal('notTheWorker');
+      return work(
+        journal,
+        { run, seq, companyId, ownerId, fence: held.fence },
+        now,
+        opened,
+      );
+    });
+  }
+
+  /**
+   * What the AI did. All of it is written, or nothing. When it ends the run,
+   * its lead is told and its tasks are free, in the same moment.
+   */
+  add(
+    held: HeldRun,
+    entries: readonly RunEntry<WorkerRunEvent>[],
+  ): Promise<HeldRun> {
+    const { runId, leadId } = held.run;
+    const ends = entries.some(({ event }) => event.kind === 'ended');
+    return this.#held(
+      held,
+      ends && leadId !== null ? [leadId] : [],
+      async (journal, mine, now, opened) => {
+        const after = await journal.add(
+          mine,
+          entries.map(({ event, words }) => ({
+            event: {
+              ...event,
+              ...(event.kind === 'paused' ? {} : { fence: held.fence }),
+              at: now,
+            } as RunEvent,
+            words,
+          })),
+        );
+        if (!ends) return after;
+        if (leadId !== null && runEnded(after.run.status)) {
+          const lead = opened.get(leadId)!;
+          await journal.add(lead, [
+            {
+              event: {
+                kind: 'helperEnded',
+                runId,
+                end: after.run.status,
+                spent: after.run.spent,
+                at: lead.now,
+              },
+            },
+          ]);
+        }
+        await journal.freeTasksOf(runId);
+        return after;
+      },
+    );
+  }
+
+  /** Still there. The answer shows what came in meanwhile, a Stop above all. */
+  heard(held: HeldRun): Promise<HeldRun> {
+    return this.#held(held, [], async (journal, mine, now) => {
+      const run = applyRunEvent(mine.run, {
+        kind: 'heard',
+        fence: held.fence,
+        at: now,
+      });
+      await journal.heard(run);
+      return { ...mine, run };
+    });
+  }
+
+  /** Writes to another chat of the same person in the same company. */
+  tell(
+    held: HeldRun,
+    toRunId: string,
+    words: readonly RunWords[],
+  ): Promise<HeldRun> {
+    return this.#held(held, [toRunId], async (journal, mine, now, opened) => {
+      const { runId } = held.run;
+      const after = await journal.add(mine, [
+        { event: { kind: 'told', toRunId, fence: held.fence, at: now }, words },
+      ]);
+      const other = opened.get(toRunId)!;
+      await journal.add(other, [
+        {
+          event: {
+            kind: 'wasTold',
+            fromRunId: runId,
+            chain: nextChain(after.run),
+            at: other.now,
+          },
+          from: { runId, seq: after.seq },
+        },
+      ]);
+      return after;
+    });
+  }
+
+  /** `mayWrite` is never more than the lead's. */
+  beginHelper(
+    held: HeldRun,
+    helper: Omit<NewRun, 'title'>,
+    words: readonly RunWords[],
+  ): Promise<HeldRun> {
+    return this.#held(held, [], async (journal, mine, now) => {
+      const { runId, limit } = helper;
+      const after = await journal.add(mine, [
+        {
+          event: {
+            kind: 'helperBegan',
+            runId,
+            limit,
+            fence: held.fence,
+            at: now,
+          },
+        },
+      ]);
+      await journal.begin([
+        {
+          event: {
+            kind: 'began',
+            runId,
+            leadId: held.run.runId,
+            limit,
+            mayWrite: mine.run.mayWrite && helper.mayWrite,
+            at: now,
+          },
+          words,
+        },
+      ]);
+      return after;
+    });
+  }
+
+  /** Asks its helpers to stop; each ends by itself and says so. */
+  stopHelpers(held: HeldRun): Promise<HeldRun> {
+    const working = held.run.helpers.filter((h) => h.state === 'working');
+    return this.#held(
+      held,
+      working.map((h) => h.runId),
+      async (journal, mine, _now, opened) => {
+        for (const { runId } of working) {
+          const helper = opened.get(runId)!;
+          if (runEnded(helper.run.status) || helper.run.status === 'stopping')
+            continue;
+          await journal.add(helper, [
+            { event: { kind: 'stopAsked', at: helper.now } },
+          ]);
+        }
+        return mine;
+      },
+    );
+  }
+
+  words(
+    held: HeldRun,
+    after = 0,
+    most = 1000,
+  ): Promise<readonly StoredWords[]> {
+    return this.#in((journal) => journal.words(held.run.runId, after, most));
+  }
+
+  taskLists(held: HeldRun): Promise<readonly string[]> {
+    return this.#in((journal) => journal.lists(held.run.runId));
+  }
+
+  tasks(held: HeldRun, listId: string): Promise<StoredTasks | null> {
+    return this.#in((journal) => journal.tasks(listId, held.run.runId, false));
+  }
+
+  /** The run stays locked, so it cannot end while it takes a task. */
+  changeTasks(
+    held: HeldRun,
+    listId: string,
+    entries: readonly RunEntry<WorkerTaskEvent>[],
+  ): Promise<TaskList> {
+    return this.#held(held, [], (journal) =>
+      journal.changeTasks(
+        listId,
+        held.run.runId,
+        signed(entries, held.run.runId),
+      ),
+    );
+  }
+}
