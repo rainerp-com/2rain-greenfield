@@ -1764,9 +1764,15 @@ export interface OfferedStep {
 export function buttonOffers(
   definition: unknown,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
+  // Each part of the design is taken out of it once, however many entries ask.
+  const parts = new Map<string, readonly Row[]>();
   const rows = (key: string): readonly Row[] => {
+    const known = parts.get(key);
+    if (known) return known;
     const found = (definition as Row | null | undefined)?.[key];
-    return Array.isArray(found) ? (found as readonly Row[]) : [];
+    const part = Array.isArray(found) ? (found as readonly Row[]) : [];
+    parts.set(key, part);
+    return part;
   };
   const entries = Object.keys(STEP_CATALOG).flatMap(
     (kind) => buttonEntry(kind) ?? [],

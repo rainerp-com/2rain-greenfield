@@ -64,6 +64,8 @@ import { remindersAuthored } from '../helpers/reminders-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
+import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -96,6 +98,12 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
+/** BOOKS-GAPS-1: invoices, and the credit note that writes one off. */
+const writtenOff = () => {
+  const chain = [mooringInvoice()];
+  chain.push(neverPaid(chain));
+  return booksAuthored(chain) as Row;
+};
 const DESIGNS = [
   kilns,
   composeSteps(SECTION_STEPS).authored as Row,
@@ -106,6 +114,7 @@ const DESIGNS = [
   ]).authored as Row,
   preparedAuthored(),
   remindersAuthored(),
+  writtenOff(),
 ];
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>
@@ -291,7 +300,15 @@ const goodAnswers = ({ button }: StepButtonEntry) =>
     button.asks.flatMap((ask) =>
       ask.type === 'lines'
         ? ask.asks.map((one) => [`${ask.id}.0.${one.id}`, GOOD[one.type]!])
-        : [[ask.id, GOOD[ask.type]!]],
+        : [
+            [
+              ask.id,
+              // As many letters as it takes, for a currency or a short name.
+              ask.type === 'text' && ask.maximumLength
+                ? GOOD.text!.slice(0, ask.maximumLength)
+                : GOOD[ask.type]!,
+            ],
+          ],
     ),
   );
 
