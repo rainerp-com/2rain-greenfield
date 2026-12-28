@@ -5,6 +5,8 @@ import {
   holdsParts,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+  asksSameName,
   LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   SurfaceLayoutSchema,
@@ -48,7 +50,10 @@ export function layoutBindingsProblem(
       : floor === LAYOUT_FILL_SURFACE_READER) ||
     (holdsParts(declaring)
       ? floor < LAYOUT_PARTS_SURFACE_READER
-      : floor === LAYOUT_PARTS_SURFACE_READER)
+      : floor === LAYOUT_PARTS_SURFACE_READER) ||
+    (asksSameName(declaring)
+      ? floor < LAYOUT_SAME_NAME_SURFACE_READER
+      : floor === LAYOUT_SAME_NAME_SURFACE_READER)
   )
     return 'The surface reader floor and declared layouts disagree.';
   for (const surface of declaring) {

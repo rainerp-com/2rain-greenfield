@@ -68,3 +68,29 @@ for (const [lane, closed] of Object.entries(OF_LANES))
       );
     }
   });
+
+/** ROLE-SHARED-2: the ticks of a role stand in two more functions that every
+ * lane with a tick states again as a whole. */
+for (const [name, row] of [
+  ['north_star_internal.staff_part_waits', /\('(\w+)',\s*(?:held|NOT|json)/gu],
+  ['north_star_internal.staff_choice_grants', /\bt \? '(\w+)'/gu],
+] as const)
+  test(`the last text of ${name} holds every earlier name`, () => {
+    const names = (sql: string) =>
+      [...sql.matchAll(row)].map(([, one]) => one!);
+    const texts = functionTexts(name);
+    assert.ok(texts.length > 1);
+    const last = new Set(names(texts.at(-1)!.text));
+    assert.ok(last.size > 5, 'the names were not read');
+    assert.ok(
+      last.has(name.endsWith('waits') ? 'rolePartiesAdd' : 'addParties'),
+    );
+    assert.deepEqual(
+      texts.flatMap(({ file, text }) =>
+        names(text)
+          .filter((one) => !last.has(one))
+          .map((one) => `${file}: ${one}`),
+      ),
+      [],
+    );
+  });

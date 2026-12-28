@@ -69,7 +69,10 @@ import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
-import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import {
+  LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+} from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -98,7 +101,10 @@ import {
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
 } from '../../packages/canonical-model/src/file-import.js';
-import { PRESS_TICKS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
+import {
+  PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
+} from '../../packages/canonical-model/src/role-choices.js';
 import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
 import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
@@ -474,6 +480,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
+    // ROLE-SHARED-2, in the family of pages and of operations.
+    LAYOUT_SAME_NAME_SURFACE_READER,
+    ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
     // BUTTON-ACTS-2, in the family of pages.

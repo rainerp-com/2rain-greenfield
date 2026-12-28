@@ -1,3 +1,7 @@
+import type {
+  RecordMergeGateway,
+  SameNameAnswer,
+} from '../../../packages/postgres-provider/src/record-merge.js';
 import { companyDayWords } from '../../../packages/runtime/src/company-time.js';
 /**
  * MERGE-RECORDS-1: what a record's page says of a merge that was made. The merge
@@ -31,6 +35,11 @@ export const landingWords = (parts: readonly LandingPart[]): string =>
     .join(' ');
 
 export interface RecordMergePageGateway {
+  /** ROLE-SHARED-2: whether a record of this name is there already. */
+  readonly sameName?: (
+    view: never,
+    asked: Parameters<RecordMergeGateway['sameName']>[1],
+  ) => Promise<SameNameAnswer>;
   landing(
     view: never,
     documents: readonly {

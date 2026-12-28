@@ -3213,7 +3213,11 @@ async function editorResponse(
     const term = typeof named === 'string' ? named.trim() : '';
     if (!field || !reference || term.length < 2) return null;
     try {
-      const [all, offered] = await Promise.all([
+      const type = registeredSemanticQueryFromPinnedView(
+        view,
+        reference.queryId,
+      )?.sourceEntityId;
+      const [all, offered, same] = await Promise.all([
         workspaceSearch(
           view,
           gateways.queryGateway,
@@ -3238,6 +3242,16 @@ async function editorResponse(
               reference.searchChildren,
             )
           : null,
+        // ROLE-SHARED-2: the check of Merge and of a form beside the search:
+        // "ACME Inc" is found for "Acme" too.
+        type && gateways.recordMerges?.sameName
+          ? gateways.recordMerges.sameName(view as never, {
+              entityId: type,
+              recordId: task.steps[0]?.recordId ?? '',
+              company: scope,
+              values: task.values,
+            })
+          : null,
       ]);
       const minted = new Set(task.steps.map((step) => step.recordId));
       const offeredIds = new Set(
@@ -3246,14 +3260,31 @@ async function editorResponse(
       const matches = all.records.filter(
         (record) => !minted.has(record.recordId),
       );
-      if (!matches.length) return null;
-      return {
-        term,
-        records: matches.slice(0, 5).map((record) => ({
+      const known = new Set(matches.map((record) => record.recordId));
+      const alike =
+        same?.status === 'found'
+          ? same.records.filter(
+              ({ recordId }) => !known.has(recordId) && !minted.has(recordId),
+            )
+          : [];
+      const unchecked = same?.status === 'notMade';
+      if (!matches.length && !alike.length && !unchecked) return null;
+      const records = [
+        ...alike.map(({ label }) => ({
+          label,
+          detail: '',
+          offered: !reference.eligibility,
+        })),
+        ...matches.map((record) => ({
           ...referenceText(field, record),
           offered: offeredIds.has(record.recordId),
         })),
-        more: matches.length > 5 || all.hasMore,
+      ];
+      return {
+        term,
+        records: records.slice(0, 5),
+        more: records.length > 5 || all.hasMore,
+        ...(unchecked && { unchecked }),
       };
     } catch {
       return null;

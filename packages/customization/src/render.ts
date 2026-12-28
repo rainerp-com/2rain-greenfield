@@ -3069,6 +3069,7 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
+        .concat(body.sameName ? ['asks if the name is there already'] : [])
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),

@@ -722,6 +722,10 @@ function scanForBypass(
     paths.controlSemantics,
     // Shared field formatting reads compiled metadata without rendering a slot.
     'apps/web/src/field-value-format.ts',
+    // ROLE-SHARED-2: takes out of a form's or a Task's definition what a role's
+    // tick may not write, for SurfaceRuntime and its registry alone; it draws
+    // no form, control or button (their markup is the registry's).
+    'apps/web/src/tick-press.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,

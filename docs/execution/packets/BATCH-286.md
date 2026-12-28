@@ -7,7 +7,7 @@ Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35, with its head 610ba
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
 ## Where this stands
-TIME-RULES-1, SOURCES-MORE-1 and BUTTON-ACTS-2 are joined; their database files run now. Next: ROLE-SHARED-2, then BOOKS-GAPS-1.
+TIME-RULES-1, SOURCES-MORE-1, BUTTON-ACTS-2 and ROLE-SHARED-2 are joined; their database files run now. Next: BOOKS-GAPS-1; SCAN-1 is not ready yet.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
@@ -15,6 +15,7 @@ TIME-RULES-1, SOURCES-MORE-1 and BUTTON-ACTS-2 are joined; their database files 
 | TIME-RULES-1 | `df1bfd1f5` | 0397, operation 281, page 280 | A company chooses what a clock asks: what was done, a break, a reason. Hours of a period are approved once and then stay as they are. |
 | SOURCES-MORE-1 | `30c0d169c` | 0398, pages 281, 282 | What waits for a yes, clocked time and papers sent are ordinary lists, which a company names, filters and takes off. Requests are answered from the list, one by one or ticked. |
 | BUTTON-ACTS-2 | `6b924bbc0` | 0399, page 282 | Changing a link, marking as sent, email, merging, filling lines, the date of a lot, clocking in on named work and customer access are ordinary buttons. A company names, moves and takes off each. |
+| ROLE-SHARED-2 | `cd306d9b8` | 0400, operation 282, page 283 | A tick on a role lets a person add a customer or supplier on the company's own form, and correct one that only this company uses. The form says when that name is there already. |
 
 ## The grants, for the owner's yes
 | Function | Login | Reads or writes | What it asks inside | In plain words |
@@ -30,6 +31,8 @@ TIME-RULES-1, SOURCES-MORE-1 and BUTTON-ACTS-2 are joined; their database files 
 | `platform.stock_lot_date_set(…,uuid,date)` | north_star_runtime | writes the day of a lot, with the key of its form | who may bring stock in there; the lot's own rule (0306, 0339) | It had this right already; the function takes two more values, so one form sets one day. |
 | `platform.stock_expired_allow(…,uuid)` | north_star_runtime | writes a yes to an expired lot, with the key of its form | the same, and that the company lets expired lots go | It had this right already; one form gives one yes, however often it is sent. |
 | `platform.stock_lot_form_did(uuid)` | north_star_runtime | reads what this person's own form did | the person signed in | After a lost answer a person is told what their own form did. |
+| `platform.role_shared_press(uuid,text,uuid,jsonb,jsonb)` | north_star_runtime | reads one press of a role's tick: action, record, values, links; writes nothing itself | the tick in that company, the list of what a tick may write, a second lock on credit, tax, sign-in and costs, and that the record is this company's alone | Takes the place of `role_party_press`, which it had. A role with the tick adds and corrects contacts and nothing else of them. |
+| `platform.role_shared_offer(uuid[],text,uuid)` | north_star_runtime | reads in which companies a tick opens a form, and which fields stay closed | the same tick and list | The page shows "New" and "Edit" only to who may really do it. |
 
 PUBLIC gets nothing.
 
@@ -42,6 +45,7 @@ PUBLIC gets nothing.
 - `time_told` is asked only of a time that can have something to tell: 13,200 times with nothing to tell cost 74 ms instead of 515, all with everything 0.9 s.
 - **With 285's BILL-CONTROL-1 (approvals because of a line):** SOURCES-MORE-1 gave the approval one card for the record's page and for the act beside a row, so the lines above a limit stand in that card (`approval-card.ts`, `approval-answers.ts`): the same table, or how many they are to whoever may not read the figures. The lists of what waits hold a request on an engine's own act (Issue) too (`approvalBindings` asks `approvedMoveOf`). Files that are neither side's: `approval-card.ts`, `approval-answers.ts`, `move-approval-service.ts`, `surface-composition.ts`, `component-registry.ts`, `list-declaration.ts`.
 - **With BUTTON-ACTS-2:** the hand-made pages it takes away stay away. What 285 had cured in them lives on in the buttons: the lines a fill adds write amounts as every page does (`design-words.ts` `value`, unit test `design-words`), and Merge duplicate asks the right to archive too (its engine did). The "Sent" column and filter are gone with SOURCES-MORE-1. **One reader for a button's own right (282)**: for an act that rests on no operation and for `needs: any`; both are its engine's alone to allow. Files that are neither side's: `popup-actions.ts`, `step-catalog.ts`, `step-engines.ts`, `engine-button-words.ts`, `popup-admission.ts`, `document-send.ts`, `document-send-words.ts` ("not shown to you" has one home, `role-reads.ts`), `open-item.ts`, `design-words.ts`, `line-fill-action.ts`, `surface-runtime.ts`.
+- **With ROLE-SHARED-2 (F7):** SMALL-CURES-1 hides "Edit" from who has no right to it, a tick gives that right: "New" on the list and "Edit" on the page of a record both ask the tick now (`offeredSurfaceOperations` in `surface-runtime.ts`), one question more only for who has no right of their own. Whether the one record may be corrected is said when the form opens. By clicking: `owner-clicks-role-adds`. The line "Operation … Record …" that 285 took out of a button's window stays out. Files that are neither side's: `surface-runtime.ts`, `surface-composition.ts`, `semantic-operation-gateway.ts`.
 
 ## Functions stated by more than one piece
 | Function | By | Last text |

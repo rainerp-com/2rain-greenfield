@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "ROLE-SHARED-2",
+  "entries": [
+    {
+      "name": "role-shared-meant-fields-refused",
+      "file": "db/migrations/0400_role_shared_wall.sql",
+      "claim": "What a design means by a field (credit, terms, tax, a salesperson, an email address on a record that stands there) is refused to a tick even where somebody lists the field.",
+      "original": "  IF vals ?| never THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "where the design sends emails to the contact text, it is filled once",
+          "expected": "rolePress.email"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "a shared type the code never names goes by the same wall, once it is listed",
+          "expected": "'done'"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-unlisted-type-refused",
+      "file": "db/migrations/0400_role_shared_wall.sql",
+      "claim": "A shared record type nobody listed is not written by a tick.",
+      "original": "  IF may IS NULL OR record IS NULL OR",
+      "replacement": "  may:=coalesce(may,'{\"custom_account_name\":true}'); IF may IS NULL OR record IS NULL OR",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "a shared type the code never names goes by the same wall, once it is listed",
+          "expected": "rolePress.denied"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "query returned no rows"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-form-company-she-says",
+      "file": "apps/web/src/tick-press.ts",
+      "claim": "A person who holds the tick in two companies presses for the one they said, never for another.",
+      "original": "    ? { companyId: chosen }\n",
+      "replacement": "    ? { companyId: companies.find((one) => one.companyId !== chosen)?.companyId ?? chosen }\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "with two companies she says for which",
+          "expected": "deepEqual|deep-equal|strictly"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-tasks-only-listed",
+      "file": "apps/web/src/tick-press.ts",
+      "claim": "A Task that writes anything off the list (a credit hold, a limit, a tax code) is not offered to a tick, and its lookups are not read.",
+      "original": "      if ((part !== 'values' && part !== 'patch') || may === undefined)\n        return null;\n",
+      "replacement": "      if ((part !== 'values' && part !== 'patch') || may === undefined)\n        continue;\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "of the Tasks only what the tick may write",
+          "expected": "party_set_credit_limit"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-same-name-not-told",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "claim": "That a record this person may not see is called the same is not told to them.",
+      "original": "              kinds.includes('name') &&\n              (declared.title ? shown.title : shown.name)\n",
+      "replacement": "              kinds.includes('name')\n",
+      "test": {
+        "files": ["test/postgres/role-shared-same-name.test.ts"],
+        "namePattern": "a record that is called the same is said before a second one is saved"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-same-name.test.ts",
+          "name": "what she may not open is not told",
+          "expected": "found"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-restriction-holds-gateway",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A tick lifts no restriction of the role: an action that is kept from it stays closed.",
+      "original": "                !(\n                  excluded &&\n                  (row.role_key === null || excluded.includes(row.role_key))\n                ),\n",
+      "replacement": "                true,\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "an action that is kept from her role stays closed beside the tick",
+          "expected": "403"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-restriction-holds-database",
+      "file": "db/migrations/0400_role_shared_wall.sql",
+      "claim": "The database holds the same restriction, without the gateway.",
+      "original": "          WHERE x->>'roleKey'=r.role_key AND NOT x ? 'own'",
+      "replacement": "          WHERE false AND x->>'roleKey'=r.role_key AND NOT x ? 'own'",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "an action that is kept from her role stays closed beside the tick",
+          "expected": "true"
+        }
+      ]
+    }
+  ]
+}

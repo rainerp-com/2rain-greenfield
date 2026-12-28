@@ -80,6 +80,7 @@ import {
   presentedField,
   readRowsOf,
   tickCompanyOf,
+  writerFilledFieldIds,
 } from './surface-composition.js';
 import { stageStopWords } from './stage-stop.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
@@ -842,6 +843,8 @@ import {
 import { rowsTold } from './list-told.js';
 import { untoldWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { askSameName, SAME_NAME_SEEN } from './same-name.js';
+import { PRESS_COMPANY, pressCompanyOf, tickedForm } from './tick-press.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
@@ -2125,7 +2128,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   );
   if (first) return first;
   const chosen = selectSurface(view, requestUrl);
-  const selection =
+  const shown =
     'statusCode' in chosen
       ? chosen
       : await withoutBookedDates(
@@ -2141,6 +2144,17 @@ async function renderSurfaceRuntimeWithDataInContext(
               'http://surface-runtime.local',
             ).searchParams.has('record'),
             requestUrl,
+          ),
+        );
+  const selection =
+    'statusCode' in shown
+      ? shown
+      : await withTickPress(
+          view,
+          gateways,
+          shown,
+          new URL(requestUrl, 'http://surface.local').searchParams.get(
+            'record',
           ),
         );
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
@@ -2324,6 +2338,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         !selection.selected.report &&
         !selection.selected.openItemAccount,
       rightsAsked(view, selection, binding, legalEntitySelection),
+      tickMayOpenForm(view, selection, binding),
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -4954,6 +4969,18 @@ const rightsAsked = (
     ? { lines: lineWrites(view, selection) }
     : undefined;
 
+/** ROLE-SHARED-2: a form with lines is no form a tick presses. */
+const tickMayOpenForm = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  { surfaces }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+) =>
+  !surfaces.some(
+    (surface) =>
+      surface.documentEditor &&
+      surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+  );
+
 /** The writes of lines that the form of this record's page makes. */
 function lineWrites(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -4977,13 +5004,16 @@ export async function offeredSurfaceOperations(
   view: RuntimeViewContract.RequestRuntimeView,
   operations: CompiledSurfaceDataBinding['operations'],
   surface: CompiledSurfaceDefinition,
-  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
+  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'> &
+    Partial<Pick<SemanticOperationGateway, 'previewTickPress'>>,
   legalEntitySelection: readonly string[],
   previewListCreate = false,
   /** SMALL-CURES-1: the page of a record offers nothing its reader has no
    * right to; `lines`: what its form writes beside the record itself. Absent
    * where the record's company is not known: the press answers there. */
   asked?: { readonly lines: readonly string[] },
+  /** ROLE-SHARED-2: a role's tick may open the form of this type. */
+  formByTick = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   // Payment applications require the balance picker and a signed review.
   operations = operations.filter((operation) => !operation.paymentApplication);
@@ -5005,6 +5035,13 @@ export async function offeredSurfaceOperations(
   const decisions = await Promise.all(
     operations.map(async (operation) => {
       if (!needsPreview(operation)) return operation;
+      // ROLE-SHARED-2: this form was asked for a tick already, and an action
+      // that is kept from some role is not kept from this one.
+      if (
+        surface.tickPress &&
+        (operation.intent === 'create' || operation.intent === 'update')
+      )
+        return operation;
       try {
         // A form that writes lines is there for who may write one of them.
         for (const operationId of [
@@ -5019,7 +5056,15 @@ export async function offeredSurfaceOperations(
             )) === 'eligible'
           )
             return operation;
-        return null;
+        // ROLE-SHARED-2: "New" on the list and "Edit" on the record's page, for
+        // whom a tick opens the form. Whether this one record is theirs to
+        // correct is said when the form opens, never here.
+        return formByTick &&
+          (operation.intent === 'create' || operation.intent === 'update') &&
+          (await gateway.previewTickPress?.(view, operation.operationId, null))
+            ?.companyIds.length
+          ? operation
+          : null;
       } catch {
         return null;
       }
@@ -8379,7 +8424,7 @@ async function submitSurfaceRuntimeIntentInContext(
   assertRequestRuntimeView(view);
   const chosen = selectSurface(view, requestUrl);
   if ('statusCode' in chosen) return chosen;
-  const selection = await withoutBookedDates(
+  const shown = await withoutBookedDates(
     view,
     requestUrl,
     gateways,
@@ -8394,6 +8439,24 @@ async function submitSurfaceRuntimeIntentInContext(
       requestUrl,
     ),
   );
+  // ROLE-SHARED-2: only the form that asked for a company is pressed by a
+  // tick, so nobody else's Save asks anything more.
+  const byTick =
+    shown.selected.surfaceRole === 'form' &&
+    Object.hasOwn(submission, PRESS_COMPANY);
+  const selection = byTick
+    ? await withTickPress(
+        view,
+        gateways,
+        shown,
+        submission.expectedRevision === undefined
+          ? null
+          : (submission.recordId ?? ''),
+      )
+    : shown;
+  // Drawn while the tick was there, and sent after it was taken off.
+  if (byTick && selection === shown)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
@@ -8464,6 +8527,7 @@ async function submitSurfaceRuntimeIntentInContext(
     pageCompanies,
     false,
     rightsAsked(view, selection, binding, pageCompanies),
+    tickMayOpenForm(view, selection, binding),
   );
   if (Object.hasOwn(submission, 'paymentAction')) {
     if (!sameOrigin || fragment)
@@ -10747,6 +10811,38 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
+  const { tickPress } = selection.selected;
+  const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
+  /** The form once more, with what was typed and why it was not saved. */
+  const drawnAgain = async (
+    validation: Extract<
+      SurfaceOperationFeedback,
+      { validation: unknown }
+    >['validation'],
+  ): Promise<SurfaceRuntimeResponse> => {
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const drawn = tickPress ?? validation.sameName;
+    if (drawn && intent === 'update')
+      url.searchParams.set('record', submission.recordId ?? '');
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      drawn ? url.pathname + url.search : requestUrl,
+      gateways,
+      {
+        validation: {
+          ...validation,
+          ...(tickPress && { pressCompany: submission[PRESS_COMPANY] ?? '' }),
+        },
+      },
+    );
+    return { ...page, statusCode: 422 };
+  };
+  if (pressed && 'problem' in pressed)
+    return drawnAgain({
+      ...formFieldRefusal([], input),
+      message: pressed.problem,
+    });
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same
   // input by name for every other caller (validateMutationInput).
@@ -10754,15 +10850,7 @@ async function submitSurfaceRuntimeIntentInContext(
     selection.selected.surfaceRole === 'form' && intent === 'create'
       ? blankRequiredTextRefusal(operation, input)
       : null;
-  if (blankRequired) {
-    const page = await renderSurfaceRuntimeWithData(
-      view,
-      requestUrl,
-      gateways,
-      { validation: blankRequired },
-    );
-    return { ...page, statusCode: 422 };
-  }
+  if (blankRequired) return drawnAgain(blankRequired);
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'
@@ -10776,14 +10864,41 @@ async function submitSurfaceRuntimeIntentInContext(
           submission,
         )
       : null;
-  if (suggested) {
-    const page = await renderSurfaceRuntimeWithData(
-      view,
-      requestUrl,
-      gateways,
-      { validation: suggested },
+  if (suggested) return drawnAgain(suggested);
+  // ROLE-SHARED-2: a record that is called the same, before a second one is made.
+  if (
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update') &&
+    (tickPress ||
+      selection.selected.layouts?.some(
+        ({ body }) =>
+          body.sameName &&
+          body.mode === (intent === 'create' ? intent : 'edit'),
+      ))
+  ) {
+    const [company = null] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
     );
-    return { ...page, statusCode: 422 };
+    const same = await askSameName(
+      view,
+      gateways.recordMerges,
+      {
+        entityId: binding.query.sourceEntityId,
+        recordId: submission.recordId ?? '',
+        company,
+        values: (input.values ?? input.patch) as Readonly<
+          Record<string, unknown>
+        >,
+      },
+      submission[SAME_NAME_SEEN],
+    );
+    if (same)
+      return drawnAgain({
+        ...formFieldRefusal([], input),
+        message: same.message,
+        sameName: same,
+      });
   }
   // GOING-OUT-1: a date that is far away is said before the yes. Where the
   // form has a review it stands there; a form that saves at once shows it
@@ -11002,13 +11117,15 @@ async function submitSurfaceRuntimeIntentInContext(
 
   let result;
   // ROLE-SHARED-1: the company whose own page this is, for a press by a tick.
-  const tickCompany = tickCompanyOf(
-    {
-      entityId: binding.query.sourceEntityId,
-      recordId: submission.recordId ?? '',
-    },
-    operation.operationId,
-  );
+  const tickCompany =
+    pressed?.companyId ??
+    tickCompanyOf(
+      {
+        entityId: binding.query.sourceEntityId,
+        recordId: submission.recordId ?? '',
+      },
+      operation.operationId,
+    );
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -11193,15 +11310,8 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
     const entry = dateTimeEntryRefusal(error, input);
-    if (selection.selected.surfaceRole === 'form' && entry) {
-      const page = await renderSurfaceRuntimeWithData(
-        view,
-        requestUrl,
-        gateways,
-        { validation: entry },
-      );
-      return { ...page, statusCode: 422 };
-    }
+    if (selection.selected.surfaceRole === 'form' && entry)
+      return drawnAgain(entry);
     const rule = validationRefusalForOperation(
       view,
       operation.operationId,
@@ -11213,33 +11323,22 @@ async function submitSurfaceRuntimeIntentInContext(
         proposedValues &&
         typeof proposedValues === 'object' &&
         !Array.isArray(proposedValues)
-      ) {
-        const page = await renderSurfaceRuntimeWithData(
-          view,
-          requestUrl,
-          gateways,
-          {
-            validation: {
-              fieldIds: rule.fieldAnchors,
-              message: rule.message,
-              proposedValues: proposedValues as Readonly<
-                Record<string, unknown>
-              >,
-              ...(input.relations &&
-              typeof input.relations === 'object' &&
-              !Array.isArray(input.relations)
-                ? {
-                    proposedRelations: input.relations as Readonly<
-                      Record<string, unknown>
-                    >,
-                  }
-                : {}),
-              ...leftEmptyShown(input),
-            },
-          },
-        );
-        return { ...page, statusCode: 422 };
-      }
+      )
+        return drawnAgain({
+          fieldIds: rule.fieldAnchors,
+          message: rule.message,
+          proposedValues: proposedValues as Readonly<Record<string, unknown>>,
+          ...(input.relations &&
+          typeof input.relations === 'object' &&
+          !Array.isArray(input.relations)
+            ? {
+                proposedRelations: input.relations as Readonly<
+                  Record<string, unknown>
+                >,
+              }
+            : {}),
+          ...leftEmptyShown(input),
+        });
     }
     // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
     // rule's own sentence on the page it was pressed on (record page, board,
@@ -11440,14 +11539,31 @@ async function submitSurfaceRuntimeIntentInContext(
     });
   }
 
-  const pressed = pressNotes(result.capabilityResult);
+  const notes = pressNotes(result.capabilityResult);
   const feedback = {
     intent,
     label: operation.label,
     record: result.readBack,
     trustLinked: result.trust !== null,
-    press: { ...pressed, notes: [...pressed.notes, ...takenOff] },
+    press: { ...notes, notes: [...notes.notes, ...takenOff] },
   };
+  // ROLE-SHARED-2: what a role adds goes on at its own page, where the Tasks
+  // that are theirs stand, in the company it was added for.
+  const home =
+    pressed &&
+    selection.surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.archetype === 'record' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+  if (home)
+    return renderSurfaceRuntimeWithData(
+      view,
+      pageInCompany(view, home, result.readBack.recordId, pressed.companyId),
+      gateways,
+      feedback,
+    );
   const request = new URL(requestUrl, 'http://surface-runtime.local');
   const pageRecordId = request.searchParams.get('record');
   if (boardOperation && selection.selected.board) {
@@ -11490,7 +11606,9 @@ async function submitSurfaceRuntimeIntentInContext(
       : null;
   return renderSelectedSurface(
     view,
-    selection,
+    pressed
+      ? await withTickPress(view, gateways, shown, result.readBack.recordId)
+      : selection,
     { records: [result.readBack], status: 'READY' },
     feedback,
     offeredOperations,
@@ -11808,6 +11926,7 @@ async function recordPopupButtons(
     scope,
     gateway,
     compositionValueResolver(composition),
+    composition?.ticked,
   );
   const engines = record.archived
     ? ''
@@ -12261,6 +12380,66 @@ async function withoutBookedDates(
       ),
     }),
   };
+}
+
+/** The page of a record all companies share, in this company where the page
+ * has sections of one. */
+function pageInCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string,
+  companyId: string,
+): string {
+  const parameterId =
+    surface.workspace?.entry &&
+    registeredSemanticQueryFromPinnedView(
+      view,
+      surface.workspace.entry.authorizationQueryId,
+    )?.legalEntityScope?.operand.parameterId;
+  return `${surfaceHref(surface, recordId)}${parameterId ? `&${String(new URLSearchParams({ [parameterId]: companyId }))}` : ''}`;
+}
+
+/**
+ * ROLE-SHARED-2: the same form for a person whom only a tick of their role
+ * lets press it, without what the tick may not write; for everybody else the
+ * page as it was. Before anything is read for it.
+ */
+async function withTickPress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway' | 'queryGateway'>,
+  selection: SelectedSurface,
+  recordId: string | null,
+): Promise<SelectedSurface> {
+  const { selected, surfaces } = selection;
+  if (selected.surfaceRole !== 'form' || selected.documentEditor)
+    return selection;
+  let binding: CompiledSurfaceDataBinding;
+  try {
+    binding = readCompiledSurfaceDataBinding(view, selected);
+  } catch {
+    // The page says so itself.
+    return selection;
+  }
+  const operationId = binding.operations.find(
+    ({ intent }) => intent === (recordId === null ? 'create' : 'update'),
+  )?.operationId;
+  const ticked = await tickedForm(
+    view,
+    gateways,
+    selected,
+    binding,
+    recordId,
+    writerFilledFieldIds(view, operationId ?? ''),
+    formFieldLabels(
+      view,
+      selected,
+      surfaces,
+      recordId === null ? 'create' : 'edit',
+    ),
+  );
+  return ticked
+    ? { ...selection, selected: shownInsteadOf(selected, ticked) }
+    : selection;
 }
 
 /** Says why the two dates are not on the form, and what to do instead. */
@@ -13034,7 +13213,11 @@ async function loadRelationPickers(
     return Object.freeze({ status: 'unavailable' });
   }
   const pickers: SurfaceRelationPicker[] = [];
+  const { tickPress } = selection.selected;
+  if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
   for (const relation of authority.relationInputs) {
+    // ROLE-SHARED-2: an absent link is left out before its list is read.
+    if (tickPress && relation.relationId !== tickPress.relationId) continue;
     // A generation-1 optional relation without a target cannot offer a false
     // choice. A required one makes the form unsatisfiable and refuses by name.
     if (relation.targetEntityId === null) {
