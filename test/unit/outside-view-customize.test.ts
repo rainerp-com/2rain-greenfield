@@ -1034,6 +1034,19 @@ test('a link, a field or a record type that is shown through a link cannot go fi
   // A role that does not see the name of a machine changes nothing outside.
   made(usedMachine, withLinks, hide(MACHINE, REMARK));
   made(usedMachine, hide(MACHINE, REMARK), withLinks);
+  // Nor does a role that sees only its own records of the linked type.
+  const ownMachines = [
+    {
+      kind: 'addLink',
+      entity: entity(MACHINE),
+      label: 'Keeper',
+      target: entity('party'),
+      required: false,
+    },
+    { ...hide(MACHINE), ownBy: relation(`${MACHINE}_keeper`) },
+  ];
+  made(usedMachine, withLinks, ...ownMachines);
+  made(usedMachine, ...ownMachines, withLinks);
 });
 
 test('the form offers a field of a linked record, and proposes what the assistant does', () => {

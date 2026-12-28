@@ -27,6 +27,8 @@ import {
 } from '../helpers/outside-fixture.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
+import { renderOutsidePreview } from '../../apps/web/src/surface-runtime.js';
+import type { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   entity,
   field,
@@ -135,6 +137,42 @@ const workView = (now: Json) => ({
   title: WORK,
   lines: [field(`${TASK}_what`), field(`${TASK}_rate`)],
 });
+/** What a task was done with, and under which permit: links of the line. */
+const lineLinks = {
+  kind: 'changeSet',
+  patches: [
+    ['Used machine', MACHINE],
+    ['Permit', PERMIT],
+  ].map(([label, to]) => ({
+    kind: 'addLink',
+    entity: entity(TASK),
+    label,
+    target: entity(to!),
+    required: false,
+  })),
+};
+const LINKS = 'Your jobs and the machines';
+const linksView = (now: Json) => ({
+  ...jobsView(now),
+  title: LINKS,
+  fields: [
+    field(`${JOB}_name`),
+    `${relation(`${JOB}_machine`)}>${field(`${MACHINE}_name`)}`,
+    `${relation(`${JOB}_machine`)}>${SITE}`,
+  ],
+  lines: [
+    field(`${TASK}_what`),
+    `${relation(`${TASK}_used_machine`)}>${field(`${MACHINE}_name`)}`,
+    `${relation(`${TASK}_permit`)}>${field(`${PERMIT}_name`)}`,
+  ],
+});
+/** A linked field on the lines alone. */
+const TOOLS = 'Your jobs and the tools';
+const toolsView = (now: Json) => ({
+  ...linksView(now),
+  title: TOOLS,
+  fields: [field(`${JOB}_name`)],
+});
 const CHANGES = [
   onTheSite,
   { ...onTheSite, entity: entity('item') },
@@ -146,6 +184,9 @@ const CHANGES = [
   pictures,
   catalogue,
   workView,
+  lineLinks,
+  linksView,
+  toolsView,
   store,
   mine,
   // The technician is kept to their own jobs, and from the yes of the site.
@@ -177,6 +218,7 @@ const storedColumn = (fieldId: string): string => {
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 const machine = new Map<string, string>();
+const permit = new Map<string, string>();
 const move = async (label: 'Finish' | 'Reopen', id: string) => {
   const operation = (authored.operations as Json[]).find(
     (one) => one.label === label && String(one.operationId).includes(JOB),
@@ -227,8 +269,9 @@ before(async () => {
     ['Crane permit', w.ben.worker],
     ['Road permit', w.ana.worker],
   ] as const) {
+    permit.set(name, randomUUID());
     const made = await w.invokeAs(w.ana, `${PERMIT}_create`, {
-      recordId: randomUUID(),
+      recordId: permit.get(name),
       values: { [field(`${PERMIT}_name`)]: name },
       relations: { [relation(`${PERMIT}_holder`)]: holder },
     });
@@ -733,6 +776,273 @@ test('no lines, more than are shown and lines that failed are told apart', async
   } finally {
     await w.admin.query(
       `ALTER TABLE north_star_module.away_for_a_moment RENAME TO ${rows[0]!.table}`,
+    );
+  }
+});
+
+test('lines that are not all a person’s to see are not shown as if they were', async () => {
+  // One role opens every job and no task; the other its own jobs, with tasks.
+  // The list of the tasks then gives those of the own jobs alone.
+  const reads = (id: string) => !id.endsWith(`${TASK}_read`);
+  await w.holdsOnly(
+    w.ben,
+    { key: OFFICE, may: reads },
+    { key: TECHNICIAN, may: () => true },
+  );
+  const other = await alone(WORK, roof, { customer: w.ana.worker });
+  assert.equal(other.status, 200, other.html.slice(0, 600));
+  assert.match(other.html, /<h1>Long roof<\/h1>/u);
+  assert.match(other.lines!, /cannot be shown just now/u);
+  assert.doesNotMatch(other.html, /no lines|Tiles/u);
+  assert.match(other.html, /so not everything is shown/u);
+  // With the own role alone the job is own, and so are all of its lines.
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+  const own = await alone(WORK, fence, { customer: w.ben.worker });
+  assert.equal(own.rows.length, 3);
+});
+
+/** The preview as Ben sees it, with a gateway that is watched or changed. */
+const withGateway = (
+  change: (real: SemanticQueryGateway) => Partial<SemanticQueryGateway>,
+  title: string,
+  record: string,
+) =>
+  w.run(w.ben.actor, async (view) => {
+    const { queryGateway, outsideRecords } = w.world.runtime;
+    const changed = change(queryGateway);
+    const { html, statusCode } = await renderOutsidePreview(
+      view,
+      new URL(
+        `http://x/?${new URLSearchParams({ outside: viewId(title), record, customer: w.ben.worker }).toString()}`,
+      ),
+      {
+        outsideRecords: outsideRecords as never,
+        queryGateway: new Proxy(queryGateway, {
+          get: (real, key) => {
+            const mine = changed[key as keyof SemanticQueryGateway] as unknown;
+            const own = mine ?? real[key as keyof SemanticQueryGateway];
+            return typeof own === 'function' ? own.bind(real) : own;
+          },
+        }),
+      },
+    );
+    assert.equal(statusCode ?? 200, 200, html.slice(0, 600));
+    return html;
+  });
+
+test('a line number that is hidden from the person orders nothing and takes no line away', async () => {
+  await w.holdsOnly(w.ben, all);
+  // No change of Customize hides it today: every form of lines shows it. So
+  // the answer about it is changed here, and an order by it is refused as the
+  // list refuses one by any hidden field.
+  const NUMBER = field(`${TASK}_line_number`);
+  const html = await withGateway(
+    (real) => ({
+      previewWithheldFields: async (view, queryId, companies) =>
+        new Set([
+          ...(await real.previewWithheldFields(view, queryId, companies)),
+          NUMBER,
+        ]),
+      invoke: ((...asked: Parameters<SemanticQueryGateway['invoke']>) => {
+        assert.ok(
+          !JSON.stringify(asked[1]).includes(NUMBER),
+          'the lines were ordered by a hidden field',
+        );
+        return real.invoke(...asked);
+      }) as SemanticQueryGateway['invoke'],
+    }),
+    WORK,
+    fence,
+  );
+  for (const what of ['Dig', 'Posts', 'Paint &lt;b&gt;'])
+    assert.ok(html.includes(`<td>${what}</td>`), what);
+  assert.match(html, /so not everything is shown/u);
+});
+
+/** A finished job of Ben done with a machine, and its tasks. */
+const jobOf = async (
+  name: string,
+  used: string | null,
+  tasks: readonly (readonly [
+    what: string,
+    used: string | null,
+    under: string | null,
+  ])[],
+) => {
+  const id = await w.made(
+    JOB,
+    { name, value: '80' },
+    { technician: w.ben.worker, ...(used && { machine: used }) },
+  );
+  for (const [at, [what, tool, under]] of tasks.entries())
+    await w.made(
+      TASK,
+      { line_number: String(at + 1), what, hours: '1' },
+      {
+        parent: id,
+        ...(tool && { used_machine: tool }),
+        ...(under && { permit: under }),
+      },
+    );
+  await move('Finish', id);
+  return id;
+};
+let bridge: string;
+const fact = (html: string, label: string) =>
+  new RegExp(`<dt>${label}</dt><dd>([^<]*)</dd>`, 'u').exec(html)?.[1];
+
+test('the records that links name are told beside a record and on its lines', async () => {
+  await w.holdsOnly(w.ben, all);
+  const mine = { customer: w.ben.worker };
+  const old = await w.made(MACHINE, { name: 'Old press' });
+  bridge = await jobOf('Bridge', machine.get('Digger <b>')!, [
+    ['Dig', machine.get('Loader')!, permit.get('Crane permit')!],
+    ['Lift', old, permit.get('Road permit')!],
+    ['By hand', null, null],
+  ]);
+  const plain = await jobOf('Path', null, []);
+  const page = await onPoolOfOne('linked records for outsiders', () =>
+    alone(LINKS, bridge, mine),
+  );
+  assert.equal(page.status, 200, page.html.slice(0, 600));
+  assert.equal(fact(page.html, 'Machine · Name'), 'Digger &lt;b&gt;');
+  assert.equal(fact(page.html, 'Machine · Show on the site'), 'Yes');
+  assert.deepEqual(page.rows, [
+    ['Dig', 'Loader', 'Crane permit'],
+    ['Lift', 'Old press', 'Road permit'],
+    ['By hand', '–', '–'],
+  ]);
+  assert.match(page.lines!, /<th scope="col">Used machine · Name<\/th>/u);
+  // A price of the machine is nowhere, nor the ID of anything that is linked.
+  assert.doesNotMatch(page.html, /1250|777|not everything is shown/u);
+  assert.ok(!page.html.includes(machine.get('Loader')!));
+  // An empty link is empty, and nothing is kept.
+  const none = await alone(LINKS, plain, mine);
+  assert.equal(fact(none.html, 'Machine · Name'), '–');
+  assert.doesNotMatch(none.html, /Not shown|not everything is shown/u);
+  // The list reads them too.
+  const list = await look(viewId(LINKS), mine);
+  assert.match(
+    list.html,
+    /Bridge<\/a><\/h3><dl><div><dt>Machine · Name<\/dt><dd>Digger &lt;b&gt;/u,
+  );
+});
+
+test('linked records are read together, however many lines name them', async () => {
+  await w.holdsOnly(w.ben, all);
+  const asked = async (record: string) => {
+    const reads: string[] = [];
+    await withGateway(
+      (real) => ({
+        invoke: ((...one: Parameters<SemanticQueryGateway['invoke']>) => {
+          reads.push(one[1].queryId);
+          return real.invoke(...one);
+        }) as SemanticQueryGateway['invoke'],
+      }),
+      LINKS,
+      record,
+    );
+    return reads;
+  };
+  const few = await jobOf('Few', machine.get('Loader')!, [
+    ['One', machine.get('Loader')!, permit.get('Road permit')!],
+  ]);
+  const many = await jobOf(
+    'Many',
+    machine.get('Loader')!,
+    Array.from({ length: 12 }, (_, at) => [
+      `Task ${String(at)}`,
+      [...machine.values()][at % machine.size]!,
+      [...permit.values()][at % permit.size]!,
+    ]),
+  );
+  assert.deepEqual(await asked(many), await asked(few));
+  // They keep to the time that is left for the page.
+  await w.run(w.ben.actor, (view) =>
+    assert.rejects(
+      w.world.runtime.outsideRecords.linked(view, {
+        company: COMPANY,
+        links: {
+          queryId: `northstar.app:query.${JOB}_list`,
+          lists: {
+            [relation(`${JOB}_machine`)]: `northstar.app:query.${MACHINE}_list`,
+          },
+        },
+        recordIds: [many],
+        withinMs: 0,
+      }),
+    ),
+  );
+});
+
+test('a linked record keeps to the rights of the person', async () => {
+  const mine = { customer: w.ben.worker };
+  // The technician sees own permits only, and not the yes of a machine.
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+  const own = await alone(LINKS, bridge, mine);
+  assert.equal(own.status, 200, own.html.slice(0, 600));
+  assert.equal(fact(own.html, 'Machine · Name'), 'Digger &lt;b&gt;');
+  assert.equal(
+    fact(own.html, 'Machine · Show on the site'),
+    'Not shown to you',
+  );
+  assert.deepEqual(own.rows, [
+    ['Dig', 'Loader', 'Crane permit'],
+    ['Lift', 'Old press', 'Not shown to you'],
+    ['By hand', '–', '–'],
+  ]);
+  assert.doesNotMatch(own.html, /Road permit/u);
+  assert.match(own.html, /so not everything is shown/u);
+  // Whoever may not open machines is told nothing of them, also not that a
+  // link is empty.
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => !id.endsWith(`${MACHINE}_read`),
+  });
+  const without = await alone(LINKS, bridge, mine);
+  assert.equal(without.status, 200);
+  assert.equal(fact(without.html, 'Machine · Name'), 'Not shown to you');
+  assert.deepEqual(
+    without.rows.map(([, used, under]) => [used, under]),
+    [
+      ['Not shown to you', 'Crane permit'],
+      ['Not shown to you', 'Road permit'],
+      ['Not shown to you', '–'],
+    ],
+  );
+  assert.doesNotMatch(without.html, /Digger|Loader|Old press/u);
+  assert.match(without.html, /so not everything is shown/u);
+});
+
+test('linked records that could not be read are never told as none', async () => {
+  await w.holdsOnly(w.ben, all);
+  const mine = { customer: w.ben.worker };
+  const { rows } = await w.admin.query<{ table: string }>(
+    `SELECT table_name AS table FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND column_name = $1`,
+    [storedColumn(field(`${MACHINE}_name`))],
+  );
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  const table = rows[0]!.table;
+  await w.admin.query(
+    `ALTER TABLE north_star_module.${table} RENAME TO away_for_a_moment`,
+  );
+  try {
+    // The job itself is there; what its lines were done with is not.
+    const lines = await alone(TOOLS, bridge, mine);
+    assert.equal(lines.status, 200);
+    assert.match(lines.html, /<h1>Bridge<\/h1>/u);
+    assert.match(lines.lines!, /cannot be shown just now/u);
+    assert.doesNotMatch(lines.html, /no lines|<td>–<\/td>/u);
+    const page = await alone(LINKS, bridge, mine);
+    assert.match(page.html, /cannot be shown just now/u);
+    assert.doesNotMatch(page.html, /<dd>–<\/dd>/u);
+    const list = await look(viewId(LINKS), mine);
+    assert.match(list.html, /cannot be shown just now/u);
+    assert.doesNotMatch(list.html, /nothing here at the moment/u);
+  } finally {
+    await w.admin.query(
+      `ALTER TABLE north_star_module.away_for_a_moment RENAME TO ${table}`,
     );
   }
 });
