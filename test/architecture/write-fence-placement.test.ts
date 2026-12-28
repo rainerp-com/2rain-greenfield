@@ -145,6 +145,7 @@ test('the approval service fences its writing transactions before any pinned rea
     'false',
     'false',
     'false',
+    'false',
     'true',
     'true',
     'true',

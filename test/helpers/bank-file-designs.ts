@@ -15,7 +15,7 @@ import {
   PAYMENT_TYPE,
   ticksToPay,
   type Json,
-} from './monthly-books-world.js';
+} from './monthly-books-designs.js';
 
 export const PARTY = `${NS}:entity.party`;
 export const PARTY_ACCOUNT = field('custom_party_bank_account');
