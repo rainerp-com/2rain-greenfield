@@ -39,8 +39,10 @@ export type OutsideShown =
       readonly kind: 'records';
       readonly as: 'cards' | 'table';
       readonly title: string;
-      /** null: it could not be read, or is not this person's to see. */
-      readonly records: readonly (readonly OutsideValue[])[] | null;
+      /** `unread`: it failed, or is not this person's to see; `whose`: it is
+       * for one customer and none is chosen. */
+      readonly records:
+        readonly (readonly OutsideValue[])[] | 'unread' | 'whose';
       readonly more: boolean;
     }
   | { readonly kind: 'page'; readonly title: string; readonly href: string };
@@ -146,28 +148,28 @@ function words(text: string, heading: (words: string) => string): string {
 function records(part: Extract<OutsideShown, { kind: 'records' }>): string {
   const { records: rows, title } = part;
   const quiet = (text: string) => `<p class="outside-quiet">${text}</p>`;
-  const [first] = rows ?? [];
+  if (typeof rows === 'string')
+    return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${quiet(rows === 'whose' ? 'Each customer sees their own here.' : 'This cannot be shown just now.')}</section>`;
+  const [first] = rows;
   const body =
-    rows === null
-      ? quiet('This cannot be shown just now.')
-      : first === undefined
-        ? quiet('There is nothing here at the moment.')
-        : part.as === 'table'
-          ? `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${first.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
-              .map(
-                (row) =>
-                  `<tr>${row.map(({ text }) => `<td>${h(text ?? '–')}</td>`).join('')}</tr>`,
-              )
-              .join('')}</tbody></table></div>`
-          : `<ul class="outside-cards">${rows
-              .map((row) => {
-                // The first value is what the card is called; an empty one is
-                // left out, for a card has room only for what there is.
-                const [name, ...facts] = row;
-                const said = facts.filter(({ text }) => text !== null);
-                return `<li><h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
-              })
-              .join('')}</ul>`;
+    first === undefined
+      ? quiet('There is nothing here at the moment.')
+      : part.as === 'table'
+        ? `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${first.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
+            .map(
+              (row) =>
+                `<tr>${row.map(({ text }) => `<td>${h(text ?? '–')}</td>`).join('')}</tr>`,
+            )
+            .join('')}</tbody></table></div>`
+        : `<ul class="outside-cards">${rows
+            .map((row) => {
+              // The first value is what the card is called; an empty one is
+              // left out, for a card has room only for what there is.
+              const [name, ...facts] = row;
+              const said = facts.filter(({ text }) => text !== null);
+              return `<li><h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
+            })
+            .join('')}</ul>`;
   return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${part.more ? quiet('There are more. Ask us.') : ''}</section>`;
 }
 

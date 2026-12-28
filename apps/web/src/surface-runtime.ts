@@ -21868,6 +21868,9 @@ export async function renderLate(
   });
 }
 
+/** How long the reads of one looked-at page may take together. */
+const OUTSIDE_READ_MS = 10_000;
+
 /** A record through its type's own read, which decides about it again; null
  * when it is not this person's to see. */
 async function outsideRecord(
@@ -21878,10 +21881,9 @@ async function outsideRecord(
   queryGateway: SemanticQueryGateway,
   shown: readonly string[],
 ): Promise<SemanticRecordDto | null> {
-  const scope = registeredSemanticQueryFromPinnedView(
-    view,
-    queryId,
-  )?.legalEntityScope;
+  const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (definition?.queryType !== 'get') return null;
+  const scope = definition.legalEntityScope;
   try {
     const read = await queryGateway.invoke(
       view,
@@ -21893,7 +21895,7 @@ async function outsideRecord(
           ...(scope && { [scope.operand.parameterId]: company }),
         },
       },
-      { onlyTotals: new Set(shown) },
+      { onlyTotals: totalsRead(definition, shown) },
     );
     return read.outcome === 'exact' ? (read.records[0] ?? null) : null;
   } catch (error) {
@@ -21967,8 +21969,76 @@ export async function renderOutsidePreview(
     return typeof name === 'string' && name.trim() ? name : null;
   };
   const customers = new Map<string, string>();
-  let unnamed = false;
-  let withheld = 0;
+  let moreCustomers = false;
+  // Something is kept from this person, and the note says so.
+  let kept = false;
+  const end = performance.now() + OUTSIDE_READ_MS;
+  /** What a view shows; `unread` when it failed or took too long. */
+  const recordsOf = async (
+    one: BoundOutsideView,
+  ): Promise<{
+    rows: OutsideValue[][] | 'unread' | 'whose';
+    more: boolean;
+  }> => {
+    const unread = { rows: 'unread' as const, more: false };
+    const late = () => performance.now() > end;
+    if (late()) return unread;
+    const answer = await outsideRecords.read(view as never, {
+      company: company.recordId,
+      viewId: one.viewId,
+      customer,
+    });
+    if (answer.kind === 'unavailable') kept = true;
+    if (answer.kind === 'unavailable' || answer.kind === 'failed')
+      return unread;
+    if (answer.kind === 'customers') {
+      moreCustomers ||= answer.more;
+      for (const id of answer.customerIds) {
+        if (customers.has(id)) continue;
+        if (late()) return unread;
+        const name = await nameOf(one, id);
+        if (name) customers.set(id, name);
+        else kept = true;
+      }
+      return { rows: 'whose', more: false };
+    }
+    const rows: OutsideValue[][] = [];
+    for (const recordId of answer.recordIds) {
+      if (late()) return unread;
+      const record = await outsideRecord(
+        view,
+        one.queryId,
+        recordId,
+        company.recordId,
+        queryGateway,
+        one.parts.map(({ fieldId }) => fieldId),
+      );
+      if (!record) {
+        kept = true;
+        continue;
+      }
+      rows.push(
+        one.parts.map(({ fieldId }) => {
+          const label = one.labels[fieldId] ?? fieldId;
+          const value = record.values[fieldId];
+          // Absent is not empty: it is kept from this person.
+          if (value === undefined) {
+            kept = true;
+            return { label, text: 'Not shown to you' };
+          }
+          return {
+            label,
+            text:
+              value === null || value === ''
+                ? null
+                : displayFieldValue(view, record, fieldId, value),
+          };
+        }),
+      );
+    }
+    return { rows, more: answer.more };
+  };
+  const read = new Map<string, Awaited<ReturnType<typeof recordsOf>>>();
   const shown: OutsideShown[] = [];
   // One at a time: each read takes a connection.
   for (const part of page.parts) {
@@ -21984,60 +22054,20 @@ export async function renderOutsidePreview(
     }
     const one = views.find(({ viewId }) => viewId === part.viewId);
     if (!one) continue;
-    const answer = await outsideRecords.read(view as never, {
-      company: company.recordId,
-      viewId: one.viewId,
-      customer,
-    });
-    const records: OutsideValue[][] = [];
-    let failed = answer.kind === 'failed' || answer.kind === 'unavailable';
-    try {
-      if (answer.kind === 'customers')
-        for (const id of answer.customerIds) {
-          if (customers.has(id)) continue;
-          const name = await nameOf(one, id);
-          if (name) customers.set(id, name);
-          else unnamed = true;
-        }
-      if (answer.kind === 'records') {
-        withheld += answer.withheld;
-        for (const recordId of answer.recordIds) {
-          const record = await outsideRecord(
-            view,
-            one.queryId,
-            recordId,
-            company.recordId,
-            queryGateway,
-            one.parts.map(({ fieldId }) => fieldId),
-          );
-          if (!record) continue;
-          records.push(
-            one.parts.flatMap(({ fieldId }) => {
-              const value = record.values[fieldId];
-              // Absent is not empty: it is kept from this person.
-              if (value === undefined) return [];
-              return [
-                {
-                  label: one.labels[fieldId] ?? fieldId,
-                  text:
-                    value === null || value === ''
-                      ? null
-                      : displayFieldValue(view, record, fieldId, value),
-                },
-              ];
-            }),
-          );
-        }
-      }
-    } catch {
-      failed = true;
+    let answer = read.get(one.viewId);
+    if (!answer) {
+      answer = await recordsOf(one).catch(() => ({
+        rows: 'unread' as const,
+        more: false,
+      }));
+      read.set(one.viewId, answer);
     }
     shown.push({
       kind: 'records',
       as: part.as,
       title: one.title,
-      records: failed ? null : records,
-      more: 'more' in answer && answer.more,
+      records: answer.rows,
+      more: answer.more,
     });
   }
   const target = asked!;
@@ -22054,7 +22084,7 @@ export async function renderOutsidePreview(
   const chosen = theirs && (await nameOf(theirs, customer!).catch(() => null));
   return Object.freeze({
     html: outsideDocument(page, company.label, shown, {
-      note: `Preview. Nobody outside can open this page. You see it with your own rights${withheld || unnamed ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
+      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
       choices: [
         ...(companies.length > 1
           ? [
@@ -22071,7 +22101,7 @@ export async function renderOutsidePreview(
         ...(customers.size
           ? [
               {
-                label: 'As',
+                label: moreCustomers ? 'As one of the first 50' : 'As',
                 options: [...customers]
                   .sort(([, a], [, b]) => (a < b ? -1 : 1))
                   .map(([id, label]) => ({

@@ -5,12 +5,14 @@
  * up in the test; the item is one of the shipped application.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   outsidePagesOf,
   outsideViewsOf,
+  sharedRecordPermissionId,
 } from '../../packages/canonical-model/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -20,6 +22,7 @@ import {
   SITE,
   viewIdOf,
 } from '../helpers/outside-fixture.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   entity,
@@ -28,6 +31,7 @@ import {
   JOB,
   MACHINE,
   ownJobs,
+  relation,
   roleReadsRelease,
   shop,
   TECHNICIAN,
@@ -45,6 +49,34 @@ const itemsView = {
   title: 'What we sell',
   onlyWhen: ITEM_SITE,
   fields: [field('item_name')],
+};
+/** A type of the company's own that belongs to all its companies. */
+const PERMIT = 'custom_permits';
+const permits = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Permits',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(PERMIT),
+      label: 'Holder',
+      target: entity('party'),
+      required: false,
+    },
+  ],
+};
+const permitsView = {
+  kind: 'declareOutsideView',
+  entity: entity(PERMIT),
+  audience: 'customer',
+  title: 'Your permits',
+  ownBy: relation(`${PERMIT}_holder`),
+  fields: [field(`${PERMIT}_name`)],
 };
 const store = (now: Json) => ({
   kind: 'declareOutsidePage',
@@ -73,11 +105,14 @@ const CHANGES = [
   machinesView,
   itemsView,
   jobsView,
+  permits,
+  permitsView,
   store,
   mine,
   // The technician is kept to their own jobs, and from the yes of the site.
   ownJobs,
   hide(MACHINE, SITE),
+  { ...hide(PERMIT), ownBy: relation(`${PERMIT}_holder`) },
 ];
 const { authored } = shop(...CHANGES);
 const release = roleReadsRelease(...CHANGES);
@@ -141,6 +176,17 @@ before(async () => {
       id,
     );
     assert.equal(finished.outcome, 'succeeded', JSON.stringify(finished));
+  }
+  for (const [name, holder] of [
+    ['Crane permit', w.ben.worker],
+    ['Road permit', w.ana.worker],
+  ] as const) {
+    const made = await w.invokeAs(w.ana, `${PERMIT}_create`, {
+      recordId: randomUUID(),
+      values: { [field(`${PERMIT}_name`)]: name },
+      relations: { [relation(`${PERMIT}_holder`)]: holder },
+    });
+    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
   }
   app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
@@ -213,6 +259,9 @@ test('a customer page asks whose it is, and then shows that one alone', async ()
   const asked = await look(pageId('Your account'));
   assert.deepEqual(asked.names, []);
   assert.match(asked.html, /choose whose page to look at/u);
+  // That nobody is chosen is not told as if there were nothing.
+  assert.match(asked.html, /Each customer sees their own here/u);
+  assert.doesNotMatch(asked.html, /There is nothing here|There are more/u);
   assert.match(asked.html, />Ben Okafor worker/u);
   const choices = [
     ...asked.html.matchAll(/href="([^"]*customer=([^"&]+)[^"]*)"/gu),
@@ -259,6 +308,47 @@ test('looking never shows a person more than they may see', async () => {
   assert.deepEqual(closed.names, []);
   assert.match(closed.html, /cannot be shown just now/u);
   assert.equal((await look('northstar.app:outside_page.none')).status, 404);
+});
+
+test('own records are own in a type of all companies too', async () => {
+  await w.holdsOnly(w.ben, all);
+  const every = await look(viewId('Your permits'));
+  assert.ok(every.html.includes(`customer=${w.ana.worker}`));
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+  const own = await look(viewId('Your permits'));
+  assert.ok(own.html.includes(`customer=${w.ben.worker}`));
+  assert.ok(!own.html.includes(w.ana.worker), 'whose the others are is told');
+  const theirs = await look(viewId('Your permits'), {
+    customer: w.ben.worker,
+  });
+  assert.deepEqual(theirs.names, ['Crane permit']);
+});
+
+test('a tick that shows some fields of a type tells nothing by the others', async () => {
+  const at = [w.tenant, w.environment, w.ben.principal];
+  await w.admin.query(
+    `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+    at,
+  );
+  await w.alsoHolds(w.ben, OFFICE, COMPANY);
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+     SELECT tenant_id, environment_id, role_id, $4, $5 FROM platform.current_policy_memberships
+      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+    [...at, sharedRecordPermissionId(entity('item')), entity('item')],
+  );
+  const ticked = await w.run(w.ben.actor, (view) =>
+    w.world.runtime.queryGateway.previewSharedRecord(
+      view,
+      'northstar.app:query.item_get',
+    ),
+  );
+  assert.ok(ticked?.has(field('item_name')) && !ticked.has(ITEM_SITE));
+  const items = await look(viewId('What we sell'));
+  assert.deepEqual(items.names, []);
+  assert.match(items.html, /cannot be shown just now/u);
+  assert.match(items.html, /so not everything is shown/u);
 });
 
 test('a page needs one database connection at a time', async () => {

@@ -61,6 +61,14 @@ export function applyOutsidePage(
       return refuse(
         `Place the texts of “${before.title}” among what it shows, or leave everything empty to take the page off.`,
       );
+    // Nobody who names it anew or begins with it means to take it off.
+    if (
+      (patch.title && patch.title !== before.title) ||
+      (patch.opensFirst === 'yes' && !before.opensFirst)
+    )
+      return refuse(
+        `State everything “${before.title}” should show, also what stays. Without that the page would be taken off.`,
+      );
     const problem = outsidePageProblem({ ...authored, outsidePages: others });
     if (problem) return refuse(problem.rule);
     keep(others);

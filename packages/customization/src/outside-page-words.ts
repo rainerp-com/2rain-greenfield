@@ -32,6 +32,8 @@ export function outsidePageSentences(from: unknown, to: unknown): string[] {
     );
   for (const [id, one] of before)
     if (!after.has(id))
-      out.push(`The page “${one.title}” for people outside is taken off.`);
+      out.push(
+        `The page “${one.title}” for people outside is taken off. Before: ${words(from, one)}`,
+      );
   return out;
 }

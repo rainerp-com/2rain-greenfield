@@ -24,6 +24,7 @@ import {
   type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { ownRecordsFor } from '../../runtime/src/role-reads.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
@@ -49,8 +50,6 @@ export type OutsideRecords =
       readonly kind: 'records';
       readonly recordIds: readonly string[];
       readonly more: boolean;
-      /** How many of the view's fields this person does not see. */
-      readonly withheld: number;
     }
   /** The view is for a customer and none is chosen: whose records there are. */
   | {
@@ -99,9 +98,20 @@ export function createOutsideRecordsGateway(options: {
       )) !== 'eligible'
     )
       return null;
-    // A type of all companies has no list of one company; each of its records
-    // is decided by its own read.
-    if (!listQueryId) return [];
+    // A type of all companies has no list of one company.
+    if (!listQueryId) {
+      // Whoever sees it only by a tick of their role sees some of its fields.
+      // Which records say yes, or whose they are, would tell the others.
+      if (
+        (await queryGateway.previewSharedRecord(view as never, queryId)) !==
+        null
+      )
+        return null;
+      const own = await ownRecordsFor(await options.policy(view), view, [
+        company,
+      ]);
+      return own.get(entityId) ?? [];
+    }
     const allowed = await queryGateway.authorizeOwnOrWholeType(
       view as never,
       { queryId: listQueryId, entityId },
@@ -127,14 +137,16 @@ export function createOutsideRecordsGateway(options: {
     const remaining = () => Math.max(1, Math.floor(end - performance.now()));
     const own = await ownOf(view, one, company);
     if (!own) return { kind: 'unavailable' };
-    const shown = one.parts.map(({ fieldId }) => fieldId);
-    const hidden = await fieldsWithheldFrom(
-      await options.policy(view),
-      view,
-      [...shown, ...(one.only ? [one.only.fieldId] : [])],
-      undefined,
-      [company],
-    );
+    // The values are cut by the read of each record; the yes decides here.
+    const hidden = one.only
+      ? await fieldsWithheldFrom(
+          await options.policy(view),
+          view,
+          [one.only.fieldId],
+          undefined,
+          [company],
+        )
+      : new Set<string>();
     if (one.only && hidden.has(one.only.fieldId))
       return { kind: 'unavailable' };
     const storage = await options.storage(view.release.releaseId);
@@ -202,7 +214,6 @@ export function createOutsideRecordsGateway(options: {
             kind: 'records' as const,
             recordIds: rows.slice(0, SHOWN).map(({ id }) => id),
             more: rows.length > SHOWN,
-            withheld: shown.filter((id) => hidden.has(id)).length,
           };
         });
       },

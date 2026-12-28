@@ -135,6 +135,32 @@ test('a view or a page that stands on a page is taken off there first', () => {
   );
 });
 
+test('naming a page anew never takes it off', () => {
+  const change = (more: Json) => (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    page: pageId(now, 'Our machines'),
+    parts: [],
+    ...more,
+  });
+  assert.match(
+    refused(store, change({ title: 'For hire' })),
+    /State everything “Our machines” should show/u,
+  );
+  assert.match(
+    refused(
+      (now: Json) => ({ ...store(now), opensFirst: undefined }),
+      change({ opensFirst: 'yes' }),
+    ),
+    /State everything “Our machines” should show/u,
+  );
+  // The form sends the name that stands along; emptied, it takes the page off.
+  assert.deepEqual(
+    outsidePagesOf(made(store, change({ title: 'Our machines' }))),
+    [],
+  );
+});
+
 test('every text has a place, one page opens first, and an address stays', () => {
   assert.match(
     refused((now: Json) => ({ ...store(now), texts: [HELLO, 'Call us.'] })),
@@ -183,6 +209,11 @@ test('the approver reads every word of the page', () => {
   );
   assert.match(said, /No site or portal opens by it/u);
   assert.deepEqual(outsidePageSentences(plain, plain), []);
+  // What is taken off is told whole as well.
+  assert.match(
+    outsidePageSentences(made(store), plain).join('\n'),
+    /“Our machines” for people outside is taken off\. Before: .*Ask us for the days/su,
+  );
 });
 
 test('the form starts from what stands, and proposes what the assistant does', async () => {
@@ -305,7 +336,7 @@ test('a page is drawn by the kind of each part, and every word is only a word', 
 });
 
 test('what could not be read never looks as if there were nothing', () => {
-  const page = (records: [] | null) =>
+  const page = (records: [] | 'unread' | 'whose') =>
     outsideDocument(
       { title: 'Ours' },
       'Us',
@@ -313,7 +344,8 @@ test('what could not be read never looks as if there were nothing', () => {
       PREVIEW,
     );
   assert.match(page([]), /There is nothing here at the moment/u);
-  assert.match(page(null), /cannot be shown just now/u);
+  assert.match(page('unread'), /cannot be shown just now/u);
+  assert.match(page('whose'), /Each customer sees their own here/u);
   // A page without a heading of its own is headed by its name.
   assert.match(page([]), /<h1>Ours<\/h1>/u);
 });
