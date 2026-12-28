@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CalendarAxisSchema,
   CanonicalIdSchema,
+  PROGRESS_FIELD_KINDS,
   SurfaceTimelineSchema,
   TimelineBodySchema,
   normalizeApplicationPackage,
@@ -43,6 +44,10 @@ export const TimelineViewChoicesSchema = z.strictObject({
   endConvention: z.enum(['inclusiveCivil', 'exclusive']).optional(),
   axis: CalendarAxisSchema,
   factFieldIds: z.array(id).max(3),
+  /** SCREENS-UPGRADE-1: what a bar also says; absent says nothing. */
+  progressFieldId: id.optional(),
+  afterRelationId: id.optional(),
+  overlap: z.literal('warn').optional(),
 });
 export type TimelineViewChoices = z.infer<typeof TimelineViewChoicesSchema>;
 
@@ -56,6 +61,9 @@ export const TIMELINE_VIEW_REFUSALS = {
     'Choose two different fields of the same kind for start and finish: two dates, or two date and times.',
   convention: 'A timeline over date and times ends at its finish (exclusive).',
   facts: 'Choose up to three distinct facts from this List.',
+  progress:
+    'Percent done is a whole or decimal number shown in the List of {Owner}.',
+  after: 'What a {Owner} waits for is a single link from {Owner} to {Owner}.',
   missing: 'Choose the {what} for the timeline.',
   compile: 'The timeline does not fit the published app: {subject}.',
 } as const;
@@ -107,6 +115,10 @@ export interface TimelineViewTarget {
   points: CalendarTarget['points'];
   facts: CalendarTarget['facts'];
   links: TimelineViewLink[];
+  /** Numbers of its List that can read as percent done. */
+  progress: { fieldId: string; fieldType: string; label: string }[];
+  /** Single links of the type to itself: what a record waits for. */
+  waits: { relationId: string; label: string }[];
   views: {
     surfaceId: string;
     revisionId: string;
@@ -144,6 +156,25 @@ export function timelineLinkLabel(
         { columns?: { field?: string; label?: string }[] } | undefined
     )?.columns ?? [];
   return columns.find((c) => c.field === relationId)?.label ?? rowLabel;
+}
+
+/** SCREENS-UPGRADE-1: what the bars also say, for the person approving it. */
+export function timelineExtraWords(
+  source: Extract<TimelineBody['sources'][number], { kind: 'relatedInterval' }>,
+  field: (id: string) => string,
+  link: (id: string) => string,
+): string {
+  return [
+    ...(source.progress
+      ? [`Each bar shows “${field(source.progress.fieldId)}” as percent done.`]
+      : []),
+    ...(source.afterRelationId
+      ? [
+          `It says what a bar waits for, by the link “${link(source.afterRelationId)}”, and when it starts too early.`,
+        ]
+      : []),
+    ...(source.overlap ? ['It says when two bars in one row overlap.'] : []),
+  ].join(' ');
 }
 
 /** What a reader silently leaves out (served reader), said where it is chosen. */
@@ -195,6 +226,30 @@ export function linksOf(
   );
 }
 
+/** SCREENS-UPGRADE-1: single links from the type to itself. */
+function waitsOf(source: Catalog, entityId: string, listSurfaceId: string) {
+  return (source.relations ?? []).flatMap((r) =>
+    active(r) &&
+    r.cardinality === 'manyToOne' &&
+    r.joinEligibility === 'query' &&
+    r.ownership === 'reference' &&
+    target(r.sourceEntity) === entityId &&
+    target(r.targetEntity) === entityId
+      ? [
+          {
+            relationId: String(r.relationId),
+            label: timelineLinkLabel(
+              source,
+              listSurfaceId,
+              String(r.relationId),
+              String(r.label ?? labelOf(source, entityId)),
+            ),
+          },
+        ]
+      : [],
+  );
+}
+
 function timelineViews(source: Catalog, listSurfaceId?: string) {
   return source.surfaces.flatMap((s) => {
     const rows = s.calendarResourceRows as
@@ -240,6 +295,10 @@ export function timelineViewTargets(model: Catalog): TimelineViewTarget[] {
         points: pairable,
         facts: t.facts,
         links,
+        progress: t.facts.filter((f) =>
+          PROGRESS_FIELD_KINDS.includes(f.fieldType),
+        ),
+        waits: waitsOf(model, entityId, t.frame.listSurfaceId),
         views,
       },
     ];
@@ -257,6 +316,9 @@ export function timelineViewChoices(body: TimelineBody): TimelineViewChoices {
     endConvention: s.interval.endConvention,
     axis: body.axis,
     factFieldIds: body.facts.map((f) => f.fieldId),
+    ...(s.progress && { progressFieldId: s.progress.fieldId }),
+    ...(s.afterRelationId && { afterRelationId: s.afterRelationId }),
+    ...(s.overlap && { overlap: s.overlap }),
   };
 }
 
@@ -328,6 +390,24 @@ export function timelineViewBodyFor(
     new Set(choices.factFieldIds).size !== facts.length
   )
     return { cause: 'facts', subject: t.entityId };
+  const progress = t.progress.find(
+    (f) => f.fieldId === choices.progressFieldId,
+  );
+  if (choices.progressFieldId && !progress)
+    return {
+      cause: 'progress',
+      subject: choices.progressFieldId,
+      words: { Owner },
+    };
+  if (
+    choices.afterRelationId &&
+    !t.waits.some((w) => w.relationId === choices.afterRelationId)
+  )
+    return {
+      cause: 'after',
+      subject: choices.afterRelationId,
+      words: { Owner },
+    };
   return TimelineBodySchema.parse({
     ...t.frame,
     version: 1,
@@ -344,6 +424,16 @@ export function timelineViewBodyFor(
           endConvention,
           boundaryRule: 'ADR-0083-A1',
         },
+        ...(progress && {
+          progress: {
+            fieldId: progress.fieldId,
+            fieldType: progress.fieldType,
+          },
+        }),
+        ...(choices.afterRelationId && {
+          afterRelationId: choices.afterRelationId,
+        }),
+        ...(choices.overlap && { overlap: choices.overlap }),
       },
     ],
     axis: choices.axis,
@@ -393,6 +483,10 @@ export const TimelineViewDraft = z.strictObject({
   startFieldId: id.optional(),
   endFieldId: id.optional(),
   factFieldIds: z.array(id).max(3).optional(),
+  /** Null takes the choice away again. */
+  progressFieldId: id.nullable().optional(),
+  afterRelationId: id.nullable().optional(),
+  warnOverlap: z.boolean().optional(),
   lifecycle: z.enum(['active', 'retired']).optional(),
 });
 
@@ -422,6 +516,10 @@ export function draftTimelineViewFromInput(
     );
   const was = prior ? timelineViewChoices(prior.body) : undefined;
   const guess = timelineViewDefaults(t);
+  const progressFieldId =
+    d.progressFieldId === undefined ? was?.progressFieldId : d.progressFieldId;
+  const afterRelationId =
+    d.afterRelationId === undefined ? was?.afterRelationId : d.afterRelationId;
   return draftTimelineViewRevision(
     t,
     d.label,
@@ -432,6 +530,9 @@ export function draftTimelineViewFromInput(
       endFieldId: d.endFieldId ?? was?.endFieldId ?? guess.endFieldId ?? '',
       axis: was?.axis ?? { kind: 'companyBusinessCalendar' },
       factFieldIds: d.factFieldIds ?? was?.factFieldIds ?? [],
+      ...(progressFieldId && { progressFieldId }),
+      ...(afterRelationId && { afterRelationId }),
+      ...((d.warnOverlap ?? !!was?.overlap) && { overlap: 'warn' as const }),
     },
     prior,
     d.lifecycle ?? 'active',

@@ -19,7 +19,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { billsPaidAnswer, type CompiledBillsPaid } from './bills-paid-fact.js';
 import { columnOf, entityOf, HERE, nameColumnOf } from './billed-stands.js';
-import { fulfillmentTable } from './fulfillment.js';
+import { recordTable } from './record-table.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -142,7 +142,7 @@ async function askRules(
     }>(
       `SELECT ${columnOf(storage, entity, stateFieldId)}::text AS state,
               ${name ? `${name}::text` : 'NULL::text'} AS name
-         FROM ${fulfillmentTable(entity)}
+         FROM ${recordTable(entity)}
         WHERE ${HERE} AND record_id = $1 AND legal_entity_id = $2
         ${hold ? 'FOR SHARE' : ''}`,
       [recordId, company],

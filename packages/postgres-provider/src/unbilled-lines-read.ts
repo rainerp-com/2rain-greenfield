@@ -71,6 +71,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { recordTable } from './record-table.js';
 import { readRecordLabels } from './record-labels.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -581,7 +582,7 @@ async function maybeOpen(
   const billedDearer = difference?.bought
     ? await withModuleRuntimeRole(client, async () => {
         const { rows: theirs } = await client.query<{ id: string }>(
-          `SELECT record_id::text AS id FROM ${fulfillmentTable(line)}
+          `SELECT record_id::text AS id FROM ${recordTable(line)}
             WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
               AND ${identifier(parent.relationColumn.physicalName)}=ANY($3::uuid[])
               AND record_id=ANY($4::uuid[])`,

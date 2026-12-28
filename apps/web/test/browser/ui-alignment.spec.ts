@@ -17,7 +17,11 @@ import { fileURLToPath } from 'node:url';
  * - a status pill sits on its row's centre line;
  * - a field grid's labels start at the same x in each column, and the labels
  *   and values of one grid row share their tops;
- * - every card's content starts the same distance inside its edge.
+ * - every card's content starts the same distance inside its edge;
+ * - a title's state is level with the title, and small words (Clear, a unit, a
+ *   rule's word) share a line with what they are about;
+ * - a field with nothing in it takes no room until all fields are asked for;
+ * - the parts of a record's sheet close it at the top and at the bottom.
  */
 
 const VIEWPORTS = [
@@ -139,7 +143,7 @@ test('control: the filter-row check fails when the Apply button is shifted', asy
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const search = page.locator('.list-controls input[type=search]');
     const apply = page.locator('.list-controls__actions button');
-    const exportLink = page.locator('.list-bar > .list-export');
+    const exportLink = page.locator('.list-bar .list-export');
     // One row at desktop: search, Apply and Export share a top and bottom.
     const boxes = [
       await search.boundingBox(),

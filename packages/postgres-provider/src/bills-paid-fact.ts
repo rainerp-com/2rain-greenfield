@@ -26,15 +26,12 @@ import {
   isOpenItemTargetIssue,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
-import { isCustomerInvoice } from '../../canonical-model/src/open-item-void.js';
+import { billsACustomer } from '../../canonical-model/src/open-item-void.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { columnOf, entityOf, HERE } from './billed-stands.js';
 import type { CreditAnswer } from './credit-limit-fact.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
   asRuntime,
@@ -110,7 +107,7 @@ export async function readPaid(
     )
       continue;
     const { rows } = await client.query<{ id: string }>(
-      `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, link.sourceEntityId))}
+      `SELECT record_id::text AS id FROM ${recordTable(entityOf(storage, link.sourceEntityId))}
         WHERE ${HERE} AND ${identifier(link.relationColumn.physicalName)} = $1`,
       [recordId],
     );
@@ -148,7 +145,7 @@ export async function readPaid(
                 ${at(item.numberFieldId)}::text AS number,
                 ${at(item.currencyFieldId)}::text AS currency,
                 ${at(item.totalFieldId)}::text AS total, ${at(item.balanceFieldId)}::text AS balance
-           FROM ${fulfillmentTable(entity)}
+           FROM ${recordTable(entity)}
           WHERE ${HERE} AND legal_entity_id = $1 AND archived_at IS NULL AND ${where}
           ORDER BY record_id${lock}`,
         [company, ...values],
@@ -160,7 +157,7 @@ export async function readPaid(
   );
   const bills: Bill[] = [];
   for (const { item } of items.length ? invoiceTypesOf(catalog, '') : []) {
-    if (!isCustomerInvoice(item) || item.credits) continue;
+    if (!billsACustomer(item) || item.credits) continue;
     const rows = (
       await rowsOf(item, 'record_id = ANY($2::uuid[])', [items])
     ).filter(({ state }) => state !== item.states.void);
@@ -177,7 +174,7 @@ export async function readPaid(
       const to = columnOf(storage, used, apply.application.targetRelationId);
       const { rows: uses } = await client.query<{ id: string; sum: string }>(
         `SELECT ${to}::text AS id, sum(${columnOf(storage, used, apply.application.amountFieldId)})::text AS sum
-           FROM ${fulfillmentTable(used)}
+           FROM ${recordTable(used)}
           WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
           GROUP BY 1`,
         [rows.map(({ id }) => id)],

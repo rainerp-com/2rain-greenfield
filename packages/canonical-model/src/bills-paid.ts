@@ -43,7 +43,7 @@ const labelOf = (revision: unknown, entityId: string) =>
 /** Whether a button or a price rule of the design bills a customer from it. */
 function billedFrom(revision: unknown, entityId: string): boolean {
   const invoices = new Set(
-    customerInvoices(revision).map((item) => String(item.entityId)),
+    customerBills(revision).map((item) => String(item.entityId)),
   );
   return (
     rows(revision, 'documentGenerations').some((button) => {
@@ -68,7 +68,7 @@ function billedFrom(revision: unknown, entityId: string): boolean {
     })
   );
 }
-const customerInvoices = (revision: unknown) =>
+const customerBills = (revision: unknown) =>
   rows(revision, 'openItems').filter(
     (item) =>
       item.direction === 'receivable' &&
@@ -124,7 +124,7 @@ export function billsPaidOffer(
   )
     return null;
   return {
-    bills: customerInvoices(revision).map((item) =>
+    bills: customerBills(revision).map((item) =>
       labelOf(revision, String(item.entityId)),
     ),
     held: heldFor(revision, entityId).map((item) => ({
@@ -374,7 +374,7 @@ export function compileBillsPaid(
   return {
     kind: 'billsPaid' as const,
     ...(c.share === undefined ? {} : { share: c.share }),
-    billReadQueryIds: reads(customerInvoices(revision)),
+    billReadQueryIds: reads(customerBills(revision)),
     heldReadQueryIds: reads(heldFor(revision, entityId)),
     held: heldFor(revision, entityId).map((item) => ({
       itemId: String(item.entityId),

@@ -31,10 +31,7 @@ import {
   type StandsScope,
   whatStandsOf,
 } from './billed-stands.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import { letGoLines } from './let-go.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { asRuntime } from './record-facts.js';
@@ -246,8 +243,8 @@ async function paperLines(
             h.${columnOf(storage, head, paper.currencyFieldId)}::text AS currency,
             coalesce(${of(paper.amountFieldId)}, 0)::text AS amount,
             ${counted('fieldId')} AS quantity, ${counted('unitFieldId')} AS unit
-       FROM ${fulfillmentTable(line)} l
-       JOIN ${fulfillmentTable(head)} h
+       FROM ${recordTable(line)} l
+       JOIN ${recordTable(head)} h
          ON (h.tenant_id, h.environment_id, h.record_id)
           = (l.tenant_id, l.environment_id, l.${columnOf(storage, line, paper.parentRelationId)})
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
@@ -294,7 +291,7 @@ function othersToo(
       ];
     return link.targetEntityId === boughtEntityId
       ? [
-          `EXISTS (SELECT FROM ${fulfillmentTable(from)} o
+          `EXISTS (SELECT FROM ${recordTable(from)} o
              WHERE (o.tenant_id, o.environment_id) = (l.tenant_id, l.environment_id)
                AND o.${column} = b.record_id AND o.record_id <> l.record_id
                AND o.archived_at IS NULL)`,
@@ -350,11 +347,11 @@ export async function boughtCosts(
             h.${columnOf(storage, head, bound.currencyFieldId)}::text AS currency,
             h.archived_at IS NULL AND b.archived_at IS NULL
               AND h.${columnOf(storage, head, bound.stateFieldId)}::text = ANY($3::text[]) AS counts
-       FROM ${fulfillmentTable(line)} l
-       JOIN ${fulfillmentTable(bought)} b
+       FROM ${recordTable(line)} l
+       JOIN ${recordTable(bought)} b
          ON (b.tenant_id, b.environment_id) = (l.tenant_id, l.environment_id)
         AND ${linked} = ${names ? 'b' : 'l'}.record_id
-       JOIN ${fulfillmentTable(head)} h
+       JOIN ${recordTable(head)} h
          ON (h.tenant_id, h.environment_id, h.record_id)
           = (b.tenant_id, b.environment_id, b.${columnOf(storage, bought, bound.parentRelationId)})
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
@@ -592,7 +589,7 @@ export async function worthALook(
   const { rows } = await scope.client.query<{ id: string }>(
     `SELECT l.record_id::text AS id
        FROM jsonb_to_recordset($1::jsonb) AS c(id uuid, cents numeric)
-       JOIN ${fulfillmentTable(line)} l ON l.record_id = c.id
+       JOIN ${recordTable(line)} l ON l.record_id = c.id
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
         AND l.environment_id = north_star_internal.trusted_environment_id()
         AND c.cents > 100 * l.${columnOf(storage, line, rule.rules!.difference!.expectedFieldId)}`,
@@ -698,7 +695,7 @@ export async function movedDifferences(
         >(
           `SELECT ${cell(amountFieldId)} AS price, ${cell(difference.expectedFieldId)} AS expected,
                   ${cell(difference.actualFieldId)} AS typed, ${marks ? cell(marks.fieldId) : 'NULL::text'} AS mark
-             FROM ${fulfillmentTable(line)} WHERE ${HERE} AND record_id = $1`,
+             FROM ${recordTable(line)} WHERE ${HERE} AND record_id = $1`,
           [first!.recordId],
         )
       ).rows[0];

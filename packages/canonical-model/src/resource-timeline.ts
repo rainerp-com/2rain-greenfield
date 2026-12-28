@@ -19,6 +19,14 @@ export const BOOKING_TIMELINE_READER = 80;
 /** SHOP-PLAN-1: a timeline whose bars are worked out, not typed. An older
  * runtime does not know the source and is refused by the floor. */
 export const WORK_PLAN_READER = 207;
+/** SCREENS-UPGRADE-1: bars that also say how far along, what they wait for or
+ * that they overlap. */
+export const TIMELINE_DETAIL_SURFACE_READER = 277;
+/** The kinds of number that read as percent done. */
+export const PROGRESS_FIELD_KINDS: readonly string[] = [
+  'integerFieldType',
+  'exactDecimalFieldType',
+];
 /** PLAN-DATES-1: only for a plan whose work can start together. */
 export const WORK_PLAN_TOGETHER_READER = 236;
 /** SHOP-PLAN-2: only for a plan with several places, a choice of its own, work
@@ -29,6 +37,11 @@ export const timelineDigest = (body: TimelineBody) =>
 export function timelineReader(body: TimelineBody) {
   const source = body.sources[0];
   const kind = source?.kind;
+  if (
+    source?.kind === 'relatedInterval' &&
+    (source.progress || source.afterRelationId || source.overlap)
+  )
+    return TIMELINE_DETAIL_SURFACE_READER;
   return source?.kind === 'plannedWork'
     ? source.also ||
       source.anyOf ||
@@ -47,7 +60,11 @@ export function timelineProblem(
   model: BoardSource & { relations?: readonly Record<string, unknown>[] },
   body: TimelineBody,
 ) {
-  const fields = [body.title, ...body.facts];
+  const bars = body.sources[0];
+  const progress = bars?.kind === 'relatedInterval' ? bars.progress : undefined;
+  if (progress && !PROGRESS_FIELD_KINDS.includes(progress.fieldType))
+    return progress.fieldId;
+  const fields = [body.title, ...body.facts, ...(progress ? [progress] : [])];
   const collection = collectionBindingConflicts(model, body, fields)[0];
   if (collection) return collection.subject;
   const query = (id: string) =>
@@ -127,6 +144,19 @@ export function timelineProblem(
         ref(rel.targetEntity) !== s.resourceEntityId
       )
         return s.relationId;
+      if (s.afterRelationId) {
+        const after = model.relations?.find(
+          (r) => r.relationId === s.afterRelationId && r.lifecycle === 'active',
+        );
+        if (
+          !after ||
+          after.cardinality !== 'manyToOne' ||
+          after.joinEligibility !== 'query' ||
+          ref(after.sourceEntity) !== body.entityId ||
+          ref(after.targetEntity) !== body.entityId
+        )
+          return s.afterRelationId;
+      }
       if (calendarEndpointProblem(s.interval)) return s.interval.end.fieldId;
       const conflict = calendarBindingConflicts(model, {
         ...body,
@@ -175,4 +205,37 @@ export function timelineProblem(
     }
   }
   return null;
+}
+
+/** The order a type's own list has, by the fields its columns read; a column
+ * worked out or named by a link gives none. */
+export function ownListOrder(
+  surfaces: unknown,
+  queryId: string,
+): readonly { readonly fieldId: string; readonly descending: boolean }[] {
+  const list = (
+    (Array.isArray(surfaces) ? surfaces : []) as {
+      archetype?: string;
+      lifecycle?: string;
+      dataSource?: { targetId?: string };
+      list?: {
+        source?: unknown;
+        columns: { columnId: string; field: string }[];
+        defaultSort: { columnId: string; direction: string }[];
+      };
+    }[]
+  ).find(
+    (one) =>
+      one.archetype === 'list' &&
+      one.lifecycle !== 'retired' &&
+      one.list &&
+      !one.list.source &&
+      one.dataSource?.targetId === queryId,
+  )?.list;
+  return (list?.defaultSort ?? []).flatMap(({ columnId, direction }) => {
+    const column = list!.columns.find((one) => one.columnId === columnId);
+    return column
+      ? [{ fieldId: column.field, descending: direction === 'descending' }]
+      : [];
+  });
 }

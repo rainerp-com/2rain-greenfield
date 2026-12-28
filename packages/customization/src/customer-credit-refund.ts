@@ -298,6 +298,7 @@ export const supplierMoneyTargets = (
   authored: unknown,
   readable: readonly StaffLineReference[],
 ) => moneyBackTargets(authored, readable).filter(({ supplier }) => supplier);
+export type SupplierMoneyOffers = ReturnType<typeof supplierMoneyTargets>;
 
 /**
  * DEPOSIT-HOLD-1: the record types money can be held for: a record type the

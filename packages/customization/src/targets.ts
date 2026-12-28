@@ -34,6 +34,7 @@ import {
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
+import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
@@ -107,7 +108,10 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
-import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import type {
+  CustomerCreditChoice,
+  SupplierMoneyOffers,
+} from './customer-credit-refund.js';
 import {
   openedRecordRemovals,
   openedRecordTargets,
@@ -486,7 +490,7 @@ export interface CustomizationTargets {
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
   /** BILL-CONTROL-1: money paid to a supplier, and a supplier's credit. */
-  readonly supplierMoney?: readonly CustomerCreditChoice[];
+  readonly supplierMoney?: SupplierMoneyOffers;
   /** DEPOSIT-HOLD-1: the record types money can be held for. */
   readonly heldMoneyTargets?: readonly {
     readonly target: string;
@@ -569,6 +573,7 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
+  readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];

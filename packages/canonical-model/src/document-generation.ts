@@ -196,7 +196,7 @@ export const DOCGEN_READY_SURFACE_READER = 242;
 export const DOCGEN_RULES_SURFACE_READER = 259;
 /** LAST-RULES-1: a rule that reads what suppliers billed; a lower runtime
  * refuses the unknown key. Provisional: renumbered at merge. */
-export const DOCGEN_BOUGHT_SURFACE_READER = 277;
+export const DOCGEN_BOUGHT_SURFACE_READER = 283;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;

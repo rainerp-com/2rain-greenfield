@@ -128,6 +128,7 @@ import {
 import {
   FRAGMENT_REQUEST_HEADER,
   renderAppBeingUpdated,
+  sentFrom,
   renderApplicationDiagnostic,
   loadStaffNames,
   renderSurfaceRuntime,
@@ -564,6 +565,8 @@ async function handleRequest(
         await new Promise((next) => setTimeout(next, 250));
       }
   };
+  /** The form this request sent, once it is read. */
+  let sent: Readonly<Record<string, string>> | null = null;
   const failedPage = async (
     error: unknown,
     where: string,
@@ -574,7 +577,7 @@ async function handleRequest(
     return renderAppBeingUpdated(
       request.method === 'GET'
         ? url.pathname + url.search
-        : policyChangedRedirect(url).location!,
+        : sentFrom(policyChangedRedirect(url).location!, sent),
     );
   };
   // Preview, Save draft and Send for review share the staff Builder route.
@@ -1585,6 +1588,7 @@ async function handleRequest(
               (await acceptsImportMultipart(request, entry, gateways, url)),
           )
         : null;
+    sent = submission;
     if (submission?.templateAction && !sameOriginRequest(request)) {
       writeHtml(response, { statusCode: 403, html: '' });
       return;
