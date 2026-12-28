@@ -22261,7 +22261,8 @@ export async function renderOutsidePreview(
       one.links,
       read.map(({ record }) => record),
     );
-    const name = fields.find(({ kind }) => kind === 'field');
+    // As the drawing calls it: the first that is no picture (`outsideName`).
+    const name = fields.find(({ kind }) => kind !== 'picture');
     const rows = read.map(({ record, pictures }) =>
       fields.map((part): OutsideValue => {
         const { kind, fieldId } = part;

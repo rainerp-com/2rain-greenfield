@@ -174,6 +174,13 @@ const toolsView = (now: Json) => ({
   title: TOOLS,
   fields: [field(`${JOB}_name`)],
 });
+/** What a job is called there is the machine it was done with. */
+const BY_MACHINE = 'By machine';
+const byMachine = (now: Json) => ({
+  ...workView(now),
+  title: BY_MACHINE,
+  fields: linksView(now).fields.slice(0, 2).reverse(),
+});
 const CHANGES = [
   onTheSite,
   { ...onTheSite, entity: entity('item') },
@@ -188,6 +195,7 @@ const CHANGES = [
   lineLinks,
   linksView,
   toolsView,
+  byMachine,
   store,
   mine,
   // The technician is kept to their own jobs, and from the yes of the site.
@@ -932,6 +940,20 @@ test('the records that links name are told beside a record and on its lines', as
     list.html,
     /Bridge<\/a><\/h3><dl><div><dt>Machine · Name<\/dt><dd>Digger &lt;b&gt;/u,
   );
+});
+
+test('a linked field that stands first is what a record is called, and leads to it', async () => {
+  await w.holdsOnly(w.ben, all);
+  const mine = { customer: w.ben.worker };
+  const list = await look(viewId(BY_MACHINE), mine);
+  const href = /<h3><a href="([^"]*)">Digger &lt;b&gt;<\/a><\/h3>/u.exec(
+    list.html,
+  )?.[1];
+  assert.ok(href, 'the name leads nowhere');
+  assert.ok(href.includes(`record=${bridge}`));
+  const page = await alone(BY_MACHINE, bridge, mine);
+  assert.match(page.html, /<h1>Digger &lt;b&gt;<\/h1>/u);
+  assert.equal(fact(page.html, 'Name'), 'Bridge');
 });
 
 test('linked records are read together, however many lines name them', async () => {
