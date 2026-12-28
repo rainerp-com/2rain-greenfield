@@ -79,7 +79,11 @@ test('BILL-FIRST-1: what stands today', async (t) => {
         const arrival = await w.create(
           D.arrival,
           { name: 'Loose', currency: 'CAD', received_at: instantOf(came) },
-          { paper: await w.paper(item), supplier: w.supplierId },
+          {
+            location: w.location,
+            paper: await w.paper(item),
+            supplier: w.supplierId,
+          },
         );
         await w.create(
           `${D.arrival}_lines`,

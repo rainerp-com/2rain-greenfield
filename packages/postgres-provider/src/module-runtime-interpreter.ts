@@ -898,7 +898,7 @@ import {
   takeBackPlan,
   type PressStepRead,
 } from './press-steps.js';
-import { readStepDraft, stepRevision } from './step-draft.js';
+import { companyDayOf, readStepDraft, stepRevision } from './step-draft.js';
 import {
   listEntries,
   lockOpenDrafts,
@@ -1910,6 +1910,29 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /** STEPS-1: the revision an engine action of the list is asked with. */
+  /** BILL-FIRST-1: a record a step posts that no step made, as `StepDraft`. */
+  standingRecord(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['standingRecord']>
+    >[0],
+  ): Promise<StepDraft> {
+    const { step, recordId } = request;
+    return withRecordWrite(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      return {
+        stepId: step.stepId,
+        entityId: step.targetEntityId,
+        recordIds: [recordId],
+        digest: '',
+        ...(await companyDayOf(
+          client,
+          requiredEntity(storage, step.targetEntityId),
+          recordId,
+          (run) => withModuleRuntimeRole(client, run),
+        )),
+      };
+    });
+  }
   stepRevision(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['stepRevision']>
@@ -2007,6 +2030,10 @@ export class PostgresModuleRuntimeInterpreter
       requestKey: request.requestKey,
       given: request.given,
       ...(request.moment === undefined ? {} : { moment: request.moment }),
+      pressed: {
+        entityId: this.#pressedType(request.view, request.press.operationId),
+        recordId: request.pressedRecordId ?? request.recordId,
+      },
     });
     if (request.step.acts === 'addLine') {
       const line = String((answer.input as { recordId: unknown }).recordId);

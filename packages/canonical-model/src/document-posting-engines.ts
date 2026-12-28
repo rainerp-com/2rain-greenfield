@@ -309,8 +309,10 @@ import {
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
   declaresBillStep,
+  declaresGoodsStep,
   declaresPressStep,
   LINKED_STEP_BILL_OPERATION_READER,
+  LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
@@ -636,6 +638,10 @@ export function postingOperationReaderFloors(
   // without their keys.
   if (declaresBillStep(design))
     declared.push(LINKED_STEP_BILL_OPERATION_READER);
+  // BILL-FIRST-1: a runtime below rung 284 knows no step that goes on with what
+  // a step made, and none that moves goods.
+  if (declaresGoodsStep(design))
+    declared.push(LINKED_STEP_GOODS_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);

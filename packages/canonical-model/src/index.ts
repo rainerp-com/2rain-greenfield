@@ -413,6 +413,7 @@ export * from './work-log.js';
 export * from './stock-cost.js';
 export * from './stock-finish.js';
 export * from './linked-step.js';
+export * from './goods-source.js';
 export * from './step-catalog.js';
 export * from './merged-steps.js';
 export * from './company-rule.js';

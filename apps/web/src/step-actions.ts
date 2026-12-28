@@ -282,6 +282,7 @@ function nothingHere(
     case 'issueBill':
       return `No ${type} is issued here (${step}), because this action bills nothing.`;
     case 'setField':
+    case 'copyDay':
       return `${sets?.field ?? 'The field'} is not set: this action makes no ${type}.`;
     default:
       return `${step} finds nothing to do for ${target}.`;
@@ -334,6 +335,12 @@ export function stepActionLine(
       return `This will also take the parts of that slip from stock (${step}): ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is taken, or nothing.${notes}`;
     case 'issueBill':
       return `This will also issue the ${names.typeLabel} (${step}): ${[line.figures?.summary ?? 'its figures stand below', line.figures ? issuedWords(line.figures) : ''].filter(Boolean).join(' ')} It gets its number when you confirm. Exactly these figures are issued, or nothing; an issued ${names.typeLabel.toLowerCase()} can only be voided or credited. Nothing is sent to the customer.${notes}`;
+    case 'moveGoods':
+      return `This will also do ${step} on ${target}: ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is posted, or nothing.${notes}`;
+    case 'moveMade':
+      return `This will also do ${step} on ${target}.${notes}`;
+    case 'copyDay':
+      return `This will also set ${names.sets?.field ?? 'the date'} on ${target}.${notes}`;
     case 'setField':
       return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}${line.madeBy ? '' : ', before everything else'}.`;
     case 'makeSlip':

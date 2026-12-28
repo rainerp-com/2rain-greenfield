@@ -49,7 +49,7 @@ test('BILL-FIRST-1: how many days back stock may be dated', async (t) => {
         const arrival = await w.create(
           D.arrival,
           { name: 'Loose', currency: 'CAD', ...at },
-          { paper, supplier: w.supplierId },
+          { location: w.location, paper, supplier: w.supplierId },
         );
         await w.create(
           `${D.arrival}_lines`,

@@ -108,9 +108,12 @@ export type StepActionKind =
   | 'moveBooked'
   | 'addLine'
   | 'takeBack'
+  | 'moveMade'
+  | 'copyDay'
   | StepPostingKind;
-/** STEPS-2: the entries that post, each on what an earlier step made. */
-export type StepPostingKind = 'takeStock' | 'issueBill';
+/** STEPS-2: the entries that post, on what an earlier step made or (all but a
+ * slip) on a record that is there. */
+export type StepPostingKind = 'takeStock' | 'issueBill' | 'moveGoods';
 
 /** TICK-ACT-1: whether ticked rows are all done or none, or each by itself. */
 export type TickTogether = 'all' | 'each';
@@ -1006,6 +1009,22 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     on: 'own',
     also: ['posts', 'books', 'movesStock'],
   },
+  // BILL-FIRST-1. A move of what an earlier step made, by its own button: with
+  // its rules, and what it counts on an order.
+  moveMade: {
+    ...action('moveMade', ['record', 'state']),
+    on: 'madeByStep',
+    takesRevision: true,
+  },
+  // A date of what an earlier step made, copied from a date of the record.
+  copyDay: {
+    ...action('copyDay', ['record', 'value']),
+    on: 'madeByStep',
+    takesRevision: true,
+  },
+  // Its button: the one of the document that brings goods in, sends them back
+  // or moves them.
+  moveGoods: { ...posting('moveGoods'), also: ['movesStock'] },
   // Its button: Confirm on the slip.
   takeStock: { ...posting('takeStock'), also: ['movesStock'] },
   // Its button: Issue on the invoice, with its own separate right.
@@ -2698,7 +2717,13 @@ function posting(kind: StepPostingKind | StepRowKind): StepCatalogEntry {
 /** LOST-UNIT-1B's kinds that act on the very record the step names, as every
  * other action does, and not on what it has booked or on a line of it. */
 export const actsOnTarget = (kind: StepActionKind): boolean =>
-  kind === 'billTime' || kind === 'collect';
+  kind === 'billTime' ||
+  kind === 'collect' ||
+  // BILL-FIRST-1: each of these stands on a record, made or there already.
+  kind === 'moveMade' ||
+  kind === 'copyDay' ||
+  kind === 'makeRecord' ||
+  stepPosts(kind);
 
 /** Whether an entry posts to the books or the stock. */
 export const stepPosts = (

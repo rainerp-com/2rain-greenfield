@@ -120,7 +120,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addLinkedStep','$.**.addLine'),
       ('addLinkedStep','$.**.whenNothing'),
       ('addLinkedStep','$.**.undoes'),
-      ('addLinkedStep','$.**.above'),
+      ('addLinkedStep','$.**.above'),('addLinkedStep','$.**.posts'),
       -- RENT-STOPS-1: that it was collected, both moments put right, and a record that follows the stop.
       ('addBookingSlotTasks','$.**.moments'),
       ('declareFollower','$.**.stopOf'),

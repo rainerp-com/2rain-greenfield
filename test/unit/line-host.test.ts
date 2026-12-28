@@ -149,6 +149,7 @@ import {
 import {
   LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_BILL_OPERATION_READER,
+  LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
@@ -508,6 +509,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FAR_DATES_OPERATION_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
+    LINKED_STEP_GOODS_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

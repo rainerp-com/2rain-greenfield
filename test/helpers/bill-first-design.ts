@@ -10,9 +10,11 @@ import { readFileSync } from 'node:fs';
 import {
   customPermissionBindings,
   draftLinkedDocument,
+  draftLinkedStep,
   draftReceiptPayable,
   draftRecordAdditions,
   draftSettlement,
+  linkedStepTargets,
 } from '../../packages/customization/src/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -377,3 +379,74 @@ export function looseReturns(authored: Json): Json {
     'loose credits',
   );
 }
+
+/** One more step of an action, chosen in the form as a company chooses it. */
+export function step(
+  authored: Json,
+  type: string,
+  action: string,
+  chosen: {
+    readonly operation: string;
+    readonly madeBy?: string;
+    readonly link?: string;
+    readonly set?: string;
+    readonly day?: string;
+  },
+): Json {
+  const operation = (local: string) => id('operation', local);
+  return changed(
+    authored,
+    draftLinkedStep(linkedStepTargets(authored), {
+      kind: 'addLinkedStep',
+      entity: entity(type),
+      action,
+      operation: operation(chosen.operation),
+      ...(chosen.link && { link: relation(chosen.link) }),
+      ...(chosen.madeBy && { madeBy: operation(chosen.madeBy) }),
+      ...(chosen.set && {
+        setField: {
+          fieldId: field(chosen.set),
+          value: { kind: 'field', fieldId: field(chosen.day!) },
+        },
+      }),
+    }),
+  );
+}
+const makes = (from: string, to: string) =>
+  `${from}_${to.replace(/^custom_/u, '')}_generate`;
+/** “Book it” on the paper does all that follows, in the order of the buttons. */
+export const BOOK_IT = [
+  { operation: makes(R.paper, R.order) },
+  { operation: `${R.order}_action_open`, madeBy: makes(R.paper, R.order) },
+  { operation: makes(R.order, R.arrival), madeBy: makes(R.paper, R.order) },
+  {
+    operation: `${R.arrival}_update`,
+    madeBy: makes(R.order, R.arrival),
+    set: `${R.arrival}_received_at`,
+    day: `${R.paper}_came_on`,
+  },
+  {
+    operation: `${R.arrival}_action_mark_ready`,
+    madeBy: makes(R.order, R.arrival),
+  },
+  {
+    operation: `${R.arrival}_action_receive_stock`,
+    madeBy: makes(R.order, R.arrival),
+  },
+  { operation: makes(R.arrival, R.bill), madeBy: makes(R.order, R.arrival) },
+  {
+    operation: `${R.bill}_update`,
+    madeBy: makes(R.arrival, R.bill),
+    set: `${R.bill}_document_date`,
+    day: `${R.paper}_dated`,
+  },
+  { operation: `${R.bill}_action_issue`, madeBy: makes(R.arrival, R.bill) },
+] as const;
+export const bookIt = (
+  authored: Json,
+  steps: readonly Parameters<typeof step>[3][] = BOOK_IT,
+): Json =>
+  steps.reduce<Json>(
+    (design, one) => step(design, R.paper, 'Book it', one),
+    authored,
+  );
