@@ -450,6 +450,16 @@ export function approvalBindings(view: RequestRuntimeView, entityId?: string) {
   });
 }
 
+interface WaitingRow {
+  readonly company_id: string | null;
+  readonly record_id: string;
+  readonly record_type: string;
+  readonly approval_status: RecordApprovalRequest['status'];
+  readonly viewer_basis: string | null;
+  readonly lapsed: RecordApprovalRequest['lapsed'] | null;
+  readonly only_to_say: boolean | null;
+  readonly instead: RecordApprovalRequest['viewerInstead'] | null;
+}
 /** What the database says this person may do about a request. */
 const viewersPart = (row: {
   readonly viewer_basis: string | null;
@@ -513,6 +523,44 @@ export class PostgresMoveApprovalService {
     return companies;
   }
 
+  readonly #asked = new WeakMap<
+    RequestRuntimeView,
+    Promise<readonly WaitingRow[]>
+  >();
+  /** What waits for this person in every company, asked once for a request
+   * however many lists and companies it is of. */
+  #waiting(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+  ): Promise<readonly WaitingRow[]> {
+    const known = this.#asked.get(view);
+    if (known) return known;
+    const bindings = approvalBindings(view);
+    const answer = !bindings.length
+      ? Promise.resolve([])
+      : this.#begin(
+          view,
+          context,
+          false,
+          async (client) =>
+            (
+              await client.query<WaitingRow>(
+                `SELECT company_id::text, record_id::text, record_type, approval_status, viewer_basis, lapsed, only_to_say, instead
+                   FROM north_star_internal.move_approval_worklist($1::jsonb, NULL, NULL, $2::uuid, $3::bigint)`,
+                [
+                  JSON.stringify(bindings),
+                  view.release.releaseId,
+                  view.pointer.fence,
+                ],
+              )
+            ).rows,
+        );
+    this.#asked.set(view, answer);
+    // A fault is not an answer: the next one asks again.
+    answer.catch(() => this.#asked.delete(view));
+    return answer;
+  }
+
   /**
    * SOURCES-MORE-1: what waits for this person and is no row of the list over
    * the requests in this company, whose rows are those of `types`. `untold` is
@@ -524,36 +572,10 @@ export class PostgresMoveApprovalService {
     context: TrustedRequestContext,
     list: { readonly company: string; readonly types: readonly string[] },
   ): Promise<{ readonly untold: number; readonly elsewhere: number }> {
-    const bindings = approvalBindings(view);
-    if (bindings.length === 0) return { untold: 0, elsewhere: 0 };
-    const found = await this.#begin(
-      view,
-      context,
-      false,
-      async (client) =>
-        (
-          await client.query<{
-            company_id: string | null;
-            record_id: string;
-            record_type: string;
-            approval_status: RecordApprovalRequest['status'];
-            viewer_basis: string | null;
-            lapsed: RecordApprovalRequest['lapsed'] | null;
-            only_to_say: boolean | null;
-            instead: RecordApprovalRequest['viewerInstead'] | null;
-          }>(
-            `SELECT company_id::text, record_id::text, record_type, approval_status, viewer_basis, lapsed, only_to_say, instead
-               FROM north_star_internal.move_approval_worklist($1::jsonb, NULL, NULL, $2::uuid, $3::bigint)
-              WHERE (company_id = $4::uuid AND record_type = ANY($5::text[])) IS NOT TRUE`,
-            [
-              JSON.stringify(bindings),
-              view.release.releaseId,
-              view.pointer.fence,
-              list.company,
-              [...list.types],
-            ],
-          )
-        ).rows,
+    const types = new Set(list.types);
+    const found = (await this.#waiting(view, context)).filter(
+      ({ company_id, record_type }) =>
+        company_id !== list.company || !types.has(record_type),
     );
     const reads = new Map<string, Promise<RecordReadState>>();
     const readable = (recordType: string, companyId: string | null) => {
