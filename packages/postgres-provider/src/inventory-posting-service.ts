@@ -14061,15 +14061,15 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // BILL-FIRST-1: an arrival of a list whose entry could not stand.
         (heldInList(named) ??
         // FREIGHT-COST-1: names the bill and the day its cost counts from.
-        named.startsWith('stockCost.beforeCost: '))
-        ? stockCostSentence(named)
-        : /^billPrice\.before(?:Bill|Void): /u.test(named)
-          ? billPriceSentence(named)
-          : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-            (stockFinishSentence(named) ??
-            stockTransferSentence(named) ??
-            stockDifferenceSentence(named) ??
-            STOCK_BOOKS_REFUSALS[named])
+        (named.startsWith('stockCost.beforeCost: ')
+          ? stockCostSentence(named)
+          : /^billPrice\.before(?:Bill|Void): /u.test(named)
+            ? billPriceSentence(named)
+            : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+              (stockFinishSentence(named) ??
+              stockTransferSentence(named) ??
+              stockDifferenceSentence(named) ??
+              STOCK_BOOKS_REFUSALS[named])))
       : undefined;
   if (booksRefusal)
     return postingError(

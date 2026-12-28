@@ -34,6 +34,7 @@ import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
 import { billsPaidFact } from './bills-paid-fact.js';
+import { noOtherFact } from './same-record.js';
 import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
@@ -166,7 +167,7 @@ export type Storage = {
     readonly relationColumn: { readonly physicalName: string };
   }[];
 };
-const q = (name: string) => {
+export const q = (name: string) => {
   if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(name))
     throw new Error('move condition storage name is not an identifier');
   return `"${name}"`;
@@ -975,6 +976,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   countedInFull: countedFact,
   textGiven: textFact,
   hasLine: hasLineFact,
+  noOther: (asked) => noOtherFact(asked),
   partsBack: partsOutFact,
   partsBilled: partsOutFact,
   creditLimit: creditLimitFact,

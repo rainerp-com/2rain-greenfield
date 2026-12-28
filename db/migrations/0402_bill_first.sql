@@ -80,6 +80,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- SMALL-GAPS-275: whom and what a record is agreed for.
       ('guardMove','$.**.kind ? (@ == "linkedActive")'),
       ('guardMove','$.**.kind ? (@ == "linksAgree")'),
+      -- BILL-FIRST-1: the same one is never dealt with twice.
+      ('guardMove','$.**.kind ? (@ == "noOther")'),
       -- JOB-GAPS-276: what an action needs on the record, and the amounts a fill copies.
       ('guardMove','$.**.kind ? (@ == "hasLine")'),
       ('guardMove','$.**.kind ? (@ == "numberGiven")'),

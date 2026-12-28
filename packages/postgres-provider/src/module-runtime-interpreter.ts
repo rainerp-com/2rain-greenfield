@@ -899,6 +899,7 @@ import {
   takeBackPlan,
   type PressStepRead,
 } from './press-steps.js';
+import { sameKeys } from './same-record.js';
 import {
   goodsHosts,
   goodsIdentities,
@@ -6674,16 +6675,25 @@ export class PostgresModuleRuntimeInterpreter
           )),
           ...undone.customers,
         ],
-        await under(() =>
-          sharedDrafts(
+        await under(async () => [
+          ...(await sharedDrafts(
             client,
             storage,
             request.view,
             request.context,
             company,
             steps,
-          ),
-        ),
+          )),
+          // BILL-FIRST-1: of "the same one", with the keys of the engines.
+          ...(await sameKeys(
+            client,
+            storage,
+            request.definition.effect.kind === 'transitionStateEffect'
+              ? request.definition.effect.conditions
+              : undefined,
+            recordId,
+          )),
+        ]),
         // LOST-UNIT-2: after every key and before the first diary and row.
         async () => {
           const { records, drafts } = await lockStepCharges(

@@ -2207,6 +2207,7 @@ export const CHOICES = {
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    noOther: ['record+rule', 'stage+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
@@ -2235,6 +2236,7 @@ export const CHOICES = {
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    noOther: ['record+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
     // GOING-OUT-1: asked again when what it booked or takes from stock goes.
     billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],

@@ -327,6 +327,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // BILL-FIRST-1: the same one is never dealt with twice.
+      'kind=noOther',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
