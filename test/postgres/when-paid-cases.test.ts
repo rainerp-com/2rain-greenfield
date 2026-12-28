@@ -593,15 +593,19 @@ export async function figures(
       const all = ['01', '02', '03', '04', '05', '06', '07'];
       const rows = [];
       for (const month of all) rows.push((await b.month(`2027-${month}`)).rows);
-      assert.deepEqual(rows, [
-        { 'earlier 2200': 1200, 'hand 6000': -5000 },
-        { 'apart 2400': -3800 },
-        { 'earlier 2200': -1200 },
-        { 'earlier 2200': 105, 'hand 6010': -100 },
-        { 'earlier 2200': -105 },
-        { 'goods 1200': -60 },
-        {},
-      ]);
+      assert.deepEqual(
+        rows,
+        [
+          { 'earlier 2200': 1200, 'hand 6000': -5000 },
+          { 'apart 2400': -3800 },
+          { 'earlier 2200': -1200 },
+          { 'earlier 2200': 105, 'hand 6010': -100 },
+          { 'earlier 2200': -105 },
+          { 'goods 1200': -60 },
+          {},
+        ],
+        'a line of an entry counts never, or twice',
+      );
       const sold = [];
       for (const month of all.slice(5))
         sold.push((await b.month(`2027-${month}`, 'sold')).rows);

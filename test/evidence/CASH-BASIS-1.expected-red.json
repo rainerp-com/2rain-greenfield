@@ -65,6 +65,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "three hundred drawn cases against a plain model",
           "expected": "a drawn case comes to another figure"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "one entry with costs owed and something else is sorted line by line",
+          "expected": "a line of an entry counts never, or twice"
         }
       ]
     },
@@ -136,6 +141,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent",
           "expected": "something never counts, or twice"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "one entry with costs owed and something else is sorted line by line",
+          "expected": "a line of an entry counts never, or twice"
         }
       ]
     },
@@ -152,7 +162,7 @@
         {
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "three hundred drawn cases against a plain model",
-          "expected": "a drawn case comes to another figure"
+          "expected": "not_explained"
         },
         {
           "file": "test/postgres/when-paid-cases.test.ts",
