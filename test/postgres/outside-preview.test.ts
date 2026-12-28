@@ -37,6 +37,7 @@ import {
   relation,
   roleReadsRelease,
   shop,
+  TASK,
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
@@ -127,6 +128,13 @@ const mine = (now: Json) => ({
     `page ${outsidePagesOf(now)[0]!.pageId}`,
   ],
 });
+/** Jobs of one party again, with what was done on them: not the hours. */
+const WORK = 'Your jobs and the work';
+const workView = (now: Json) => ({
+  ...jobsView(now),
+  title: WORK,
+  lines: [field(`${TASK}_what`), field(`${TASK}_rate`)],
+});
 const CHANGES = [
   onTheSite,
   { ...onTheSite, entity: entity('item') },
@@ -137,11 +145,13 @@ const CHANGES = [
   permitsView,
   pictures,
   catalogue,
+  workView,
   store,
   mine,
   // The technician is kept to their own jobs, and from the yes of the site.
   ownJobs,
   hide(MACHINE, SITE),
+  hide(TASK, field(`${TASK}_rate`)),
   { ...hide(PERMIT), ownBy: relation(`${PERMIT}_holder`) },
 ];
 const { authored } = shop(...CHANGES);
@@ -167,6 +177,18 @@ const storedColumn = (fieldId: string): string => {
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 const machine = new Map<string, string>();
+const move = async (label: 'Finish' | 'Reopen', id: string) => {
+  const operation = (authored.operations as Json[]).find(
+    (one) => one.label === label && String(one.operationId).includes(JOB),
+  )!;
+  const moved = await w.act(
+    w.ana,
+    JOB,
+    String(operation.operationId).split(`${JOB}_`)[1]!,
+    id,
+  );
+  assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+};
 before(async () => {
   w = await roleReadsWorldOf('outside-preview', release);
   for (const [name, site] of [
@@ -199,17 +221,7 @@ before(async () => {
       technician ? { technician } : {},
     );
     if (!done) continue;
-    const { rows } = await w.admin.query<{ id: string }>(
-      `SELECT value->>'operationId' AS id FROM jsonb_array_elements($1::jsonb) value WHERE value->>'label' = 'Finish'`,
-      [JSON.stringify(authored.operations)],
-    );
-    const finished = await w.act(
-      w.ana,
-      JOB,
-      rows[0]!.id.split(`${JOB}_`)[1]!,
-      id,
-    );
-    assert.equal(finished.outcome, 'succeeded', JSON.stringify(finished));
+    await move('Finish', id);
   }
   for (const [name, holder] of [
     ['Crane permit', w.ben.worker],
@@ -509,4 +521,218 @@ test('a page needs one database connection at a time', async () => {
     look(pageId('Our machines')),
   );
   assert.equal(page.names.length > 1, true);
+});
+
+type Work = readonly [number: number, what: string, rate: string | null];
+/** A job of a person with its tasks, made in this order, and finished. */
+const jobWith = async (
+  name: string,
+  whose: string,
+  tasks: readonly Work[],
+  done = true,
+) => {
+  const id = await w.made(JOB, { name, value: '80' }, { technician: whose });
+  const ids: string[] = [];
+  for (const [number, what, rate] of tasks)
+    ids.push(
+      await w.made(
+        TASK,
+        { line_number: String(number), what, hours: '7.25', rate },
+        { parent: id },
+      ),
+    );
+  return { id, ids, finish: () => (done ? move('Finish', id) : null) };
+};
+/** One record of a view, by its address. */
+const alone = async (
+  title: string,
+  record: string,
+  more: Record<string, string> = {},
+) => {
+  const page = await look(viewId(title), { record, ...more });
+  const lines = page.html.split('data-outside-part="lines"')[1] ?? null;
+  return {
+    ...page,
+    lines,
+    rows: [...(lines ?? '').matchAll(/<tr>(<td>.*?)<\/tr>/gu)].map(([, row]) =>
+      [...row!.matchAll(/<td>(.*?)<\/td>/gu)].map(([, cell]) => cell),
+    ),
+  };
+};
+let fence: string;
+let roof: string;
+
+test('a record is shown alone, with its own lines in the order of their numbers', async () => {
+  await w.holdsOnly(w.ben, all);
+  const long = await jobWith('Long fence', w.ben.worker, [
+    [3, 'Paint <b>', '12'],
+    [1, 'Dig', '45.5'],
+    [2, 'Posts', null],
+    [4, 'Taken off again', '99'],
+  ]);
+  const gone = await w.act(w.ana, TASK, 'archive', long.ids[3]!);
+  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+  await long.finish();
+  const other = await jobWith('Long roof', w.ana.worker, [[1, 'Tiles', '9']]);
+  await other.finish();
+  [fence, roof] = [long.id, other.id];
+  // The list leads there, for the same customer and company, and reads none.
+  const list = await look(viewId(WORK), { customer: w.ben.worker });
+  assert.doesNotMatch(list.html, /Dig|Posts|Paint/u);
+  const href = new RegExp(`<h3><a href="([^"]*record=${fence}[^"]*)"`, 'u')
+    .exec(list.html)![1]!
+    .replaceAll('&amp;', '&');
+  const asked = new URL(href, app.baseUrl).searchParams;
+  assert.equal(asked.get('customer'), w.ben.worker);
+  assert.equal(asked.get('company'), COMPANY);
+  const page = await alone(WORK, fence, { customer: w.ben.worker });
+  assert.equal(page.status, 200, page.html.slice(0, 600));
+  assert.match(page.html, /<h1>Long fence<\/h1>/u);
+  assert.match(page.html, /<dt>Value<\/dt><dd>80/u);
+  assert.deepEqual(
+    page.rows.map(([what, rate]) => [what, rate!.replace(/\.?0+$/u, '')]),
+    [
+      ['Dig', '45.5'],
+      ['Posts', '–'],
+      ['Paint &lt;b&gt;', '12'],
+    ],
+  );
+  // Another record's lines, a line that was taken off, a field not chosen.
+  assert.doesNotMatch(page.html, /Tiles|Taken off again|7\.25/u);
+  assert.doesNotMatch(page.html, /There are more|not everything is shown/u);
+  // A view without lines leads nowhere.
+  const plain = await look(viewId('Your jobs'), { customer: w.ben.worker });
+  assert.doesNotMatch(plain.html, /record=/u);
+});
+
+test('a record is shown by its address only where the view shows it', async () => {
+  const mine = { customer: w.ben.worker };
+  const nothing = await alone(WORK, randomUUID(), mine);
+  assert.equal(nothing.status, 404);
+  const shownAll: string[] = [];
+  const refused = async (what: string, asked: ReturnType<typeof alone>) => {
+    const { status, html } = await asked;
+    // The same words as for one that is not there.
+    if (status !== 404 || html !== nothing.html) shownAll.push(what);
+  };
+  const theirs = { customer: w.ana.worker };
+  assert.equal((await alone(WORK, roof, theirs)).status, 200);
+  await refused('of another customer', alone(WORK, roof, mine));
+  await refused('nobody is chosen', alone(WORK, fence));
+  const open = await jobWith('Not done', w.ben.worker, [[1, 'Wait', '1']]);
+  await refused('not in the stage', alone(WORK, open.id, mine));
+  await open.finish();
+  assert.equal((await alone(WORK, open.id, mine)).status, 200);
+  await move('Reopen', open.id);
+  await refused('out of the stage again', alone(WORK, open.id, mine));
+  for (const wrong of ['', 'x', fence.toUpperCase(), `${fence} `])
+    await refused(`address “${wrong}”`, alone(WORK, wrong, mine));
+  const onPage = await look(pageId('Your account'), { record: fence, ...mine });
+  assert.equal(onPage.status, 404);
+  // By the yes of the record, in a view without lines.
+  const rent = 'What we rent';
+  const loader = await alone(rent, machine.get('Loader')!);
+  assert.equal(loader.status, 200);
+  assert.match(loader.html, /<h1>Loader<\/h1>/u);
+  assert.equal(loader.lines, null);
+  await refused('without the yes', alone(rent, machine.get('Broken crane')!));
+  await refused('of another type', alone(rent, fence));
+  const lost = await w.made(MACHINE, { name: 'Pump', show_on_the_site: true });
+  assert.equal((await alone(rent, lost)).status, 200);
+  const no = await w.act(w.ana, MACHINE, 'update', lost, {
+    patch: { [SITE]: false },
+  });
+  assert.equal(no.outcome, 'succeeded', JSON.stringify(no));
+  await refused('that lost its yes', alone(rent, lost));
+  // Of another company it is there, and there alone.
+  const south = await w.made(
+    MACHINE,
+    { name: 'Southern pump', show_on_the_site: true },
+    {},
+    w.ana,
+    w.companyB,
+  );
+  assert.equal((await alone(rent, south, { company: w.companyB })).status, 200);
+  await refused('of another company', alone(rent, south, { company: COMPANY }));
+  assert.deepEqual(shownAll, [], 'shown though the view does not show it');
+});
+
+test('a record alone and its lines keep to the rights of the person', async () => {
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+  const other = await alone(WORK, roof, { customer: w.ana.worker });
+  assert.equal(other.status, 404, 'the job of a colleague is shown');
+  // What is hidden of a line says so.
+  const own = await alone(WORK, fence, { customer: w.ben.worker });
+  assert.equal(own.status, 200, own.html.slice(0, 600));
+  assert.deepEqual(
+    own.rows.map(([what]) => what),
+    ['Dig', 'Posts', 'Paint &lt;b&gt;'],
+  );
+  assert.deepEqual(
+    [...new Set(own.rows.map(([, rate]) => rate))],
+    ['Not shown to you'],
+  );
+  assert.doesNotMatch(own.html, /45\.5/u);
+  assert.match(own.html, /so not everything is shown/u);
+  // Whoever may not read the lines is not told that there are none.
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => !id.endsWith(`${TASK}_read`),
+  });
+  const without = await alone(WORK, fence, { customer: w.ben.worker });
+  assert.equal(without.status, 200);
+  assert.match(without.html, /<h1>Long fence<\/h1>/u);
+  assert.match(without.lines!, /cannot be shown just now/u);
+  assert.doesNotMatch(without.html, /no lines|Dig/u);
+  assert.match(without.html, /so not everything is shown/u);
+});
+
+test('no lines, more than are shown and lines that failed are told apart', async () => {
+  await w.holdsOnly(w.ben, all);
+  const mine = { customer: w.ben.worker };
+  const empty = await jobWith('Without work', w.ben.worker, []);
+  await empty.finish();
+  assert.match(
+    (await alone(WORK, empty.id, mine)).lines!,
+    /There are no lines\./u,
+  );
+  const many = await jobWith(
+    'Much work',
+    w.ben.worker,
+    Array.from({ length: 101 }, (_, at) => [
+      101 - at,
+      `Task ${String(101 - at)}`,
+      null,
+    ]),
+  );
+  await many.finish();
+  // With one database connection, as for a page.
+  const page = await onPoolOfOne('a record for outsiders', () =>
+    alone(WORK, many.id, mine),
+  );
+  assert.equal(page.rows.length, 100);
+  assert.deepEqual(
+    [page.rows[0]![0], page.rows[99]![0]],
+    ['Task 1', 'Task 100'],
+  );
+  assert.match(page.lines!, /There are more\. Ask us\./u);
+  const { rows } = await w.admin.query<{ table: string }>(
+    `SELECT table_name AS table FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND column_name = $1`,
+    [storedColumn(field(`${TASK}_what`))],
+  );
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  const at = `north_star_module.${rows[0]!.table}`;
+  await w.admin.query(`ALTER TABLE ${at} RENAME TO away_for_a_moment`);
+  try {
+    const failed = await alone(WORK, fence, mine);
+    assert.equal(failed.status, 200);
+    assert.match(failed.html, /<h1>Long fence<\/h1>/u);
+    assert.match(failed.lines!, /cannot be shown just now/u);
+    assert.doesNotMatch(failed.html, /no lines/u);
+  } finally {
+    await w.admin.query(
+      `ALTER TABLE north_star_module.away_for_a_moment RENAME TO ${rows[0]!.table}`,
+    );
+  }
 });

@@ -21998,12 +21998,6 @@ async function outsideLines(
     )) !== 'eligible'
   )
     return null;
-  // A number that is kept from this person orders nothing for them.
-  const numbered =
-    numberFieldId !== undefined &&
-    !(await queryGateway.previewWithheldFields(view, queryId, [company])).has(
-      numberFieldId,
-    );
   const parentScope = { relationId, recordId };
   try {
     const { records, listCoverage } = requireSharedListResult(
@@ -22019,7 +22013,7 @@ async function outsideLines(
             matchMode: 'substring',
             pageSize: OUTSIDE_LINES,
             search: '',
-            sort: numbered
+            sort: numberFieldId
               ? [{ fieldId: numberFieldId, direction: 'ascending' }]
               : [],
             relationLabels: [],

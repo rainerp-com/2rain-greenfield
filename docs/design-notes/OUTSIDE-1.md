@@ -66,8 +66,13 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 of the record ("Show on the site"), or both. A catalogue has no stages, so without this every internal and
 discontinued part would go out. A type may be shown in several ways, each a view with an identity of its own.
 
-**What of them.** A view holds a list of tagged parts. Built: `field`, and `picture`. `lines` (what was
-ordered) and `figure` (what is unpaid, from an engine) come beside them without changing what is saved.
+**What of them.** A view holds a list of tagged parts. Built: `field`, `picture` and `lines`. `figure` (what is
+unpaid, from an engine) comes beside them without changing what is saved.
+**Lines** are up to eight fields of one kind of lines, for one view: another kind is another view. They are
+read only where one record is opened alone (`/?outside=<view>&record=<record>`), by the ordinary list of the
+lines, at most 100, by their line number. That record is asked for first, with every condition of the view, so
+an address never shows more than the list. A list of lines that leaves some out by itself is not used.
+A line that names its item only by a link shows no item: links are not offered, neither of a record.
 A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
 so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 
