@@ -604,6 +604,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareDue | yes (schema) | yes | - |
 | declareRoleReads | yes (schema) | yes | - |
 | declareStockCosts | yes (schema) | yes | - |
+| declareCostLines | yes (schema) | yes | - |
 | declareLabourCost | yes (schema) | yes | - |
 | declarePermissionByName | yes (schema) | yes | - |
 | guardMove | yes (choice) | no | - |

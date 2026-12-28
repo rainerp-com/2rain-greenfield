@@ -1767,7 +1767,8 @@ function elsewhere(error: Error): string | null {
         stockCostSentence(message) ??
         stockFinishSentence(message) ??
         openingBillSentence(message) ??
-        ownEquipmentSentence(message)
+        ownEquipmentSentence(message) ??
+        null
       );
   }
 }
