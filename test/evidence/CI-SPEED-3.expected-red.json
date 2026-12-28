@@ -281,8 +281,8 @@
       "name": "ci-speed-3-guard-integration",
       "claim": "Condition 6 (F1): an integration test (full-only: node-suites runs it only on a full tier) that reads packet records is caught.",
       "file": "test/integration/workflow-host.test.ts",
-      "original": "import test from 'node:test';\n",
-      "replacement": "import test from 'node:test';\nvoid 'docs/execution/packets/LANE-1.md';\n",
+      "original": "import test, { before } from 'node:test';\n",
+      "replacement": "import test, { before } from 'node:test';\nvoid 'docs/execution/packets/LANE-1.md';\n",
       "test": {
         "files": ["test/architecture/pr-records-reuse.test.ts"],
         "namePattern": "no full-only test reads packet records"
