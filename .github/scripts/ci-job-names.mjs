@@ -15,6 +15,10 @@ const FULL_RESULT = new Map([
   ['always()', 'success'],
   ["needs.select.outputs.promote == 'true'", 'skipped'],
   [
+    "needs.select.outputs.promote == 'true' && needs.select.outputs.proven == ''",
+    'skipped',
+  ],
+  [
     "always() && needs.quality.result == 'failure' && needs.quality.outputs.broken == 'true'",
     'skipped',
   ],

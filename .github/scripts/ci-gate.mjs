@@ -14,6 +14,18 @@ export function passesGate(eventName, ref, { select, promote, reachability }) {
   )
     return false;
 
+  // CI-ONCE-1: exactly these files passed on this main in the run it names, so
+  // nothing ran here (proven-reuse.mjs). Only the queue's own event may say so.
+  if (select.outputs.proven)
+    return (
+      eventName === 'merge_group' &&
+      queue &&
+      selectedPromotion === 'true' &&
+      /^[1-9]\d*$/u.test(select.outputs.proven) &&
+      promote?.result === 'skipped' &&
+      reachability?.result === 'skipped'
+    );
+
   if (selectedPromotion === 'false')
     return promote?.result === 'skipped' && reachability?.result === 'success';
 
