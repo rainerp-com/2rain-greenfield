@@ -70,6 +70,11 @@
       "kills": [
         {
           "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "F2. a part billed, then the rest",
+          "expected": "purchase_price_variance"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
           "name": "G. sent back and credited: the tax leaves too",
           "expected": "\\+ +accrued_liability: 4800"
         }
@@ -93,19 +98,19 @@
       ]
     },
     {
-      "name": "tic-credit-unclaimed-without-number",
-      "claim": "A credit does not claim back a tax its bill could not claim, for want of a number.",
+      "name": "tic-credit-each-line-its-part",
+      "claim": "Each credited line gives back its own claimed part of a tax, not a share of the bill’s.",
       "file": "db/migrations/0402_tax_in_cost.sql",
-      "original": "CASE WHEN k.registration_id IS NULL THEN g.unrounded ELSE g.unclaimed END",
-      "replacement": "g.unclaimed",
+      "original": "sum((d->>'unrounded')::numeric * (100 - (d->>'recoverable')::numeric) * 0.01) AS unclaimed",
+      "replacement": "sum((d->>'unrounded')::numeric) * 0.25 AS unclaimed",
       "test": {
         "files": ["test/postgres/tax-in-cost-carried.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/tax-in-cost-carried.test.ts",
-          "name": "a tax the company has no number for",
-          "expected": "taxAccount|the credit claims a tax"
+          "name": "two lines, one tax, claimed by half and whole",
+          "expected": "a line gave back the part of the other"
         }
       ]
     },

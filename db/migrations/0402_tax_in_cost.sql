@@ -915,14 +915,14 @@ DECLARE
           WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax
           WHEN own_direction = 'input' AND round(before.unrounded + g.unrounded, doc_scale) > k.tax THEN k.tax - before.tax
           ELSE greatest(round(before.unrounded + g.unrounded, doc_scale) - before.tax, round(0::numeric, doc_scale)) END AS tax) given
-      -- Of that, what the bill did not claim: each line's own part (0317's weight), rounded on
-      -- all given back so far, and never more of either part than the bill has left.
-      CROSS JOIN LATERAL (SELECT CASE WHEN k.registration_id IS NULL THEN g.unrounded ELSE g.unclaimed END
-          + CASE WHEN k.registration_id IS NULL THEN before.unrounded ELSE coalesce((SELECT sum(p.unrounded * (100 - p.recoverable_percent) * 0.01)
-            FROM platform.document_tax_line_components p JOIN platform.document_tax_assessments a USING (tenant_id, environment_id, assessment_id)
-            WHERE (a.tenant_id, a.environment_id, a.credited_assessment_id, p.component_id) = (t, e, invoice.assessment_id, g.component_id)
-              AND a.record_id <> own AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w
-                WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id))), 0) END AS exact) sofar
+      -- Of that, what the bill did not claim: each line's own part, rounded on all given back
+      -- so far, and never more of either part than the bill has left; so all of it where the
+      -- bill claimed nothing, for want of a number.
+      CROSS JOIN LATERAL (SELECT g.unclaimed + coalesce((SELECT sum(p.unrounded * (100 - p.recoverable_percent) * 0.01)
+          FROM platform.document_tax_line_components p JOIN platform.document_tax_assessments a USING (tenant_id, environment_id, assessment_id)
+          WHERE (a.tenant_id, a.environment_id, a.credited_assessment_id, p.component_id) = (t, e, invoice.assessment_id, g.component_id)
+            AND a.record_id <> own AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w
+              WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id))), 0) AS exact) sofar
       CROSS JOIN LATERAL (SELECT given.tax - greatest(0, given.tax - (k.recoverable - before.recoverable), least(given.tax,
           k.tax - k.recoverable - (before.tax - before.recoverable),
           round(sofar.exact, doc_scale) - (before.tax - before.recoverable))) AS tax) claimed;
