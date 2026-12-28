@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/bought-cost-parts.test.ts",
           "name": "another unit is never topped up",
-          "expected": "what is still to come is not known"
+          "expected": "One lot"
         }
       ]
     },

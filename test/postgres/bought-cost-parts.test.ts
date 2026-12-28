@@ -141,24 +141,36 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
     });
 
     await t.test('a void beside an Issue: one after the other', async () => {
-      for (let round = 0; round < 6; round += 1) {
+      const seen = new Set<string>();
+      for (let round = 0; round < 12; round += 1) {
         const { trip, wish } = await started(`Both ${String(round)}`);
         const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
         await x.home(trip);
-        const runs = [() => said(x.issue()), () => x.voided(NOTE, note.id)];
-        if (round % 2) runs.reverse();
-        const answers = await Promise.all(runs.map((run) => run()));
-        const [issued, voided] = round % 2 ? answers.reverse() : answers;
-        assert.doesNotMatch(answers.join('\n'), /40P01|deadlock/iu);
+        const issue = await x.toIssue();
+        // First the one a moment ahead, then the other.
+        const wait = (ms: number) =>
+          new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+        const lead = (round - 6) * 25;
+        const [issued, voided] = await Promise.all([
+          wait(lead).then(() => said(issue())),
+          wait(-lead).then(() => x.voided(NOTE, note.id)),
+        ]);
+        assert.doesNotMatch(`${issued} ${voided}`, /40P01|deadlock/iu);
         assert.equal(voided, 'done');
+        seen.add(issued === 'done' ? 'issued' : 'refused');
+        const words = await x.charge(trip);
         if (issued === 'done')
-          // Issued first; what it charged for nothing is said at the next press.
-          assert.match(await x.charge(trip), /makes CAD 18\.00 less/u);
+          // What it charged for nothing is said at the next press.
+          assert.match(
+            words,
+            /no supplier’s bill any more, and CAD 18\.00 was charged on/u,
+          );
         else {
-          await x.charge(trip);
+          assert.match(issued, /openItem\.lineSourceChanged/u);
           assert.deepEqual(await x.drafts(), [['144.00']]);
         }
       }
+      assert.deepEqual([...seen].sort(), ['issued', 'refused']);
     });
   }),
 );

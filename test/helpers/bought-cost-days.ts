@@ -4,7 +4,9 @@
  * read is confirmed.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   BACK,
   BILL,
@@ -183,6 +185,35 @@ export async function expeditions(w: RepairWorld) {
     await w.post(`${BILL}_action_issue`, draft.id);
     return draft.amounts;
   };
+  /** The draft reviewed for Issue; the yes to it is the caller's to send. */
+  const toIssue = async () => {
+    const [draft] = (await bills()).filter(({ state }) => state === 'draft');
+    assert.ok(draft, 'there is no draft to issue');
+    await w.edit(BILL, draft.id, { document_date: today });
+    const operationId = `${N}operation.${BILL}_action_issue`;
+    const reviewed = await runtime.entry.run(MANAGER, (view) =>
+      runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        draft.id,
+        w.company,
+      ),
+    );
+    return () =>
+      runtime.entry.run(MANAGER, (view) =>
+        runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input: reviewed.review.input,
+            confirmationGrant: reviewed.grant,
+            idempotencyKey: randomUUID(),
+          },
+          runtime.operationMediation.issueInvocation(view, 'UI'),
+        ),
+      );
+  };
   const fresh = async () => {
     for (const { recordId } of await w.all(BILL)) known.add(recordId);
   };
@@ -238,6 +269,7 @@ export async function expeditions(w: RepairWorld) {
     bills,
     drafts,
     issue,
+    toIssue,
     fresh,
     ready,
     readyRow,

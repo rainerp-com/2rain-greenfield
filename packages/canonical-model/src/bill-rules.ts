@@ -288,6 +288,9 @@ export const BILL_RULE_WORDS = Object.freeze({
   /** Told only to who may read suppliers' papers: this one is a cost. */
   toCome: (line: string, amount: string): string =>
     `${line}: ${amount} of it is still to come, at the order’s price.`,
+  /** Charged on by a supplier's bill that was taken back since. */
+  billTakenBack: (line: string, amount: string): string =>
+    `${line} has no supplier’s bill any more, and ${amount} was charged on because of one. No bill is changed by it: credit it by hand if the customer is to have it back.`,
   passedOver: (line: string): string =>
     `A supplier’s bill for what ${line} is linked to is a cost of another record, so it is not counted here.`,
   depositLeft: (record: string, amount: string): string =>

@@ -2008,6 +2008,26 @@ export async function executeBill(
               company: now.company,
             });
           if (row && !stands) withdraw.push(row.line_id);
+          const charged = done.get(line.record_id) ?? 0n;
+          if (
+            boughtRule &&
+            held &&
+            priced &&
+            actual === null &&
+            !came.why &&
+            charged > 0n &&
+            !leftOut.has(line.record_id)
+          )
+            notes.push(
+              ofTaken(
+                BILL_RULE_WORDS.billTakenBack(
+                  nameOf(line),
+                  `${currency ?? ''} ${centsText(charged)}`.trim(),
+                ),
+                'A supplier’s bill was taken back after a difference was charged on because of it.',
+                toldBought,
+              ),
+            );
           // Where only a person can say what it did cost, it is not lower.
           if (open < 0n && (!came.why || came.why === 'typed')) {
             const why = ofTaken(
