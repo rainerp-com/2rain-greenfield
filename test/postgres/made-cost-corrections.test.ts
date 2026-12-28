@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { FINISHED } from '../helpers/finish-world.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import {
@@ -231,6 +232,36 @@ test(
               await w.finish(id, item, '5');
               assert.deepEqual(await w.held(item), ['5', '100.00']);
               assert.equal(await waits(), '0.00');
+              await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            'two lines in one press, and one of them undone: its own share waits again',
+            async () => {
+              const { id, item } = await job('5');
+              await w.outside(id, '40');
+              await w.clocked(id, 150, { work: 'welding' });
+              await w.put(id);
+              const { recordId: finish } = await w.world.create(
+                FINISHED,
+                { name: 'Two lines', finished_at: w.instant() },
+                { made_on: id },
+              );
+              for (const [k, quantity] of ['2', '3'].entries())
+                await w.world.create(
+                  `${FINISHED}_lines`,
+                  { line_number: String(k + 1), quantity, unit: 'EA' },
+                  { parent: finish, item, stock_location: w.main },
+                );
+              await w.move(FINISHED, finish, 'mark_ready');
+              await w.putIn(finish);
+              assert.deepEqual(await w.held(item), ['5', '140.00']);
+              assert.equal(await waits(), '0.00');
+              // The first line: two of five, 56.00 of the 140.00.
+              await w.takeOut(await w.undone(finish, '2'));
+              assert.deepEqual(await w.held(item), ['3', '84.00']);
+              assert.equal(await waits(), '56.00');
               await w.nothingApart();
             },
           );
