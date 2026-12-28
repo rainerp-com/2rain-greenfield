@@ -678,9 +678,12 @@ export const reachabilityProducers = [
       'test/unit/combined-business-compose.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
-      'test/unit/customization-upgrade.test.ts',
     ],
   ),
+  // Its replays keep three cores busy, so no timed compile runs beside them.
+  nodeProducer('unit-upgrade', 'unit-upgrade', 'test:unit:upgrade', [
+    'test/unit/customization-upgrade.test.ts',
+  ]),
   // COMPILE-PERF-3 times one cold isolated compile against the worker's
   // unchanged 90 s wall clock. It runs alone, in its own step of the
   // walkthroughs job, so the walkthrough files do not share its CPU.

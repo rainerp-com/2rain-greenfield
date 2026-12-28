@@ -14,6 +14,7 @@ export function quickSelection() {
       .filter(({ ciJob }) => ciJob === 'unit')
       .map(({ id }) => id),
     'unit-walkthroughs',
+    'unit-upgrade',
     'unit-compile-perf',
     'compiler',
     'architecture',
