@@ -12016,7 +12016,7 @@ export function reportRecordsHtml(
     .map((c, i) =>
       shown.includes(i)
         ? ''
-        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(groupedAmount(c.value ?? 'No value'))}</p>`,
     )
     .join('');
   const next = offset + answer.records.length;
@@ -12024,11 +12024,11 @@ export function reportRecordsHtml(
     .map((r, at) => {
       const name = names[at];
       const text = escapeHtml(name?.title ?? 'Not shown');
-      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
+      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(groupedAmount(r.values[i] ?? 'No value')))).join('')}</tr>`;
     })
     .join(
       '',
-    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
+    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(groupedAmount(answer.figure[i]!.value ?? 'No value')))).join('')}</tr></tfoot></table>${total}${
     next < count && answer.records.length
       ? `<a rel="next" href="${escapeHtml(reportAddress(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
       : ''
