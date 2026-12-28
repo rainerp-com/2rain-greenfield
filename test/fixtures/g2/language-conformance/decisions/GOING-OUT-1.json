@@ -1,0 +1,14 @@
+{
+  "packet": "GOING-OUT-1",
+  "rationale": {
+    "unobserved": "GOING-OUT-1: a rule that waits for the bills of a record (`conditions[].share`, `.atOut`), a hand-over after its booked end (`booking.lateEnd`) and how far ahead a date may lie (`farDates`) are written only by guardMove, addBookingSlotTasks and declareFarDates for record types an owner built; no coverage sample binds any. test/unit/bills-paid-customize.test.ts and test/unit/declare-far-dates-customize.test.ts declare all of them; test/postgres/going-out-paid.test.ts, going-out-stock.test.ts, going-out-late.test.ts and going-out-far-dates.test.ts act by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.farDates.$presence",
+    "authoredLanguage:$.operations[].booking.lateEnd",
+    "authoredLanguage:$.operations[].booking.lateEnd.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].atOut",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].atOut.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].share.$presence"
+  ]
+}
