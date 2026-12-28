@@ -259,8 +259,18 @@ test(
             async () => {
               await open(KETTLES, red);
               await press(/^Move to another record: kt-100$/u);
-              await page.getByLabel('Search To').fill('shelf');
-              await press(/^Search$/u);
+              // The label of the other record may be scanned here as well.
+              await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) =>
+                  app.runtime.recordCodes.add(
+                    view,
+                    COMPANY,
+                    { entityId: `${N}entity.${SHELVES}`, recordId: shelf },
+                    'SH-9',
+                  ),
+              );
+              await typed(page.getByLabel('Search To'), 'sh-9');
               const to = page.getByRole('combobox', { name: 'To' });
               const offered = await to.locator('option').allInnerTexts();
               const [found, ...others] = offered.filter((one) =>

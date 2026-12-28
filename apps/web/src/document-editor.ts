@@ -3500,7 +3500,15 @@ async function editorResponse(
     const { verb, rowId, recordId } = parsed;
     const draft = findRow(rowId);
     const { rows, fields } = rowsOf(parsed.field.fieldId);
-    if (!draft || !rows.includes(draft) || !fields.includes(parsed.field))
+    if (
+      !draft ||
+      !rows.includes(draft) ||
+      !fields.includes(parsed.field) ||
+      // A link of a saved line is shown, never offered, to a scan neither.
+      (parsed.verb === 'take' &&
+        draft.record !== null &&
+        fixedOnSaved(parsed.field.fieldId))
+    )
       return answer([], warning({ code: 'OPERATION_INPUT_INVALID' }), 422);
     const declared = parsed.field;
     const key = referenceKey(rowId, declared.fieldId);

@@ -1,6 +1,6 @@
 # SCAN-1 (charter, plan only): a code on any record, and what a scan does
 
-Status: PROPOSED, 26 December 2026; batch and unit codes, and "any page, one page, no page", added on the 27th. Slice 1 BUILDING on packet/SCAN-1. Facts read on main 9eba30306 and packet/BUTTON-ACTS-1 (batch 283, not merged).
+Status: PROPOSED, 26 December 2026; batch and unit codes, and "any page, one page, no page", added on the 27th. Slices 1 and 2 are built on packet/SCAN-1, on batch 283 (`SCAN-1.md` says what of them is still owed).
 
 **Rule Zero.** Works on any record type a company makes, with nothing here naming a part, person, asset or work order. A company switches it on, sets it up and takes it off in Customize without us.
 
@@ -57,7 +57,7 @@ Also: a customer's link can do nothing with a code; an address is only read as a
 
 ## Slices, by capability
 1. Engine, block, the one lookup, scan opens the record (handheld or typed). Then, on batch 283's contracts, the Codes part and its buttons.
-2. First the reader of point 5; then scans fill boxes and lines, `countLine`, Undo, batch and unit codes. Item aliases of kind barcode move into the codes, and `launcher.scan.targets` leaves the language (the search no longer reads it).
+2. The reader of point 5; then scans fill boxes and lines of every form, one line or one more of it, with Undo. Still owed of it: `countLine` as an act on the lines of a saved record, batch and unit codes, item aliases of kind barcode into the codes, and `launcher.scan.targets` out of the language (the search no longer reads it).
 3. Labels, many at once; when goods arrive, one per batch or per unit.
 4. Phone camera. Security read: camera permission and a reader script under the page's strict script rule; iPhones lack the built-in reader.
 5. "When scanned" on the button block; `goTo`; taking out at once under point 4 above.
