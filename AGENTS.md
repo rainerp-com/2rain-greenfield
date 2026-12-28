@@ -81,12 +81,12 @@ stands above it.
 Spend effort where a mistake would be silent.
 
 **Do nothing that is not expected to find something** (owner, 28 December 2026).
-Before a run, a read or a round, name what it could still catch. Nothing to name:
-leave it out. What passed is not run again on the same files. A small fix gets its
+Before an optional run, read or round, name what it could still catch. Nothing to
+name: leave it out. What passed is not run again on the same files. A small fix gets its
 own tests, plus a few important ones where it matters; a change of words or documents
 gets no full run. Money, stock, permissions, company separation and migrations keep
-one full run and one read. A rule or a check that asks for more than it finds is
-reported and changed; it is never bypassed.
+one full run and one read. A required check is never skipped or bypassed: one that
+asks for more than it finds is reported and changed.
 
 **Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
 There is no production tenant. Until the first one, a storage change the planner

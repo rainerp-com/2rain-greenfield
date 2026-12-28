@@ -435,6 +435,13 @@ test('a red queue run counts as a full run of the head it merged', async (t) => 
     /"Browser" was not green/u,
     'a red outside the shards was forgotten',
   );
+  w.queue.splice(1);
+  Object.assign(w.queue[0]!, { run_attempt: 2, conclusion: 'success' });
+  assert.match(
+    (await w.decide(cured)).reason!,
+    /was run again/u,
+    'a second attempt hid a red of the queue',
+  );
   w.queue.length = 0;
   const elsewhere = w.commit({ 'src/a.ts': 'export const a = 3;\n' });
   queued(elsewhere, {});

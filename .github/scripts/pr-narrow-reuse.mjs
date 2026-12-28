@@ -256,10 +256,16 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   ))
     if (run?.head_branch !== queueBranch || run.status !== 'completed')
       return no(`queue run ${run?.id} on this base is not readable yet`);
-    else if (run.conclusion !== 'success') {
+    // A second attempt hides the first: below it is refused.
+    else if (run.conclusion !== 'success' || run.run_attempt !== 1) {
       const { parents } = await mergeCommit(run.head_sha);
-      if (!steps.some(({ candidate }) => candidate === parents[1]))
-        return no(`queue run ${run.id} did not succeed on another head`);
+      if (
+        parents[0] !== baseSha ||
+        !steps.some(({ candidate }) => candidate === parents[1])
+      )
+        return no(
+          `queue run ${run.id} did not succeed on another head or main`,
+        );
       queued.set(parents[1], [...(queued.get(parents[1]) ?? []), run]);
     }
   const fromBase = await dispatched(baseSha);

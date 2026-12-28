@@ -10,30 +10,45 @@ const [BASE, HEAD, QUEUE, MERGE, TREE, OTHER] = [...'abcdef'].map((letter) =>
   hash(letter),
 ) as [string, string, string, string, string, string];
 const BRANCH = `gh-readonly-queue/main/pr-7-${BASE}`;
+const WORKFLOW = `name: CI
+jobs:
+  select:
+    name: Select CI tier and covered tests
+  promote:
+    name: Run full CI on the selected commit
+    if: needs.select.outputs.promote == 'true' && needs.select.outputs.proven == ''
+  postgres:
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Database
+  reachability:
+    name: Executed-file reachability (\${{ needs.select.outputs.tier }} \${{ inputs.merge_sha || github.sha }})
+    if: \${{ !cancelled() && needs.select.outputs.promote != 'true' }}
+  ci-gate:
+    name: CI gate
+    if: always()
+`;
 type Job = { name: string; conclusion: string | null; steps?: object[] };
 type World = {
   parents?: string[];
   critical?: boolean;
+  workflows?: [string, string];
   env?: Record<string, string>;
   run?: object;
   more?: object[];
+  full?: object[];
   queue?: object[];
-  jobs?: Job[];
+  jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
 };
 const load = async <T>(name: string) =>
   (await import(pathToFileURL(resolve(`.github/scripts/${name}`)).href)) as T;
 const gate: Job = { name: 'CI gate', conclusion: 'success' };
-const promoted: Job = {
-  name: 'Run full CI on the selected commit',
-  conclusion: 'success',
-};
 const answered = (conclusion: string): Job => ({
   name: 'Select CI tier and covered tests',
   conclusion: 'success',
   steps: [{ name: 'An earlier full run is reused', conclusion }],
 });
-const green = {
+const own = {
   id: 50,
   run_attempt: 1,
   event: 'pull_request',
@@ -41,8 +56,32 @@ const green = {
   conclusion: 'success',
   head_sha: HEAD,
   head_repository: { full_name: 'owner/repo' },
+  pull_requests: [{ number: 7, base: { ref: 'main' } }],
   display_title: `CI quick · ${MERGE}`,
 };
+const full = {
+  id: 40,
+  run_attempt: 1,
+  event: 'workflow_dispatch',
+  status: 'completed',
+  conclusion: 'success',
+  head_sha: HEAD,
+  display_title: `CI full · ${MERGE}`,
+};
+const fullJobs: Job[] = [
+  { name: 'Select CI tier and covered tests', conclusion: 'success' },
+  { name: 'Run full CI on the selected commit', conclusion: 'skipped' },
+  { name: 'Database', conclusion: 'success' },
+  { name: `Executed-file reachability (full ${MERGE})`, conclusion: 'success' },
+  gate,
+];
+// A cure of tests: the run took over an earlier full run, none is of these files.
+const small: World = { full: [], jobs: { 50: [gate, answered('success')] } };
+const quick: World = { full: [], jobs: { 50: [gate, answered('skipped')] } };
+const redQueue = (tree: string): World => ({
+  queue: [{ id: 9, run_attempt: 1, conclusion: 'failure', head_sha: OTHER }],
+  commits: { [OTHER]: { parents: [BASE, hash('1')], tree } },
+});
 
 async function decide(w: World = {}) {
   const { decideProven } = await load<{
@@ -54,16 +93,16 @@ async function decide(w: World = {}) {
     [MERGE]: { parents: [BASE, HEAD], tree: TREE },
     ...w.commits,
   };
-  const list = (runs: object[]) => ({
-    total_count: runs.length,
-    workflow_runs: runs,
-  });
+  const jobs = { 40: fullJobs, 50: [gate], ...w.jobs } as Record<number, Job[]>;
+  const list = (runs: object[]) =>
+    Promise.resolve({ total_count: runs.length, workflow_runs: runs });
   return decideProven({
     env: {
       GITHUB_EVENT_NAME: 'merge_group',
       GITHUB_REF: `refs/heads/${BRANCH}`,
       GITHUB_SHA: QUEUE,
       GITHUB_RUN_ID: '60',
+      GITHUB_RUN_ATTEMPT: '1',
       GITHUB_REPOSITORY: 'owner/repo',
       PLAN_TIER: 'full',
       ...w.env,
@@ -75,15 +114,21 @@ async function decide(w: World = {}) {
     git: (...args: string[]) => {
       if (args[0] === 'rev-list')
         return `${[QUEUE, ...(w.parents ?? [BASE, HEAD])].join(' ')}\n`;
-      return `${args[1] === 'HEAD' ? QUEUE : TREE}\n`;
+      if (args[0] === 'show') return WORKFLOW;
+      const at = args[1]!;
+      if (at.endsWith('ci.yml'))
+        return (w.workflows ?? ['same', 'same'])[
+          at.startsWith('HEAD') ? 0 : 1
+        ]!;
+      return `${at === 'HEAD' ? QUEUE : TREE}\n`;
     },
     get: (path: string) => {
       if (path.includes('event=merge_group'))
-        return Promise.resolve(list([{ id: 60 }, ...(w.queue ?? [])]));
+        return list([{ id: 60 }, ...(w.queue ?? [])]);
       if (path.includes(`head_sha=${HEAD}&event=pull_request`))
-        return Promise.resolve(
-          list([{ ...green, ...w.run }, ...(w.more ?? [])]),
-        );
+        return list([{ ...own, ...w.run }, ...(w.more ?? [])]);
+      if (path.includes(`head_sha=${HEAD}&event=workflow_dispatch`))
+        return list(w.full ?? [full]);
       const sha = /^git\/commits\/(.*)$/u.exec(path)?.[1];
       const commit = sha && commits[sha];
       if (commit)
@@ -92,32 +137,31 @@ async function decide(w: World = {}) {
           tree: { sha: commit.tree },
           parents: commit.parents.map((parent) => ({ sha: parent })),
         });
-      if (/^actions\/runs\/\d+\/attempts\/1\/jobs/u.test(path))
-        return Promise.resolve({ jobs: w.jobs ?? [gate, promoted] });
+      const id = /^actions\/runs\/(\d+)\/attempts\/1\/jobs/u.exec(path)?.[1];
+      const found = id && jobs[Number(id)];
+      if (found)
+        return Promise.resolve({ total_count: found.length, jobs: found });
       return Promise.reject(new Error(`HTTP 404 ${path}`));
     },
   });
 }
 
 test('the same files on the same main are not run a second time', async () => {
-  assert.deepEqual(await decide(), { proven: true, runId: 50, url: null });
-  // A cure of tests only answered for its full run, also on a Critical change.
-  const small = await decide({
-    critical: true,
-    jobs: [gate, answered('success')],
-  });
-  assert.equal(small.proven, true, small.reason);
-  // The queue's red of the head before the cure is no red of these files.
-  const cured = await decide({
-    queue: [{ id: 9, conclusion: 'failure', head_sha: OTHER }],
-    commits: { [OTHER]: { parents: [BASE, hash('1')], tree: hash('2') } },
-  });
-  assert.equal(cured.proven, true, cured.reason);
+  assert.deepEqual(await decide(), { proven: true, runId: 40, url: null });
+  for (const [name, world] of [
+    ['a small run after a full one, Critical', { ...small, critical: true }],
+    ['a change that never owed a full run', quick],
+    ['a cure after a red in the queue', { ...small, ...redQueue(hash('2')) }],
+    ['a full run after a red in the queue', redQueue(hash('2'))],
+  ] as const) {
+    const decision = await decide(world);
+    assert.equal(decision.proven, true, `${name}: ${decision.reason}`);
+  }
 });
 
 test('another main, other files, any red and any doubt run full', async () => {
   const cases: [string, World, RegExp][] = [
-    ['main moved', { parents: [OTHER, HEAD] }, /on this main/u],
+    ['main moved', { parents: [OTHER, HEAD] }, /another main/u],
     ['two requests at once', { parents: [BASE] }, /one pull request/u],
     [
       'other files',
@@ -132,7 +176,7 @@ test('another main, other files, any red and any doubt run full', async () => {
     ],
     [
       'a newer red run',
-      { more: [{ ...green, id: 51, conclusion: 'failure' }] },
+      { more: [{ ...own, id: 51, conclusion: 'failure' }] },
       /run 51 is not green/u,
     ],
     [
@@ -140,19 +184,77 @@ test('another main, other files, any red and any doubt run full', async () => {
       { run: { head_repository: { full_name: 'fork/repo' } } },
       /on this main/u,
     ],
-    ['no green gate', { jobs: [promoted] }, /no green gate/u],
+    [
+      'a red full run beside a green gate',
+      { full: [{ ...full, conclusion: 'failure' }] },
+      /full run 40 .* not green/u,
+    ],
+    ['a full run of another ci.yml', { workflows: ['a', 'b'] }, /another ci/u],
+    [
+      'a full run that was run again',
+      { full: [{ ...full, run_attempt: 2 }] },
+      /left something out/u,
+    ],
+    [
+      'a full run without a job',
+      { jobs: { 40: fullJobs.filter(({ name }) => name !== 'Database') } },
+      /left something out/u,
+    ],
+    [
+      'no green gate',
+      { ...small, jobs: { 50: [answered('success')] } },
+      /gate/u,
+    ],
     [
       'a quick run of a Critical change',
-      { critical: true, jobs: [gate, answered('skipped')] },
+      { ...quick, critical: true },
       /Critical/u,
     ],
     [
+      'a quick run after a red in the queue',
+      { ...quick, ...redQueue(hash('2')) },
+      /did not repeat the queue's red/u,
+    ],
+    [
       'a red of the same files in the queue',
+      redQueue(TREE),
+      /queue run 9 of the same files/u,
+    ],
+    [
+      'a red of the queue hidden by a second attempt',
       {
-        queue: [{ id: 9, conclusion: 'failure', head_sha: OTHER }],
-        commits: { [OTHER]: { parents: [BASE, HEAD], tree: TREE } },
+        ...redQueue(TREE),
+        queue: [
+          { id: 9, run_attempt: 2, conclusion: 'success', head_sha: OTHER },
+        ],
       },
-      /queue run 9/u,
+      /queue run 9 of the same files/u,
+    ],
+    [
+      'this queue run again',
+      { env: { GITHUB_RUN_ATTEMPT: '2' } },
+      /run again/u,
+    ],
+    [
+      'a second pull request of the same head',
+      {
+        ...small,
+        run: {
+          pull_requests: [
+            ...own.pull_requests,
+            { number: 8, base: { ref: 'other' } },
+          ],
+        },
+      },
+      /this pull request alone/u,
+    ],
+    [
+      'a run of another pull request',
+      {
+        ...small,
+        run: { pull_requests: [{ number: 8, base: { ref: 'main' } }] },
+      },
+      /this pull request alone/u,
     ],
     [
       'an unreadable commit',
@@ -176,6 +278,31 @@ test('another main, other files, any red and any doubt run full', async () => {
     assert.equal(decision.proven, false, `${name} was not run`);
     assert.match(decision.reason!, reason, name);
   }
+});
+
+test('main takes the green queue run of its own commit, and no other', async () => {
+  const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' };
+  const landed = {
+    id: 9,
+    run_attempt: 1,
+    head_sha: QUEUE,
+    head_branch: BRANCH,
+    display_title: `CI full · ${QUEUE}`,
+    status: 'completed',
+    conclusion: 'success',
+  };
+  const on = (changes: object, jobs: Job[] = [gate]) =>
+    decide({ env, queue: [{ ...landed, ...changes }], jobs: { 9: jobs } });
+  assert.deepEqual(await on({}), { proven: true, runId: 9, url: null });
+  for (const changes of [
+    { conclusion: 'failure' },
+    { head_sha: OTHER },
+    { head_branch: 'packet/LANE' },
+    { run_attempt: 2 },
+    { display_title: `CI quick · ${QUEUE}` },
+  ])
+    assert.equal((await on(changes)).proven, false, JSON.stringify(changes));
+  assert.equal((await on({}, [])).proven, false);
 });
 
 test('the gate takes the proof only from the queue, with everything else left out', async () => {

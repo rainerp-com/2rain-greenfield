@@ -10,11 +10,12 @@ What we ship never draws a page, list, form or button with it. Our own ready-mad
 engines and sandbox, and nothing a company cannot use.
 
 **Do nothing that is not expected to find something** (owner, 28 December 2026; rule
-in `AGENTS.md` section 2). Before a run, a review or a round, name what it could still
-catch; nothing to name, leave it out. Never run again what passed on the same files. A
-small fix gets its own tests plus a few important ones. Money, stock, permissions,
-company separation and migrations keep one full run. A check that asks for more than
-it finds is reported and changed, never bypassed.
+in `AGENTS.md` section 2). Before an optional run, review or round, name what it could
+still catch; nothing to name, leave it out. Never run again what passed on the same
+files. A small fix gets its own tests plus a few important ones. Money, stock,
+permissions, company separation and migrations keep one full run and one read. A
+required check is never skipped: one that asks for more than it finds is reported and
+changed.
 
 Read `AGENTS.md` — it is the single operating doctrine for this repository
 (rewritten 2026-09-04; it is short).
