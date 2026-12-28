@@ -1733,8 +1733,8 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.goods.item': 'company-moves-step',
 };
 test('every ask for a record has a test that forges its answer', () => {
-  const asked = Object.entries(STEP_CATALOG).flatMap(([kind, entry]) =>
-    (entry.button?.asks ?? []).flatMap((ask) =>
+  const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>
+    (buttonEntry(kind)?.button.asks ?? []).flatMap((ask) =>
       'asks' in ask
         ? ask.asks
             .filter(({ type }) => type === 'record')
