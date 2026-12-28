@@ -25,3 +25,5 @@ NEIGHBOURS: MADE-COST-1 states `stock_finish_plan` again and BILL-FIRST-1 the co
 
 RIGHTS: no new role, right or grant. If a database function needs a grant, stop at the design and list it with one plain sentence: the owner says yes first.
 WAY OF WORKING: a design of at most 100 lines first (docs/execution/packets/TAX-IN-COST-1.md, Status: DESIGN): the entries of A to G line by line, rounding, locks and their order, undo, who may, every sentence people read. Push it with a first line "DESIGN READY TAX-IN-COST-1" and write the red tests of A to G while it is read. Then build, with controls only for money, stock, rights and company separation. "CODE FINAL TAX-IN-COST-1" when the gates of what you touched are green.
+
+FROM THE READ OF CASH-BASIS-1 (accepted at 7e301c0d0; it lands before you): your entries fit it as designed (goods 128.40, claimed tax 6.00 outside the profit). When it is under you, one bill with unclaimed tax joins its drawn cases.
