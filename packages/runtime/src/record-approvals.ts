@@ -250,19 +250,29 @@ function whoDecides(
 
 /**
  * What decides whether an action still waits for a yes: the newest request that
- * is open, of one action's requests for a record, oldest first. A yes is not
- * the yes to the action once anything asked after it was declined.
+ * is open, of one action's requests for a record, oldest first. A yes to one
+ * step is not the yes to the action once that step, asked again, or any later one
+ * was declined.
  */
 export function openApproval<
   R extends Pick<RecordApprovalRequest, 'amountStep' | 'status'>,
 >(own: readonly R[]): R | undefined {
   return own.findLast(
-    ({ status }, at) =>
+    ({ status, amountStep }, at) =>
       status === 'PENDING' ||
       (status === 'APPROVED' &&
-        // Asked again and declined since: the older yes was for another version,
-        // or for one step of several.
-        !own.slice(at + 1).some((later) => later.status === 'DECLINED')),
+        // A step asked again and declined since: this yes was for an earlier
+        // version, or for one step of several.
+        !(
+          amountStep &&
+          own
+            .slice(at + 1)
+            .some(
+              (later) =>
+                later.status === 'DECLINED' &&
+                (later.amountStep?.step ?? 0) >= amountStep.step,
+            )
+        )),
   );
 }
 
