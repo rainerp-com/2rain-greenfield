@@ -10,8 +10,10 @@ import {
   clockAsksOf,
   endedPeriods,
 } from '../../canonical-model/src/clock-asks.js';
+import { ownRecordsFor } from '../../runtime/src/role-reads.js';
 import {
   trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -53,6 +55,7 @@ interface Options {
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   readonly receipts: FormReceipts;
   readonly pool: Pool;
+  readonly policy: CurrentPolicyGateway;
 }
 type Reading = ReturnType<StepEngine['read']>;
 
@@ -447,6 +450,25 @@ async function periodOf(
 const when = (at: string, zone: string | null) =>
   `${wallDay(at, zone)} ${wallTime(at, zone)}`;
 
+/** Who may correct time there, and is not kept to their own records of the type
+ * (READ-SCOPE-1): the hours of a period are everybody's. */
+async function approves(
+  options: Options,
+  view: RequestRuntimeView,
+  { entityId, company }: StepThing,
+): Promise<boolean> {
+  return (
+    company !== null &&
+    (await eligible(
+      options,
+      view,
+      correctTimeOperation(view, entityId!)?.operationId,
+      company,
+    )) &&
+    !(await ownRecordsFor(options.policy, view, [company])).has(entityId!)
+  );
+}
+
 /** The rows of what was approved in a period and taken back again. */
 const history = (told: Period) =>
   told.approvals.length
@@ -473,14 +495,7 @@ function approveHours(options: Options): StepEngine {
   return Object.freeze({
     kind: 'approveHours',
     may: (view: RequestRuntimeView, thing: StepThing) =>
-      thing.company === null
-        ? Promise.resolve(false)
-        : eligible(
-            options,
-            view,
-            correctTimeOperation(view, thing.entityId!)?.operationId,
-            thing.company,
-          ),
+      approves(options, view, thing),
     async read(
       view: RequestRuntimeView,
       thing: StepThing,
@@ -655,14 +670,7 @@ function takeHoursBack(options: Options): StepEngine {
   return Object.freeze({
     kind: 'takeHoursBack',
     may: (view: RequestRuntimeView, thing: StepThing) =>
-      thing.company === null
-        ? Promise.resolve(false)
-        : eligible(
-            options,
-            view,
-            correctTimeOperation(view, thing.entityId!)?.operationId,
-            thing.company,
-          ),
+      approves(options, view, thing),
     async read(
       view: RequestRuntimeView,
       thing: StepThing,

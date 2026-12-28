@@ -109,6 +109,24 @@
           "expected": "hours of the other company were approved too"
         }
       ]
+    },
+    {
+      "name": "time-rules-own-records",
+      "claim": "Whoever is kept to their own records reads and approves the hours of nobody else.",
+      "file": "packages/postgres-provider/src/time-rule-actions.ts",
+      "original": "    !(await ownRecordsFor(options.policy, view, [company])).has(entityId!)",
+      "replacement": "    (await ownRecordsFor(options.policy, view, [company])).size >= 0",
+      "test": {
+        "files": ["test/postgres/time-rules-approved.test.ts"],
+        "namePattern": "^who sees only their own records approves nobody’s hours and reads none of them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-approved.test.ts",
+          "name": "who sees only their own records approves nobody’s hours and reads none of them",
+          "expected": "the hours of everybody were read by who sees only their own records"
+        }
+      ]
     }
   ]
 }

@@ -16,7 +16,9 @@ import {
 import { named } from '../helpers/time-correctors.js';
 import {
   DONE,
+  POTTER,
   FIRING,
+  LOAD,
   RESULT,
   RESULT_OF,
 } from '../helpers/time-rules-fixture.js';
@@ -441,4 +443,44 @@ test('two companies: hours are approved in one and stay open in the other, and n
     'hours were approved in a company without the right to correct there',
   );
   await drop();
+});
+
+test('who sees only their own records approves nobody’s hours and reads none of them', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ben, [right(LOAD)]);
+  await w.settle();
+  const load = await w.record(LOAD, 'Of somebody else');
+  await s.clocked(w.ana, LOAD, load, '2025-07-01T14:00:00Z', 120);
+  await w.clock('2025-07-08T15:00:00Z');
+  const typed = { period: '2025-06-30', 'people.0.person': 'everybody' };
+  const press = () => s.button(w.ben, 'approveHours', LOAD, 'list', typed);
+  // With the right alone the form is there.
+  assert.match((await press()).review.text, /Ana Ruiz 1 2\.00 h/u);
+  const roles = (key: string | null) =>
+    w.admin.query(
+      `UPDATE platform.current_policy_roles r
+          SET role_key = CASE WHEN $4::text IS NULL THEN 'demo-' || r.role_id::text
+                              ELSE 'staff-business:' || $4 || ':' || r.role_id::text END
+         FROM platform.current_policy_memberships m
+        WHERE (m.tenant_id, m.environment_id, m.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+          AND (r.tenant_id, r.environment_id) = ($1, $2) AND m.principal_id = $3`,
+      [w.tenant, w.environment, w.ben.principal, key],
+    );
+  await roles(POTTER);
+  try {
+    const kept = await press();
+    assert.equal(
+      kept.asked.status,
+      403,
+      'the hours of everybody were read by who sees only their own records',
+    );
+    assert.doesNotMatch(
+      kept.asked.text + kept.review.text,
+      / h\b.*Entries|2\.00 h/u,
+    );
+  } finally {
+    await roles(null);
+    await drop();
+  }
 });

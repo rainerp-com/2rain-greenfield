@@ -1015,7 +1015,12 @@ export function composeServingGateways(
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
-    ...timeRuleEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...timeRuleEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     giveNumbersEngine({
       ...acting,
       pool: runtimePool,

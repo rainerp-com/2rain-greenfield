@@ -69,6 +69,53 @@ export const FIRING_STEPS: readonly ((authored: Row) => unknown)[] = [
     draftTimeEntries(authored as never, { entityId: entity(FIRING) })[0],
   () => ({ kind: 'declareTimeCorrections', entity: entity(FIRING) }),
 ];
+/** A second type, and a role that sees only the loads it is the potter of. */
+export const LOAD = 'custom_kiln_loads';
+export const POTTER = 'potter';
+const OWN_LOADS: readonly ((authored: Row) => unknown)[] = [
+  () => ({
+    kind: 'addRecordType',
+    label: 'Kiln loads',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  }),
+  () => ({
+    kind: 'addLink',
+    entity: entity(LOAD),
+    label: 'Potter',
+    target: entity('party'),
+    required: false,
+  }),
+  (authored) =>
+    draftTimeEntries(authored as never, { entityId: entity(LOAD) })[0],
+  () => ({ kind: 'declareTimeCorrections', entity: entity(LOAD) }),
+  () => ({
+    kind: 'declareClockAsks',
+    entity: entity(LOAD),
+    approveEvery: 'week',
+    approveFrom: '2025-01-06',
+  }),
+  (authored) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: POTTER,
+      label: 'Potter',
+      applicationPermissions: (authored.permissions as Row[])
+        .map((one) => String(one.permissionId))
+        .filter(
+          (id) =>
+            id.includes(`:permission.${LOAD}`) && !id.endsWith('correct_time'),
+        ),
+    },
+  }),
+  () => ({
+    kind: 'declareRoleReads',
+    roleKey: POTTER,
+    entity: entity(LOAD),
+    hiddenFields: [],
+    ownBy: `${NS}:relation.${LOAD}_potter`,
+  }),
+];
 export const RULE_STEPS: readonly ((authored: Row) => unknown)[] = [
   () => FIRING_ASKS,
   () => ({
@@ -94,6 +141,7 @@ export const rulesAuthored = () =>
     ...correctionSteps,
     ...FIRING_STEPS,
     ...RULE_STEPS,
+    ...OWN_LOADS,
   ]);
 let fixture: ReturnType<typeof releaseOf> | undefined;
 export const rulesRelease = () =>
