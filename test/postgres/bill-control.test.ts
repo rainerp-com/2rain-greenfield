@@ -70,6 +70,7 @@ test(
               one.limit,
             ]),
             [['1 Thread', '10.51', '10']],
+            'BILL-CONTROL-1 named: who decides is not told which line is over',
           );
           // Not hers to give: the head approves amounts, not lines.
           assert.equal((await w.waiting(hana, over)).length, 0);

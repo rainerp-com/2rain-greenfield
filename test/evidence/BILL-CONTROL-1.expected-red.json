@@ -56,6 +56,11 @@
       "kills": [
         {
           "file": "test/postgres/bill-control.test.ts",
+          "name": "one cent more: the page names the line with both figures, and only the reason of a checker lets it through",
+          "expected": "BILL-CONTROL-1 named: who decides is not told which line is over"
+        },
+        {
+          "file": "test/postgres/bill-control.test.ts",
           "name": "a yes is for these lines at these figures: a changed line or a changed agreement asks again",
           "expected": "BILL-CONTROL-1 changed: a line added after the yes was issued on it"
         }
