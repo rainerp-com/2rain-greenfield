@@ -977,3 +977,42 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
       known_minor,entry_id,hold_reason,mirror_of,returns_of,movement_ids)
     VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,
       CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids); END $$;
+
+-- 0174's text with 0181's SECURITY DEFINER, stated again: a bill's entry may stand beside the entry of
+-- goods that came in only when this very transaction wrote that arrival and this very bill settles each of
+-- its lines that has a cost. It reads what was settled, not the names on the claim. Unknown refuses.
+CREATE OR REPLACE FUNCTION north_star_internal.bill_claim_posted() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF NEW.claimed_xact<>pg_current_xact_id() OR NOT EXISTS (
+    SELECT FROM platform.open_item_post_dispositions d
+    JOIN platform.open_item_approval_grants g USING(tenant_id,environment_id,grant_id)
+    JOIN platform.ledger_entries e USING(tenant_id,environment_id,company_id,entry_id,currency_code)
+    JOIN north_star_internal.ledger_claimed_origins a
+      ON (a.tenant_id,a.environment_id,a.company_id,a.release_id,a.claimed_xact,a.inputs_digest)=
+         (d.tenant_id,d.environment_id,d.company_id,g.release_id,g.consumed_xact,e.inputs_digest)
+    WHERE (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id,d.reason_code,d.grant_id)=
+          (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.entity_id,NEW.record_id,NEW.reason_code,NEW.grant_id)
+      AND (a.release_id,a.claimed_xact,a.inputs_digest)=(NEW.release_id,NEW.claimed_xact,NEW.inputs_digest)
+      AND a.original_entry_id IS NOT DISTINCT FROM NEW.original_entry_id
+      AND NOT EXISTS (SELECT FROM platform.stock_books_claims b WHERE b.claimed_xact=a.claimed_xact AND (
+            NEW.reason_code='openItem.issue'
+        AND (b.tenant_id,b.environment_id,b.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id)
+        AND b.original_entry_id IS NULL
+        AND b.inputs_digest<>NEW.inputs_digest
+        -- A document's arrival written by this transaction, not an older one released in it.
+        AND EXISTS (SELECT FROM platform.stock_accounting_obligations o
+          WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(b.tenant_id,b.environment_id,b.company_id,b.transaction_id)
+            AND o.document_xact=NEW.claimed_xact)
+        AND EXISTS (SELECT FROM platform.stock_clearing_entitlements r
+          WHERE (r.tenant_id,r.environment_id,r.company_id,r.transaction_id)=(b.tenant_id,b.environment_id,b.company_id,b.transaction_id))
+        AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m
+          LEFT JOIN platform.stock_clearing_entitlements r USING (tenant_id,environment_id,company_id,movement_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(b.tenant_id,b.environment_id,b.company_id,b.transaction_id)
+            AND (m.effect<>'receive' OR m.quantity_delta<=0 OR m.reversal_of_movement_id IS NOT NULL
+              OR (r.movement_id IS NOT NULL AND (r.original_entry_id=d.entry_id OR NOT EXISTS (
+                SELECT FROM platform.bill_clearing_settlements s
+                WHERE (s.tenant_id,s.environment_id,s.company_id,s.claim_id,s.movement_id)=
+                      (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.claim_id,m.movement_id) AND s.reversal_of IS NULL)))))
+      ) IS NOT TRUE)
+  ) THEN RAISE EXCEPTION 'billClaim.postingRequired'; END IF;
+  RETURN NULL; END $$;

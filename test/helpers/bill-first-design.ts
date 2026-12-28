@@ -98,6 +98,7 @@ const papers = (authored: Json) =>
         fields: [
           required('Name', { type: 'text' }),
           required('Currency', { type: 'currency' }),
+          required('Number', { type: 'text' }),
           required('Dated', { type: 'date' }),
           required('Came on', { type: 'date' }),
         ],
@@ -126,10 +127,14 @@ const papers = (authored: Json) =>
           { label: 'Entered' },
           { label: 'Checked' },
           { label: 'Booked', role: 'success' },
+          { label: 'By hand' },
+          { label: 'Bill void' },
         ],
         transitions: [
           { label: 'Check', from: 'Entered', to: 'Checked' },
           { label: 'Book it', from: 'Checked', to: 'Booked' },
+          { label: 'Go by hand', from: 'Checked', to: 'By hand' },
+          { label: 'Take back', from: 'Booked', to: 'Bill void' },
         ],
       },
     ],
@@ -185,6 +190,7 @@ const make = (
   header: { fields: Pairs; links: Pairs },
   lines: { fields: Pairs; links: Pairs; back?: string },
   stamp?: string,
+  repeat: 'once' | 'eachPress' = 'once',
 ) => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -208,7 +214,7 @@ const make = (
         ...pairs('relation', `${from}_lines`, `${to}_lines`, lines.links),
       ],
     },
-    repeat: 'once',
+    repeat,
   },
 });
 
@@ -296,6 +302,10 @@ export function billFirstDesign(): Json {
           ['origin', 'request'],
         ],
       },
+      undefined,
+      // Its bill may be made void, and then the arrival makes the next one.
+      // Two that stand never bill the same goods: issuing asks.
+      'eachPress',
     ),
   ])
     design = changed(design, patch);
@@ -379,6 +389,24 @@ export function looseReturns(authored: Json): Json {
     'loose credits',
   );
 }
+
+/** The same supplier's paper is never dealt with twice: not while the other one
+ * is booked, nor after its bill was made void, nor when it was done by hand. */
+export const onePaper = (authored: Json): Json =>
+  ['Book it', 'Go by hand'].reduce(
+    (design, action) =>
+      changed(design, {
+        kind: 'guardMove',
+        entity: entity(R.paper),
+        action,
+        requires: {
+          kind: 'noOther',
+          same: [field(`${R.paper}_number`), relation(`${R.paper}_supplier`)],
+          states: ['Booked', 'By hand', 'Bill void'],
+        },
+      }),
+    authored,
+  );
 
 /** One more step of an action, chosen in the form as a company chooses it. */
 export function step(
