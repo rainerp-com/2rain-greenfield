@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   applyRunEvent,
   foldRun,
+  nextChain,
   nextRunAct,
   RUN_LIMITS,
   runEnded,
@@ -311,7 +312,97 @@ test('stop: what was under way is found out, helpers stop, then it ends', () => 
   refused(run, { kind: 'ended', end: 'done' }, 'notOpen');
   run = play([{ kind: 'ended', end: 'stopped' }], run);
   assert.equal(act(), 'nothing');
-  refused(run, { kind: 'said' }, 'ended');
+  refused(run, step(2), 'ended');
+});
+
+test('a chat rests between two words, is taken up after a stop, and goes on unseen', () => {
+  const rests = begun({ kind: 'slept', until: 'word' }, { kind: 'released' });
+  assert.equal(runStanding(rests).now, 'resting');
+  assert.deepEqual(nextRunAct(rests, 'w1', rests.at + 1), {
+    do: 'nothing',
+    wakeAt: null,
+  });
+  assert.equal(
+    nextRunAct(play([{ kind: 'said' }], rests), 'w1', rests.at + 1).do,
+    'take',
+  );
+  refused(
+    begun({ kind: 'said' }),
+    { kind: 'slept', until: 'word' },
+    'nothingToWaitFor',
+  );
+  // Agreed to, stopped before it was done, taken up again: the yes is over.
+  const stopped = begun(
+    yesFor('A'),
+    said('yes', 'A'),
+    { kind: 'stopAsked' },
+    { kind: 'ended', end: 'stopped' },
+  );
+  refused(stopped, { kind: 'wasTold', fromRunId: 'r2', chain: 1 }, 'ended');
+  const up = play([{ kind: 'said' }, TAKEN], stopped);
+  assert.deepEqual(nextRunAct(up, 'w1', up.at), { do: 'think', unread: 1 });
+  refused(up, write(1, { yes: { waitId: 'q1', plan: 'A', deed: 1 } }), 'noYes');
+  // "Stop. Do this instead": the word after the stop is not lost.
+  const instead = begun(
+    { kind: 'said' },
+    { kind: 'stopAsked' },
+    { kind: 'said' },
+  );
+  refused(instead, { kind: 'wasTold', fromRunId: 'r2', chain: 1 }, 'notOpen');
+  const on = play([{ kind: 'ended', end: 'stopped' }, TAKEN], instead);
+  assert.deepEqual(nextRunAct(on, 'w1', on.at), { do: 'think', unread: 1 });
+  // A helper that has ended is over for good.
+  const helper = play([
+    { ...BEGUN, leadId: 'r0' },
+    TAKEN,
+    { kind: 'ended', end: 'done' },
+  ]);
+  refused(helper, { kind: 'said' }, 'ended');
+});
+
+test('chats write to each other, wake each other, and cannot keep each other going for ever', () => {
+  const asks = begun(
+    { kind: 'told', toRunId: 'r2' },
+    {
+      kind: 'waits',
+      waitId: 'c',
+      for: { kind: 'chat', runId: 'r2' },
+      until: null,
+    },
+    { kind: 'slept', until: 'all' },
+  );
+  assert.equal(runStanding(asks).now, 'waitsForChat');
+  const other = play([{ kind: 'wasTold', fromRunId: 'r3', chain: 1 }], asks);
+  assert.equal(other.waits[0]?.state, 'open');
+  const told = play([{ kind: 'wasTold', fromRunId: 'r2', chain: 2 }], asks);
+  assert.equal(told.waits[0]?.state, 'answered');
+  assert.deepEqual(nextRunAct(told, 'w1', told.at), { do: 'think', unread: 1 });
+  refused(begun(), { kind: 'told', toRunId: 'r1' }, 'badWait');
+  // Another chat is not a person: it gives no yes.
+  const wantsYes = begun(yesFor('A'));
+  assert.equal(
+    play([{ kind: 'wasTold', fromRunId: 'r2', chain: 1 }], wantsYes).waits[0]
+      ?.state,
+    'open',
+  );
+  let a = begun();
+  let b = play([{ ...BEGUN, runId: 'r2' }, TAKEN]);
+  let sent = 0;
+  try {
+    for (;;) {
+      a = play([{ kind: 'told', toRunId: b.runId }], a);
+      b = play(
+        [{ kind: 'wasTold', fromRunId: a.runId, chain: nextChain(a) }],
+        b,
+      );
+      [a, b] = [b, a];
+      sent += 1;
+    }
+  } catch (error) {
+    assert.ok(error instanceof RunRefusal && error.code === 'chatsOnly');
+  }
+  assert.equal(sent, RUN_LIMITS.chain);
+  assert.equal(play([{ kind: 'said' }], a).chain, 0);
 });
 
 test('events out of order in time, or before the beginning, are refused', () => {

@@ -20,6 +20,10 @@
  *   plan is begun under it once: no second time after a restart either.
  * - Helpers may do what the lead may, unless a limit says that they only look.
  *   Their money is taken out of the lead's.
+ * - A chat is a run that rests between two words. It goes on with nobody
+ *   looking, can be stopped at any time, and is taken up again by a word.
+ * - Chats may write to each other. That is never the word of a person, and a
+ *   talk that only chats keep going ends by itself.
  * - A run is not done while a line of its work list is open, a helper works,
  *   an answer is awaited or something a person said is unread.
  */
@@ -30,6 +34,8 @@ export const RUN_LIMITS = Object.freeze({
   helpers: 5,
   lines: 10_000,
   waits: 100,
+  /** Messages from chat to chat, one leading to the next, without a person. */
+  chain: 50,
   /** A worker that has said nothing for this long is taken for dead. */
   silentMilliseconds: 60_000,
 });
@@ -69,7 +75,9 @@ export type RunWaitFor =
   | { readonly kind: 'person'; readonly taskId: string }
   | { readonly kind: 'time' }
   | { readonly kind: 'happening'; readonly topic: string }
-  | { readonly kind: 'helper'; readonly runId: string };
+  | { readonly kind: 'helper'; readonly runId: string }
+  /** The next message of another chat. */
+  | { readonly kind: 'chat'; readonly runId: string };
 
 export interface RunWait {
   readonly waitId: string;
@@ -105,10 +113,15 @@ export interface RunState {
   readonly waits: readonly RunWait[];
   readonly lines: readonly RunLine[];
   readonly helpers: readonly RunHelper[];
-  /** Said by a person and not yet read by the AI. */
+  /** Said by a person, or told by another chat, and not yet read by the AI. */
   readonly unread: number;
-  /** Asleep until one, or all, of its open waits have ended. */
-  readonly asleep: 'one' | 'all' | null;
+  /** How many messages of chats led here since a person last spoke. */
+  readonly chain: number;
+  /**
+   * Asleep until one, or all, of its open waits have ended; `word` is a chat
+   * at rest: until anything reaches it.
+   */
+  readonly asleep: 'one' | 'all' | 'word' | null;
   readonly worker: {
     readonly id: string;
     readonly heardAt: number;
@@ -137,7 +150,14 @@ type OutsideEvent =
       readonly mayWrite: boolean;
     })
   | (Base & { readonly kind: 'taken'; readonly workerId: string })
+  /** A person speaks. Takes up a run that has ended, too. */
   | (Base & { readonly kind: 'said' })
+  /** Another chat writes; `chain` is what `told` of the sender gave it. */
+  | (Base & {
+      readonly kind: 'wasTold';
+      readonly fromRunId: string;
+      readonly chain: number;
+    })
   | (Base & {
       readonly kind: 'answered';
       readonly waitId: string;
@@ -192,7 +212,12 @@ type WorkerEvent =
       readonly until: number | null;
     })
   | (ByWorker & { readonly kind: 'waitDropped'; readonly waitId: string })
-  | (ByWorker & { readonly kind: 'slept'; readonly until: 'one' | 'all' })
+  | (ByWorker & {
+      readonly kind: 'slept';
+      readonly until: 'one' | 'all' | 'word';
+    })
+  /** It writes to another chat. */
+  | (ByWorker & { readonly kind: 'told'; readonly toRunId: string })
   | (ByWorker & {
       readonly kind: 'linesAdded';
       readonly lineIds: readonly string[];
@@ -216,6 +241,7 @@ const FROM_OUTSIDE: Readonly<Record<OutsideEvent['kind'], true>> = {
   began: true,
   taken: true,
   said: true,
+  wasTold: true,
   answered: true,
   timeUp: true,
   helperEnded: true,
@@ -247,6 +273,7 @@ export type RunRefusalCode =
   | 'badLine'
   | 'badHelper'
   | 'nothingToWaitFor'
+  | 'chatsOnly'
   | 'notFinished';
 
 export class RunRefusal extends Error {
@@ -266,6 +293,9 @@ export function runStepKey(runId: string, no: number): string {
 
 export const runEnded = (status: RunStatus): status is RunEnd =>
   status === 'done' || status === 'stopped' || status === 'failed';
+
+/** What the message of a chat carries on; give it to `wasTold`. */
+export const nextChain = (run: RunState): number => run.chain + 1;
 
 /** What is left of the limit, with what helpers may still spend set aside. */
 export const runLeft = (run: RunState): number =>
@@ -290,7 +320,7 @@ export const runFree = (run: RunState, now: number): boolean =>
 /** Asleep, and nothing has happened yet that wakes it. */
 function sleeping(run: RunState): boolean {
   if (!run.asleep || run.unread > 0) return false;
-  return openWaits(run).length > 0;
+  return run.asleep === 'word' || openWaits(run).length > 0;
 }
 
 /** The state after one more event, or a refusal. Never a silent no. */
@@ -313,6 +343,7 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
       lines: [],
       helpers: [],
       unread: 0,
+      chain: 0,
       asleep: null,
       worker: null,
       fence: 0,
@@ -321,8 +352,7 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
   }
   if (!run) return refuse('notBegun');
   if (!(event.at >= run.at)) refuse('clockWentBack');
-  // A helper's end is taken in even after the lead ended: money was spent.
-  if (runEnded(run.status) && event.kind !== 'helperEnded') refuse('ended');
+  if (runEnded(run.status) && !reachesEnded(run, event)) refuse('ended');
   if (byTheWorker(event)) {
     if (!run.worker || event.fence !== run.fence) refuse('notTheWorker');
     return {
@@ -335,6 +365,17 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
   }
   return { ...fromOutside(run, event, refuse), at: event.at };
 }
+
+/**
+ * What still reaches a run that has ended. A helper's end: money was spent. A
+ * word of a person takes a chat up again, also one they stopped. Another chat
+ * does so only where it was done: it never undoes a person's Stop.
+ */
+const reachesEnded = (run: RunState, event: RunEvent) =>
+  event.kind === 'helperEnded' ||
+  (run.leadId === null &&
+    (event.kind === 'said' ||
+      (event.kind === 'wasTold' && run.status === 'done')));
 
 type Refuse = (code: RunRefusalCode) => never;
 
@@ -349,7 +390,7 @@ function fromOutside(
       waits: run.waits.map((w) => (w.waitId === waitId ? { ...w, state } : w)),
     };
     const stillOpen = next.waits.some((w) => w.state === 'open');
-    return run.asleep === 'one' || !stillOpen
+    return run.asleep !== 'all' || !stillOpen
       ? { ...next, asleep: null }
       : next;
   };
@@ -362,7 +403,27 @@ function fromOutside(
         worker: { id: event.workerId, heardAt: event.at },
       };
     case 'said':
-      return { ...run, unread: run.unread + 1 };
+      return {
+        ...run,
+        status: runEnded(run.status) ? 'open' : run.status,
+        unread: run.unread + 1,
+        chain: 0,
+      };
+    case 'wasTold': {
+      if (event.fromRunId === run.runId) refuse('badWait');
+      if (run.status === 'stopping') refuse('notOpen');
+      if (!amount(event.chain) || event.chain < 1) refuse('badAmount');
+      if (event.chain > RUN_LIMITS.chain) refuse('chatsOnly');
+      const wait = openWaits(run).find(
+        (w) => w.for.kind === 'chat' && w.for.runId === event.fromRunId,
+      );
+      return {
+        ...(wait ? endWait(wait.waitId, 'answered') : run),
+        status: runEnded(run.status) ? 'open' : run.status,
+        unread: run.unread + 1,
+        chain: Math.max(run.chain, event.chain),
+      };
+    }
     case 'answered': {
       const wait = run.waits.find((w) => w.waitId === event.waitId);
       if (wait?.state !== 'open') return refuse('badWait');
@@ -371,8 +432,7 @@ function fromOutside(
       // The yes is for what the person saw, not for what the plan became.
       if (wait.for.kind === 'yes' && wait.for.plan !== event.plan)
         refuse('otherPlan');
-      if (wait.for.kind === 'time' || wait.for.kind === 'helper')
-        refuse('badWait');
+      if (['time', 'helper', 'chat'].includes(wait.for.kind)) refuse('badWait');
       if (wait.until !== null && event.at >= wait.until) refuse('badWait');
       return endWait(event.waitId, event.answer);
     }
@@ -404,7 +464,7 @@ function fromOutside(
             spent: next.spent,
             helpers: next.helpers,
           }
-        : next;
+        : { ...next, asleep: run.asleep === 'word' ? null : run.asleep };
     }
     case 'settled': {
       // A person looked at a deed nobody could look up.
@@ -420,7 +480,8 @@ function fromOutside(
       if (!amount(event.limit) || event.limit < run.limit) refuse('badAmount');
       return { ...run, status: 'open', limit: event.limit };
     case 'stopAsked':
-      return { ...run, status: 'stopping' };
+      // What was said before is stopped with it; what comes after is new.
+      return { ...run, status: 'stopping', unread: 0 };
   }
 }
 
@@ -502,9 +563,16 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       };
     case 'slept':
       mustBeOpen();
-      if (openWaits(run).length === 0) refuse('nothingToWaitFor');
-      if (stepsIn(run, 'underWay').length > 0) refuse('lookUpFirst');
+      if (event.until === 'word' ? run.unread > 0 : openWaits(run).length === 0)
+        refuse('nothingToWaitFor');
+      if (stepsIn(run, 'underWay', 'notDone').length > 0) refuse('lookUpFirst');
       return { ...run, asleep: event.until };
+    case 'told':
+      mustBeOpen();
+      if (event.toRunId === run.runId) refuse('badWait');
+      // Two chats that only answer each other would never end by themselves.
+      if (run.chain >= RUN_LIMITS.chain) refuse('chatsOnly');
+      return run;
     case 'linesAdded': {
       mustBeOpen();
       const ids = new Set([
@@ -571,7 +639,21 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
           stepsIn(run, 'notDone', 'unknown').length > 0)
       )
         refuse('notFinished');
-      return { ...run, status: event.end, asleep: null };
+      return {
+        ...run,
+        // "Stop. Do this instead": the new word is waiting, so it goes on.
+        status:
+          event.end === 'stopped' && run.unread > 0 && run.leadId === null
+            ? 'open'
+            : event.end,
+        asleep: null,
+        // Taken up again later, an old question or an old yes counts no more.
+        waits: run.waits.map((w) =>
+          w.state === 'open' || w.state === 'yes'
+            ? { ...w, state: 'dropped' }
+            : w,
+        ),
+      };
   }
 }
 
@@ -726,6 +808,9 @@ export interface RunStanding {
     | 'waitsForTime'
     | 'waitsForHelpers'
     | 'waitsForHappening'
+    | 'waitsForChat'
+    /** A chat between two words. */
+    | 'resting'
     | 'needsLook'
     | 'paused'
     | 'stopping'
@@ -749,7 +834,8 @@ export function runStanding(run: RunState): RunStanding {
     if (waiting('person')) return 'waitsForPerson';
     if (waiting('helper')) return 'waitsForHelpers';
     if (waiting('happening')) return 'waitsForHappening';
-    return 'waitsForTime';
+    if (waiting('chat')) return 'waitsForChat';
+    return waiting('time') ? 'waitsForTime' : 'resting';
   };
   const lines = { open: 0, done: 0, unsure: 0, failed: 0 };
   for (const line of run.lines) lines[line.state] += 1;
