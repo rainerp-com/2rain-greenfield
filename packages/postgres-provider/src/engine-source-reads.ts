@@ -80,6 +80,8 @@ export interface EnginePrepareAsk
   readonly sourceId: string;
   readonly partIds: readonly string[];
   readonly only?: EngineOnly;
+  /** FIND-AND-NOTICE-1: what was typed, for a source that answers it. */
+  readonly text?: string;
   /** What the person answered to the questions a source asks, if it has any. */
   readonly answers?: Readonly<Record<string, string>>;
 }
@@ -114,6 +116,17 @@ export type EngineRelation =
     })
   | (Said & {
       readonly kind: 'rows';
+      /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
+       * words; any other gives all there is or `tooMany`. */
+      readonly more?: true;
+      /** It could not tell all: a part of it goes by what is not this person's
+       * to see. That is said, never what. */
+      readonly partly?: true;
+      /** The only row there is, and exactly what was typed: it may open at once. */
+      readonly sure?: true;
+      /** Of `partIds`, those that could not be read just now. The rows of the
+       * others are told, and the block says by name what is missing. */
+      readonly unread?: readonly string[];
       readonly rows: readonly {
         /** The same for the same row in every read. */
         readonly rowId: string;
@@ -245,6 +258,13 @@ export interface EngineSourceReader {
    * question within one page. Null: this source has no such step.
    */
   prepare?(ask: EnginePrepareAsk): Promise<EngineRelation> | null;
+  /** How many rows one part has for this person, for a source whose number stands
+   * on every page: a count, never the records. Null: the part goes by what is not
+   * theirs to see. The block holds it to a short time of its own. */
+  count?(
+    ask: EngineShownAt & { readonly sourceId: string },
+    partId: string,
+  ): Promise<number | null>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -261,6 +281,7 @@ const HALVES = [
   'mayFigure',
   'source',
   'prepare',
+  'count',
   'shown',
   'record',
 ] as const;

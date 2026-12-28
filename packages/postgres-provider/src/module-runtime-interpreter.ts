@@ -208,6 +208,7 @@ import {
 import {
   buildSearchKeyPredicate,
   keyReads,
+  plainTextSql,
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
@@ -768,6 +769,7 @@ import {
   type SharedListBeforeFilter,
   type SharedListLinkedFilter,
   type SharedListViewerFilter,
+  type SharedListMatchMode,
   type SharedListQueryRequest,
   type SharedListCoverage,
   type SharedListFigureChoiceValue,
@@ -24167,16 +24169,31 @@ function searchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | SharedListMatchMode,
   values: unknown[],
 ): string {
-  const keyed = matchMode === 'substring' && searchKeyServesText(text);
+  const how =
+    matchMode === 'nearly' || matchMode === 'begins' || matchMode === 'exactly'
+      ? matchMode
+      : 'holds';
+  const keyed =
+    how === 'exactly' ||
+    how === 'begins' ||
+    ((how === 'nearly' || matchMode === 'substring') &&
+      searchKeyServesText(text));
   const key = keyed ? entity.searchKey : undefined;
   const terms: string[] = [];
   const legacy: string[] = [];
   const readable = new Set<string>();
   for (const column of selectedColumns) {
     if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
+    // An amount, a day or a choice is what it is: nothing is nearly it.
+    if (
+      how !== 'holds' &&
+      column.fieldContract.fieldKind !== 'textFieldType' &&
+      !hasAddress(entity, column.canonicalFieldId)
+    )
+      continue;
     const physical = hasAddress(entity, column.canonicalFieldId)
       ? Object.values(addressColumns(entity, column.canonicalFieldId)).filter(
           (name): name is string => typeof name === 'string',
@@ -24201,10 +24218,17 @@ function searchPredicate(
       readable,
       text,
       values,
+      how,
     );
     if (own) terms.push(own.sql);
   }
   const legacyMatch = (expressions: readonly string[]): string => {
+    if (
+      matchMode === 'nearly' ||
+      matchMode === 'begins' ||
+      matchMode === 'exactly'
+    )
+      return plainTextSql(expressions, text, matchMode, values);
     const match = buildFoldedExpressionMatchPredicate(
       expressions,
       text,
@@ -24225,6 +24249,7 @@ function searchPredicate(
         new Set([label]),
         text,
         values,
+        how,
       );
       if (linked) terms.push(linked.sql);
     }
@@ -24266,6 +24291,7 @@ function searchPredicate(
           new Set([column]),
           text,
           values,
+          how,
         )?.sql ?? 'false',
       );
     }
@@ -24301,7 +24327,7 @@ function mergedSearchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | SharedListMatchMode,
   merged: ReadonlyMap<string, string>,
   values: unknown[],
 ): string {

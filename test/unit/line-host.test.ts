@@ -5,6 +5,7 @@
  * came first.
  */
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
 import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -435,6 +436,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
     SOURCE_LIST_SURFACE_READER,
+    // FIND-AND-NOTICE-1, in the family of pages.
+    NOTICE_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
     // RECORD-PARTS-1, in the family of pages.

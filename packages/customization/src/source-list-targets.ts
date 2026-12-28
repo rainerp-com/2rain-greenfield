@@ -48,6 +48,7 @@ export function savedViewTargets(surface: Surface): {
       ...(view.linked && { linked: view.linked }),
       ...(view.conditions && { conditions: view.conditions.where }),
       ...(view.totals && { totals: view.totals }),
+      ...(view.tells && { tells: view.tells }),
     }));
   return views.length ? { views } : {};
 }

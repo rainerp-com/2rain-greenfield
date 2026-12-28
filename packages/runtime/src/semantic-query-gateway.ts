@@ -795,6 +795,11 @@ const SOURCE_LIST_PAGE = 100;
 /** The most rows of an engine one file holds. */
 export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over the rows of an engine. */
+/** How many rows call for the person; not whole: there are at least so many. */
+export interface SourceCount {
+  readonly count: number;
+  readonly whole: boolean;
+}
 export interface SourceListReader {
   /** Whether the person may do each of these acts, for what rests on an act. */
   readonly mayDo?: RestsAsker['mayDo'];
@@ -829,6 +834,19 @@ export interface SourceListReader {
     sourceId: string,
     company: string,
   ): Promise<ReadonlySet<string> | null>;
+  /** Whether any of it is theirs: it stops at the first part that is. */
+  opens(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<boolean>;
+  /** Null: not known within the time. */
+  count(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+    withinMs: number,
+  ): Promise<SourceCount | null>;
 }
 
 /** Sole application read ingress for the request-pinned semantic contract. */
@@ -2048,6 +2066,30 @@ export class SemanticQueryGateway {
     assertRequestRuntimeView(view);
     return (
       (await this.#sources?.withheldColumns(view, sourceId, company)) ?? null
+    );
+  }
+
+  /** Whether any row of an engine can be theirs, for a menu. */
+  async previewSourceOpens(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return (await this.#sources?.opens(view, sourceId, company)) ?? false;
+  }
+
+  /** How many rows of an engine there are for this person, without them. Each
+   * part is counted by a read of its own, under current policy. */
+  async countSource(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+    withinMs: number,
+  ): Promise<SourceCount | null> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.#sources?.count(view, sourceId, company, withinMs)) ?? null
     );
   }
 

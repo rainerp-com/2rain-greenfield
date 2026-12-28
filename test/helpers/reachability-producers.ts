@@ -319,6 +319,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/find-and-notice.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

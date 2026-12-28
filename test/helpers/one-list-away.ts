@@ -52,6 +52,7 @@ export async function oneListAway({
   run,
   company,
   roleKeys = null,
+  typed = '',
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -63,6 +64,8 @@ export async function oneListAway({
   /** The roles of that person, where a right taken from everybody would change
    * what happens and not only what is told (a run in somebody's name). */
   readonly roleKeys?: readonly string[] | null;
+  /** What is typed into a list whose rows are what typed words find. */
+  readonly typed?: string;
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -86,6 +89,7 @@ export async function oneListAway({
           what: source.sourceId,
           columns: source.columns.map(({ columnId }) => columnId),
           figures: null,
+          search: source.answersText ? typed : '',
           queryId: surfaces.find(
             ({ list, lifecycle }) =>
               lifecycle === 'active' &&
@@ -99,6 +103,7 @@ export async function oneListAway({
             ...(figure.beside ?? []).map(({ columnId }) => columnId),
           ],
           figures: [figure.figureId],
+          search: '',
           queryId: lists.find(
             ({ sourceEntityId, queryId }) =>
               sourceEntityId === figure.ofTypeId && queryId.endsWith('_list'),
@@ -154,7 +159,7 @@ export async function oneListAway({
                 pageSize: one.figures ? 25 : 100,
                 relationLabels: [],
                 schemaVersion: SHARED_LIST_QUERY_VERSION,
-                search: '',
+                search: one.search,
                 sort: [],
                 ...(one.figures
                   ? { engine: one.figures }
@@ -166,6 +171,10 @@ export async function oneListAway({
         .catch((error: Error) => {
           if (error.name === 'SemanticQueryPolicyDeniedError') return null;
           throw error;
+        });
+      if (result?.listCoverage?.unread)
+        throw Object.assign(new Error('a part took too long'), {
+          code: 'SOURCE_LIST_TOO_MANY',
         });
       return (
         result && {

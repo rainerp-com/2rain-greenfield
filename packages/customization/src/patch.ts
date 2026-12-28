@@ -1,3 +1,4 @@
+import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
@@ -732,6 +733,9 @@ const saveListView = z.strictObject({
   off: z.literal(true).optional(),
   // Columns that are added up under the rows, each currency on its own.
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  // FIND-AND-NOTICE-1: the view also tells: the person its 'mine' link names is
+  // told these words about each record it keeps, for as long as it keeps it.
+  tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
   written: EngineWrittenSchema.optional(),
 });
 

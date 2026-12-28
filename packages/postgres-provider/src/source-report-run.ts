@@ -233,7 +233,7 @@ export async function runSourceReport(
       );
   }
   // A part is never shown as the whole.
-  const partly = mine.partly || theirs?.partly === true;
+  let partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   /** What every reader is told, whichever step it is asked in. */
   const told = (of: ProvidedSource, may: Seen, time: Time) => ({
@@ -307,6 +307,8 @@ export async function runSourceReport(
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));
+        if (relation.kind === 'rows' && (relation.partly || relation.unread))
+          partly = true;
         await budget(client);
         return (
           (await sortSourceStatement(client, {

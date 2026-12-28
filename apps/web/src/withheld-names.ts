@@ -14,6 +14,14 @@ import {
  * Never the record's ID, and never a dash: a dash says there is no link.
  */
 export const NAME_NOT_SHOWN = 'not shown to you';
+/** FIND-AND-NOTICE-1: the page and the file say the same of what is missing. */
+export const BEST_FOUND =
+  'These are the best of what was found, not all of it.';
+export const unreadWords = (
+  parts: readonly string[],
+  searched = false,
+): string =>
+  `${searched ? 'Not everything was searched' : 'Not everything is shown'}: ${parts.join(', ')} could not be read just now. Try again.`;
 export { NOT_ALL_SHOWN } from '../../../packages/canonical-model/src/engine-sources.js';
 
 /** SMALL-GAPS-271: how a linked record type that may not be read whole stands

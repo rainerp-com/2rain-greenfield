@@ -81,18 +81,14 @@ export async function mayOpenList(
   view: RequestRuntimeView,
   gateway: Pick<
     SemanticQueryGateway,
-    'previewEligibility' | 'previewSourceColumns'
+    'previewEligibility' | 'previewSourceOpens'
   >,
   page: Page,
   company: string | null,
 ): Promise<boolean> {
   const source = sourceOfList(view, page.list);
   return source && company !== null
-    ? (await gateway.previewSourceColumns(
-        view as never,
-        source.sourceId,
-        company,
-      )) !== null
+    ? await gateway.previewSourceOpens(view as never, source.sourceId, company)
     : (await gateway.previewEligibility(
         view as never,
         page.dataSourceQueryId,

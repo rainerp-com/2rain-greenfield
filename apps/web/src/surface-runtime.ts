@@ -547,7 +547,13 @@ import {
   placeRefusal,
   readPlaceForm,
 } from './place-change.js';
-import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
+import {
+  BEST_FOUND,
+  NAME_NOT_SHOWN,
+  unreadWords,
+  withheldListNames,
+} from './withheld-names.js';
+import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import {
   PICK,
   pressKey,
@@ -660,7 +666,10 @@ import {
   type DatesPrice,
   type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
-import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SourceCount,
+} from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   type SharedListCoverage,
   requireSharedListResult,
@@ -2352,14 +2361,23 @@ async function renderSurfaceRuntimeWithDataInContext(
   const workspaceContext = pageContext ?? landingContext;
   await loadShellMenu(view, gateways);
   // The sidebar's queue counts, read with the page's other reads (SPEED-1).
+  const shellCompany =
+    legalEntitySelection.length === 1
+      ? legalEntitySelection[0]!
+      : (entry?.selected ?? landingContext?.selectedRecordId ?? null);
   await loadQueueCounts(
     view,
     selection.navigation,
     selection.surfaces,
     gateways.queryGateway,
-    legalEntitySelection.length === 1
-      ? legalEntitySelection[0]!
-      : (entry?.selected ?? landingContext?.selectedRecordId ?? null),
+    shellCompany,
+    gateways.clock?.() ?? new Date(),
+  );
+  await loadShellCalls(
+    view,
+    selection.surfaces,
+    gateways.queryGateway,
+    shellCompany,
     gateways.clock?.() ?? new Date(),
   );
   if (names) {
@@ -3205,6 +3223,29 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         gateways.documentSends,
       );
+      // FIND-AND-NOTICE-1: the one record that is exactly what was typed opens
+      // at once.
+      const [only] =
+        data.status === 'READY' && data.result?.listCoverage?.sure
+          ? data.records
+          : [];
+      const source = sourceOfList(view, declaredList.list);
+      const opens = only && source ? standsForRecord(source, only) : null;
+      const page =
+        opens &&
+        selection.surfaces.find(
+          (surface) =>
+            surface.surfaceRole === 'record' &&
+            surfaceSourceEntityId(view, surface) === opens.entityId,
+        );
+      if (opens && page)
+        return {
+          html: '',
+          statusCode: 303,
+          location: scopedSurfaceHref(view, page, workspaceContext, {
+            record: opens.recordId,
+          }),
+        };
       if (
         data.status === 'READY' &&
         data.declaredList &&
@@ -8813,6 +8854,12 @@ async function exportDeclaredList(
             ),
           ),
           partly: coverage.partly === true,
+          notAll: [
+            ...(coverage.more ? [BEST_FOUND] : []),
+            ...(coverage.unread?.length
+              ? [unreadWords(coverage.unread, source?.answersText)]
+              : []),
+          ],
         },
       ),
       contentType: 'text/csv; charset=utf-8' as const,
@@ -19880,7 +19927,7 @@ function shellDocument(
       <div class="workspace">
         <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
-          ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
+          ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
@@ -19959,13 +20006,23 @@ function renderWorkQueues(
  */
 function renderShellSearch(
   view: RuntimeViewContract.RequestRuntimeView,
-  launcher: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  launcher: CompiledSurfaceDefinition | null,
   workspaceContext: WorkspaceContextBar | null,
 ): string {
-  const scan = launcher.launcher?.scan;
-  if (!scan) return '';
+  // FIND-AND-NOTICE-1: a list of the company that answers typed words takes the
+  // box of every page; without one the box is the start page's, as before.
+  const answers = surfaces.find(
+    (surface) =>
+      surface.lifecycle !== 'retired' &&
+      sourceOfList(view, surface.list)?.answersText &&
+      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
+  );
+  const scan = answers ? { label: answers.label } : launcher?.launcher?.scan;
+  const page = answers ?? launcher;
+  if (!scan || !page) return '';
   const href = new URL(
-    scopedSurfaceHref(view, launcher, workspaceContext, {}),
+    scopedSurfaceHref(view, page, workspaceContext, {}),
     'http://shell.local',
   );
   const hidden = [...href.searchParams.entries()]
@@ -19974,7 +20031,24 @@ function renderShellSearch(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="${answers ? 'q' : 'scan'}" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+}
+
+/** FIND-AND-NOTICE-1: how many rows call for the person looking, on every page,
+ * with the way to their list. A number that could not be read is left out. */
+function renderShellCalls(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  workspaceContext: WorkspaceContextBar | null,
+): string {
+  const surface = callingList(view, surfaces);
+  if (!surface) return '';
+  const counted = loadedShellCalls.get(view);
+  // Never a number that is not whole without saying so.
+  const count = counted
+    ? `${String(counted.count)}${counted.whole ? '' : '+'}`
+    : '';
+  return `<a class="shell-calls" data-shell-calls="${count}"${counted && !counted.whole ? ' title="There can be more: not all could be counted for you."' : ''} href="${escapeHtml(scopedSurfaceHref(view, surface, workspaceContext, {}))}">${escapeHtml(surface.label)}${counted?.count ? ` <span class="queue-count">${count}</span>` : ''}</a>`;
 }
 
 /**
@@ -20405,6 +20479,77 @@ async function loadQueueCounts(
   );
 }
 
+/** FIND-AND-NOTICE-1: the first list whose rows call for whoever looks, if it is
+ * theirs to open. */
+const callingList = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): CompiledSurfaceDefinition | undefined =>
+  surfaces.find(
+    (surface) =>
+      surface.lifecycle !== 'retired' &&
+      sourceOfList(view, surface.list)?.calls &&
+      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
+  );
+/** How many of them there are, read once for each request. */
+const loadedShellCalls = new WeakMap<object, SourceCount>();
+/** The longest any page waits for that number. Without it the way to the list
+ * stands alone. */
+const SHELL_CALLS_MS = 1_000;
+async function loadShellCalls(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  queryGateway: SemanticQueryGateway,
+  company: string | null,
+  now: Date,
+): Promise<void> {
+  const surface = callingList(view, surfaces);
+  const source = sourceOfList(view, surface?.list);
+  if (!surface?.list || !source || !company || loadedShellCalls.has(view))
+    return;
+  const { query } = readCompiledSurfaceDataBinding(view, surface);
+  const scope = query.legalEntityScope;
+  if (!scope) return;
+  const { list } = surface;
+  const state = readDeclaredListState(list, new URL('http://shell.local'));
+  const narrowed = list.views.find(
+    ({ viewId }) => viewId === state.viewId,
+  )?.conditions;
+  try {
+    // A list that opens on some of its rows is asked for those: which they are
+    // is known by the rows alone. Any other is a plain count.
+    const counted = narrowed
+      ? await withinTime(SHELL_CALLS_MS, async () => {
+          const coverage = await loadDeclaredListCounts(
+            view,
+            queryGateway,
+            query.queryId,
+            declaredListArguments(list, state, {
+              mode: 'count',
+              now,
+              queryId: query.queryId,
+              scopeArguments: { [scope.operand.parameterId]: company },
+            }),
+          );
+          return (
+            coverage && {
+              count: coverage.totalCount,
+              whole: !coverage.partly && !coverage.unread?.length,
+            }
+          );
+        })
+      : await queryGateway.countSource(
+          view,
+          source.sourceId,
+          company,
+          SHELL_CALLS_MS,
+        );
+    if (counted) loadedShellCalls.set(view, counted);
+  } catch {
+    // The way to the list stays, without a number.
+  }
+}
+
 /** The queue counts of a posted step's page, in the company its URL names. */
 async function loadPostedQueueCounts(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -20421,6 +20566,13 @@ async function loadPostedQueueCounts(
   await loadQueueCounts(
     view,
     selection.navigation,
+    selection.surfaces,
+    gateways.queryGateway,
+    scope.length === 1 ? scope[0]! : null,
+    gateways.clock?.() ?? new Date(),
+  );
+  await loadShellCalls(
+    view,
     selection.surfaces,
     gateways.queryGateway,
     scope.length === 1 ? scope[0]! : null,

@@ -383,6 +383,7 @@ export interface SavedViewTarget {
   readonly linked?: readonly LinkedViewFilter[];
   readonly conditions?: Condition;
   readonly totals?: readonly string[];
+  readonly tells?: string;
 }
 
 export interface CustomizationTargets {

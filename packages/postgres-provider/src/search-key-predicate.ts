@@ -25,6 +25,43 @@ export interface SearchKeyTargetLike {
   }>;
 }
 
+/** Shorter, and nearly every word is nearly it; longer, and it is no word. */
+const NEARLY_FROM = 4;
+const NEARLY_TO = 40;
+
+/**
+ * A normalised word (letters and digits only) as it is found with one slip: the
+ * pattern of every way to write it with one letter more, less, another, or two
+ * changed over, and the parts of which one stays whole. Null: only the word.
+ */
+export function nearlyWord(
+  word: string,
+): { readonly pattern: string; readonly parts: readonly string[] } | null {
+  const letters = Array.from(word);
+  const { length } = letters;
+  if (length < NEARLY_FROM || length > NEARLY_TO) return null;
+  const from = (start: number, end?: number) =>
+    letters.slice(start, end).join('');
+  const any = `[^${SEARCH_KEY_SEGMENT_START}${SEARCH_KEY_TAG_END}]`;
+  const ways = new Set([word]);
+  for (let at = 0; at < length; at += 1) {
+    ways.add(from(0, at) + from(at + 1));
+    ways.add(from(0, at) + any + from(at + 1));
+    if (at === 0) continue;
+    ways.add(from(0, at) + any + from(at));
+    ways.add(from(0, at - 1) + letters[at]! + letters[at - 1]! + from(at + 1));
+  }
+  const half = Math.floor(length / 2);
+  return {
+    pattern: `(?:${[...ways].join('|')})`,
+    parts: [
+      from(0, half),
+      from(half),
+      from(0, half - 1) + letters[half]! + letters[half - 1]! + from(half + 1),
+    ],
+  };
+}
+
 export interface SearchKeyPredicate {
   readonly sql: string;
 }
@@ -39,6 +76,9 @@ export function buildSearchKeyPredicate(
   readableColumns: ReadonlySet<string>,
   text: string,
   values: unknown[],
+  /** FIND-AND-NOTICE-1: a word may differ in one letter, or a text begins so, or
+   * is just that. */
+  how: 'holds' | 'exactly' | 'begins' | 'nearly' = 'holds',
 ): SearchKeyPredicate | null {
   const readable = key.segments.filter(
     (segment) =>
@@ -53,17 +93,30 @@ export function buildSearchKeyPredicate(
   };
   const like = (needle: string): string =>
     `${keyColumn} LIKE ('%' || ${parameter(escapeLikePattern(needle))}::text || '%') ESCAPE '!'`;
-  const within = (needle: string): string =>
-    `(${like(needle)} AND ${keyColumn} ~ ${parameter(
+  const inSegment = (needle: string): string =>
+    `${keyColumn} ~ ${parameter(
       `${SEARCH_KEY_SEGMENT_START}(?:${readable
         .map((segment) => segment.tag)
         .join(
           '|',
         )})${SEARCH_KEY_TAG_END}[^${SEARCH_KEY_SEGMENT_START}]*${needle}`,
-    )}::text)`;
-  if (Array.from(parsed.compact).length <= 2) {
+    )}::text`;
+  const within = (needle: string): string => {
+    const near = how === 'nearly' ? nearlyWord(needle) : null;
+    // One slip leaves one half of a word whole, or changes the two letters
+    // where the halves meet: a cheap look before the pattern.
+    return near
+      ? `((${near.parts.map(like).join(' OR ')}) AND ${inSegment(near.pattern)})`
+      : `(${like(needle)} AND ${inSegment(needle)})`;
+  };
+  const short = Array.from(parsed.compact).length <= 2;
+  const whole = how === 'exactly';
+  if (short || how === 'begins' || whole) {
     // Short text: a segment-prefix match on the display and identifier segments.
-    const lead = readable.filter((segment) => segment.role !== 'text');
+    const lead =
+      short && !whole
+        ? readable.filter((segment) => segment.role !== 'text')
+        : [];
     const tags = (lead.length > 0 ? lead : readable).map(
       (segment) => segment.tag,
     );
@@ -73,7 +126,7 @@ export function buildSearchKeyPredicate(
           (tag) =>
             `${keyColumn} LIKE ('%' || ${parameter(
               escapeLikePattern(
-                `${SEARCH_KEY_SEGMENT_START}${tag}${SEARCH_KEY_TAG_END}${parsed.compact}`,
+                `${SEARCH_KEY_SEGMENT_START}${tag}${SEARCH_KEY_TAG_END}${parsed.compact}${whole ? SEARCH_KEY_SEGMENT_START : ''}`,
               ),
             )}::text || '%') ESCAPE '!'`,
         )
@@ -85,6 +138,44 @@ export function buildSearchKeyPredicate(
   return {
     sql: `(${compact} OR (${parsed.tokens.map(within).join(' AND ')}))`,
   };
+}
+
+/**
+ * The same for texts that stand in no key (a number of the company's own, a
+ * type without a key): each row's folded text is read, without its separators.
+ */
+export function plainTextSql(
+  expressions: readonly string[],
+  text: string,
+  how: 'exactly' | 'begins' | 'nearly',
+  values: unknown[],
+): string {
+  const { compact, tokens } = parseSearchText(text);
+  if (expressions.length === 0 || compact === '') return 'false';
+  if (how !== 'nearly') {
+    values.push(`^${compact}${how === 'exactly' ? '$' : ''}`);
+    const pattern = `$${String(values.length)}::text`;
+    return `(${expressions
+      .map(
+        (one) =>
+          `regexp_replace(${one}, '[^[:alnum:]]+', '', 'g') ~ ${pattern}`,
+      )
+      .join(' OR ')})`;
+  }
+  if (!searchKeyServesText(text)) return 'false';
+  const has = (word: string): string => {
+    values.push(nearlyWord(word)?.pattern ?? word);
+    const pattern = `$${String(values.length)}::text`;
+    return `(${expressions
+      .map(
+        (one) =>
+          `regexp_replace(${one}, '[^[:alnum:]]+', '', 'g') ~ ${pattern}`,
+      )
+      .join(' OR ')})`;
+  };
+  return tokens.length < 2
+    ? has(compact)
+    : `(${has(compact)} OR (${tokens.map(has).join(' AND ')}))`;
 }
 
 /** Searches of this many characters or fewer (after normalising) keep today's fold. */

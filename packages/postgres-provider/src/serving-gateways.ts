@@ -69,6 +69,8 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
 import './links-again-read.js';
+import './find-read.js';
+import './notice-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
 import './reminders-read.js';
@@ -1425,6 +1427,18 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
   ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
     return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
+  override async previewSourceOpens(
+    ...args: Parameters<SemanticQueryGateway['previewSourceOpens']>
+  ): ReturnType<SemanticQueryGateway['previewSourceOpens']> {
+    return (await this.#gateway(args[0])).previewSourceOpens(...args);
+  }
+
+  override async countSource(
+    ...args: Parameters<SemanticQueryGateway['countSource']>
+  ): ReturnType<SemanticQueryGateway['countSource']> {
+    return (await this.#gateway(args[0])).countSource(...args);
   }
 
   override async previewOwnRecordsOnly(

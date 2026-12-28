@@ -380,6 +380,8 @@ export * from './due-again.js';
 export * from './due-again-words.js';
 export * from './due-again-source.js';
 export * from './links-again-source.js';
+export * from './find-source.js';
+export * from './notice-source.js';
 export * from './ready-source.js';
 export * from './open-document-source.js';
 export * from './reminder-source.js';
