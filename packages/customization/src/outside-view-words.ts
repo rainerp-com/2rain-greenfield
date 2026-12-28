@@ -8,8 +8,10 @@ import {
 export function outsideViewSentences(from: unknown, to: unknown): string[] {
   const words = (def: unknown, one: OutsideView) => {
     const type = outsideTypes(def).find((t) => t.entityId === one.entityId);
-    const name = (of: 'fields' | 'stages' | 'owners' | 'yes', id: string) =>
-      type?.[of].find((c) => c.id === id)?.label ?? id;
+    const name = (
+      of: 'fields' | 'pictures' | 'stages' | 'owners' | 'yes',
+      id: string,
+    ) => type?.[of].find((c) => c.id === id)?.label ?? id;
     const { audience, only, stateIds } = one;
     const who =
       audience.kind === 'everyone'
@@ -17,7 +19,7 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
         : `the customer it belongs to, by its link “${name('owners', audience.relationId)}”`;
     return [
       `“${one.title}” may show ${type?.label ?? one.entityId} outside the company to ${who}`,
-      `: ${one.parts.map(({ fieldId }) => name('fields', fieldId)).join(', ')}`,
+      `: ${one.parts.map(({ kind, fieldId }) => (kind === 'picture' ? `the picture “${name('pictures', fieldId)}”` : name('fields', fieldId))).join(', ')}`,
       stateIds
         ? `; only in the stages ${stateIds.map((id) => name('stages', id)).join(', ')}`
         : '',
@@ -39,7 +41,7 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
   }
   if (out.length)
     out.push(
-      'Read every name: the application cannot know that a field you made is a cost or a note. This is only the choice. No site or portal opens by it, nobody gets a right and nothing is sent.',
+      'Read every name: the application cannot know that a field you made is a cost or a note, or what a picture shows. This is only the choice. No site or portal opens by it, nobody gets a right and nothing is sent.',
     );
   for (const [id, one] of before)
     if (!after.has(id))

@@ -14,6 +14,8 @@ import {
   outsideViewsOf,
   sharedRecordPermissionId,
 } from '../../packages/canonical-model/src/index.js';
+import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
+import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   jobsView,
@@ -78,6 +80,31 @@ const permitsView = {
   ownBy: relation(`${PERMIT}_holder`),
   fields: [field(`${PERMIT}_name`)],
 };
+/** One picture of a machine for the site, beside photos of the workshop. */
+const [PICTURE, PHOTOS] = (
+  [
+    ['Site picture', 1],
+    ['Photos', 5],
+  ] as const
+).map(([label, maxCount]) =>
+  documentFieldMembers(entity(MACHINE), label, {
+    maxCount,
+    accepted: 'images',
+  }),
+) as unknown as { fieldId: string; categoryId: string }[][];
+const pictures = {
+  kind: 'changeSet',
+  patches: [...PICTURE!, ...PHOTOS!],
+};
+const catalogue = {
+  ...machinesView,
+  title: 'With pictures',
+  fields: [PICTURE![0]!.fieldId, field(`${MACHINE}_name`)],
+};
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 const store = (now: Json) => ({
   kind: 'declareOutsidePage',
   audience: 'everyone',
@@ -107,6 +134,8 @@ const CHANGES = [
   jobsView,
   permits,
   permitsView,
+  pictures,
+  catalogue,
   store,
   mine,
   // The technician is kept to their own jobs, and from the yes of the site.
@@ -136,6 +165,7 @@ const storedColumn = (fieldId: string): string => {
 
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
+const machine = new Map<string, string>();
 before(async () => {
   w = await roleReadsWorldOf('outside-preview', release);
   for (const [name, site] of [
@@ -144,12 +174,15 @@ before(async () => {
     ['Broken crane', false],
     ['Forgotten saw', undefined],
   ] as const)
-    await w.made(MACHINE, {
+    machine.set(
       name,
-      sell_price: '1250',
-      purchase_price: '777',
-      ...(site !== undefined && { show_on_the_site: site }),
-    });
+      await w.made(MACHINE, {
+        name,
+        sell_price: '1250',
+        purchase_price: '777',
+        ...(site !== undefined && { show_on_the_site: site }),
+      }),
+    );
   const gone = await w.made(MACHINE, { name: 'Sold', show_on_the_site: true });
   const archived = await w.act(w.ana, MACHINE, 'archive', gone);
   assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
@@ -188,8 +221,12 @@ before(async () => {
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
   }
+  await w.admin.query(
+    `ALTER DATABASE "${w.world.databaseName}" SET north_star.isolated_document_demo='on'`,
+  );
   app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
+    documentDemoScanner: true,
     port: 0,
     tenantSlug: w.world.tenantSlug,
     compiledApplication: release,
@@ -349,6 +386,73 @@ test('a tick that shows some fields of a type tells nothing by the others', asyn
   assert.deepEqual(items.names, []);
   assert.match(items.html, /cannot be shown just now/u);
   assert.match(items.html, /so not everything is shown/u);
+});
+
+test('a picture is the one the company chose, by the rights to files', async () => {
+  const add = (name: string, [files, category]: typeof PICTURE & object) =>
+    app.runtime.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+      (view) => {
+        const limit = documentDeadline();
+        return app.runtime.documents!.upload(
+          view,
+          {
+            surfaceId: `northstar.app:surface.${MACHINE}_detail`,
+            recordId: machine.get(name)!,
+            companyId: COMPANY,
+          },
+          {
+            retryKey: randomUUID(),
+            fieldId: files!.fieldId,
+            categoryId: category!.categoryId,
+            fileName: 'one.png',
+            contentType: 'image/png',
+          },
+          () => Promise.resolve(PIXEL),
+          limit.signal,
+          limit,
+        );
+      },
+    );
+  const chosen = await add('Loader', PICTURE!);
+  await add('Loader', PHOTOS!);
+  // A photo of the workshop is not shown because there is no other.
+  await add('Digger <b>', PHOTOS!);
+  await w.holdsOnly(w.ben, all);
+  const page = await look(viewId('With pictures'));
+  assert.deepEqual(page.names, ['Digger &lt;b&gt;', 'Loader']);
+  const images = [
+    ...page.html.matchAll(/<img [^>]*alt="([^"]*)" src="([^"]*)"/gu),
+  ].map(([, name, src]) => ({ name, src: src!.replaceAll('&amp;', '&') }));
+  assert.deepEqual(
+    images.map(({ name }) => name),
+    ['Loader'],
+  );
+  assert.ok(images[0]!.src.includes(`link=${chosen.linkId}`));
+  const image = await fetch(app.baseUrl + images[0]!.src, {
+    headers: { cookie: 'northstar-demo-actor=buyer' },
+  });
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), PIXEL);
+  // Whoever may not open files is told that something is kept, by no address.
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => !id.includes('document'),
+  });
+  const without = await look(viewId('With pictures'));
+  assert.deepEqual(without.names, ['Digger &lt;b&gt;', 'Loader']);
+  assert.doesNotMatch(without.html, /<img|mode=picture/u);
+  assert.match(without.html, /Not shown to you/u);
+  assert.match(without.html, /so not everything is shown/u);
+  assert.notEqual(
+    (
+      await fetch(app.baseUrl + images[0]!.src, {
+        headers: { cookie: 'northstar-demo-actor=buyer' },
+      })
+    ).status,
+    200,
+  );
 });
 
 test('a page needs one database connection at a time', async () => {

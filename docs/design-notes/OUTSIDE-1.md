@@ -31,7 +31,7 @@ parts. Only who is looking differs.**
 | Is a sold thing in stock? | No answer for a stranger yet. Until there is one the site says "ask us" |
 | What does this basket cost? | No. A price-list answer has no read of its own; a rental price needs a saved record |
 | An order with its lines at once | From a saved record, yes: `documentGenerations` with `create` copies header and lines. From a basket somebody sends, no |
-| Pictures | Kept, checked and shown to staff only. No small size, no public address |
+| Pictures | Kept, checked and shown to staff only. No small size, no public address. In a view since slice 3 (staff) |
 | Card payment | One saved invoice, prepared by staff, against a stand-in |
 | Email | An outbox and a yes; the sender is a stand-in, and every email must carry a file, so a confirmation or an invitation cannot be sent yet |
 | An assistant for outsiders | None. The assistant works for signed-in staff who may change the application |
@@ -66,8 +66,10 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 of the record ("Show on the site"), or both. A catalogue has no stages, so without this every internal and
 discontinued part would go out. A type may be shown in several ways, each a view with an identity of its own.
 
-**What of them.** A view holds a list of tagged parts. Slice 1 knows `field`. `lines` (what was ordered),
-`figure` (what is unpaid, from an engine) and `picture` come beside it without changing what is saved.
+**What of them.** A view holds a list of tagged parts. Built: `field`, and `picture`. `lines` (what was
+ordered) and `figure` (what is unpaid, from an engine) come beside them without changing what is saved.
+A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
+so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 
 **Who is the customer.** The person who signs in is a contact; the record usually names a customer company.
 In slice 1 every view "for the customer" must point at one and the same kind of record. Slice 7 declares

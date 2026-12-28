@@ -17,6 +17,7 @@ import { outsideViewKind } from '../../packages/customization/src/change-kinds/i
 import type { OutsideViewOffer } from '../../packages/customization/src/change-kinds/declare-outside-view.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { outsideViewSentences } from '../../packages/customization/src/outside-view-words.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
@@ -348,4 +349,61 @@ test('a release carries it for a reader that knows it, and it stays closed in th
   assert.ok(plain.floor < OUTSIDE_VIEW_SURFACE_READER);
   assert.equal(chosen.floor, OUTSIDE_VIEW_SURFACE_READER);
   assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareOutsideView'));
+});
+
+test('a picture is shown from a field that keeps one, and never alone', () => {
+  const files = (label: string, maxCount: number, contentTypes?: string[]) => ({
+    kind: 'changeSet',
+    patches: documentFieldMembers(entity(MACHINE), label, {
+      maxCount,
+      accepted: 'images',
+    }).map((one) =>
+      contentTypes && one.kind === 'addUploadCategory'
+        ? { ...one, contentTypes }
+        : one,
+    ),
+  });
+  const kept = [
+    onTheSite,
+    files('Site picture', 1),
+    files('Photos', 5),
+    files('Manual', 1, ['application/pdf']),
+  ];
+  const plain = made(...kept);
+  const { fields, pictures } = outsideTypes(plain).find(
+    (t) => t.entityId === entity(MACHINE),
+  )!;
+  // Of several nobody has said which one is meant, and a PDF is no picture.
+  assert.deepEqual(
+    pictures.map(({ label }) => label),
+    ['Site picture'],
+  );
+  assert.ok(!fields.some(({ label }) => /Photos|Manual|picture/u.test(label)));
+  const PICTURE = pictures[0]!.id;
+  const design = made(...kept, { ...machines, fields: [PICTURE, NAME] });
+  assert.deepEqual(outsideViewsOf(design)[0]!.parts, [
+    { kind: 'picture', fieldId: PICTURE },
+    { kind: 'field', fieldId: NAME },
+  ]);
+  assert.match(
+    outsideViewSentences(plain, design).join(' '),
+    /the picture “Site picture”, Name/u,
+  );
+  assert.match(
+    refused(...kept, { ...machines, fields: [PICTURE] }),
+    /shows only pictures\. Choose a field too/u,
+  );
+  assert.match(
+    refused(...kept, {
+      ...machines,
+      fields: [NAME, field(`${MACHINE}_photos`)],
+    }),
+    /Choose a listed field/u,
+  );
+  // The field that starts to keep several is refused by the design itself.
+  const several = structuredClone(design);
+  (several.documentFields as Json[]).find(
+    (f) => f.fieldId === PICTURE,
+  )!.maxCount = 2;
+  assert.match(outsideViewProblem(several)!.rule, /no field for one picture/u);
 });

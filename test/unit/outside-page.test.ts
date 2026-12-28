@@ -349,3 +349,41 @@ test('what could not be read never looks as if there were nothing', () => {
   // A page without a heading of its own is headed by its name.
   assert.match(page([]), /<h1>Ours<\/h1>/u);
 });
+
+test('a picture stands above the name, and an address is only an address', () => {
+  const src = '/documents?mode=picture&link="x';
+  const page = (as: 'cards' | 'table') =>
+    outsideDocument(
+      { title: 'Ours' },
+      'Us',
+      [
+        {
+          kind: 'records',
+          as,
+          title: 'All',
+          more: false,
+          records: [
+            [
+              { label: 'Name', text: 'Digger <b>' },
+              { label: 'Picture', text: null, picture: src },
+            ],
+            [
+              { label: 'Name', text: 'Loader' },
+              { label: 'Picture', text: 'Not shown to you', picture: null },
+            ],
+          ],
+        },
+      ],
+      PREVIEW,
+    );
+  const image =
+    '<img class="outside-picture" loading="lazy" alt="Digger &lt;b&gt;" src="/documents?mode=picture&amp;link=&quot;x">';
+  const cards = page('cards');
+  assert.ok(cards.includes(`<li>${image}<h3>Digger &lt;b&gt;</h3></li>`));
+  assert.ok(
+    cards.includes(
+      '<span class="outside-picture">Not shown to you</span><h3>Loader</h3>',
+    ),
+  );
+  assert.ok(page('table').includes(`<td>${image}</td>`));
+});

@@ -70,7 +70,8 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
       labels: Object.fromEntries(
         one.parts.map(({ fieldId }) => [
           fieldId,
-          type.fields.find((f) => f.id === fieldId)?.label ?? fieldId,
+          [...type.fields, ...type.pictures].find((f) => f.id === fieldId)
+            ?.label ?? fieldId,
         ]),
       ),
     };

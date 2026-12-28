@@ -52,7 +52,7 @@ export function applyOutsideView(
   const type = outsideTypes(authored).find((t) => t.entityId === patch.entity);
   if (!type) return refuse(`Choose a listed record type (${patch.entity}).`);
   for (const [chosen, offered, what] of [
-    [patch.fields, type.fields, 'field'],
+    [patch.fields, [...type.fields, ...type.pictures], 'field'],
     [patch.stages ?? [], type.stages, 'stage'],
     [patch.ownBy ? [patch.ownBy] : [], type.owners, 'link'],
     [patch.onlyWhen ? [patch.onlyWhen] : [], type.yes, 'yes-or-no field'],
@@ -104,7 +104,10 @@ export function applyOutsideView(
       ? { kind: 'customer', relationId: patch.ownBy }
       : { kind: 'everyone' },
     title,
-    parts: patch.fields.map((fieldId) => ({ kind: 'field', fieldId })),
+    parts: patch.fields.map((fieldId) => ({
+      kind: type.pictures.some((f) => f.id === fieldId) ? 'picture' : 'field',
+      fieldId,
+    })),
     ...(patch.stages?.length && { stateIds: [...patch.stages].sort() }),
     ...(patch.onlyWhen && { only: { kind: 'yes', fieldId: patch.onlyWhen } }),
   };

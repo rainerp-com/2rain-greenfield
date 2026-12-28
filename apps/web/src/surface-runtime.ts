@@ -859,6 +859,7 @@ import {
 } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import {
+  DOCUMENT_PAGE_SIZE,
   documentDeadline,
   DocumentRequestError,
   type ContactRecordAccess,
@@ -21904,6 +21905,61 @@ async function outsideRecord(
   }
 }
 
+/** What a files field for one picture keeps, as its address with us: null when
+ * there is none, `kept` when its files are not this person's to see. */
+async function outsidePicture(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { queryId }: BoundOutsideView,
+  recordId: string,
+  company: string,
+  fieldId: string,
+  documents: DocumentGateway | undefined,
+): Promise<string | null | 'kept'> {
+  const surfaceId = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) =>
+      one.surfaceRole === 'record' &&
+      one.lifecycle === 'active' &&
+      one.dataSourceQueryId === queryId,
+  )?.surfaceId;
+  if (!documents || !surfaceId) return 'kept';
+  const scoped = registeredSemanticQueryFromPinnedView(
+    view,
+    queryId,
+  )?.legalEntityScope;
+  const target = { surfaceId, recordId, companyId: scoped ? company : null };
+  let after: string | null = null;
+  try {
+    for (;;) {
+      const files = await documents.list(view, target, {
+        after,
+        limit: DOCUMENT_PAGE_SIZE,
+      });
+      const found = files.find(
+        (one) =>
+          one.fieldId === fieldId && one.contentType.startsWith('image/'),
+      );
+      if (found)
+        return `/documents?${new URLSearchParams({
+          mode: 'picture',
+          surface: surfaceId,
+          record: recordId,
+          ...(scoped && { company }),
+          link: found.linkId,
+          version: found.versionId,
+        }).toString()}`;
+      if (files.length < DOCUMENT_PAGE_SIZE) return null;
+      after = files.at(-1)!.linkId;
+    }
+  } catch (error) {
+    if (
+      error instanceof DocumentRequestError &&
+      (error.status === 403 || error.status === 404)
+    )
+      return 'kept';
+    throw error;
+  }
+}
+
 /**
  * OUTSIDE-1: a page for people outside, or one view alone, as staff see it
  * before anybody does. Each part is asked with this person's own rights, so it
@@ -21913,7 +21969,10 @@ async function outsideRecord(
 export async function renderOutsidePreview(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
-  gateways: Pick<SurfaceRuntimeGateways, 'outsideRecords' | 'queryGateway'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'documents' | 'outsideRecords' | 'queryGateway'
+  >,
 ): Promise<SurfaceRuntimeResponse> {
   const { payload } = view.projections.surface;
   const asked = url.searchParams.get(OUTSIDE_PARAMETER);
@@ -22012,15 +22071,40 @@ export async function renderOutsidePreview(
         recordId,
         company.recordId,
         queryGateway,
-        one.parts.map(({ fieldId }) => fieldId),
+        one.parts.flatMap(({ kind, fieldId }) =>
+          kind === 'field' ? [fieldId] : [],
+        ),
       );
       if (!record) {
         kept = true;
         continue;
       }
+      const pictures = new Map<string, string | null | 'kept'>();
+      for (const { kind, fieldId } of one.parts) {
+        if (kind !== 'picture') continue;
+        if (late()) return unread;
+        pictures.set(
+          fieldId,
+          await outsidePicture(
+            view,
+            one,
+            recordId,
+            company.recordId,
+            fieldId,
+            gateways.documents,
+          ),
+        );
+      }
       rows.push(
-        one.parts.map(({ fieldId }) => {
+        one.parts.map(({ kind, fieldId }) => {
           const label = one.labels[fieldId] ?? fieldId;
+          if (kind === 'picture') {
+            const picture = pictures.get(fieldId)!;
+            kept ||= picture === 'kept';
+            return picture === 'kept'
+              ? { label, text: 'Not shown to you', picture: null }
+              : { label, text: null, picture };
+          }
           const value = record.values[fieldId];
           // Absent is not empty: it is kept from this person.
           if (value === undefined) {

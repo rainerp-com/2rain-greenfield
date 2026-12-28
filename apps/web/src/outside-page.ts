@@ -31,6 +31,8 @@ export interface OutsideRecordsPageGateway {
 export interface OutsideValue {
   readonly label: string;
   readonly text: string | null;
+  /** This part is a picture: its address with us, or null when there is none. */
+  readonly picture?: string | null;
 }
 /** A part with what it shows, ready to be drawn. */
 export type OutsideShown =
@@ -93,6 +95,9 @@ const STYLES = `
 .outside-cards dl div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #efefe9;padding-top:8px}
 .outside-cards dt{color:#5b6576;font-size:14px}
 .outside-cards dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.outside-cards .outside-picture{display:grid;place-items:center;width:calc(100% + 44px);max-width:none;margin:-22px -22px 0;aspect-ratio:4/3;object-fit:cover;background:#ecece6;color:#5b6576;font-size:14px;border-radius:15px 15px 0 0}
+.outside-cards .outside-picture~.outside-picture{margin-top:0;border-radius:0}
+.outside-table .outside-picture{display:block;width:72px;height:54px;object-fit:cover;border-radius:8px}
 .outside-table{overflow-x:auto;background:#fff;border:1px solid #e4e4dd;border-radius:16px}
 .outside-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .outside-table th,.outside-table td{text-align:left;padding:13px 18px;border-bottom:1px solid #efefe9}
@@ -145,6 +150,12 @@ function words(text: string, heading: (words: string) => string): string {
     .join('');
 }
 
+/** What a record is called: the first of its values that is no picture. */
+const nameOf = (row: readonly OutsideValue[]): string =>
+  row.find((one) => one.picture === undefined)?.text ?? '';
+const picture = (src: string, name: string) =>
+  `<img class="outside-picture" loading="lazy" alt="${h(name)}" src="${h(src)}">`;
+
 function records(part: Extract<OutsideShown, { kind: 'records' }>): string {
   const { records: rows, title } = part;
   const quiet = (text: string) => `<p class="outside-quiet">${text}</p>`;
@@ -158,16 +169,26 @@ function records(part: Extract<OutsideShown, { kind: 'records' }>): string {
         ? `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${first.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
             .map(
               (row) =>
-                `<tr>${row.map(({ text }) => `<td>${h(text ?? '–')}</td>`).join('')}</tr>`,
+                `<tr>${row.map((one) => `<td>${one.picture ? picture(one.picture, nameOf(row)) : h(one.text ?? '–')}</td>`).join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`
         : `<ul class="outside-cards">${rows
             .map((row) => {
               // The first value is what the card is called; an empty one is
               // left out, for a card has room only for what there is.
-              const [name, ...facts] = row;
+              // A picture stands above the name, wherever it was chosen.
+              const [name, ...facts] = row.filter(
+                (one) => one.picture === undefined,
+              );
               const said = facts.filter(({ text }) => text !== null);
-              return `<li><h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
+              const pictures = row
+                .filter((one) => one.picture !== undefined)
+                .map((one) =>
+                  one.picture
+                    ? picture(one.picture, nameOf(row))
+                    : `<span class="outside-picture">${h(one.text ?? '')}</span>`,
+                );
+              return `<li>${pictures.join('')}<h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
             })
             .join('')}</ul>`;
   return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${part.more ? quiet('There are more. Ask us.') : ''}</section>`;

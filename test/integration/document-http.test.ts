@@ -327,3 +327,107 @@ test('the API entry point refuses the demo scanner with an external database URL
     /The demo scanner requires a managed local demo database\./u,
   );
 });
+
+test(
+  'OUTSIDE-1: pictures of a page wait for their turn, and nobody waits behind them',
+  { timeout: 10_000 },
+  async () => {
+    const entry = {
+      run(_request: unknown, handler: (view: unknown) => Promise<void>) {
+        return handler({});
+      },
+    } as AuthenticatedRequestRuntimeEntryAdapter;
+    let contentType = 'image/png';
+    let now = 0;
+    let most = 0;
+    let gate = Promise.withResolvers<void>();
+    let asked = Promise.withResolvers<void>();
+    const gateway: DocumentGateway = {
+      scannerLabel: 'test',
+      list: () => Promise.resolve([]),
+      upload: () => Promise.reject(new Error('unused')),
+      async read(_view, _target, link, _version, deliver) {
+        if (link !== 'download') most = Math.max(most, ++now);
+        asked.resolve();
+        if (link !== 'download') await gate.promise;
+        if (link !== 'download') now--;
+        deliver(
+          {
+            linkId: link,
+            versionId: 'version',
+            fieldId: null,
+            categoryId: null,
+            fileName: 'file',
+            contentType,
+            byteLength: 1,
+          },
+          Buffer.of(1),
+        );
+      },
+    };
+    const handle = mountDocumentHttp(entry, gateway);
+    let arrived = 0;
+    const server = createServer((request, response) => {
+      arrived++;
+      void handle(
+        request,
+        response,
+        new URL(request.url!, 'http://localhost'),
+        true,
+      );
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const picture = (signal?: AbortSignal) =>
+      fetch(origin + '/?mode=picture', signal ? { signal } : {});
+    const allArrived = async (count: number) => {
+      while (arrived < count)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    try {
+      // One is read, 64 wait, and the next is told that it is busy.
+      const left = new AbortController();
+      const gone = picture(left.signal).catch(() => null);
+      await asked.promise;
+      const waiting = Array.from({ length: 64 }, () => picture());
+      await allArrived(65);
+      const busy = await picture();
+      assert.equal(busy.status, 429);
+      const download = await fetch(origin + '/?mode=download&link=download');
+      assert.equal(download.status, 200, 'a download waited behind pictures');
+      // Whoever leaves while being read gives the place to the next.
+      left.abort();
+      await gone;
+      gate.resolve();
+      const all = await Promise.all(waiting);
+      assert.deepEqual([...new Set(all.map(({ status }) => status))], [200]);
+      assert.match(all[0]!.headers.get('content-disposition')!, /^inline/u);
+      assert.equal(most, 1);
+      // Who leaves the queue takes no turn with them.
+      gate = Promise.withResolvers<void>();
+      asked = Promise.withResolvers<void>();
+      const first = picture();
+      await asked.promise;
+      const leaver = new AbortController();
+      const before = arrived;
+      const quit = picture(leaver.signal).catch(() => null);
+      await allArrived(before + 1);
+      leaver.abort();
+      await quit;
+      const last = picture();
+      await allArrived(before + 2);
+      gate.resolve();
+      assert.equal((await first).status, 200);
+      assert.equal((await last).status, 200);
+      // And it is for pictures alone.
+      contentType = 'application/pdf';
+      assert.equal((await picture()).status, 404);
+      assert.equal((await fetch(origin + '/?mode=preview')).status, 200);
+    } finally {
+      gate.resolve();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);

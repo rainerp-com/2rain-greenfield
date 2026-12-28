@@ -23,6 +23,9 @@ export const MAX_OUTSIDE_PARTS = 16;
 export const MAX_OUTSIDE_STAGES = 64;
 export const MAX_OUTSIDE_VIEWS = 64;
 
+/** What a view can show of a record. */
+export const OUTSIDE_PARTS = ['field', 'picture'] as const;
+export type OutsidePart = (typeof OUTSIDE_PARTS)[number];
 export const OUTSIDE_AUDIENCES = ['everyone', 'customer'] as const;
 export type OutsideAudience = (typeof OUTSIDE_AUDIENCES)[number];
 
@@ -43,10 +46,11 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
         ]),
         /** What an outsider reads over it. */
         title: z.string().trim().min(1).max(80),
-        /** In the order they are shown. Tagged, so that lines, a figure of an
-         * engine and a picture can stand beside fields when they are built. */
+        /** In the order they are shown. Tagged, so that lines and a figure of
+         * an engine can stand beside them when they are built. `picture`: what
+         * a files field for one file keeps, so that a company says which. */
         parts: z
-          .array(z.strictObject({ kind: z.literal('field'), fieldId: id }))
+          .array(z.strictObject({ kind: z.enum(OUTSIDE_PARTS), fieldId: id }))
           .min(1)
           .max(MAX_OUTSIDE_PARTS)
           .refine(
@@ -84,7 +88,7 @@ export interface OutsideView {
     | { readonly kind: 'customer'; readonly relationId: string };
   readonly title: string;
   readonly parts: readonly {
-    readonly kind: 'field';
+    readonly kind: OutsidePart;
     readonly fieldId: string;
   }[];
   readonly stateIds?: readonly string[] | undefined;
@@ -114,6 +118,8 @@ export interface OutsideType {
   readonly entityId: string;
   readonly label: string;
   readonly fields: readonly OutsideChoice[];
+  /** Its files fields that keep one file, and take a picture. */
+  readonly pictures: readonly OutsideChoice[];
   /** Links of the type to one other record: whose it is. */
   readonly owners: readonly (OutsideChoice & { readonly typeId: string })[];
   /** Its yes-or-no fields: which records are shown at all. */
@@ -147,6 +153,32 @@ function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
       told.add(bands.percentFieldId);
     }
   return told;
+}
+
+/** The files fields of a type for one picture. Of a field that keeps several
+ * nobody has said which is meant for outsiders, so it is not offered. */
+function pictureFields(def: unknown, entityId: string): OutsideChoice[] {
+  const pictures = new Set(
+    rows(def, 'documentCategories')
+      .filter((c) =>
+        ((c.contentTypes ?? []) as readonly string[]).some((type) =>
+          type.startsWith('image/'),
+        ),
+      )
+      .map((c) => String(c.categoryId)),
+  );
+  return rows(def, 'documentFields')
+    .filter(
+      (f) =>
+        f.type === 'files' &&
+        f.maxCount === 1 &&
+        f.entityId === entityId &&
+        // Without kinds of its own it takes pictures and PDF.
+        ((ids) => ids.length === 0 || ids.some((id) => pictures.has(id)))(
+          (f.allowedCategoryIds ?? []) as readonly string[],
+        ),
+    )
+    .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
 }
 
 /** Every record type that can be shown outside, and what may be chosen of it. */
@@ -202,6 +234,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
         entityId,
         label,
         fields,
+        pictures: pictureFields(def, entityId),
         owners: relations
           .filter(
             (r) =>
@@ -264,12 +297,20 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         rule: `${said} shows “${label}”, which cannot be shown any more: it is gone, or is only a line of another record. Take that view off first.`,
       };
     const lost = one.parts.find(
-      ({ fieldId }) => !type.fields.some((f) => f.id === fieldId),
+      ({ kind, fieldId }) =>
+        !type[kind === 'picture' ? 'pictures' : 'fields'].some(
+          (f) => f.id === fieldId,
+        ),
     )?.fieldId;
     if (lost !== undefined)
       return {
         subject: lost,
-        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file, tells what an item costs, or is not on the record any more. Take it off there first.`,
+        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, or is not on the record any more. Take it off there first.`,
+      };
+    if (!one.parts.some(({ kind }) => kind === 'field'))
+      return {
+        subject: one.entityId,
+        rule: `${said} shows only pictures. Choose a field too, so that people read what “${label}” they look at.`,
       };
     const { audience } = one;
     if (audience.kind === 'customer') {

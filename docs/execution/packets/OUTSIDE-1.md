@@ -8,7 +8,7 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
 
 ## What a company gets
 - **Show outside** (`declareOutsideView`): on any record type, to everyone or to the customer it belongs to:
-  which fields in which order, in which stages, only records that say yes in a chosen field.
+  which fields and which picture in which order, in which stages, only records that say yes in a chosen field.
 - **Outside page** (`declareOutsidePage`): a page with a name, up to eight texts and up to sixteen parts in
   order: words, a view as cards or as a table, a button to another page. By hand, or written by the assistant.
 - **See it as it stands now**: staff open the page or the view (`/?outside=…`), also as one customer.
@@ -27,6 +27,7 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
 6. What is kept from the person, failed or took over ten seconds is never told as "nothing here".
 7. Naming a page anew never takes it off. Its address stays.
 8. The form starts from what stands, and proposes the same member as the assistant.
+   **A picture** comes only from a files field that keeps one file, by the file route and the person's own rights.
 9. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
 
 ## RULE ZERO
@@ -64,7 +65,8 @@ left for before outsiders use it (design, section 10).
 
 ## Limits
 - One can look as one of the first 50 customers; a part shows 24 records and says that there are more.
-- No pictures, no colours of the company, no request, basket or price for given days: later slices.
+- A picture is sent as large as it was put in; smaller copies come before outsiders use it. No colours of the
+  company, no request, basket or price for given days: later slices.
 - A type with two sets of stages is not offered. "May be changed later" on the link to the customer and a view
   by that link refuse each other, with a sentence (slice 7).
 
