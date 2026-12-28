@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { digest } from '../../apps/api/src/staff-protocol.js';
-import { migrate } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { beforeApprovedChanges } from '../helpers/before-approved-changes.js';
+import {
+  approvedChanges,
+  beforeApprovedChanges,
+} from '../helpers/before-approved-changes.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { ownerSession } from '../helpers/staff-preview-client.js';
 
@@ -94,7 +96,7 @@ test('a change people signed before the migration goes on when it is what they s
 
       // As the migration finds them: the terms people signed say the same.
       await beforeApprovedChanges(f.pool);
-      await migrate(f.pool, 'db/migrations');
+      await approvedChanges(f.pool);
       assert.deepEqual(await approvals(), named);
       const saved = await save('Gate note');
       assert.equal(saved.status, 'drafted', JSON.stringify(saved));
@@ -118,7 +120,7 @@ test('a change people signed before the migration goes on when it is what they s
       } finally {
         client.release();
       }
-      await migrate(f.pool, 'db/migrations');
+      await approvedChanges(f.pool);
       assert.deepEqual(
         await approvals(),
         [{ patch: published[0], named: null, waits: true }, named[1]],

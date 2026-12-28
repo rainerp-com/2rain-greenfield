@@ -2419,13 +2419,35 @@ const LINKED_DOCUMENT_OPTIONS: ReadonlySet<string> = new Set([
   'setTimeClockRules',
 ]);
 
+/**
+ * ROLLBACK-DRIFT-2: lines whose usual ID belonged to other lines get one of
+ * their own when they are drafted (`addLineTable.key`). The form never says it
+ * and the server chooses it from the label alone, which parsing holds it to: a
+ * change is compared with its form without it.
+ */
+const withoutLineKeys = (patch: unknown): unknown => {
+  const { patches } = (patch ?? {}) as { readonly patches?: unknown };
+  return Array.isArray(patches)
+    ? {
+        ...(patch as object),
+        patches: patches.map((member: unknown) => {
+          const { key, ...plain } = (member ?? {}) as Record<string, unknown>;
+          return key !== undefined && plain.kind === 'addLineTable'
+            ? plain
+            : member;
+        }),
+      }
+    : patch;
+};
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
   authored: unknown,
-  patch: unknown,
+  saved: unknown,
 ): boolean {
-  const parsed = parseCustomizationPatch(patch);
+  const patch = withoutLineKeys(saved);
+  const parsed = parseCustomizationPatch(saved);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   // UNIT-STOCK-2: bookings that move stock, rebuilt from their names alone.
