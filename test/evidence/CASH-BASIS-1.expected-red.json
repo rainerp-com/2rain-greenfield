@@ -80,6 +80,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "sold or used: costs that finished goods took over count once, the bill paid after",
           "expected": "the cost in the books stands beside the bill"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent",
+          "expected": "something never counts, or twice"
         }
       ]
     },
@@ -182,12 +187,12 @@
         {
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "sold or used: costs that finished goods took over count once, the bill paid before",
-          "expected": "the proof ends elsewhere"
+          "expected": "not_explained"
         },
         {
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "sold or used: costs that finished goods took over count once, the bill paid after",
-          "expected": "the proof ends elsewhere"
+          "expected": "not_explained"
         }
       ]
     }
