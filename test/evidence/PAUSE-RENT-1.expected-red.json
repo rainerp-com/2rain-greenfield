@@ -74,8 +74,8 @@
       "name": "pr1-correction-lost-between-bills",
       "claim": "A week that was down as a whole costs nothing more. Without the search it reads as if nothing after it were due, and the week after it is not billed.",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  while (cycle && isPaused(use) && !addsToBills(quote)) {",
-      "replacement": "  while (cycle && !isPaused(use) && !addsToBills(quote)) {",
+      "original": "  while (cycle && isBroken(evidence, use) && !addsToBills(quote)) {",
+      "replacement": "  while (cycle && !isBroken(evidence, use) && !addsToBills(quote)) {",
       "test": {
         "files": ["test/postgres/pause-rent-credit.test.ts"]
       },
@@ -313,8 +313,8 @@
       "name": "pr1-costless-period-hides-the-next",
       "claim": "A period whose time costs nothing more does not read as if nothing after it were due.",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  while (cycle && isPaused(use) && !addsToBills(quote)) {",
-      "replacement": "  while (\n    cycle &&\n    isPaused(use) &&\n    takesBack(quote) &&\n    !addsToBills(quote)\n  ) {",
+      "original": "  while (cycle && isBroken(evidence, use) && !addsToBills(quote)) {",
+      "replacement": "  while (\n    cycle &&\n    isBroken(evidence, use) &&\n    takesBack(quote) &&\n    !addsToBills(quote)\n  ) {",
       "test": {
         "files": ["test/postgres/charge-stop-early.test.ts"]
       },

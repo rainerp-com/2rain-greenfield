@@ -5,6 +5,7 @@ import {
 } from './engine-figures.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
+import { takenUpWords } from './taken-up-words.js';
 import { askingStagesIn } from './first-stage.js';
 import { requireOneTotal } from './bill-rules-read.js';
 import {
@@ -3957,6 +3958,17 @@ export class PostgresModuleRuntimeInterpreter
             );
             if (said) warnings.push(said);
           }
+          // CANCELLED-CHARGES-1: from when one that is taken up is charged.
+          const again =
+            move &&
+            (await takenUpWords(
+              client,
+              view,
+              storage,
+              { entityId: effect.entity.targetId, recordId },
+              move.to,
+            ));
+          if (again) warnings.push(again);
           const coming = await stillToComeWarning(
             client,
             storage,

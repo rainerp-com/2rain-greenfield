@@ -3691,7 +3691,7 @@ function billingBindingSentence(
     const timing = 'timing' in c ? c.timing : undefined;
     parts.push(
       timing?.when === 'advance'
-        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'gives back what was not used: the time then costs what these prices say for it, and a credit note for the rest is drafted for a person to issue' : 'keeps the paid period'}.`
+        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'gives back what was not used: the time then costs what these prices say for it, and a credit note for the rest is drafted for a person to issue' : timing.earlyEnd === 'keepPaidPeriod' ? 'keeps the paid period' : 'keeps the paid period; of a cancelled record it keeps only what was billed before'}.`
         : `“${c.id}” bills in arrears.`,
     );
   }

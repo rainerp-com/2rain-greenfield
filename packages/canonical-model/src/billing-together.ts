@@ -1,4 +1,6 @@
 import {
+  calledOffTogether,
+  calledOffWords,
   centsAmount,
   type ChargeSoFar,
   type DueNow,
@@ -47,11 +49,13 @@ export function chargeTogether(
   const currency = parts[0]?.charge.currency ?? nothing.currency;
   if (parts.some(({ charge }) => charge.currency !== currency))
     return { status: 'refused', reason: 'Its price rules use two currencies.' };
-  const said = (of: (charge: Charge) => readonly string[] | undefined) =>
+  const said = (
+    of: (charge: Charge) => readonly string[] | string | undefined,
+  ) =>
     parts.flatMap(({ name, charge }) =>
-      (of(charge) ?? []).map((words) =>
-        name === null ? words : `${name}: ${words}`,
-      ),
+      [of(charge) ?? []]
+        .flat()
+        .map((words) => (name === null ? words : `${name}: ${words}`)),
     );
   const leftOut = left.map(({ name, why }) => `Left out: ${name}. ${why}`);
   const billed = centsAmount(
@@ -61,7 +65,16 @@ export function chargeTogether(
   const unbilled = add(parts.map(({ charge }) => charge.unbilled));
   const running = parts.flatMap(({ charge }) => charge.running ?? []);
   const reasons = said((charge) => charge.reasons);
-  const waits = [...said((charge) => charge.waits), ...leftOut];
+  // CANCELLED-CHARGES-1: a cancelled record takes all its lines with it, which
+  // is said once; one line that stopped alone is said by its name.
+  const calledOff = calledOffTogether(
+    parts.map(({ charge }) => charge.calledOff),
+  );
+  const waits = [
+    ...(calledOff ? [] : said((c) => calledOffWords(c) || undefined)),
+    ...said((charge) => charge.waits),
+    ...leftOut,
+  ];
   const byHand = said((charge) => charge.byHand);
   const overBilled = said((charge) => charge.overBilled);
   const creditDrafts = parts.flatMap(({ charge }) => charge.creditDrafts ?? []);
@@ -100,6 +113,7 @@ export function chargeTogether(
     ...(unbilledOn.length && { unbilledOn }),
     ...(reasons.length && { reasons }),
     ...(waits.length && { waits }),
+    ...(calledOff && { calledOff }),
     ...(byHand.length && { byHand }),
     ...(overBilled.length && { overBilled }),
     ...(creditDrafts.length && { creditDrafts }),

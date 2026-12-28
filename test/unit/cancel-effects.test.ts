@@ -444,13 +444,12 @@ test('the owner sentence says what a cancelling move does to bookings and what i
   assert.ok(
     MOVE_KIND_SENTENCES.cancels.includes(CANCEL_EFFECT_SENTENCES.notYet),
   );
-  for (const word of [
-    'billing cycles',
-    'draft invoices',
-    'linked move',
-    'wait',
-    'Reopening',
-  ])
+  // CANCELLED-CHARGES-1: it stops the charges now, and says so.
+  assert.ok(
+    MOVE_KIND_SENTENCES.cancels.includes(CANCEL_EFFECT_SENTENCES.charges),
+  );
+  assert.match(CANCEL_EFFECT_SENTENCES.charges, /stop at that moment/u);
+  for (const word of ['draft invoices', 'linked move', 'wait', 'Reopening'])
     assert.ok(CANCEL_EFFECT_SENTENCES.notYet.includes(word), word);
 });
 

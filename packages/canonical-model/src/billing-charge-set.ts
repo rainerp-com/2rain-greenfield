@@ -131,6 +131,9 @@ export interface BillingCoverageLine {
   /** BATCH-268: it billed a hand-over that was taken back (`beforeTakeBack`), so
    * it says of no day how many units it is charged for. */
   readonly undone?: true | undefined;
+  /** CANCELLED-CHARGES-1: when it was put on its bill; absent on a line that is
+   * only worked out so far. */
+  readonly suppliedAt?: string | undefined;
 }
 
 /** HIRE-CORRECT-1: whether an issued line billed a booking that was taken back since, and not
@@ -460,6 +463,7 @@ export function coverageEvidence(
     pricedAt,
     billedFrom,
     billedQuantities: billedQuantities(coverage),
+    billed: live,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,

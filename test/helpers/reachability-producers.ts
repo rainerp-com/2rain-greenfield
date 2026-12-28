@@ -457,6 +457,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/withheld-list-names.test.ts',
+    'test/unit/cancelled-charges.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
