@@ -17,6 +17,7 @@ import type {
   SourceReportRow,
 } from '../../canonical-model/src/source-report-read.js';
 import { csvCell } from './report-csv-cell.js';
+import { isReportDay } from './report-period.js';
 
 export interface SourceReportPage {
   readonly kind: 'source';
@@ -46,11 +47,6 @@ export const sourceChoicesOf = (
 /** The days a report asks for beside its own choice, or null. */
 export const daysAskedBy = (choices: SourceReportChoices): number | null =>
   daysOf(choices.keep);
-const isDay = (text: string) =>
-  /^\d{4}-\d{2}-\d{2}$/u.test(text) &&
-  Number.isFinite(Date.parse(text)) &&
-  new Date(text).toISOString().slice(0, 10) === text;
-
 /** Answers one reader may choose at a time. */
 const MOST_CHOSEN = 60;
 /** What the reader asked, checked; null when it is no days or no number. */
@@ -100,9 +96,8 @@ export function sourceReportAsk(
     string,
     string | undefined
   >;
-  if ([from, through].some((day) => day !== undefined && !isDay(day)))
-    return null;
-  if (from !== undefined && through !== undefined && from > through)
+  // A last day before the first one is no refusal: the run moves the first.
+  if ([from, through].some((day) => day !== undefined && !isReportDay(day)))
     return null;
   if (days !== undefined && (!/^\d{1,4}$/u.test(days) || Number(days) > 3650))
     return null;

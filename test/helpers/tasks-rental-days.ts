@@ -31,6 +31,7 @@ import {
   REFUND,
   RENT,
   RENTAL_STEPS,
+  BOOKED_REPORT,
   REPORT,
   YARD,
   YARD_INVOICE,
@@ -902,8 +903,11 @@ export async function monthlyBill(r: Rental, d: Days) {
   await clock(moment(19, '10:00'));
   const yard = await place('Place 4', '2027-06-20T00:00');
   await w.publish(YARD, yard, YARD_RENT, { price: '160' });
-  const drafts = async () =>
-    (await r.charged(yard, YARD_INVOICE)).map(({ amount, invoice }) => ({
+  // Another place, let alike: the draft of it that is taken away unread.
+  const other = await place('Place 5', '2027-06-20T00:00');
+  await w.publish(YARD, other, YARD_RENT, { price: '160' });
+  const drafts = async (of = yard) =>
+    (await r.charged(of, YARD_INVOICE)).map(({ amount, invoice }) => ({
       amount,
       invoice,
     }));
@@ -928,22 +932,29 @@ export async function monthlyBill(r: Rental, d: Days) {
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
-    // He opens the list from the menu.
+    // He opens the list from the menu; both places wait there.
     const readyLink = /<a[^>]*href="([^"]*custom_ready_to_check_list[^"]*)"/u;
     const home = await theo.page(new URL('/', w.app.baseUrl));
     const at = readyLink.exec(home)?.[1]?.replaceAll('&amp;', '&');
     assert.ok(at, `no “${READY}” in the menu: ${words(home).slice(0, 1200)}`);
-    const checked = words(await theo.page(new URL(at, w.app.baseUrl)));
-    assert.match(checked, /1 matching record/u);
+    const list = await theo.page(new URL(at, w.app.baseUrl));
+    assert.match(words(list), /2 matching records/u);
+    // One row says it all: whose, which place, which month, how much.
+    const rows = [...list.matchAll(/<tr\b[\s\S]*?<\/tr>/gu)]
+      .map(([row]) => allWords(row))
+      .filter((row) => /Place 4/u.test(row));
+    assert.equal(rows.length, 1, words(list));
     assert.match(
-      checked,
+      rows[0]!,
       /Brightwater Farm.* Place 4 .*20 Jun.* to .*20 Jul.* 160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
     );
     // The rule bills a month when it has ended, and did (nothing on day 19).
-    assert.match(checked, /is billed at its end/u);
-    assert.doesNotMatch(checked, /billed at its start/u);
-    // Undo before the yes: the draft is removed, and stays away.
-    for (const line of await w.linesOf(YARD_INVOICE, first[0]!.invoice))
+    assert.match(rows[0]!, /is billed at its end/u);
+    assert.doesNotMatch(rows[0]!, /billed at its start/u);
+    // Undo before the yes: a draft is removed, and stays away.
+    const [taken, ...more] = await drafts(other);
+    assert.deepEqual([taken?.amount, more.length], ['160.00', 0]);
+    for (const line of await w.linesOf(YARD_INVOICE, taken!.invoice))
       ok(
         await nora.tried(
           `${YARD_INVOICE}_lines_archive`,
@@ -953,36 +964,42 @@ export async function monthlyBill(r: Rental, d: Days) {
     ok(
       await nora.tried(
         `${YARD_INVOICE}_archive`,
-        await w.onRecord(YARD_INVOICE, first[0]!.invoice),
+        await w.onRecord(YARD_INVOICE, taken!.invoice),
       ),
     );
     await daily.run(scheduleId);
-    assert.deepEqual(await drafts(), [], 'a removed draft came back');
-    const issued = async () => {
-      ok(
-        await theo.tried(
-          `${YARD}_billing_generate`,
-          await w.onRecord(YARD, yard),
-        ),
-      );
-      const [draft, ...more] = await drafts();
-      assert.deepEqual([draft?.amount, more.length], ['160.00', 0]);
-      const invoice = draft!.invoice;
-      ok(await theo.edit(YARD_INVOICE, invoice, { document_date: date(20) }));
+    assert.deepEqual(await drafts(other), [], 'a removed draft came back');
+    const issued = async (invoice: string) => {
       ok(await theo.issue(YARD_INVOICE, invoice));
-      return invoice;
+      assert.deepEqual(await r.accounts(), {
+        ...before,
+        '1100': (Number(before['1100'] ?? 0) + 160).toFixed(2),
+        '4000': (Number(before['4000'] ?? 0) - 160).toFixed(2),
+      });
     };
-    const wrong = await issued();
-    assert.deepEqual(await r.accounts(), {
-      ...before,
-      '1100': (Number(before['1100'] ?? 0) + 160).toFixed(2),
-      '4000': (Number(before['4000'] ?? 0) - 160).toFixed(2),
-    });
-    ok(await theo.voided(YARD_INVOICE, wrong));
+    // Undo after the yes, on that place too: billed by hand, issued, voided.
+    ok(
+      await theo.tried(
+        `${YARD}_billing_generate`,
+        await w.onRecord(YARD, other),
+      ),
+    );
+    const [wrong, ...none] = await drafts(other);
+    assert.deepEqual([wrong?.amount, none.length], ['160.00', 0]);
+    ok(
+      await theo.edit(YARD_INVOICE, wrong!.invoice, {
+        document_date: date(20),
+      }),
+    );
+    await issued(wrong!.invoice);
+    ok(await theo.voided(YARD_INVOICE, wrong!.invoice));
     assert.deepEqual(await r.accounts(), before);
-    const invoice = await issued();
-    assert.equal(await r.amount(YARD_INVOICE, invoice, 'balance'), '160.00');
-    await emailed(r, d, invoice);
+    // The yes: Theo issues the very draft that was prepared, as it stands.
+    assert.deepEqual(await drafts(), first);
+    await issued(draft);
+    assert.deepEqual(await drafts(), first);
+    assert.equal(await r.amount(YARD_INVOICE, draft, 'balance'), '160.00');
+    await emailed(r, d, draft);
   } finally {
     await daily.close();
   }
@@ -1106,34 +1123,39 @@ export async function laterPrice(r: Rental, d: Days) {
   ok(await theo.voided(INVOICE, invoice));
 }
 
+/** A report of the hire invoices for the month, as Nora opens it. */
+async function reportRead(r: Rental, name: string) {
+  const { w, nora } = r;
+  const list = await nora.page(listOf(r, INVOICE));
+  const href = [
+    ...list.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
+  ].find((one) => words(one[2]!).trim() === name)?.[1];
+  assert.ok(href, 'the invoices do not offer the report');
+  const url = new URL(href.replaceAll('&amp;', '&'), w.app.baseUrl);
+  const day = `${N}field.${INVOICE}_document_date`;
+  url.searchParams.set(`${day}.from`, date(1));
+  url.searchParams.set(`${day}.until`, '2027-08-01');
+  const html = await nora.page(url);
+  const table = /class="grouped-report-table[\s\S]*?<\/table>/u.exec(html)?.[0];
+  assert.ok(table, words(html).slice(-900));
+  const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+    .slice(1)
+    .map(([, row]) =>
+      [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
+        // Beside a figure stands how many records have no such amount.
+        words(cell!.replace(/<small>[\s\S]*?<\/small>/gu, '')).trim(),
+      ),
+    );
+  return { url, html, table, cells };
+}
+
 /** 37. What each machine earned. */
 export async function machineIncome(r: Rental) {
   const { w, clock, nora, theo } = r;
   await clock(moment(31, '17:00'));
   await r.onlyTheDesk();
   await noEntry(r, async () => {
-    const list = await nora.page(listOf(r, INVOICE));
-    const href = [
-      ...list.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
-    ].find((one) => one[2]!.includes(REPORT))?.[1];
-    assert.ok(href, 'the invoices do not offer the report');
-    const url = new URL(href.replaceAll('&amp;', '&'), w.app.baseUrl);
-    const day = `${N}field.${INVOICE}_document_date`;
-    url.searchParams.set(`${day}.from`, date(1));
-    url.searchParams.set(`${day}.until`, '2027-08-01');
-    const html = await nora.page(url);
-    const table = /class="grouped-report-table[\s\S]*?<\/table>/u.exec(
-      html,
-    )?.[0];
-    assert.ok(table, words(html).slice(-900));
-    const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
-      .slice(1)
-      .map(([, row]) =>
-        [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
-          // Beside a figure stands how many records have no such amount.
-          words(cell!.replace(/<small>[\s\S]*?<\/small>/gu, '')).trim(),
-        ),
-      );
+    const { url, html, table, cells } = await reportRead(r, REPORT);
     // The yard place, 160.00, has an invoice of its own kind and is not in it.
     assert.deepEqual(cells, [
       ['l-1', 'CAD', '540.00', '0.00'],
@@ -1164,6 +1186,29 @@ export async function machineIncome(r: Rental) {
     );
     assert.match(words(await theo.page(url)), /not available/u);
   });
+  // By the machine that was booked: nobody typed it on an invoice.
+  const booked = await reportRead(r, BOOKED_REPORT);
+  assert.deepEqual(
+    booked.cells.toSorted(([a], [b]) => (a! < b! ? -1 : 1)),
+    [
+      ['All groups', 'CAD', '1770.00'],
+      ['L-1', 'CAD', '540.00'],
+      ['L-2', 'CAD', '1230.00'],
+    ],
+  );
+  assert.match(
+    words(/data-report-chart[\s\S]*?<\/figure>/u.exec(booked.html)?.[0] ?? ''),
+    /L-2 1230\.00 L-1 540\.00/u,
+  );
+  const figure = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(
+    booked.table,
+  )?.[1];
+  assert.ok(figure, 'no figure of the booked machine opens');
+  const papers = words(
+    await nora.page(new URL(figure.replaceAll('&amp;', '&'), w.app.baseUrl)),
+  );
+  assert.match(papers, /270\.00/u);
+  assert.doesNotMatch(papers, /1,?230\.00/u);
   // The books say the same, with the yard place beside it.
   assert.equal((await r.accounts())['4000'], '-1930.00');
   // What the form offers can be saved: the report by the State of its invoices.
@@ -1195,6 +1240,7 @@ const CLOSED = {
     'addPopupActionRevision',
   ],
   'Hire income by machine': ['addReportRevision'],
+  'Hire income by booked machine': ['addReportRevision'],
 };
 /** Which parts of the design are closed in the real sign-in, by its steps. */
 export async function closedParts(r: Rental) {

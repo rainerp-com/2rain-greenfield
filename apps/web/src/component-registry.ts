@@ -185,6 +185,7 @@ import {
   ONLY_ITS_OWN,
   SHARED_ENTRY,
   type MyResultAsk,
+  type MyResultDays,
   type OwnResultEntries,
   type OwnResultOffer,
   type OwnResultPage,
@@ -352,6 +353,11 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { reportBox } from './source-report.js';
+import {
+  DAY_MISSING,
+  dayRefusal,
+} from '../../../packages/runtime/src/report-period.js';
 import { placeChangeOf } from './place-change.js';
 import {
   amountText as voidAmountText,
@@ -10558,6 +10564,7 @@ export function myResultBody(
   /** The companies this person may read by name. */
   companies: ReadonlyMap<string, string>,
   found: OwnResultPage | OwnResultEntries | null,
+  days: MyResultDays = {},
 ): { readonly title: string; readonly html: string } {
   const title =
     found?.state === 'own'
@@ -10587,9 +10594,21 @@ export function myResultBody(
   if (!('from' in found))
     return { title, html: head + myResultLines(found, ask) };
   const hidden = found.rows.some((row) => row.amount === null);
+  const { refused } = days;
+  // Refused, the boxes keep what was typed.
+  const box = (name: 'from' | 'through', label: string) =>
+    reportBox(
+      name,
+      label,
+      'date',
+      refused ? (ask[name] ?? '') : found[name],
+      refused?.[name] ?? null,
+    );
+  const figures = () =>
+    `<p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`;
   return {
     title,
-    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}"><label>From <input type="date" name="from" value="${escapeHtml(found.from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(found.through)}"></label><button type="submit">Show</button></form><p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`,
+    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}">${box('from', 'From')}${box('through', 'Through')}<button type="submit">Show</button></form>${days.moved ? `<p>${escapeHtml(days.moved)}</p>` : ''}${refused ? '' : figures()}`,
   };
 }
 
@@ -11058,9 +11077,24 @@ export function groupedReportHtml(
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
+  // NEW-YEAR-1: a first day that was moved stands in its box, and is said.
+  const moved =
+    answer.kind === 'page' ? Object.entries(answer.moved ?? {}) : [];
+  for (const [pid, { from }] of moved) base.set(pid + '.from', from);
+  let refusals = 0;
   const filters = report.revision.body.filters.map((f) => {
     const field = reportColumnFor(report, f)!;
     const pid = filterParameterId(f);
+    const dayBox = (end: '.from' | '.until', other: string, label: string) => {
+      const typed = base.get(pid + end) ?? '';
+      const refused =
+        answer.kind === 'narrow'
+          ? (dayRefusal(typed) ??
+            (!typed && base.get(pid + other) ? DAY_MISSING : null))
+          : null;
+      if (refused) refusals += 1;
+      return reportBox(pid + end, label, 'date', typed, refused);
+    };
     const input = (id: string, label: string, type: string) =>
       '<label>' +
       escapeHtml(label) +
@@ -11076,8 +11110,8 @@ export function groupedReportHtml(
         '<fieldset><legend>' +
         escapeHtml(field.label) +
         '</legend>' +
-        input(pid + '.from', 'From', 'date') +
-        input(pid + '.until', 'Before', 'date') +
+        dayBox('.from', '.until', 'From') +
+        dayBox('.until', '.from', 'Before') +
         '</fieldset>'
       );
     if (field.options)
@@ -11130,6 +11164,7 @@ export function groupedReportHtml(
       '<button>Apply filters</button></form>'
     : '';
   if (answer.kind !== 'page') {
+    if (refusals) return form;
     const text =
       answer.kind === 'refresh'
         ? 'Results changed. Refresh the report.'
@@ -11240,6 +11275,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
+    moved.map(([, { said }]) => '<p>' + escapeHtml(said) + '</p>').join('') +
     note +
     (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
@@ -11300,7 +11336,10 @@ export function reportRecordsHtml(
     )
     .join('');
   const next = offset + answer.records.length;
-  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+  const days = Object.values(answer.moved ?? {})
+    .map(({ said }) => `<p>${escapeHtml(said)}</p>`)
+    .join('');
+  return `${back}${days}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
     .map((r, at) => {
       const name = names[at];
       const text = escapeHtml(name?.title ?? 'Not shown');
@@ -11420,9 +11459,15 @@ function recordInquiryContent(
   });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
-    .map(
-      (i) =>
-        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(inquiryPrefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
+    .map((i) =>
+      reportBox(
+        inquiryPrefix + i.name,
+        i.label,
+        i.type,
+        i.type === 'checkbox' ? 'yes' : i.value,
+        i.refused ?? null,
+        i.type === 'checkbox' && i.value === 'yes' ? ' checked' : '',
+      ),
     )
     .join(' ');
   const tables = report.tables

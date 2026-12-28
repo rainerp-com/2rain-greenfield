@@ -26,7 +26,28 @@ import {
   saidWith,
   type SourceReportPage,
 } from '../../../packages/runtime/src/source-report.js';
+import { dayRefusal } from '../../../packages/runtime/src/report-period.js';
 import { escapeHtml as h } from './html.js';
+
+/** NEW-YEAR-1: a box a report asks something in, with what is wrong with it
+ * beside it. One for every report. */
+export function reportBox(
+  name: string,
+  label: string,
+  type: string,
+  value: string,
+  refused: string | null,
+  more = '',
+): string {
+  const id = `refused-${name}`;
+  return `<label>${h(label)} <input type="${h(type)}" name="${h(name)}" value="${h(value)}"${more}${
+    refused ? ` aria-invalid="true" aria-describedby="${h(id)}"` : ''
+  }></label>${
+    refused
+      ? `<small class="field-error" id="${h(id)}" role="alert">${h(refused)}</small>`
+      : ''
+  }`;
+}
 
 /** What the address asks of a report over an engine's source. */
 export function sourceReportParameters(
@@ -291,8 +312,21 @@ export function sourceReportHtml(
         `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
     )
     .join('');
-  const input = (name: string, label: string, type: string, value: string) =>
-    `<label>${h(label)} <input type="${type}" name="${name}" value="${h(value)}"${type === 'number' ? ' min="0" max="3650"' : ''}></label>`;
+  // Said where it was typed; the sentence below stands for what has no box.
+  let refusals = 0;
+  const input = (name: string, label: string, type: string, value: string) => {
+    const refused =
+      answer.kind === 'days' && type === 'date' ? dayRefusal(value) : null;
+    if (refused) refusals += 1;
+    return reportBox(
+      name,
+      label,
+      type,
+      value,
+      refused,
+      type === 'number' ? ' min="0" max="3650"' : '',
+    );
+  };
   const first = page?.times[0];
   const own = daysAskedBy(engine.choices);
   const inputs = [
@@ -345,6 +379,7 @@ export function sourceReportHtml(
   const form = inputs.length
     ? `<form method="get" action="/">${hidden}${inputs.join(' ')} <button>Show</button></form>`
     : '';
+  if (!page && refusals) return panel(form);
   if (!page)
     return panel(
       `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`,

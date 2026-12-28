@@ -5,7 +5,15 @@ import {
   type GroupedRow,
   type CurrencyPartition,
 } from '@north-star/canonical-model';
+import { filterParameterId } from '../../canonical-model/src/declared-report.js';
+import { addSourceDays } from '../../canonical-model/src/source-report-read.js';
 import {
+  bookYearStart,
+  firstDayMoved,
+} from '../../runtime/src/report-period.js';
+import { companyBookYear } from './company-book-year.js';
+import {
+  type MovedDays,
   type ReportLimits,
   type ReportHorizon,
   type ReportSnapshot,
@@ -65,6 +73,43 @@ export async function reportHorizon(
     zone: row.zone,
     boundary: row.boundary,
   };
+}
+
+/**
+ * NEW-YEAR-1: what is asked, with a first day that lies after the last one moved
+ * to the start of that last day's own book year; and what was moved, by filter.
+ */
+export async function withMovedDays(
+  client: PoolClient,
+  report: GroupedExecution['report'],
+  input: GroupedExecution['input'],
+): Promise<{ input: GroupedExecution['input']; moved: MovedDays }> {
+  const moved: Record<string, MovedDays[string]> = {};
+  const parameters = { ...input.parameters };
+  for (const filter of report.revision.body.filters) {
+    const id = filterParameterId(filter);
+    const asked = parameters[id];
+    if (
+      filter.kind !== 'dateRange' ||
+      !asked ||
+      typeof asked !== 'object' ||
+      !('from' in asked) ||
+      asked.from < asked.until
+    )
+      continue;
+    // The second day of such a filter is not counted any more.
+    const through = addSourceDays(asked.until, -1);
+    const from = bookYearStart(
+      through,
+      await companyBookYear(client, input.company),
+    );
+    parameters[id] = { from, until: asked.until };
+    moved[id] = {
+      from,
+      said: firstDayMoved('From', asked.from, { from, through }),
+    };
+  }
+  return { input: { ...input, parameters }, moved };
 }
 
 export async function reportIndexReady(

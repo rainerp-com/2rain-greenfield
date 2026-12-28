@@ -526,6 +526,7 @@ export const reachabilityProducers = [
     'test/unit/task-journal-refused-missing.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/report-period.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

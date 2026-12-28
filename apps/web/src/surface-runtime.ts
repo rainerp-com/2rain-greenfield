@@ -389,8 +389,10 @@ import type {
 import { recordInquirySection } from './record-inquiries.js';
 import {
   MY_RESULT_TITLE,
+  myResultFor,
   myResultHref,
   readMyResultAsk,
+  type MyResultDays,
   type MyResultPageGateway,
 } from './my-result.js';
 import {
@@ -18267,6 +18269,14 @@ export async function renderMyResult(
     ((ask.company || ask.kind) && !chosen)
   )
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  let days: MyResultDays = {};
+  const summary = async (at: NonNullable<typeof chosen>) => {
+    const answer = await myResultFor(ask, (period) =>
+      gateways.ownResult!.read(view as never, at.company, at.kind.id, period),
+    );
+    days = answer.days;
+    return answer.found;
+  };
   const found = !chosen
     ? null
     : ask.account
@@ -18282,12 +18292,7 @@ export async function renderMyResult(
             after: ask.after,
           },
         )
-      : await gateways.ownResult.read(
-          view as never,
-          chosen.company,
-          chosen.kind.id,
-          ask,
-        );
+      : await summary(chosen);
   if (chosen && !found)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const companies = new Map(
@@ -18297,7 +18302,7 @@ export async function renderMyResult(
         )
       : [],
   );
-  const { title, html } = myResultBody(ask, offers, companies, found);
+  const { title, html } = myResultBody(ask, offers, companies, found, days);
   return Object.freeze({
     html: shellDocument(
       view,

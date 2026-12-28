@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 300 s)
+// postgres-suite: postgres-659 (estimate 300 s)
 /**
  * FIND-AND-NOTICE-1, clicked in a real browser: a company says on a view of its
  * own type whom it tells and in which words, takes the two lists that are ready,
