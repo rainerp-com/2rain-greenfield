@@ -8,6 +8,7 @@
  * Both are `judged`: who is told of a row is asked for each row, of the act's
  * own right, the record's own read and all that the run had read before.
  */
+import { ARRIVALS } from './capability-engine-grants.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
@@ -87,8 +88,8 @@ export function flowTypes(revision: unknown): {
   const starts = rowsOf(revision, 'workflows').map(({ trigger, grants }) => ({
     // The one trigger from before the types were named in it (ADR-0073 A1).
     type:
-      trigger === 'goodsReceiptPosted'
-        ? 'northstar.app:entity.goods_receipt'
+      typeof trigger === 'string'
+        ? ARRIVALS
         : (trigger as { readonly recordTypeId?: string } | undefined)
             ?.recordTypeId,
     does: !!(grants as { readonly operations?: readonly string[] } | undefined)
