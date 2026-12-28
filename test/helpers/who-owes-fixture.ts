@@ -81,9 +81,15 @@ export const WHO_OWES_SOURCE = companyQuerySourceId(WHO_OWES);
 const UPDATE = operation('quillon_update');
 const DAY = { [field('quillon_promised')]: '2027-01-04' };
 export const CALLS = 'Tidewater owes for two months; call them on that day.';
-/** A new quillon: a day to call is proposed on it, by what these rows say. */
-export const callThem = (workflowId: string, source: string) => {
+/** A new quillon: a day to call is proposed on it, by what these rows say; or by
+ * a sum of ours, where `sums` says what it is asked. */
+export const callThem = (
+  workflowId: string,
+  source: string,
+  sums?: Readonly<Record<string, string>>,
+) => {
   const quillon = randomUUID();
+  const input = sums ?? {};
   return {
     workflowId,
     trigger: {
@@ -93,12 +99,12 @@ export const callThem = (workflowId: string, source: string) => {
     },
     grants: {
       operations: [],
-      queries: [],
+      queries: sums ? [source] : [],
       proposes: [UPDATE],
-      reads: [source],
+      ...(!sums && { reads: [source] }),
     },
     body: `
-  const open = sdk.query(${JSON.stringify(source)}, {});
+  const open = sdk.query(${JSON.stringify(source)}, ${JSON.stringify(input)});
   if (open.outcome !== 'exact') return;
   const ticket = sdk.propose(${JSON.stringify(UPDATE)}, { recordId: event.recordId, patch: ${JSON.stringify(DAY)} }, ${JSON.stringify(CALLS)});
   sdk.waitFor([{ day: '2027-02-01' }]);
@@ -115,8 +121,11 @@ export const callThem = (workflowId: string, source: string) => {
         },
         effects: [
           {
-            call: { kind: 'query', id: source, input: {} },
-            result: { outcome: 'exact', records: [] },
+            call: { kind: 'query', id: source, input },
+            result: {
+              outcome: 'exact',
+              ...(sums ? { value: '0' } : { records: [] }),
+            },
           },
           {
             call: {

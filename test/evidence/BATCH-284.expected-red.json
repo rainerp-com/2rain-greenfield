@@ -108,6 +108,28 @@
       ]
     },
     {
+      "name": "company-code-record-asked-today",
+      "claim": "The words of an older run that read one record or a sum are told only to who may ask that read today, every field of it.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "          (await nothingKept(view, id, company))\n        : null);",
+      "replacement": "          true\n        : null);",
+      "test": {
+        "files": ["test/postgres/workflow-words-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-words-kept.test.ts",
+          "name": "a field it had read is kept from a role now: it is told nothing of it, and the owner still all",
+          "expected": "It ran more than 250 hours"
+        },
+        {
+          "file": "test/postgres/workflow-words-kept.test.ts",
+          "name": "it read a sum: who may not ask for the sum has no words, before and after a change",
+          "expected": "Tidewater"
+        }
+      ]
+    },
+    {
       "name": "company-code-currency-kept",
       "claim": "A drawing never hands on an amount whose currency is kept from the person.",
       "file": "apps/web/src/drawings.ts",

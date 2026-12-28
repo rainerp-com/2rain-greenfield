@@ -45,11 +45,12 @@ export interface FlowMade {
   readonly fixtures: readonly unknown[];
 }
 export type Actor = 'manager' | 'buyer';
-/** A right on a type of the company, or on the customers that ours have. */
+/** Types of ours that these tests need a right on, beside the company's own. */
+const OURS = new Set(['party', 'inventory_movement']);
 const rightOf = (type: string, action: string, on = type) => ({
   action,
-  permissionId: `northstar.app:permission.${type === 'party' ? '' : 'custom_'}${type}_${action}`,
-  resourceId: on === 'party' ? 'northstar.app:entity.party' : entity(on),
+  permissionId: `northstar.app:permission.${OURS.has(type) ? '' : 'custom_'}${type}_${action}`,
+  resourceId: OURS.has(on) ? `northstar.app:entity.${on}` : entity(on),
 });
 
 export async function flowDesk(

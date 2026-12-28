@@ -9,8 +9,8 @@
  */
 import type { Pool } from 'pg';
 
-import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
+  engineCatalogue,
   listsTold,
   type EngineRests,
 } from '../../canonical-model/src/engine-sources.js';
@@ -20,32 +20,92 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
+  catalogueReads,
   mayReadRestsWhole,
-  pinnedReads,
   restsOfRead,
 } from './workflow-engine-reads.js';
 
-interface DesignThen {
-  /** What one read of a workflow rests on there; null: it is not known. */
-  readonly restsOf: (id: string) => readonly EngineRests[] | null;
-  /** Every field, link and stage that is there. */
-  readonly there: ReadonlySet<string>;
+/** What the reads of a design's workflows rest on there. A read of one record or
+ * a sum stands for the same type for good and is asked about as it is today, by
+ * whoever asks this; here only its own fields can have gone, or be kept back. */
+type RestsThen = ReadonlyMap<string, readonly EngineRests[]>;
+
+interface Design {
+  readonly workflows?: readonly {
+    readonly grants?: {
+      readonly queries?: readonly string[];
+      readonly reads?: readonly string[];
+    };
+  }[];
+  readonly queries?: readonly {
+    readonly queryId: string;
+    readonly sourceEntity?: { readonly targetId: string };
+  }[];
+  readonly fields?: readonly { readonly fieldId: string }[];
 }
-/** A release never changes, so its design is read once for each process. */
-const KEPT_DESIGNS = 16;
+
+function restsThen(design: Design): RestsThen {
+  const named = (key: 'queries' | 'reads') =>
+    new Set(design.workflows?.flatMap(({ grants }) => grants?.[key] ?? []));
+  const engines = [...named('reads')];
+  const catalogue = engines.length
+    ? catalogueReads(engineCatalogue(design))
+    : null;
+  const plain = new Set((design.fields ?? []).map(({ fieldId }) => fieldId));
+  return new Map([
+    ...engines.flatMap((id) => {
+      const rests = restsOfRead(catalogue!, id);
+      return rests ? [[id, rests] as const] : [];
+    }),
+    ...[...named('queries')].flatMap((id) => {
+      const query = design.queries?.find(({ queryId }) => queryId === id);
+      const type = query?.sourceEntity?.targetId;
+      if (type === undefined) return [];
+      // Its columns, what it adds up or is narrowed by, and what is worked out
+      // for the type.
+      const text = JSON.stringify(query);
+      const fieldIds = [...fieldsThere(design, type)].filter(
+        (fieldId) => !plain.has(fieldId) || text.includes(`"${fieldId}"`),
+      );
+      return [[id, [{ queryIds: [], fieldIds }]] as const];
+    }),
+  ]);
+}
+
+/** A release never changes, so what is asked of its design is worked out once
+ * for each process. Only that is kept, never a design. */
+function keeping<T>(most: number) {
+  const kept = new Map<string, Promise<T>>();
+  return (key: string, make: () => Promise<T>): Promise<T> => {
+    const asked =
+      kept.get(key) ??
+      make().catch((error: unknown) => {
+        kept.delete(key);
+        throw error;
+      });
+    // Asked again last: the first one goes when there are too many.
+    kept.delete(key);
+    kept.set(key, asked);
+    if (kept.size > most) kept.delete(kept.keys().next().value!);
+    return asked;
+  };
+}
 
 export function workflowReadsThen(
   pool: Pool,
   asker: (view: RequestRuntimeView) => Promise<RestsAsker>,
 ) {
-  const kept = new Map<string, Promise<DesignThen | null>>();
-  const load = async (
+  // As many releases as one look at the runs can name.
+  const rests = keeping<RestsThen | null>(500);
+  const there = keeping<ReadonlySet<string> | null>(8);
+  const designOf = async <T>(
     view: RequestRuntimeView,
     releaseId: string,
-  ): Promise<DesignThen | null> => {
+    make: (design: Design) => T,
+  ): Promise<T | null> => {
     const context = trustedContextForRequestRuntimeView(view);
     const { rows } = await withTrustedRequestTransaction(
       pool,
@@ -62,84 +122,45 @@ export function workflowReadsThen(
         ),
       'read committed',
     );
-    if (!rows[0]) return null;
-    const design = JSON.parse(rows[0].design.toString('utf8')) as {
-      readonly queries?: readonly {
-        readonly queryId: string;
-        readonly sourceEntity?: { readonly targetId: string };
-        readonly selections?: readonly {
-          readonly field: { readonly targetId: string };
-        }[];
-      }[];
-      readonly fields?: readonly { readonly fieldId: string }[];
-    };
-    const engines = enginesInUse(design);
-    const reads = pinnedReads(engines ? { engines } : {});
-    return {
-      there: fieldsThere(design),
-      restsOf: (id) => {
-        const engine = restsOfRead(reads, id);
-        if (engine) return engine;
-        const query = design.queries?.find(({ queryId }) => queryId === id);
-        const type = query?.sourceEntity?.targetId;
-        if (type === undefined) return null;
-        // Its own columns, and what is worked out for the type.
-        const given = new Set(
-          (query!.selections ?? []).map(({ field }) => field.targetId),
-        );
-        const plain = new Set((design.fields ?? []).map((one) => one.fieldId));
-        return [
-          {
-            queryIds: [id],
-            wholeQueryIds: [id],
-            fieldIds: [...fieldsThere(design, type)].filter(
-              (fieldId) => given.has(fieldId) || !plain.has(fieldId),
-            ),
-          },
-        ];
-      },
-    };
-  };
-  const designOf = (view: RequestRuntimeView, releaseId: string) => {
-    const key = `${view.tenantId} ${view.environmentId} ${releaseId}`;
-    const known = kept.get(key);
-    // Asked again last: the first one goes when there are too many.
-    kept.delete(key);
-    const asked =
-      known ??
-      load(view, releaseId).catch((error: unknown) => {
-        kept.delete(key);
-        throw error;
-      });
-    kept.set(key, asked);
-    if (kept.size > KEPT_DESIGNS) kept.delete(kept.keys().next().value!);
-    return asked;
+    return rows[0]
+      ? make(JSON.parse(rows[0].design.toString('utf8')) as Design)
+      : null;
   };
 
-  /** Whether they may be told all that this read rested on in that release. */
+  /** Whether they may be told all that this read rested on in that release.
+   * What a query named by itself tells today was asked already. */
   return async (
     view: RequestRuntimeView,
     id: string,
     company: string,
     releaseId: string | null,
   ): Promise<boolean> => {
-    const was = releaseId && (await designOf(view, releaseId));
-    const now = await designOf(view, view.release.releaseId);
-    const rests = was ? was.restsOf(id) : null;
-    if (!rests || !now) return false;
-    for (const one of rests)
+    if (!releaseId) return false;
+    const live = view.release.releaseId;
+    const at = `${view.tenantId} ${view.environmentId}`;
+    const was = (
+      await rests(`${at} ${releaseId}`, () =>
+        designOf(view, releaseId, restsThen),
+      )
+    )?.get(id);
+    const now = await there(`${at} ${live}`, () =>
+      designOf(view, live, (design) => fieldsThere(design)),
+    );
+    if (!was || !now) return false;
+    for (const one of was)
       if (
         listsTold(one).some(
-          (queryId) => !registeredQueryFromPinnedView(view as never, queryId),
+          (queryId) =>
+            !registeredSemanticQueryFromPinnedView(view as never, queryId),
         ) ||
         [
           ...one.fieldIds,
           ...(one.nameFieldIds ?? []),
           ...(one.names ?? []).flatMap(({ fieldIds }) => fieldIds),
           ...(one.links ?? []).map(({ relationId }) => relationId),
-        ].some((fieldId) => !now.there.has(fieldId))
+        ].some((fieldId) => !now.has(fieldId))
       )
         return false;
-    return mayReadRestsWhole(await asker(view), view, rests, company);
+    return mayReadRestsWhole(await asker(view), view, was, company);
   };
 }
