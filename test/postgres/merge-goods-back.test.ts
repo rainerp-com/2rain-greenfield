@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
-import { mergeEffects, mergeReason } from '../../packages/postgres-provider/src/record-merge-words.js';
+import {
+  mergeEffects,
+  mergeReason,
+} from '../../packages/postgres-provider/src/record-merge-words.js';
 import {
   dayOf,
   T,

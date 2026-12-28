@@ -7,10 +7,7 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form, the general review. A company makes, renames, moves and takes off each button in Customize, on its own record types, without us. The seven doors below fail the test today: their code goes.
 
 ## Where this stands
-- Design read: REVISE at 2b45e9b3e, direction right; its seven points and the conditions for Merge duplicate stand as rulings and are taken over below. BATCH-282 is merged (cba37c6eb).
-- Done: point 1 (`needs`), all doors: 1a, 1b, 2a, 2b, 3, 4, 5, 6 and 7. An invoice or a customer link set up in the real sign-in brings its button; the review compares the form without it and asks that it is the platform's own.
-- BATCH-283 is merged at ab3646f0b6: it holds TICK-ACT-1's accepted last head (aafc649e1) already joined with batch 282, so no conflict is solved twice. My difference reads from there.
-- Next: the database pictures, wide gates, the made-up types, controls, the record.
+All seven doors are behind the one button block; their pages, addresses and glued-on buttons are deleted. Base of the difference reads: ab3646f0b6 (BATCH-283, which holds TICK-ACT-1's accepted last head aafc649e1 joined with batch 282; merged here, so no conflict is solved twice). Design read: REVISE at 2b45e9b3e, direction right; all of its points are built. Next: the last gates, then the code read.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |
@@ -25,10 +22,38 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 | 6 Clock in on named work | `clockInNamed`, a record: what the work is | whose clock, what it makes; the form's key | nothing more | the box on a record |
 | 7 Customer access | `customerAccess` (gives access), a record: which of the seven acts | what is offered; no yes, no key and no secret here | an act that goes on at another address | nothing at the sign-in |
 
-A place of a page took three buttons; it takes 16 now.
+## Blocks near this one
+| Block | What happened to it |
+|---|---|
+| The button block (`addPopupActionRevision`, `STEP_CATALOG`) | widened, each once and for any act: `needs: any` (its engine asks the whole right of what was answered), a record found by its name, an ask that is closed to a person with a sentence in its place, two records side by side, an act that goes on at the sign-in's own address (`onward`), 16 buttons in a place instead of 3 |
+| One engine half for paper by email (TICK-ACT-1's `sendReminder`) | used: `emailPaper` is the same half (`send-paper.ts`) |
+| `brings` at the descriptor of a change | used: links that may change, invoices (Mark as sent, taken back), papers by email, customer links, clocks and line fills bring their buttons from the draft on; a change recorded earlier writes none, to the byte |
+| Ticked rows (TICK-ACT-1), rows of a source (SMART-LIST-1) | left: `fillLines` shows rows and ticks none; lots are no source of rows |
+| `OWN_RIGHT_ACTION_SURFACE_READER` of SOURCES-MORE-1 (276) | they meet: here it is 280, because layout parts have 276 already; the join keeps ONE, 280 |
 
-## Meeting points
-TICK-ACT-1 ticks rows of a LIST; nothing here competes with it. Shared files: `step-engines.ts`, `step-button.ts`, `step-catalog.ts`. SMART-LIST-1 owns `engine-sources.ts`.
+## What changes for a person
+- A button stands where the company put it (More, Custom actions at first), in its own words. Where nobody placed one there is none: "Actions without a button" in Customize lists them. The date of a lot, the yes to an expired lot and Merge duplicate come with no change, so they are placed by hand.
+- Clock in on named work takes three presses instead of one: the button, the form, the yes. The hour counts from the yes.
+- The PDF of an email is read at the review, not on the form.
+- An old address (`?changeLink=`, `?merge=`, `?timeClock=named`) opens the record and nothing more.
+
+## Rights and separation
+No right, role, account or tax is new. The whole right is asked when a button is drawn, read and pressed, and again by the engine under its locks. An answer of type record that could not have been offered is refused: one test over all entries (`step-buttons`: a new ask for a record without such a test fails) and its presses in `change-link-button` and `company-moves-step`: an ID that is not there, of another type, archived, or not for this person. Found by it and cured: a form named a record of another company if its ID was sent by hand. Migration 0393: a yes to an expired lot and the day of a lot keep the key of their form, so one form does its work once.
+
+## Controls (`test/evidence/BUTTON-ACTS-2.expected-red.json`, 5)
+A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are.
+
+## Gates
+GATES
 
 ## Filed
-- `lost-says` "a press that found nothing to bill" is red on the base 106e1f7c9 too, so it is not from here.
+- In the real sign-in a company cannot add the button of an engine by itself yet (closed since BUTTON-ACTS-1). What brings its button works there; Merge duplicate, the date of a lot, the yes to an expired lot, and links and invoices that were set up before today need that opened, or the installer.
+- Debt, two hand-made ways left: a customer statement by email, and "Links to send again" of the links page.
+- The company's own rule about expired lots belongs in Customize; it is still set on the page of the lots.
+- `step-catalog` test 1 ("ledgerFile names its record") is red on ab3646f0b6 too; `lost-says` "a press that found nothing to bill" on 106e1f7c9 too.
+
+## Test it yourself
+1. In a test company, Customize: let the customer of an order change later, publish. On an order: More, "Change a link", choose another customer, Review: what follows from it stands there. Say yes.
+2. Customize, Pages, buttons and calculations: call that button "Other customer", move it up, publish. The order speaks your words.
+3. Customize, "Actions without a button": tick Merge duplicate for customers. On a customer that was entered twice: press it, choose the other one, read both side by side, say yes. The old one leads to the one that stays.
+4. On an issued invoice: "Email a paper" shows the address, the words and the PDF; press the yes twice: one email. "Mark as sent" says how it went another way.

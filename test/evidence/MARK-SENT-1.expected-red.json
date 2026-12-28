@@ -84,6 +84,11 @@
           "file": "test/postgres/document-sends.test.ts",
           "name": "each state offers the one act that fits it, and none as an ordinary operation",
           "expected": "an ordinary button offers a sending action: draft"
+        },
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "clicked: not sent yet, mark, the list, not sent after all, void",
+          "expected": "strict mode violation"
         }
       ]
     },
