@@ -20,6 +20,21 @@
         },
         {
           "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a day that passed, and one that has not",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "another company is told there alone",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "the right ends between the notice and reading it",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
           "name": "500 notices: all counted, a page shown",
           "expected": "strictly equal"
         }
