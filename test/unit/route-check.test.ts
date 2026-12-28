@@ -738,7 +738,7 @@ test('ROUTES-2A 4000 made-up routes give what trying every second gives', () => 
       (one, n) =>
         one.seconds + (loads[n]?.on ?? 0) + (n ? loads[n - 1]!.off : 0),
     );
-    const tried = [];
+    const tried: NonNullable<ReturnType<typeof plainly>>[] = [];
     for (let begins = from; begins <= input.until; begins += 1) {
       const got = plainly(input, seconds, begins);
       // Begun at once, each stop is as little late as it can be.
