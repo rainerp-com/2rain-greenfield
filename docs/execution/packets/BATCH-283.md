@@ -1,6 +1,6 @@
 # BATCH-283 — the general blocks: lists over an engine, ticked rows, reports, rows from a file, parts of a record page
 
-Status: BUILDING (all pieces are joined; the joined gates run)
+Status: BUILT (code closed; it lands through the merge queue)
 CI tier: pull request
 Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7; main 8cbfe2c74 (batch 282) is merged. Integrator lane: no new feature. Critical: rights, company separation, money and stock read by blocks.
 
@@ -8,7 +8,7 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7; main 8cbfe2c74 (bat
 
 ## Where this stands
 All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b`. The full run 52211352259 on `d11d42a25` was red (note 74). Its cures, and those of the two runs after it, are on `claude/cure-BATCH-283`: **CODE FINAL** (notes 83 a, 84, 85 and 86 are all done here):
-- **Full run 52274779389 on `09d5fc805`: 882 green, one real red,** `architecture-long`, mine: its script took the exclusive lock, and a suite that starts no database takes the shared one. One word in `package.json`, cured after that run; no product code. `4d8fbc33e` before it changes a control's text only (`b283-page-cut-to-its-papers`, run red and restored since): take both along, or the controls of main go red. In that run: the card of ended links green (shard 86: 655 s, before 1,111), the nine unit parts 557 to 1,158 s of 1,500, architecture 430 and 1,232 s of 2,100.
+- **The full runs.** 52274779389 on `09d5fc805`: every job green but one, `architecture-long`, whose script took the test lock alone and starts no database; `60c93ea75` takes it shared, one word in `package.json`. 52283259515 on `60c93ea75`: two reds, neither the product's. The machine of shard 189 never got the code from GitHub (four tries), so no test of it ran. In shard 622 `made-unit-clicks` gave up after 150 s on a slow machine while "Approve" was being answered (the page then said Approved); it waits 480 s now, as `starter-complete-clicks` does. Both shards are repeated on this commit. `4d8fbc33e` changes no code: the control `b283-page-cut-to-its-papers` names the line it really stops at (run red and restored since). The last difference, `b3fdd18bc..09d5fc805`, was read alone: ACCEPT.
 - **(a) type check, cured:** plain growth. Main: 1,970,341 types, 5,153 MB; here 2,034,942 types (+3.3 %), 5,404 MB. No type explodes. The limit stays 5,120 MB: `typecheck` runs in two parts (4,150 and 4,257 MB), `type-check-parts` proves they hold every file.
 - **(b) cured:** `ledgerFile` says what it shows. **(c) cured:** both list refusals have their reason declared.
 - **(d) cured, a fault of the page:** "Show prices" is a line of its own and covers no button, at 1,200 and at 390 pixels. `pause-rent-clicks` 5/5.
