@@ -414,11 +414,9 @@ export function reviewArrearsCharges(
   const off = calledOffSpans(evidence);
   const use = input && {
     ...input,
-    snapshot: useWithoutCalledOff(
-      ServiceUseSnapshotSchema.parse(input.snapshot),
-      off,
-    ),
+    snapshot: ServiceUseSnapshotSchema.parse(input.snapshot),
   };
+  if (use) use.snapshot = useWithoutCalledOff(use.snapshot, off);
   if (off.length) evidence.bands = bandsWithoutCalledOff(evidence.bands, off);
   // Early return is a rule key: it is rated under calculation v4 only, so a
   // plan that does not declare it cannot be handed one. LOST-UNIT-1B: a use that

@@ -1170,12 +1170,25 @@ function calculate(
     e.agreedEnd === null || e.agreedEnd === undefined
       ? Number.POSITIVE_INFINITY
       : instant(e.agreedEnd);
-  // CANCELLED-CHARGES-1: a cycle that opened while the record was cancelled is
-  // billed from the moment it was opened again; one that had opened before is
-  // the rule's own to keep, as after any early end.
+  // CANCELLED-CHARGES-1: billed in advance, a cycle that had opened before the
+  // record was cancelled is the rule's own to keep, as after any early end; one
+  // that opened meanwhile is billed from the moment it was opened again. This is
+  // the cancelled time that none of these kept cycles holds.
   const off = calledOffSpans(e);
-  const openedWhileOff = (o: Pick<Occurrence, 'start'>) =>
-    off.some((s) => s.start <= o.start && o.start < s.end);
+  const meanwhile = (
+    cycles: readonly Occurrence[],
+    until = Number.POSITIVE_INFINITY,
+  ): readonly Span[] =>
+    exclude(
+      off,
+      union(
+        cycles
+          .filter(
+            (o) => !off.some((s) => s.start <= o.start && o.start < s.end),
+          )
+          .map((o) => ({ start: o.start, end: Math.min(o.fullEnd, until) })),
+      ),
+    );
   const advanceCoverage = advance.length
     ? union([
         { start: anchor, end: agreedEnd },
@@ -1258,30 +1271,27 @@ function calculate(
           ]),
         )
       : null;
-  const openedCycles =
-    !used && advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
-      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd).filter(
-          (o) => o.start < committedFrom,
-        )
-      : [];
   const advancedThrough = used
     ? Math.max(anchor, ...[...used.values()].flat().map((s) => s.end))
     : advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
-      ? openedCycles.reduce(
-          (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
-          heldThrough,
-        )
+      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
+          .filter((o) => o.start < committedFrom)
+          .reduce(
+            (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
+            heldThrough,
+          )
       : anchor;
-  /** The floor of advance time, without what was cancelled in it. */
-  const advancedTime: readonly Span[] = off.length
-    ? union([
-        { start: anchor, end: heldThrough },
-        ...openedCycles.flatMap((o) => {
-          const cycle = { start: o.start, end: Math.min(o.fullEnd, agreedEnd) };
-          return openedWhileOff(o) ? exclude([cycle], off) : [cycle];
-        }),
-      ])
-    : [{ start: anchor, end: advancedThrough }];
+  /** Cancelled time that no floor of advance time holds. */
+  const notAhead =
+    off.length && plan.schedule.kind !== 'onServiceEnd'
+      ? exclude(
+          meanwhile(
+            openedOccurrences(calendar, plan.schedule, asOf, serviceEnd),
+            agreedEnd,
+          ),
+          committed,
+        )
+      : off;
   // The time the rent bills, for the meter allowance (ruling 2026-11-28:
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
@@ -1705,7 +1715,10 @@ function calculate(
       const active = used
         ? used.get(band.id)!
         : inAdvance
-          ? union([...band.active, ...advancedTime])
+          ? exclude(
+              union([...band.active, { start: anchor, end: advancedThrough }]),
+              notAhead,
+            )
           : band.active;
       timeRated = true;
       billedTime.push(...active);
@@ -2107,20 +2120,17 @@ function calculate(
         // A fee term binds beside the committed interval too: a cycle that
         // opens after the return but before the held end still owes the term.
         const held = binding ? [binding] : [];
-        const opened = binding
-          ? union([...advanceCoverage, binding])
-          : advanceCoverage;
+        const agreed = exclude(
+          advanceCoverage,
+          meanwhile(owed.filter((o) => !o.term)),
+        );
+        const opened = binding ? union([...agreed, binding]) : agreed;
         const afterReturn = binding
           ? union([...committed, binding])
           : committed;
         for (const o of owed) {
-          const spans = o.term
-            ? held
-            : o.start >= committedFrom
-              ? afterReturn
-              : opened;
           const ms = covered(
-            !o.term && openedWhileOff(o) ? exclude(spans, off) : spans,
+            o.term ? held : o.start >= committedFrom ? afterReturn : opened,
             o.start,
             o.fullEnd,
           );
