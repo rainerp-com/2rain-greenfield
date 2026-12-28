@@ -9,7 +9,7 @@
  */
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { draftSettlement } from '../../packages/customization/src/index.js';
-import { withTimeLists } from './my-time.js';
+import { withTimeLists } from './time-lists.js';
 import {
   BILL,
   JOB,

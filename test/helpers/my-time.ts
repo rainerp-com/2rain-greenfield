@@ -2,8 +2,6 @@
  * SOURCES-MORE-1: a person's own time as the lists a company makes tell it. The
  * tests of the page "My time", which is such a list now, read it here.
  */
-import assert from 'node:assert/strict';
-
 import {
   TIME,
   TIME_SOURCES,
@@ -11,30 +9,8 @@ import {
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
-import {
-  applyCustomizationPatches,
-  type CustomizationPatch,
-} from '../../packages/customization/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { readSourceView, readyList } from './source-lists.js';
-
-type Row = Record<string, unknown>;
-
-/** A design with the ready lists of clocked time, as one press adds each. */
-export const withTimeLists = (
-  authored: Row,
-  sources: readonly (keyof typeof TIME_SOURCES)[] = ['entries', 'shifts'],
-): Row => {
-  let design = authored;
-  for (const source of sources) {
-    const made = applyCustomizationPatches(design, [
-      readyList(TIME_SOURCES[source])(design) as unknown as CustomizationPatch,
-    ]);
-    assert.ok(made.status === 'applied', JSON.stringify(made));
-    design = made.authored as Row;
-  }
-  return { ...design, package: authored.package };
-};
+import { readSourceView } from './source-lists.js';
 
 const hours = (value: unknown) =>
   typeof value === 'string' ? Number(value) : null;

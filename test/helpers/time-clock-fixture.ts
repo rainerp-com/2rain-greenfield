@@ -15,7 +15,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
-import { withTimeLists } from './my-time.js';
+import { withTimeLists } from './time-lists.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;

@@ -12,7 +12,8 @@ import test from 'node:test';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { myTime, withTimeLists } from '../helpers/my-time.js';
+import { myTime } from '../helpers/my-time.js';
+import { withTimeLists } from '../helpers/time-lists.js';
 import { DAY, releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import {
   at,
