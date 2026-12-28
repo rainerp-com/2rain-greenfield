@@ -38,6 +38,9 @@ import {
 } from './engine-source-reads.js';
 import { searchKeyServesText } from './search-key-predicate.js';
 
+/** What stays of a read's time for its page, after the search: what was found is
+ * shown also when a type takes all the search may take. */
+const SHOWN_MS = 1_000;
 /** Lists asked at a time, for one search. */
 const AT_ONCE = 4;
 /** The longest text a list searches. */
@@ -330,9 +333,10 @@ async function find(
   // A type that is slow, or that cannot be read, takes nothing from the others:
   // what they find is told, and that this one is missing is said.
   const waiting = [...lists];
+  const left = () => Math.max(1, at.remaining() - SHOWN_MS);
   const next = async () => {
     for (let asked = waiting.shift(); asked; asked = waiting.shift())
-      if (at.remaining() <= 1) unread.push(asked.partId);
+      if (left() <= 1) unread.push(asked.partId);
       else
         try {
           await one(asked);
@@ -340,7 +344,7 @@ async function find(
           unread.push(asked.partId);
         }
   };
-  await requestDeadline.run(at.remaining, () =>
+  await requestDeadline.run(left, () =>
     Promise.all(Array.from({ length: AT_ONCE }, next)),
   );
   if (rows.length > FIND_LIMIT) {

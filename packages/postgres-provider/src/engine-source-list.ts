@@ -131,8 +131,7 @@ export function createSourceListReader(options: {
   readonly now?: () => number;
 }): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
   const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
-  /** The time of one read. The step before the snapshot (`prepare`) is a read of
-   * its own and has its own, so what it takes is not taken from the list. */
+  /** The time of one read, the step before its snapshot (`prepare`) with it. */
   const clock = () => {
     const end = now() + REPORT_READER_POLICY.deadlineMs;
     // Whoever asks may have less time than that.
@@ -220,7 +219,7 @@ export function createSourceListReader(options: {
   const rowsOfRecord: SourceRowsOfRecord = (view, asked) =>
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
-      let remaining = clock();
+      const remaining = clock();
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
@@ -249,7 +248,6 @@ export function createSourceListReader(options: {
             only,
           })) ?? null,
       );
-      if (before) remaining = clock();
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -444,7 +442,7 @@ export function createSourceListReader(options: {
       // back first, so that nobody waits for a second one while holding one.
       withoutReadSnapshot(async () => {
         const { company, query } = request;
-        let remaining = clock();
+        const remaining = clock();
         const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
         const storage = await options.storage(view.release.releaseId);
@@ -468,7 +466,6 @@ export function createSourceListReader(options: {
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
-          if (prepared) remaining = clock();
           const result = await withReportReadSnapshot(
             pool,
             context,
