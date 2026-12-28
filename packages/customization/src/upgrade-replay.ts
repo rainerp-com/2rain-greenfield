@@ -18,6 +18,11 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
+import {
+  GIVES_WAY_PARTS,
+  givesWay,
+  WORKFLOW_GIVES_WAY_PARTS,
+} from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -107,7 +112,13 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
+// CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
+// promise 8). One that an upgrade leaves without its field goes idle alone.
+// CODE-SCREEN-1: nor the columns a drawing's change holds for its list. One that
+// decides (`uses`) never gives way, whatever else it has.
 const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+const givesWayKeys = [...logicBlockProseKeys, ...GIVES_WAY_PARTS, 'arranged'];
+const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];
 
 function referencedIds(
   value: unknown,
@@ -129,10 +140,14 @@ function referencedIds(
     if (kind === 'engineAction') return out;
     const keys =
       kind === 'saveLogicBlock'
-        ? logicBlockProseKeys
-        : changeKindDescriptor(kind)?.brings
-          ? [...skipped, 'buttons']
-          : skipped;
+        ? givesWay((value as { block?: object }).block ?? {})
+          ? givesWayKeys
+          : logicBlockProseKeys
+        : kind === 'saveWorkflow'
+          ? workflowProseKeys
+          : changeKindDescriptor(kind)?.brings
+            ? [...skipped, 'buttons']
+            : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }
@@ -891,7 +906,15 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
-  // COMPANY-RULES-1: the rule it takes off is not there.
+  // CODE-FLOW-1: the workflow it takes off is not there.
+  if (patch.kind === 'saveWorkflow' && 'takenOff' in patch.workflow)
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.workflow.workflowId,
+      expected: { workflow: patch.workflow.workflowId },
+      observed: outcome.message,
+    };
+  // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.
   if (patch.kind === 'removeCompanyRule')
     return {
       code: 'RETIRED_TARGET',
@@ -1149,6 +1172,11 @@ export function replayCustomizationPatches(
             !(
               patch.kind === 'addRecordType' &&
               id.endsWith(':module.custom_record-types')
+            ) &&
+            // CODE-SCREEN-1: a list that has its columns by now keeps them.
+            !(
+              patch.kind === 'saveLogicBlock' &&
+              patch.arranged?.columns.some(({ columnId }) => columnId === id)
             )
           )
             conflicts.push({

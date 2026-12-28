@@ -40,7 +40,7 @@ export const COST_HOLDING_ROLES = [
 /**
  * BILL-CONTROL-1: the accounts money paid to a supplier before the bill may
  * stand on. The ledger's own for it is a supplier's account, so no other
- * document may use it as its counter side (0395).
+ * document may use it as its counter side (0396).
  */
 export const SUPPLIER_PREPAYMENTS_ROLE =
   'northstar.ledger:role.supplier_prepayments' as const;

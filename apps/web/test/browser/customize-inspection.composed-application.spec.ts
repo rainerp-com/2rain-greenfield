@@ -849,8 +849,14 @@ process.stdout.write(JSON.stringify(applicationBeforeStockCountWorkflow().releas
           await expect(page).toHaveURL(
             (url) => url.searchParams.get('record') === receiptId,
           );
-          await page.goto(`${app.baseUrl}/?approvals`);
-          await expect(page.getByText(summary, { exact: true })).toHaveCount(0);
+          // What waits for a yes, as any list or part of a page is given it.
+          const waiting = () =>
+            runtime.entry.run({ headers }, async (view) =>
+              (await runtime.workflowAnswers.open(view)).rows.map(
+                ({ says, asked, record }) => [says, asked, record.recordId],
+              ),
+            );
+          expect(await waiting()).toEqual([]);
           await expect
             .poll(
               async () =>
@@ -863,15 +869,9 @@ process.stdout.write(JSON.stringify(applicationBeforeStockCountWorkflow().releas
             )
             .toBe(1);
           instant = new Date(start.getTime() + 172800000);
-          await expect(async () => {
-            await page.reload();
-            await expect(page.getByText(summary, { exact: true })).toBeVisible({
-              timeout: 1000,
-            });
-          }).toPass({ timeout: 45_000 });
-          await expect(
-            page.locator('[data-workflow-approval] pre'),
-          ).toContainText(receiptId);
+          await expect
+            .poll(waiting, { timeout: 45_000 })
+            .toEqual([[summary, true, receiptId]]);
 
           await page.goto(`${app.baseUrl}/?customize`);
           await page
@@ -880,8 +880,7 @@ process.stdout.write(JSON.stringify(applicationBeforeStockCountWorkflow().releas
           await expect(
             page.locator('[data-customize-result="rolledBack"]'),
           ).toBeVisible({ timeout: 180_000 });
-          await page.goto(`${app.baseUrl}/?approvals`);
-          await expect(page.getByText(summary, { exact: true })).toHaveCount(0);
+          expect(await waiting()).toEqual([]);
           const history = await pool.query(
             'SELECT run_id FROM platform.workflow_pending_approvals WHERE tenant_id=$1',
             [tenantId],

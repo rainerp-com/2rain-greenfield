@@ -1533,7 +1533,13 @@ export class PostgresModuleRuntimeInterpreter
       view.entryPolicyVersion,
       report.revision.revisionId,
       input.parameters,
-      { ...answer, made: null },
+      {
+        ...answer,
+        made: null,
+        ...(answer.workedOut && {
+          workedOut: { ...answer.workedOut, asAt: null },
+        }),
+      },
     ]);
     const page = { ...answer, resultDigest };
     if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)

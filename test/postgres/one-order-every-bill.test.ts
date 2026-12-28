@@ -1,4 +1,4 @@
-// postgres-suite: postgres-846 (estimate 200 s)
+// postgres-suite: postgres-671 (estimate 200 s)
 /**
  * BATCH-285 on PostgreSQL: one order on which every way to a bill meets. Work
  * agreed at 324.00, a line of it that the supplier charged 15.00 more for than

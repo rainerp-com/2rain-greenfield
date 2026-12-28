@@ -24,6 +24,19 @@ export function fieldLabel(
   return null;
 }
 
+/** What the pages call a stage or a choice. */
+export function optionLabel(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  optionId: string,
+): string | null {
+  for (const surface of surfacesOf(view))
+    for (const { options } of (surface.fields ?? []) as readonly Row[])
+      for (const option of (options ?? []) as readonly Row[])
+        if (option.optionId === optionId && typeof option.label === 'string')
+          return option.label;
+  return null;
+}
+
 /** What the pages call a link of a record type. */
 export function linkLabel(
   view: Pick<RequestRuntimeView, 'projections'>,

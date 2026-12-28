@@ -1180,6 +1180,7 @@ here once.
 | ------- | ---- | ----------- | -------------- |
 | Expression | inside a user request | **no** | bounded folds and quantifiers over a declared relation |
 | Pure calculation or company rule | inside a user request | only within a metered budget | tenant code on the sandbox host, no host calls; over budget is refused |
+| A company's own query (ADR-0096) | inside a user request | only within a metered budget | tenant code on the sandbox host, no host calls; the platform reads what it declares beforehand, as the person looking |
 | Bulk operation | worker, durable job | yes | platform-owned, checkpointed, per-target idempotent |
 | Workflow (N2) | worker, durable engine | yes | a TypeScript body on the sandbox host; every host call is journaled, and replay is deterministic (section 12.5) |
 
@@ -2192,6 +2193,20 @@ A calculation block (SANDBOXED-LOGIC-1 and -2, December 2026) may run while a ca
 waits, so that an owner can add a pure calculation without a platform change. It runs on
 the sandbox host with no host calls and a fixed budget, and returns only declared
 values, which pass every check of the save.
+
+A company's own query (owner, 2026-12-27, ADR-0096: "build queries and work flows", with
+code in the sandbox "where needed, thats always ok ... and then everything else is blocks
+and engines") is a calculation block that also names what it reads. The platform reads that
+beforehand, through the gateway every page uses, as the person looking, in one snapshot. The
+program gets plain values, has no host call and gives typed rows to the shared catalogue of
+sources. It can look; it changes nothing. General blocks are tried first.
+
+A company's own drawing (owner, 2026-12-27, CODE-SCREEN-1: "it should be able to create
+what ever screen with what ever visual, with links to records, not actually able to change
+anything though") is a calculation block that draws one saved view. It gets that view's
+rows as the person looking may read them and gives back a tree of parts from closed lists.
+The platform writes the page from it, in a frame without scripts, and every link itself. The
+table stays one press away. What we ship uses none.
 
 A company rule (owner, 2026-12-23, COMPANY-RULES-1) belongs to one customer's app only.
 It runs only when a person presses an action, on the same host with the same limits. It

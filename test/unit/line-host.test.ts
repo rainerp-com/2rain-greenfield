@@ -70,6 +70,7 @@ import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
+import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
 import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
@@ -493,6 +494,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLS_PAID_OPERATION_READER,
     BOOKING_LATE_END_OPERATION_READER,
     FAR_DATES_OPERATION_READER,
+    // CODE-FLOW-1, in the family of pages.
+    WORKFLOW_PROPOSES_SURFACE_READER,
     // SCREENS-UPGRADE-1, six in the family of pages.
     TIMELINE_DETAIL_SURFACE_READER,
     PRESENTATION_BAR_SURFACE_READER,

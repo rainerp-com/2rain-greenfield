@@ -1182,11 +1182,18 @@ test(
               true,
               'the opt-in Manager can decide workflow plans within current operation grants',
             );
-            const approvals = await fetch(`${scheduled.baseUrl}/?approvals`, {
-              headers: { cookie: 'northstar-demo-actor=manager' },
-            });
-            assert.equal(approvals.status, 200);
-            assert.match(await approvals.text(), /<h1>Approvals<\/h1>/u);
+            // The page of approvals is gone; lists and parts of pages ask this.
+            const told = () =>
+              scheduled.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                async (view) => ({
+                  mayStop:
+                    await scheduled.runtime.workflowAnswers.mayStop(view),
+                  runs: (await scheduled.runtime.workflowAnswers.runs(view))
+                    .runs,
+                }),
+              );
+            assert.equal((await told()).mayStop, true);
             const { rows } = await pool.query<{ run_id: string }>(
               `SELECT r.run_id FROM platform.workflow_runs AS r
                 JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id)
@@ -1205,6 +1212,18 @@ test(
               await runStatus(pool, runId),
               'QUARANTINED',
               'the composed server polls workflow runs',
+            );
+            // A run that a posted receipt started is told by that receipt.
+            const failed = (await told()).runs.find(
+              (run) => run.runId === runId,
+            );
+            assert.deepEqual(
+              [failed?.workflowId, failed?.status, failed?.record.recordTypeId],
+              [
+                'permanent-guest-error',
+                'QUARANTINED',
+                'northstar.app:entity.goods_receipt',
+              ],
             );
           } finally {
             await scheduled.close();
