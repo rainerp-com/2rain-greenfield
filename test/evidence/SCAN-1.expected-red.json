@@ -220,8 +220,8 @@
       "name": "scan-hidden-number",
       "claim": "A number kept from the person's role is not counted on by a scan, and the page says that it is not shown.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "    if (box && !definition.lineFields.some(({ fieldId }) => fieldId === box)) {",
-      "replacement": "    if (box === '') {",
+      "original": "      designedLines()\n        .filter(({ presentation }) => presentation?.kind !== 'derived')",
+      "replacement": "      definition.lineFields\n        .filter(({ presentation }) => presentation?.kind !== 'derived')",
       "test": {
         "files": ["test/postgres/scan-lines-kept-clicks.test.ts"]
       },

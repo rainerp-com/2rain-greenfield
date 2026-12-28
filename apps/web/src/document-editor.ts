@@ -2615,7 +2615,7 @@ async function editorResponse(
       designedLines().find((one) => one.fieldId === id)?.label ?? '';
     if (box && !definition.lineFields.some(({ fieldId }) => fieldId === box)) {
       buffer.notice = scanNote(
-        `“${label(box)}” is not shown to you, so what was scanned was not counted. No line was changed. Add the line by hand, or ask somebody who may see it.`,
+        'The box that says how many is not shown to you, so what was scanned was not counted. No line was changed. Add the line by hand, or ask somebody who may see it.',
       );
       return;
     }

@@ -504,7 +504,9 @@ test(
               await did.filter({ hasText: 'is not shown to you' }).waitFor();
               const words = await did.innerText();
               assert.match(words, /No line was changed/u);
-              assert.doesNotMatch(words, /How many\D*\d/u);
+              assert.doesNotMatch(words, /\d/u);
+              // Nothing else on the page says that there is such a box.
+              assert.doesNotMatch(await page.content(), /How many/u);
               assert.equal(
                 await page.locator('tr[data-draft-line]').count(),
                 1,
