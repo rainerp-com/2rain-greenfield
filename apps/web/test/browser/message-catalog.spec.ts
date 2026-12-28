@@ -841,6 +841,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'The real reserve, ship and release paths render this in meta-sales.spec.ts; the independent census checks its registered message text.',
   LIST_EXPORT_OVER_LIMIT:
     'A declared List refuses an export larger than its query limit; test/postgres/declared-list.test.ts drives it through a compiled variant whose limit is 5 against real PostgreSQL. A real-path driver here would need 5,001 records.',
+  LIST_TOO_MUCH:
+    'test/postgres/source-lists.test.ts copies more records than an engine may look at and reads this sentence on the list and on its card. The catalog shell has no list over an engine.',
+  LIST_SOURCE_GONE:
+    'Requires a stored list whose engine the running platform no longer has. The catalog shell has no list over an engine; this census observes its registered text.',
   SCAN_NO_MATCH:
     'A launcher scan that opens nothing; inventory-warehouse-mode.spec.ts drives it through the Warehouse against real PostgreSQL. The shell fixture this census serves declares no launcher.',
   SCAN_NOT_EXACT:

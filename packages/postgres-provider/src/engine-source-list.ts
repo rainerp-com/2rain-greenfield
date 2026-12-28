@@ -243,8 +243,9 @@ export function createSourceListReader(options: {
             ...(only && { only }),
           })) ?? null,
       );
-      // What is prepared keeps a time limit of its own.
-      if (before) end = now() + REPORT_READER_POLICY.deadlineMs;
+      // A company's own program has a time limit of its own (`company-code.ts`).
+      if (before?.kind === 'rows' && before.workedOut)
+        end = now() + REPORT_READER_POLICY.deadlineMs;
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -412,8 +413,9 @@ export function createSourceListReader(options: {
                 remaining,
               })) ?? null,
           );
-          // What is prepared keeps a time limit of its own.
-          if (prepared) end = now() + REPORT_READER_POLICY.deadlineMs;
+          // A company's own program has a time limit of its own.
+          if (prepared?.kind === 'rows' && prepared.workedOut)
+            end = now() + REPORT_READER_POLICY.deadlineMs;
           const result = await withReportReadSnapshot(
             pool,
             context,
