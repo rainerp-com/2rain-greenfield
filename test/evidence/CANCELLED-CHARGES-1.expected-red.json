@@ -175,6 +175,11 @@
           "file": "test/unit/cancelled-charges.test.ts",
           "name": "opened again, billed ahead: a period that opened meanwhile begins then",
           "expected": "160000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "billed ahead and then cancelled: nothing more, nothing back, no new period",
+          "expected": "time: -"
         }
       ]
     },
