@@ -28,20 +28,22 @@ export {
 } from './model.js';
 export {
   agentPreamble,
+  runOperationsAgent,
+  systemPrompt,
+  type AgentPreamble,
+  type AgentRunOptions,
+  type AgentRunResult,
+} from './loop.js';
+export { askModel, type AgentEvent } from './turn.js';
+export {
   ASCII_BYTES_PER_TOKEN,
   CALL_OUTPUT_CEILING,
   estimateInputTokens,
   meteredNext,
-  runOperationsAgent,
   SpendCapReached,
   SpendMeter,
-  systemPrompt,
-  type AgentPreamble,
-  type AgentEvent,
-  type AgentRunOptions,
-  type AgentRunResult,
   type ModelPrices,
-} from './loop.js';
+} from './metering.js';
 export {
   AGENT_KEY_FILE_VARIABLE,
   keyFromFile,
