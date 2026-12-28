@@ -321,10 +321,10 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
           pressCompany: south,
         });
         assert.match(pageText(chosen.done!), /Supplier/u);
-        role = await w.giveRole(north, RIGHTS, TICKS);
       });
 
       await t.test('a shared list the company made itself', async () => {
+        role = await w.giveRole(north, RIGHTS, TICKS);
         await w.alsoReads([
           'custom_insurer',
           'custom_underwriter',
