@@ -1,14 +1,13 @@
 # FORTY-AGAIN-1 — the forty everyday tasks once more, on the code of batch 283
 
-Status: BUILDING (the review's points A to D; the days of January and February still run)
+Status: BUILDING (both reviews' points are cured; 2 and 31 January and 28 February still run)
 CI tier: pull request
-Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records, and one product change that was ruled afterwards (N1, end of the brief). No migration, right or tax rule. Review: REVISE at 00f0dc779.
+Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records, and one product change that was ruled afterwards (N1, end of the brief). No migration, right or tax rule. Reviews: REVISE at 00f0dc779, REVISE at fe3d1c11d (B1, B2).
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block. N1 is one rule for the report block: reports of the books, over an engine's rows and over records, so a company's own report has it too; proved on a record type the code never names. No report is named.
 
 ## Where this stands
-**39 of 40 pass; on 26 December it was 30.** 27 as the text says, 12 with another set-up; 35 is not done, it waits for the accountant. No figure is wrong.
-**Clicked in the real sign-in: 17** (1 2 3 4 5 8 9 10 12 15 16 17 33 34 37 38 40). **Clicked but for the design: 2** (6 7). **Not clicked, done by the operations its pages send: 20** (11 13 14 18 to 32 36 39). **Not done: 1** (35).
-Review: A see "New Year"; B, C and D are cured. Open: `packet/BATCH-283` is not BUILT, so it is not merged again; its cures were not run here.
+**39 of 40 pass; on 26 December it was 30.** 27 as the text says, 12 with another set-up; 35 is not done, it waits for the accountant. No figure is wrong. **Clicked in the real sign-in: 17** (1 2 3 4 5 8 9 10 12 15 16 17 33 34 37 38 40). **Clicked but for the design: 2** (6 7). **Not clicked, done by the operations its pages send: 20** (11 13 14 18 to 32 36 39). **Not done: 1** (35).
+Reviews: A see "New Year"; B, C, D and of the second B1, B2 and filed 3, 4, 5 are cured. Open: `packet/BATCH-283` is not BUILT, so it is not merged again; its cures were not run here.
 K clicked; K- clicked, the design not; S operations. "Closed" is what a signed-in owner cannot make live today, asked of the database with these very changes: **R** waits for its own review, the installer's command refuses it too, so nobody opens it; **I** the installer's command opens it by name; - nothing.
 | # | Result | | In a word | Closed parts used |
 |---|---|---|---|---|
@@ -54,23 +53,25 @@ K clicked; K- clicked, the design not; S operations. "Closed" is what a signed-i
 | 40 | PASS | K S | closed, a late bill refused by name, reopened, 300.00 again, closed | R as 5 |
 
 ## New Year (the clock of this machine, of PostgreSQL and of the browser moved)
-- **PRODUCT, N1, cured as ruled.** From 1 January "General ledger detail", "Income statement" and "Balance sheet" open with 1 January as first day. Who changed only the last day to 31 December read "Report unavailable" and lost the form. Now the first day moves to the start of that last day's own book year (31 December: 1 January 2026; with a book year from July, 30 June: 1 July 2025) and one sentence says so. A day that does not exist, or that no report can have, is refused in its box; all that was typed stays. What a person may not read stays hidden. No figure changes. `report-period.ts`; test `report-days`, 8 of 8, five reports and one over a made-up type.
-  Limits: a report over an engine's rows or over records takes the month the book year begins in as it is set today; the books take the one of that day. "Opens with this year" still opens on 1 January, not on the book year (unchanged). The tax report is a page of its own and says its own words.
+- **PRODUCT, N1, cured as ruled.** Who asked in January for 31 December by its last day alone read "Report unavailable" and lost the form. Now the first day moves to the start of that last day's own book year (31 December: 1 January 2026; a book year from July, 30 June: 1 July 2025) and one sentence says so. A day that does not exist, or that no report can have, is refused in its box; all that was typed stays. What a person may not read stays hidden. No figure changes. One rule, `report-period.ts`; `report-days` 9 of 9, one report over a made-up type; its file and next page are red without the cure of B1.
+
+| A page that takes two days | The first after the last |
+|---|---|
+| Ledger detail, income statement (by shop too), balance sheet; reports over an engine's rows, cash flow too; reports over records, their file, next page and the records behind a figure; "My result" (was 404) | moved, and said |
+| Tax report; statement of an account; ledger file; companies together (no page yet); time billed into a draft invoice | refused in words: a first day that is not after the last |
+
+  Limits: reports over rows or records take the month the book year begins in as it is set today (no page sets it yet). "Opens with this year" still opens on 1 January. The tax report and the others keep their words: they are pages of their own (debt) and give no empty answer.
 - **Tests, cured:** `forty-again-month` and `-ten` fill both days (three places). `-ten` also took last year's rent and its undo of this year for one row: the two are now added up.
 - **1 January 2027, whole:** 88 files that read reports, periods, years, months, ages and due days, 61 more that read a trial balance or live the month, and the unit tests that ask for today: no other red of the day. Red only what batch 283 already knows (note 74 e): `batch-271-opening`, `due-again-pages`. 2 and 31 January and 28 February still run.
 
 ## Findings, each with the smallest general cure (nothing built)
-- **A. A role of one company adds no customer and no supplier** (4, 8): the right can be ticked, the list then shows neither "New" nor "Import from a file". Cure: ROLE-SHARED-2, under way.
-- **B. A role cannot let a customer in for the first time** (9): "Enroll contact" stays the owner's. The owner's open question in ROLE-SEND-1.
-- **C. Undoing a finish offers five frames as "EA, EA, EA, EA, EA"** (33). Cure: a choice of a line shows its item and number, on every link to a line. Two orders for one job read alike too (17).
-- **D. A line with its account and no "Posting role" is refused** (5, 8) with "... openItemPost.lineRoleInvalid". Cure: the account says its kind.
-- **E. Offered and then refused:** "Stock by item" in Omar's menu (16); "Void" on a payment to a role without it (10). Cure: menu and buttons ask the right first.
-- **F. Wrong words:** closing again with "Books closed through now" empty says "somebody else was faster" (40); archiving a Ready arrival says "changed meanwhile" (16). **G. Codes for words:** the yes to a journal shows no account and no amount (1); the fill of a work order shows record IDs (12); a posted line shows `northstar.ledger:role.fixed_asset` (5).
+- **A. A role of one company adds no customer and no supplier** (4, 8): the right can be ticked, the list then shows neither "New" nor "Import from a file". Cure: ROLE-SHARED-2, under way. **B. A role cannot let a customer in for the first time** (9): "Enroll contact" stays the owner's. The owner's open question in ROLE-SEND-1.
+- **C. Undoing a finish offers five frames as "EA, EA, EA, EA, EA"** (33). Cure: a choice of a line shows its item and number, on every link to a line. Two orders for one job read alike too (17). **D. A line with its account and no "Posting role" is refused** (5, 8) with "... openItemPost.lineRoleInvalid". Cure: the account says its kind.
+- **E. Offered and then refused:** "Stock by item" in Omar's menu (16); "Void" on a payment to a role without it (10). Cure: menu and buttons ask the right first. **F. Wrong words:** closing again with "Books closed through now" empty says "somebody else was faster" (40); archiving a Ready arrival says "changed meanwhile" (16). **G. Codes for words:** the yes to a journal shows no account and no amount (1); the fill of a work order shows record IDs (12); a posted line shows `northstar.ledger:role.fixed_asset` (5).
 
 ## The start of the proof month: tasks 1 to 10, one database, one company
 By clicking in a row: 1, 3, 4, 5, 9, 10, and 8 but for its 120.00 (in `forty-again-month`, another database); of 2 the place, the items and the accounts (its six steps in `starter-install`, another company); of 6 and 7 all but the design. Designs like those two are clicked in `owner-clicks-rental`, `-contract`, `-repair`. 609 clicks, 326 typed fields. At the end bank 28,910.00, undeposited 400.00, prepaid 1,440.00, equipment 28,800.00, rent 850.00, held 400.00, owner 60,000.00: even.
-Slow or clumsy: a ready-made step takes 76 to 104 s; four invitations use up the 30 sign-in requests of a quarter of an hour; a machine goes in service by an entry and line number looked up in the ledger; the first price is typed on a hire; "Record approvals" names a request by its ID; neither the hire nor the machine shows the booking.
-Fixtures: the sign-in counter set back by SQL, the booking clock replaced, the switch for numbered goods set by a function call.
+Slow or clumsy: a ready-made step takes 76 to 104 s; four invitations use up the 30 sign-in requests of a quarter of an hour; a machine goes in service by an entry and line number looked up in the ledger; the first price is typed on a hire; "Record approvals" names a request by its ID; neither the hire nor the machine shows the booking. Fixtures: the sign-in counter set back by SQL, the booking clock replaced, the switch for numbered goods set by a function call.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 of the sandbox)
 - After the cures, today: `tasks-books` 1 of 1 (653 s), `tasks-rental` 1 of 1 (505 s). The other new and `tasks-*` files were green at 00f0dc779. eslint and prettier on the touched files. No control: no protection was added. **Not verified:** hosted CI, rows marked S by clicking.
