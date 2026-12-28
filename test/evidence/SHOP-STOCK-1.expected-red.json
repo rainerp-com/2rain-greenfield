@@ -72,6 +72,11 @@
           "file": "test/postgres/shop-stock-ship.test.ts",
           "name": "an expired lot is thrown away without a yes",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "who may cancel orders but not receive changes no date, and a plain edit is no right to",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },

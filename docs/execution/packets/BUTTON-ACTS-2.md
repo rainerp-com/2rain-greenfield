@@ -1,6 +1,6 @@
 # BUTTON-ACTS-2: the other hand-made forms become ordinary buttons
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: rights, company separation, what goes to a customer, money read. No PR, no full run.
 
@@ -42,10 +42,15 @@ By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its 
 No right, role, account or tax is new. The whole right is asked when a button is drawn, read and pressed, and again by the engine under its locks. An answer of type record that could not have been offered is refused: one test over all entries (`step-buttons`: a new ask for a record without such a test fails) and its presses in `change-link-button` and `company-moves-step`: an ID that is not there, of another type, archived, or not for this person. Found by it and cured: a form named a record of another company if its ID was sent by hand. Migration 0394: a yes to an expired lot and the day of a lot keep the key of their form, so one form does its work once.
 
 ## Controls (`test/evidence/BUTTON-ACTS-2.expected-red.json`, 5)
-A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are. Every older control whose test now goes through a button was run once more with its fault put in: SWEEP
+A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are. Each older control whose test now goes through a button (109, and 9 of batch 270) was run again with its fault put in. Seven no longer went red as they said, because the form refuses before the writer does: their tests now ask the writer itself, or read the state instead of taking it from the step before. No claim is dropped.
 
 ## Gates
-GATES
+This machine has 4 cores and 15 GB. On the tree joined at b3fdd18bc (9ae2a928e to 4d5354f62):
+- Typecheck, eslint and prettier on the files touched, regen-shared, shards packed, expected-red (8,544 entries): clean. Both database pictures hold what a fresh one holds; `check:schema` itself is red here on the base too (two functions of one name sort another way in this locale).
+- Unit, all 599 files: green but `record-import-task` 5 (wants a tree that is committed). `language-coverage-recursion` wants 5 GB alone: 5 green.
+- Architecture, compiler, integration: green but what needs docker (`dependency-boundaries`, `repository-hygiene` 9), another user than root (`test-lock-observability` 2) or an idle machine (`performance-budget`).
+- PostgreSQL after the join: change-link-button 10, lot-buttons 6, own-buttons-clicks 3, step-buttons-clicks 8, link-later-clicks 4, kept-at-change 13, shop-stock-ship 9, owner-clicks-shop-stock 6, lot-expiry-arrival 13, merge-records 15, merge-credits-owed 1, document-sends 17, document-emails 13, document-email-kinds 8, role-sends-email 11, role-papers-email 1, company-moves-step 11, own-company-bills-published 1, customer-link-days 10, contract-sign-browser 1, tasks-rental 16. With the runs after the first join of the day it is 61 files, proof3-long-run 21 among them. No failure left.
+- Not run: the whole PostgreSQL suite. BATCH-283 went on after b3fdd18bc (its 0393 and the CI files); that is not in here.
 
 ## Filed
 - For the owner (F2), nothing is opened without them: in the real sign-in `engineAction` stays closed in `addPopupActionRevision`, so nobody there can place Merge duplicate, Date of a lot or Take an expired lot, which no change brings; and a company whose customer links, invoices, papers by email, line fills or bookings were set up before today has no button for Customer access (an open invitation cannot be taken back from its record), Mark as sent, Email a paper, Fill lines, Clock in on named work. Three ways: the change or switch brings the button, an upgrade adds it, or these entries are opened. No company is live.
