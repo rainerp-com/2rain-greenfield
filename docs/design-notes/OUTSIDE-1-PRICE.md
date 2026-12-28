@@ -1,13 +1,14 @@
 # OUTSIDE-1, slice 4 · Is it free, and what does it come to
 
-Status: DESIGN for the read of slice 4; nothing is built, nothing was run. Read on `packet/OUTSIDE-1` (main 8cbfe2c74a).
-Where it says **283**, it was read on `origin/packet/BATCH-283` b3fdd18bcb, which is not merged.
+Status: DESIGN, read once by somebody else on 28 December ("change first"); section 9 is corrected by that read. Nothing is built,
+nothing was run. Read on `packet/OUTSIDE-1` (main 8cbfe2c74a). Where it says **283**, it was read on `origin/packet/BATCH-283`, now
+ca55169412, which is not merged.
 Tier: **Critical** (money). For staff only. Paths are under `packages/`; `pp` = `postgres-provider/src`, `cm` = `canonical-model/src`.
 
 ## 1. What a person sees at the end
 
-- On any record that is priced by time, a list or its page can show **"Whole price (before tax)"**: what it comes to from its first to its last agreed day, before
-  anything is billed. On a record with lines: each line, and the total.
+- On any record that is priced by time, a list of one company or its page can show **"Price of the time (before tax)"**: what it comes to from its first to its
+  last agreed day, before it is handed over. On a record with lines: each line, and the total. Goods are not in it, and the name says so.
 - A block **"Try it"** on a page of the company's own: what, how many, from, until, for which customer. Back come, for each line, free or not, the price, and the total.
   Nothing is saved and nothing is held.
 - What could not be priced stands there with its reason, never as 0.00, and then there is no total, only "without 2 lines".
@@ -18,11 +19,11 @@ Tier: **Critical** (money). For staff only. Paths are under `packages/`; `pp` = 
 |---|---|---|
 | Free, for units, pools, kinds | `booking.availability`: one anchor and up to 15 more of the same type, a window, a quantity (`pp/booking-availability.ts:27`, `cm/booking.ts:50`). At most 400 days and 16 records (`0352:710`). One count for all three (`0352:760` never booked, `:804` unit and pool, `:797` kind) | Nothing for a free question. If a rule asks who may have it, the database refuses without saved work (`0352:856`) |
 | Who asks it | The booking form (`apps/web/src/booking-task.ts:1087`), change of dates (`booking-dates-review.ts:300`), exchanges, the check before a yes (`surface-runtime.ts:25835`), the assistant (`operations-agent/src/catalog.ts:489`). Each finds the query by its binding | One door for every block |
-| What time costs, whole service | `billingPlannedPrice` (`pp/billing-quote.ts:385`), over all rules of a record in `priceForDates` (`pp/charge-so-far.ts:1298`). Only the forms that change dates ask it | It needs a **saved record**; section 3 |
+| What time costs, whole service | `billingPlannedPrice` (`pp/billing-quote.ts:385`), over all rules of a record in `priceForDates` (`pp/charge-so-far.ts:1305` in 283). The forms that change dates ask it, and Generate (`pp/billing-generate.ts:1490`) | It needs a **saved record** (section 3), and leaves the lines out (section 9) |
 | What invented time costs | `quoteInventedTime` (`pp/billing-quote.ts:188`): one unit, UTC, from 1 January 2025, price for everyone | **Not usable** for real dates |
-| What a sold thing costs | `findStartingPrice` (`pp/starting-prices.ts:145`) needs no saved record: item, customer or none, currency, day, quantity, company (`:108`) | What it is asked for is read inside a save (`pp/module-runtime-interpreter.ts:10107`). No read of its own, and no check of rights there |
+| What a sold thing costs | `findStartingPrice` (`pp/starting-prices.ts:145`) needs no saved record: item, customer or none, currency, day, quantity, company (`:108`) | What it is asked for is read inside a save (`pp/module-runtime-interpreter.ts:10324` in 283). No read of its own, and no check of rights there |
 | The amount of a sold line | `evaluateDerivedField` (`cm/line-totals.ts:1523`), with free of charge, percent and amount off (`priceLine`, called at `:1785`), rounded once | A caller that is not a save |
-| The older ranked price | `readResolvedValue` (`pp/module-runtime-interpreter.ts:8172`) locks the saved header (`:8310`) | Refused by name; not in this slice |
+| The older ranked price | `readResolvedValue` (`pp/module-runtime-interpreter.ts:8298` in 283) locks the saved header | Refused by name; not in this slice |
 | Shown to staff by a general block | On this branch nobody reads `engine-sources`. In 283 lists, reports and record parts do | "Try it": a block that also gives something |
 
 ## 3. What a rental price takes from the saved record
@@ -40,7 +41,7 @@ Tier: **Critical** (money). For staff only. Paths are under `packages/`; `pp` = 
 
 **Found for any made-up type, by stored design alone.** A price hangs on the record type that is *billed*, not on the thing:
 - Time: each `billingPlans` entry; the billed type is the source of its evidence query (`cm/billing-family.ts:30`); the lines of a record by `drafts.within`
-  (`cm/billing.ts:506`). `priceForDates` finds its rules so (`charge-so-far.ts:1312`).
+  (`cm/billing.ts:506`). `priceForDates` finds its rules so (`charge-so-far.ts:1319` in 283), but only those of the asked type itself.
 - Goods: each starting value with `prices` says the item link, quantity, party, day and currency (`cm/starting-value-schema.ts:108`).
 
 So a question about a thing always says **as a line of what**. The page that asks keeps that choice in its design. If two types fit, the company chooses; the code never
@@ -85,7 +86,7 @@ never which rule or list.
 
 ## 6. Whose rights decide
 
-- **Staff now:** the person who asks. The price needs the reads that `ruleReads` names (`charge-so-far.ts:237`); the database asks again for the rule's two queries in
+- **Staff now:** the person who asks. The price needs the reads that `ruleReads` names (`charge-so-far.ts:244` in 283); the database asks again for the rule's two queries in
   that company (`0336`, `billing_has_grant`). A sold price needs the lists, their prices and customers, and the item: a save does not ask that, so here it is new code
   and **has to be written down as `rests`**. "Is it free" keeps its own two permissions, asked for each record (`0352:738`). **No new right, role or grant to a
   person.**
@@ -129,15 +130,39 @@ figures stand in `RATE-CARD-1`, `price-days.test.ts` and `PRICE-LIST-ANY-1`. Bes
 | Booked out, or too many | `fits` is the answer, never the bare number (it is 0 for a pool never counted). It is a moment's truth: nothing is held, and the order's own booking decides under its lock |
 | Two companies | One company for a question. Thing, customer and rule are checked in it by the database; the item of another company is refused, not priced |
 
-## 9. The smallest first piece: 4a, "Whole price" on saved records
+## 9. The smallest first piece: 4a, "Price of the time (before tax)" on saved records
 
 A staff quote with its lines **is** a basket, and I found no page that says what its time comes to before it is billed (only the form that changes dates does).
 
-- **Seen through blocks that exist in 283**: a figure `known: 'shown'`, chosen as a column in any list, and a source of one record (each line and the total) in any part
-  of its page. No page, form, button or address. `priceForDates` answers, with the record's own dates.
-- **Not in it:** anything unsaved, goods, free or not, a wider catalogue. A record without an end says that it has none.
-- **Size (an estimate):** one declaration, one reader beside the one of the charge so far, about 250 lines, and tests. No migration, right, release byte or new kind of
-  change. It **waits for 283**: before it nothing reads a figure. Later slices use its answer, refusals and golden tests.
+- **Seen through blocks that exist in 283**: a figure `known: 'shown'`, chosen as a column in a list of one company, and a source of one record (each line, the
+  total, every reason) in any part of its page. No page, form, button or address. **No wider catalogue is needed for it.**
+- **All of the family, or no total.** `priceForDates` as it stands is not enough: it keeps only the rules of the asked type (`:1319`), so an order whose lines are
+  hired would answer "none", or its delivery fee alone as if it were the price. 4a finds the rules of the record **and of its lines** as `readTogether` does
+  (`:1068`), and asks each. One refusal, or one line the person may not read, and there is no total; the lines are read raw (`pp/billing-members.ts:76`), so that is
+  asked. A line without a price rule is named as not in it.
+- **The dates.** For a rule by use, those of the booking, else the record's own. Today such a rule refuses with "no agreed end" when nobody hands it the booking
+  (`pp/billing-quote.ts:1515`), also when the record has one.
+- **Refused, each in words of its own:**
+
+| Case | Why no figure |
+|---|---|
+| The rule reads a meter | `wholePrice` drops readings that are still missing and use rates as none (`domain/src/billing/arrears.ts:612`, `quote.ts:2295`): it would look complete |
+| More than one is booked and the rule goes by use | The planned use is always 1 (`billing-quote.ts:1603`); the bill takes the quantity of the hand-over (`service-use.ts:246`) |
+| It was handed over | From then on real use counts, early, late or overdue. The page points to "Charge so far" |
+| Its stage stops billing | Generate refuses it (`billing-generate.ts:1001`), so a cancelled order must not show a price: the same check |
+| Priced by what is booked, and nothing is | The price is found by the thing (`billing-quote.ts:680`). So a quote that books nothing yet has no price in 4a; 4d brings it |
+| No end, or two currencies | As today |
+
+- Beside the figure stand "before tax" and the moment it was asked: a price published later may change it.
+- **In a list** a figure has a note for its reason. A figure on a page drops the note and shows "—" (`apps/web/src/page-part-answers.ts:209`), so a page uses the
+  source of one record.
+- **To be cured with it, found in 283:** the entry "Figures of this record" also offers figures that are known for shown rows only (`cm/page-entries.ts:112`), and
+  `figuresOfRecord` calls the half of the reader they do not have (`pp/engine-figure-read.ts:121`). By reading: with "Charge so far" chosen there, **every** figure of
+  that part says "Could not be read just now". It should ask `shownFigure` for those. First a test that shows it; nothing wrong is told, so 283 need not wait.
+- **Size (an estimate):** 350 to 450 lines and tests. No migration, right, release byte or new kind of change. It **waits for 283**.
+- **Tests before it lands**, on made-up types: golden (a) to (g) of section 7, asked and then billed; a header with lines and a fee; one refused line; one that may
+  not be read; a meter; 12 pieces; nothing booked; handed over; a stopped stage; two currencies; goods beside hire; a second company; a role kept to its own
+  records; a role without prices.
 
 ## 10. The slices after it
 
