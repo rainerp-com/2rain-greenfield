@@ -8,7 +8,7 @@ Branch `packet/CASH-BASIS-1` from `packet/BATCH-286` 83bd083259. Critical: money
 ## For the owner's yes: two new database functions (they only read; migration 0402, provisional)
 1. `north_star_internal.ledger_cash_lines`: tells, for one company and a period, the income and costs of each day by when they were paid.
 2. `north_star_internal.ledger_cash_steps`: tells, paper by paper, why that differs from the profit in the books.
-EXECUTE for `north_star_module_runtime` only, PUBLIC nothing; each asks the gate of the statements again inside. The seven they share (`ledger_cash_share`, `_settled`, `_parts`, `_papers`, `_sound`, `_seen`, `_rows`) have no grant. No new table, role, right, account or tax rule. Reader 284, provisional, for the saved choice.
+EXECUTE for `north_star_module_runtime` only, PUBLIC nothing; each asks the gate of the statements again inside. The seven they share (`ledger_cash_share`, `_settled`, `_parts`, `_papers`, `_sound`, `_seen`, `_rows`) have no grant; they hand the settlements on as one row type, `ledger_cash_settlement`, which holds nothing. No new table, role, right, account or tax rule. Reader 284, provisional, for the saved choice.
 
 ## How a settlement is found, and its day
 - One application record = one settlement: two papers and an amount. Its day is the company day of the change document that names it. Money posted on that same day counts from the day written on it. Always the latest of that and both papers' days; undone: the day it was archived, never before that.
@@ -22,31 +22,47 @@ EXECUTE for `north_star_module_runtime` only, PUBLIC nothing; each asks the gate
 | `openItem.issue`, `.void` | a paper: by what is settled; a payment: money on its day |
 | `openItem.carryIn`, `.carryInVoid` | "Papers from before these books", for what was carried in; what was settled before is not told |
 | a paper without an entry | counts nowhere |
-| `recognition.run`, `.end`, `.reverse` | left out; each bill line counts when paid on the account its plan names, else the one its months went to, else by kind alone |
-| `stock.*` (18 ways) | when paid for: left out. When sold or used: cost of sales, price and stock differences as in the books |
+| `recognition.run`, `.end`, `.reverse` | left out; each bill line counts when paid on the account its plan names, else the one its months went to, else the one they will go to; what shares the line's account without dates is "Paid now for other months" |
+| `stock.*` (18 ways) | when paid for: left out, but goods to or from an own company count on their day. When sold or used: cost of sales, price and stock differences as in the books |
 | the same accounts on a bill or a supplier's credit | when paid for: goods, once paid. When sold or used: cost on the entry's day; what is paid for it is "Goods bought for stock" |
 | `stock.costAdded`, `.costUndone`, when sold or used | that part of the bill's line becomes a purchase from that day, with what was paid of it; back when undone |
-| `stock.finished`, `.finishUndone`, when sold or used | the credit on a cost account: "Costs moved into stock", outside the profit |
+| `stock.finished`, `.finishUndone`, when sold or used | the credit on a cost account: "Costs moved into stock", inside the profit: it takes off what the bills count, and the goods count it when they are sold |
 | `bank.*`, `postingRule.*`, `intercompany.*`, `fixedAsset.*`, manual, opening, reversal, reclass, repost | with money: its other lines on its day; without: see below |
-Without money: against costs owed, income of later months, prepaid costs or other current accounts: "Owed or spread by hand, no money", outside the profit. Everything else: "Written without money", in it. Paid on an account of costs owed: "Costs booked earlier, paid now"; on prepaid costs or income of later months: "Paid now for other months"; both in the profit. A fixed asset that is sold: the money stands on the asset, gain or loss is written without money.
+Without money, line by line. Some accounts wait for their money: costs owed, prepaid costs, income of later months and, when goods count when paid for, stock and the account goods wait on.
+- The lines on them are exactly the opposite of the entry's income and costs: nothing counts now, "Owed or spread by hand, no money"; it counts when paid.
+- They are not: every line counts by itself, once. Income and costs under "Written without money", the waiting lines beside them with their own sign, taken back when paid. Wages 5,000.00 against 1,200.00 costs owed and 3,800.00 other debts: -5,000.00 and +1,200.00 now, -1,200.00 when paid.
+- Another debt or another current asset (wages to pay, a company card, an own company) is no such account: the cost counts once, on the day it is written; paying the debt is "No income and no cost".
+- Opening balances stay out: they were paid before these books.
+
+Paid on an account of costs owed: "Costs booked earlier, paid now"; on prepaid costs or income of later months: "Paid now for other months"; both in the profit. A fixed asset that is sold: the money stands on the asset, gain or loss is written without money.
 
 ## The proof (`ledger_cash_steps`): each step from its own place
-Books: income and cost lines of the ledger. Not paid yet, and paid or taken back now: what is open of each paper at both ends, by arithmetic of its own (`round`, not `ledger_cash_share`). Spread: plan and postings. Goods: stock entries, and bill lines that are no cost yet. By hand; moved; not sorted: their entries. "Not explained" is the profit of the first function less all that. Two ties beside it: money rows with the money accounts, open papers with receivable and payable. They read the ledger's own lines, not `ledger_source_balances` (half a second each time, twice); the drawn cases hold the first against that function.
+Books: income and cost lines of the ledger. Not paid yet, and paid or taken back now: what is open of each paper at both ends, by arithmetic of its own (`round`, not `ledger_cash_share`). Spread: plan and postings. Goods: stock entries, and bill lines that are no cost yet. By hand; not sorted: their entries. "Not explained" is the profit of the first function less all that. Two ties beside it: money rows with the money accounts, open papers with receivable and payable. They read the ledger's own lines, not `ledger_source_balances` (half a second each time, twice); the drawn cases hold the first against that function.
 
 ## The review of the design (REVISE at 7c293e97e), all seven done
 B1 and B2: above, with their figures as tests. B3: by hand. B4: the steps above, both ties in the source. B5: latest day, order of writing. B6: one line for each bill line. B7: carried papers.
 Filed points done: order of splitting, proceeds of an asset, wages named on the line "Not sorted", a type that left the design, hidden types (row IDs are digests), a saved report without the choice, speed.
 
 ## Careful answers (the owner or an accountant can change each)
-- Other current assets and debts, by hand and paid, stay outside the profit: a deposit given back is no cost. They stand under "No income and no cost" on their own account.
+- Money paid or taken on other current assets and debts stays outside the profit: a deposit given back is no cost.
 - Money entries with lines on both sides are sorted when all are profit (a sale less a fee), else "Not sorted" for the money that moved.
 - `chooses` is a new general part of a source: a choice a report saves, never a default. Form, check, page and assistant know it for every source (`source-report-choice.test.ts`, on an invented one).
 
+## The review of the code (REVISE at 4353b7c76): C1 to C4 done, each red first
+- C1 and C2: above. The same rule holds for goods written against another debt and for goods from an own company (`stock.companyMove`): in the first version they never counted when paid for.
+- C3: "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent": 300 drawn cases over more than 25 ways to post an entry, both answers about goods. The draw has other debts, own companies, finished goods, mixed entries and a sold asset now, also in the comparison with the plain model.
+- C4: a dated and a plain line on one account are two lines, no refusal; the proof reads the settlements once; a line whose months have not begun names the account they will go to.
+
+Filed by it: settlements read the change documents of every company of the tenant; wages paid with tax kept back stay "Not sorted"; question 2 stays a limit; the proof costs about 0.6 s for each year of history.
+
 ## Limits
-Costs that finished goods took over were paid as costs and count again in the goods when these are sold; both stand in the report, one outside the profit. Goods moved between own companies and paid by a journal are no goods "when paid for". The two ready reports carry their choice apart: made with two different ones they end at two profits.
+- When sold or used: a bill still unpaid when the goods are finished moves the month, not the total.
+- A cost owed that is written on "other current debts" and turned back next month counts in the first month and leaves in the second. "Costs owed" is the place for it.
+- A machine or stock written against costs owed shows its amount there and back: plus now, minus when paid, together nothing.
+- The two ready reports carry their choice apart: made with two different ones they end at two profits.
 
 ## Speed (this sandbox, 4 cores; the limit of a report stays 5 s)
-10,000 payments on 12,000 paper lines a year, three such years behind them: the year 2.4 s, its proof 4.5 s; one month 1.1 s and 2.3 s. Two such years side by side can meet the limit and are refused in words.
+10,000 payments on 12,000 paper lines a year, three such years behind them, on a loaded machine: the year 2.5 s, its proof 3.8 s (4.4 s before C4, same machine, same minute); one month 1.5 s and 2.5 s. Two such years side by side can meet the limit and are refused in words.
 
 ## Questions
 1. For the accountant: is a deposit already income when it comes in? It stands under its own name.
@@ -62,4 +78,4 @@ Costs that finished goods took over were paid as costs and count again in the go
 - Red without this lane too: `ai-builder-parity`, `bill-rules-draft`, `combined-business-compose`, `learn-tour`; `test-lock-observability` needs docker.
 
 ## Where this stands
-- CODE FINAL: ready for the code review. Still running: the rest of the unit and architecture files, and more older PostgreSQL files near the report block.
+- The code review's C1 to C4 are written and green in the own files; the gates of what they touch are running. Then "CODE FINAL AGAIN" for the read of the difference.
