@@ -847,7 +847,10 @@ async function listRows(
     ...(Number(count.elsewhere)
       ? { notCompared: Number(count.elsewhere) }
       : {}),
-    ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(partIds.length < source.parts.length ||
+    (relation.kind === 'rows' && relation.partly)
+      ? { partly: true as const }
+      : {}),
     ...(relation.kind === 'rows' && relation.more
       ? { more: true as const }
       : {}),

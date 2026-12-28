@@ -2352,14 +2352,23 @@ async function renderSurfaceRuntimeWithDataInContext(
   const workspaceContext = pageContext ?? landingContext;
   await loadShellMenu(view, gateways);
   // The sidebar's queue counts, read with the page's other reads (SPEED-1).
+  const shellCompany =
+    legalEntitySelection.length === 1
+      ? legalEntitySelection[0]!
+      : (entry?.selected ?? landingContext?.selectedRecordId ?? null);
   await loadQueueCounts(
     view,
     selection.navigation,
     selection.surfaces,
     gateways.queryGateway,
-    legalEntitySelection.length === 1
-      ? legalEntitySelection[0]!
-      : (entry?.selected ?? landingContext?.selectedRecordId ?? null),
+    shellCompany,
+    gateways.clock?.() ?? new Date(),
+  );
+  await loadShellCalls(
+    view,
+    selection.surfaces,
+    gateways.queryGateway,
+    shellCompany,
     gateways.clock?.() ?? new Date(),
   );
   if (names) {
@@ -19906,6 +19915,7 @@ function shellDocument(
         <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
           ${renderShellSearch(view, surfaces, launcher, workspaceContext)}
+          ${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
@@ -20010,6 +20020,19 @@ function renderShellSearch(
     )
     .join('');
   return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="${answers ? 'q' : 'scan'}" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+}
+
+/** FIND-AND-NOTICE-1: how many rows call for the person looking, on every page,
+ * with the way to their list. A number that could not be read is left out. */
+function renderShellCalls(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  workspaceContext: WorkspaceContextBar | null,
+): string {
+  const surface = callingList(view, surfaces);
+  if (!surface) return '';
+  const count = loadedShellCalls.get(view);
+  return `<a class="shell-calls" data-shell-calls="${count === undefined ? '' : String(count)}" href="${escapeHtml(scopedSurfaceHref(view, surface, workspaceContext, {}))}">${escapeHtml(surface.label)}${count ? ` <span class="queue-count">${String(count)}</span>` : ''}</a>`;
 }
 
 /**
@@ -20440,6 +20463,54 @@ async function loadQueueCounts(
   );
 }
 
+/** FIND-AND-NOTICE-1: the first list whose rows call for whoever looks, if it is
+ * theirs to open. */
+const callingList = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): CompiledSurfaceDefinition | undefined =>
+  surfaces.find(
+    (surface) =>
+      surface.lifecycle !== 'retired' &&
+      sourceOfList(view, surface.list)?.calls &&
+      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
+  );
+/** How many of them there are, read once for each request. */
+const loadedShellCalls = new WeakMap<object, number>();
+async function loadShellCalls(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  queryGateway: SemanticQueryGateway,
+  company: string | null,
+  now: Date,
+): Promise<void> {
+  const surface = callingList(view, surfaces);
+  if (!surface?.list || !company || loadedShellCalls.has(view)) return;
+  const { query } = readCompiledSurfaceDataBinding(view, surface);
+  const scope = query.legalEntityScope;
+  if (!scope) return;
+  try {
+    const counted = await loadDeclaredListCounts(
+      view,
+      queryGateway,
+      query.queryId,
+      declaredListArguments(
+        surface.list,
+        readDeclaredListState(surface.list, new URL('http://shell.local')),
+        {
+          mode: 'count',
+          now,
+          queryId: query.queryId,
+          scopeArguments: { [scope.operand.parameterId]: company },
+        },
+      ),
+    );
+    if (counted) loadedShellCalls.set(view, counted.totalCount);
+  } catch {
+    // The way to the list stays, without a number.
+  }
+}
+
 /** The queue counts of a posted step's page, in the company its URL names. */
 async function loadPostedQueueCounts(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -20456,6 +20527,13 @@ async function loadPostedQueueCounts(
   await loadQueueCounts(
     view,
     selection.navigation,
+    selection.surfaces,
+    gateways.queryGateway,
+    scope.length === 1 ? scope[0]! : null,
+    gateways.clock?.() ?? new Date(),
+  );
+  await loadShellCalls(
+    view,
     selection.surfaces,
     gateways.queryGateway,
     scope.length === 1 ? scope[0]! : null,

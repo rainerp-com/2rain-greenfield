@@ -2,6 +2,7 @@
  * Customize patch application, list-view (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { tellsProblem } from '../../../canonical-model/src/notice-source.js';
 import {
   CONTEXT_OPERAND_IDS,
   linkedListQueryId,
@@ -681,8 +682,11 @@ export function saveListView(
     ...(linked.length && { linked }),
     ...(compared && { conditions: compared.conditions }),
     ...(patch.totals && { totals: patch.totals }),
+    ...(patch.tells !== undefined && { tells: patch.tells }),
     layout: { columns: shown, sort },
   };
+  const telling = tellsProblem(view as never, overSource);
+  if (telling) return refusal('CUSTOMIZE_LIST_VIEW_INVALID', telling);
   if (changed) views[views.indexOf(changed)] = view;
   else views.push(view);
   return null;

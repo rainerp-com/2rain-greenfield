@@ -275,6 +275,9 @@ export interface EngineSourceDeclaration {
    * to the first list over such a source that this person may open.
    */
   readonly answersText?: true;
+  /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
+   * how many there are and leads to the first list over it. */
+  readonly calls?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
   /**

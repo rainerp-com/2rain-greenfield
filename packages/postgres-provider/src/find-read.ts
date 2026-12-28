@@ -33,6 +33,7 @@ import {
   type EnginePrepareAsk,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { searchKeyServesText } from './search-key-predicate.js';
 
 /** Lists asked at a time, for one search. */
 const AT_ONCE = 4;
@@ -258,7 +259,7 @@ async function find(
   at: EnginePrepareAsk,
   lists: readonly Asked[],
   text: string,
-  matchMode: 'substring' | 'nearly',
+  matchMode: 'substring' | 'begins' | 'nearly',
 ): Promise<EngineRelation> {
   const rows: Rows[number][] = [];
   const cut = new Set<string>();
@@ -273,7 +274,7 @@ async function find(
       // Too many for one look: what begins with the words is asked for by
       // itself, so that the best are among those that are told.
       for (const record of matchMode === 'substring'
-        ? ((await ask(at, asked, text, 'prefix'))?.records ?? [])
+        ? ((await ask(at, asked, text, 'begins'))?.records ?? [])
         : [])
         records.set(record.recordId, record);
     }
@@ -318,8 +319,10 @@ registerEngineSourceReader({
     const text = (at.text ?? '').trim().slice(0, LONGEST);
     if (parseSearchText(text).compact === '') return { kind: 'rows', rows: [] };
     const lists = await listsToAsk(at);
-    const found = await find(at, lists, text, 'substring');
-    return found.kind === 'rows' && found.rows.length === 0
+    // One or two letters are in nearly every text: only what begins with them.
+    const short = !searchKeyServesText(text);
+    const found = await find(at, lists, text, short ? 'begins' : 'substring');
+    return !short && found.kind === 'rows' && found.rows.length === 0
       ? find(at, lists, text, 'nearly')
       : found;
   },

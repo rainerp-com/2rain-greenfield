@@ -2369,6 +2369,9 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_VIEW_TOTALS)
           .optional(),
+        /** FIND-AND-NOTICE-1: the words told to the person a link of these
+         * records names (`notice-source.ts`). */
+        tells: z.string().min(1).max(160).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

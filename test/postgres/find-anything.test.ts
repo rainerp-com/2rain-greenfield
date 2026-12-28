@@ -16,7 +16,7 @@ import {
   JOB,
   MACHINE,
   ownJobs,
-  roleReadsRelease,
+  keyedRoleReadsRelease,
   TECHNICIAN,
   VISIT,
 } from '../helpers/role-reads-fixture.js';
@@ -27,7 +27,7 @@ const LIST = `${NS}:surface.custom_find_anything_list`;
 const SCOPE = `${NS}:parameter.`;
 
 test('one search over everything', { timeout: 900_000 }, async (t) => {
-  const compiledApplication = roleReadsRelease(
+  const compiledApplication = keyedRoleReadsRelease(
     hide(MACHINE, field(`${MACHINE}_remark`)),
     ownJobs,
     readyList(FIND_SOURCE) as never,

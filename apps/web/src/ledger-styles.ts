@@ -135,6 +135,7 @@ th,td,dd,output,.cell-numeric,code{font-variant-numeric:tabular-nums}
 .shell-menu>summary:hover{background:var(--hover)}
 .shell-menu svg{width:18px;height:18px}
 .shell-search{flex:0 1 340px;min-width:0}
+.shell-calls{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .shell-search label{display:flex;align-items:center;gap:8px;height:var(--ctl-h);padding:0 8px 0 10px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--muted);font-weight:400}
 .shell-search input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--ink);font-size:13px}
 .principal{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted)}

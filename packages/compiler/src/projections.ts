@@ -138,6 +138,10 @@ import {
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
+  NOTICE_SURFACE_READER,
+  surfacesTell,
+} from '../../canonical-model/src/notice-source.js';
+import {
   hasSource,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
@@ -2717,6 +2721,8 @@ function surfaceManifestPayload(
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
       : 0,
+    // FIND-AND-NOTICE-1: an older reader refuses the view's key.
+    surfacesTell(original.surfaces) ? NOTICE_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.

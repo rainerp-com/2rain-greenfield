@@ -76,8 +76,8 @@ export function buildSearchKeyPredicate(
   readableColumns: ReadonlySet<string>,
   text: string,
   values: unknown[],
-  /** FIND-AND-NOTICE-1: a word may differ in one letter. */
-  nearly = false,
+  /** FIND-AND-NOTICE-1: a word may differ in one letter, or a text begins so. */
+  how: 'holds' | 'begins' | 'nearly' = 'holds',
 ): SearchKeyPredicate | null {
   const readable = key.segments.filter(
     (segment) =>
@@ -101,16 +101,19 @@ export function buildSearchKeyPredicate(
         )})${SEARCH_KEY_TAG_END}[^${SEARCH_KEY_SEGMENT_START}]*${needle}`,
     )}::text`;
   const within = (needle: string): string => {
-    const near = nearly ? nearlyWord(needle) : null;
+    const near = how === 'nearly' ? nearlyWord(needle) : null;
     // One slip leaves one half of a word whole, or changes the two letters
     // where the halves meet: a cheap look before the pattern.
     return near
       ? `((${near.parts.map(like).join(' OR ')}) AND ${inSegment(near.pattern)})`
       : `(${like(needle)} AND ${inSegment(needle)})`;
   };
-  if (Array.from(parsed.compact).length <= 2) {
+  const short = Array.from(parsed.compact).length <= 2;
+  if (short || how === 'begins') {
     // Short text: a segment-prefix match on the display and identifier segments.
-    const lead = readable.filter((segment) => segment.role !== 'text');
+    const lead = short
+      ? readable.filter((segment) => segment.role !== 'text')
+      : [];
     const tags = (lead.length > 0 ? lead : readable).map(
       (segment) => segment.tag,
     );
@@ -138,13 +141,25 @@ export function buildSearchKeyPredicate(
  * The same for texts that stand in no key (a number of the company's own, a
  * type without a key): each row's folded text is read, without its separators.
  */
-export function nearlyTextSql(
+export function plainTextSql(
   expressions: readonly string[],
   text: string,
+  how: 'begins' | 'nearly',
   values: unknown[],
 ): string {
   const { compact, tokens } = parseSearchText(text);
-  if (expressions.length === 0 || !searchKeyServesText(text)) return 'false';
+  if (expressions.length === 0 || compact === '') return 'false';
+  if (how === 'begins') {
+    values.push(`^${compact}`);
+    const pattern = `$${String(values.length)}::text`;
+    return `(${expressions
+      .map(
+        (one) =>
+          `regexp_replace(${one}, '[^[:alnum:]]+', '', 'g') ~ ${pattern}`,
+      )
+      .join(' OR ')})`;
+  }
+  if (!searchKeyServesText(text)) return 'false';
   const has = (word: string): string => {
     values.push(nearlyWord(word)?.pattern ?? word);
     const pattern = `$${String(values.length)}::text`;

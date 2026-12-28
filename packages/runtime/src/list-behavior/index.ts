@@ -237,10 +237,11 @@ export const asksAnEngine = (list: unknown): boolean =>
   list !== null &&
   (list as { readonly source?: unknown }).source !== undefined;
 
-/** `nearly` (FIND-AND-NOTICE-1): each word is there, or differs in one letter:
- * one too many, one missing, another one, or two that changed places. It goes by
- * the stored search key alone, so by the texts of a record. */
-export type SharedListMatchMode = 'prefix' | 'substring' | 'nearly';
+/** FIND-AND-NOTICE-1, by the texts of a record alone, as its search key has them:
+ * `begins`: one of them begins with what was typed. `nearly`: each word is there,
+ * or differs in one letter: one too many, one missing, another one, or two that
+ * changed places. */
+export type SharedListMatchMode = 'prefix' | 'substring' | 'begins' | 'nearly';
 
 export interface SharedListQueryRequest {
   readonly sumField?: string;
@@ -605,9 +606,12 @@ export function parseSharedListArguments(
   if (
     list.matchMode !== 'substring' &&
     list.matchMode !== 'prefix' &&
+    list.matchMode !== 'begins' &&
     list.matchMode !== 'nearly'
   ) {
-    throw malformed('list matchMode must be prefix, substring or nearly');
+    throw malformed(
+      'list matchMode must be prefix, substring, begins or nearly',
+    );
   }
   const sort = parseSort(list.sort);
   const relationLabels = parseRelationLabels(list.relationLabels);

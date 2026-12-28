@@ -119,6 +119,9 @@ export type EngineRelation =
       /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
        * words; any other gives all there is or `tooMany`. */
       readonly more?: true;
+      /** It could not tell all: a part of it goes by what is not this person's
+       * to see. That is said, never what. */
+      readonly partly?: true;
       /** The only row there is, and exactly what was typed: it may open at once. */
       readonly sure?: true;
       readonly rows: readonly {

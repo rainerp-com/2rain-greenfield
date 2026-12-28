@@ -19,6 +19,7 @@ import {
   preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { keyedRelease } from './keyed-release.js';
 import { releaseOf } from './time-billing-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -299,6 +300,12 @@ export function shopOf(
 }
 export const roleReadsRelease = (...changes: readonly Change[]) =>
   installed((authored) => authored, changes);
+/** FIND-AND-NOTICE-1: the same, with the stored search key of every type. */
+export const keyedRoleReadsRelease = (...changes: readonly Change[]) => {
+  const { authored, said } = shop(...changes);
+  assert.equal(said, null);
+  return keyedRelease({ ...authored, package: shipped!.package });
+};
 export const releaseWithGiving = (...changes: readonly Change[]) =>
   installed(giveJobs, changes);
 export const installed = (

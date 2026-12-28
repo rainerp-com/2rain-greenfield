@@ -6461,6 +6461,10 @@ function savedViewLines(
     lines.push(
       `  Adds up: ${totals.join(', ')}. Each currency on its own, under the rows.`,
     );
+  if (view.tells)
+    lines.push(
+      `  It tells the person that link names: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
+    );
   return lines;
 }
 
