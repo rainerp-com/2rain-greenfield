@@ -381,6 +381,44 @@ test(
               await w.nothingApart();
             },
           );
+
+          await t.test(
+            'a journal by hand on the waiting account belongs to no record, and that is said',
+            async () => {
+              const { recordId: job } = await w.making('Odd', cart, '1', []);
+              await w.outside(job, '80');
+              await w.put(job);
+              const even = await w.read('chooseCosts', job, null);
+              assert.match(
+                even.text,
+                /1410 Being built: CAD 80\.00 waits for records, and CAD 80\.00 stands there in the books\."/u,
+              );
+              await w.scoped((db) =>
+                db.query(
+                  `SELECT north_star_internal.ledger_write_entry((SELECT release_id FROM platform.active_release_pointers LIMIT 1),$1,'manual',$2,'CAD',$3,
+                   jsonb_build_object('operationReceiptId',gen_random_uuid(),'entryOrdinal',1),NULL)`,
+                  [
+                    w.scope[2],
+                    JSON.stringify({ civil: companyDay() }),
+                    JSON.stringify([
+                      {
+                        accountId: w.accounts.get('1410'),
+                        side: 'D',
+                        amount: 500,
+                      },
+                      {
+                        accountId: w.accounts.get('6195'),
+                        side: 'C',
+                        amount: 500,
+                      },
+                    ]),
+                  ],
+                ),
+              );
+              const odd = await w.read('chooseCosts', job, null);
+              assert.match(odd.text, /CAD 5\.00 of it belongs to no record/u);
+            },
+          );
         } finally {
           await w.runtime.close();
         }

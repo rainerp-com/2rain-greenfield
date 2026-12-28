@@ -60,6 +60,14 @@ interface Ways {
     readonly from: string;
     readonly lines: readonly WayLine[];
   }[];
+  /** Each waiting account, in the books and by the records. */
+  readonly standing?: readonly {
+    readonly name: string;
+    readonly currency: string;
+    readonly scale: number;
+    readonly books: string;
+    readonly records: string;
+  }[];
   readonly accounts?: readonly {
     readonly id: string;
     readonly code: string;
@@ -289,7 +297,21 @@ export function gatheredCostEngines(options: {
           now?.lines ?? named.map(({ line }) => ({ line }));
         return {
           kind: 'ask',
-          parts: now ? [told(`Chosen now, from ${now.from}`, now.lines)] : [],
+          parts: [
+            ...(now ? [told(`Chosen now, from ${now.from}`, now.lines)] : []),
+            ...(ways.standing?.length
+              ? [
+                  {
+                    kind: 'follows' as const,
+                    title: 'What waits now',
+                    sentences: ways.standing.map((one) => {
+                      const apart = BigInt(one.books) - BigInt(one.records);
+                      return `${one.name}: ${finishMoney(one.records, one)} waits for records, and ${finishMoney(one.books, one)} stands there in the books.${apart ? ` ${finishMoney(String(apart), one)} of it belongs to no record: look for a journal by hand.` : ''}`;
+                    }),
+                  },
+                ]
+              : []),
+          ],
           starts: {
             from: today,
             ...Object.fromEntries(

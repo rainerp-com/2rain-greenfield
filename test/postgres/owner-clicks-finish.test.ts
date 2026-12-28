@@ -118,7 +118,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.press('Preview finished goods');
         assert.match(
           await o.text(),
-          /Jobs gets the button Finish\..*They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it\. Nothing else counts\..*Jobs gains an optional link, Makes, and an optional number, How many\./u,
+          /Jobs gets the button Finish\..*They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it\. Nothing else counts yet, so hours of your own staff are not in it\..*Jobs gains an optional link, Makes, and an optional number, How many\./u,
         );
         const added = await saveAndSend(
           o,

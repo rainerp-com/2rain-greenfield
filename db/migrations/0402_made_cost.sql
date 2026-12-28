@@ -1037,7 +1037,17 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         FROM jsonb_array_elements(w.lines) l LEFT JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id::text)=(t,e,at.company,l->>'account')
           LEFT JOIN platform.ledger_accounts b ON (b.tenant_id,b.environment_id,b.company_id,b.account_id::text)=(t,e,at.company,l->>'waits'))) ORDER BY w.version DESC),'[]')
       FROM platform.cost_ways w WHERE (w.tenant_id,w.environment_id,w.company_id,w.entity_id)=(t,e,at.company,at.entity)))
-    ||CASE WHEN at.act='choose' THEN jsonb_build_object('accounts',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',a.account_id,'code',a.account_code,'label',a.label,
+    ||CASE WHEN at.act='choose' THEN jsonb_build_object(
+      -- What stands on each waiting account, and what the records say waits there: a journal by hand is in no record.
+      'standing',(SELECT coalesce(jsonb_agg(jsonb_build_object('name',a.account_code||' '||a.label,'currency',y.currency_code,'scale',(SELECT k.minor_unit FROM platform.ledger_currencies k
+            WHERE k.currency_code=y.currency_code),'records',y.records::text,'books',coalesce((SELECT sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FROM platform.ledger_lines l
+            WHERE (l.tenant_id,l.environment_id,l.company_id,l.account_id,l.currency_code)=(t,e,at.company,y.account_id,y.currency_code)),0)::text) ORDER BY a.account_code COLLATE "C",y.currency_code),'[]')
+          FROM (SELECT x.account_id,x.currency_code,sum(x.minor) AS records FROM (
+              SELECT w.waiting_account_id AS account_id,w.currency_code,w.amount_minor AS minor FROM platform.cost_waits w WHERE (w.tenant_id,w.environment_id,w.company_id)=(t,e,at.company)
+              UNION ALL SELECT g.account_id,n.currency_code,-g.amount_minor FROM platform.stock_finish_sources g JOIN platform.stock_cost_additions n USING (tenant_id,environment_id,company_id,addition_id)
+                WHERE (g.tenant_id,g.environment_id,g.company_id)=(t,e,at.company) AND g.origin_account_id IS NOT NULL) x GROUP BY 1,2) y
+            JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,at.company,y.account_id)),
+      'accounts',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',a.account_id,'code',a.account_code,'label',a.label,
         'waits',a.kind_role_id='northstar.ledger:role.other_current_asset') ORDER BY a.account_code COLLATE "C"),'[]') FROM platform.ledger_accounts a
         WHERE (a.tenant_id,a.environment_id,a.company_id)=(t,e,at.company) AND north_star_internal.cost_account_fits(at.company,a.account_id,NULL)),
       'currencies',(SELECT jsonb_agg(k.currency_code ORDER BY k.currency_code) FROM platform.ledger_currencies k)) ELSE '{}' END; END $$;

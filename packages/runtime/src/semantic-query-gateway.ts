@@ -285,6 +285,12 @@ export interface SemanticRecordDto {
         readonly missing: number;
         /** Clocks still running on the record, not in any figure. */
         readonly running: number;
+        /** MADE-COST-1: in seconds, hours that are in the books already: they
+         * wait on an account, or finished goods took them. In no total here. */
+        readonly booked?: {
+          readonly waiting: number;
+          readonly goods: number;
+        };
         readonly totals: readonly {
           readonly currency: string;
           readonly amount: string;

@@ -22,6 +22,7 @@ import {
   costLinesKind,
   costLinesOffers,
 } from '../../packages/customization/src/change-kinds/declare-cost-lines.js';
+import { costsOffered } from '../../packages/postgres-provider/src/stock-setup-review.js';
 import { placedButton } from '../helpers/engine-press.js';
 import { finishDesign, IDS } from '../helpers/finish-designs.js';
 import {
@@ -202,6 +203,21 @@ test('every refusal of the ledger has its words, and what is left out is named',
     /CAD 120\.00 of 2026-06-02 is not in this figure/u,
   ])
     assert.match(all, one);
+});
+
+test('who switches the finish on in the books is offered the hours and the overhead, and nobody else is told a thing', () => {
+  const offered = (design: Json, operationId: string) =>
+    costsOffered(rows(design, 'operations'), operationId);
+  assert.match(
+    offered(after, IDS.finish)!,
+    /Recommended: also the hours .* none is chosen for you/u,
+  );
+  assert.match(
+    offered(before, IDS.finish)!,
+    /turn on “What goes into the cost”/u,
+  );
+  assert.equal(offered(after, IDS.undoFinish), null);
+  assert.equal(costsOffered(null, IDS.finish), null);
 });
 
 test('declareCostLines: the builder form and the AI drafter propose the same member', async () => {
