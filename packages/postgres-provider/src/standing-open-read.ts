@@ -27,9 +27,8 @@ import {
   type EngineReadAt,
   type EngineRelation,
 } from './engine-source-reads.js';
-import { fieldOf, queryOf } from './line-stock-position-read.js';
+import { fieldOf } from './line-stock-position-read.js';
 import { dueStorage } from './meter-readings.js';
-import { ownRecordsCondition } from './module-runtime-interpreter.js';
 
 const NOTHING: EngineRelation = { kind: 'rows', rows: [] };
 /** The company as the column `company` names it. */
@@ -114,19 +113,12 @@ registerEngineSourceReader({
         const named = at.storage.entities
           .find(({ entityId }) => entityId === one.entityId)!
           .columns.some((c) => c.canonicalFieldId === one.nameFieldId);
-        // Who is kept to their own records is told those alone.
-        const kept = (at.own.get(queryOf(one.entityId)) ?? [])
-          .map(
-            (plan) =>
-              ` AND ${ownRecordsCondition(at.storage, plan, values, 'r')}`,
-          )
-          .join('');
         const type = bind(one.entityId);
         return `SELECT r.${stored.id}::text AS row_id, ${type}::text || ' ' || r.${stored.id}::text AS record,
             ${named && !at.hidden.has(one.nameFieldId) ? `nullif(r.${stored.column(one.nameFieldId)}::text, '')` : 'NULL::text'} AS title,
             ${type}::text AS kind, r.${stored.column(one.dateFieldId)}::date AS dated, ${own}::text AS company
           FROM ${stored.table} r
-         WHERE ${stored.live('r')} AND r.${stored.column(one.stateFieldId)}::text ${one.is} ${bind(one.state)}::text${kept}`;
+         WHERE ${stored.live('r')} AND r.${stored.column(one.stateFieldId)}::text ${one.is} ${bind(one.state)}::text`;
       })
       .join('\nUNION ALL\n');
     return Promise.resolve<EngineRelation>(

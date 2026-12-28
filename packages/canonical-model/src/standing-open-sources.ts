@@ -215,7 +215,8 @@ registerEngineSourceProvider({
           partId: unpostedPartId(one.entityId),
           label: one.label,
           rests: {
-            queryIds: [one.listQueryId],
+            // Of a part of them nobody can say that nothing stands open.
+            ...wholeLists([one.listQueryId]),
             fieldIds: [one.dateFieldId],
             ...(one.nameFieldId && { nameFieldIds: [one.nameFieldId] }),
           },
