@@ -23,7 +23,7 @@ TEST DATABASE SIZE: GitHub gives a test database 256 MB; fake-docker does not en
 RULE ZERO (owner, 27 December) comes before everything here: git show origin/claude/lane-briefs:lane-briefs/RULE-ZERO.md. No hand-made page, no button typed into a page. CI-RULES-1227.md binds too: records say `CI tier: pull request` from the first commit.
 
 YOUR ID: BATCH-284. TOPIC: INTEGRATOR LANE, "a company's own code": queries, view-only screens, workflows. Join three finished, accepted pieces by meaning, never by taking one side blindly. You write no new feature. This batch goes into the queue only after the OWNER's yes; the orchestrator asks.
-BASE: packet/BATCH-284 from origin/main if batch 283 is on it, else from the head of origin/packet/BATCH-283 once its record says BUILT. Never push to packet/BATCH-283. When 283 is on main, merge origin/main.
+BASE: packet/BATCH-284 from d11d42a25, the head of packet/BATCH-283 on 28 December 02:41Z: its code is closed and reviewed, its full run is going (pull request 386). Never push to packet/BATCH-283. If 283 still gets a cure, a note here says so; when it is on main, merge origin/main.
 READ FIRST: lane-briefs/BATCH-284-NOTES.md on origin/claude/lane-briefs (BINDING; it grows: read it again after each piece); the parts "For the join" of the reviews on origin/claude/review-CODE-READ-1-delta, -CODE-SCREEN-1-delta, -CODE-FLOW-1-delta (ACCEPT each); the records of the three pieces; docs/execution/packets/BATCH-283.md; lane-briefs/BATCH-283-NOTES.md points 32 to 46 and 54.
 PIECES, in this order, each at its tip:
 1. CODE-READ-1 (4f2150d89; ACCEPT at 6bf116ab4, three small product changes after it: 3823d77c2 and 8b9395f56).
