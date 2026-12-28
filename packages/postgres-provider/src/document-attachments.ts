@@ -793,7 +793,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   async list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page: { after: string | null; limit: number } = {
+    page: { after: string | null; limit: number; files?: true } = {
       after: null,
       limit: DOCUMENT_PAGE_SIZE,
     },
@@ -812,7 +812,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [],
       deadline,
       async (client, record) => {
-        const papers = await this.papersAfter(client, view, record, page);
+        const papers = page.files
+          ? null
+          : await this.papersAfter(client, view, record, page);
         // Without the tick, what is asked and refused is what it was before.
         if (!papers)
           await this.authorizeFor(client, view, record.scope, [

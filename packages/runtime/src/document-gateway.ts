@@ -348,7 +348,9 @@ export interface DocumentGateway {
   list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page?: { after: string | null; limit: number },
+    /** `files`: only what is kept in fields, refused to whoever may not open
+     * files, also when a tick opens the papers of the record to them. */
+    page?: { after: string | null; limit: number; files?: true },
     deadline?: DocumentDeadline,
   ): Promise<readonly DocumentMetadata[]>;
   read(

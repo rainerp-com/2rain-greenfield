@@ -176,6 +176,8 @@ export function mountDocumentHttp(
       );
       if (response.headersSent) response.destroy();
       else documentError(response, 408, 'The file response expired.');
+      // One that never got a connection neither finishes nor closes.
+      settle();
     }, responseMilliseconds);
     const { remainingMilliseconds } = deadline;
 

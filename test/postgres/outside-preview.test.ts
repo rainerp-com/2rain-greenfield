@@ -10,6 +10,7 @@ import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
+  documentPaperPermission,
   outsidePagesOf,
   outsideViewsOf,
   sharedRecordPermissionId,
@@ -453,6 +454,53 @@ test('a picture is the one the company chose, by the rights to files', async () 
     ).status,
     200,
   );
+  // Who may make papers is given a list, and it says nothing of the files.
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+     SELECT tenant_id, environment_id, role_id, $4, $5 FROM platform.current_policy_memberships
+      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+    [
+      w.tenant,
+      w.environment,
+      w.ben.principal,
+      documentPaperPermission(entity(MACHINE)),
+      entity(MACHINE),
+    ],
+  );
+  const listed = await w.run(w.ben.actor, (view) =>
+    app.runtime.documents!.list(view, {
+      surfaceId: `northstar.app:surface.${MACHINE}_detail`,
+      recordId: machine.get('Loader')!,
+      companyId: COMPANY,
+    }),
+  );
+  assert.deepEqual(listed, []);
+  const papers = await look(viewId('With pictures'));
+  assert.match(papers.html, /Not shown to you/u);
+  assert.match(papers.html, /so not everything is shown/u);
+  // A field that kept several before: none is chosen for the company.
+  await w.holdsOnly(w.ben, all);
+  const client = await w.admin.connect();
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    const moved = await client.query(
+      `UPDATE platform.document_versions SET field_id = $1, category_id = $2
+        WHERE record_id = $3 AND field_id = $4`,
+      [
+        PICTURE![0]!.fieldId,
+        PICTURE![1]!.categoryId,
+        machine.get('Loader'),
+        PHOTOS![0]!.fieldId,
+      ],
+    );
+    assert.equal(moved.rowCount, 1);
+  } finally {
+    await client.query("SET session_replication_role = 'origin'");
+    client.release();
+  }
+  const several = await look(viewId('With pictures'));
+  assert.doesNotMatch(several.html, /<img/u);
+  assert.match(several.html, /More than one is kept/u);
 });
 
 test('a page needs one database connection at a time', async () => {

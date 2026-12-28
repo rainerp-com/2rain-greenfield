@@ -21906,7 +21906,8 @@ async function outsideRecord(
 }
 
 /** What a files field for one picture keeps, as its address with us: null when
- * there is none, `kept` when its files are not this person's to see. */
+ * there is none, `kept` when its files are not this person's to see. Two are
+ * there only when the field kept several before; none is chosen for them. */
 async function outsidePicture(
   view: RuntimeViewContract.RequestRuntimeView,
   { queryId }: BoundOutsideView,
@@ -21914,7 +21915,7 @@ async function outsidePicture(
   company: string,
   fieldId: string,
   documents: DocumentGateway | undefined,
-): Promise<string | null | 'kept'> {
+): Promise<string | null | 'kept' | 'several'> {
   const surfaceId = readCompiledSurfaceManifest(view).surfaces.find(
     (one) =>
       one.surfaceRole === 'record' &&
@@ -21928,26 +21929,28 @@ async function outsidePicture(
   )?.legalEntityScope;
   const target = { surfaceId, recordId, companyId: scoped ? company : null };
   let after: string | null = null;
+  let address: string | null = null;
   try {
     for (;;) {
       const files = await documents.list(view, target, {
+        files: true,
         after,
         limit: DOCUMENT_PAGE_SIZE,
       });
-      const found = files.find(
-        (one) =>
-          one.fieldId === fieldId && one.contentType.startsWith('image/'),
-      );
-      if (found)
-        return `/documents?${new URLSearchParams({
+      for (const one of files) {
+        if (one.fieldId !== fieldId || !one.contentType.startsWith('image/'))
+          continue;
+        if (address) return 'several';
+        address = `/documents?${new URLSearchParams({
           mode: 'picture',
           surface: surfaceId,
           record: recordId,
           ...(scoped && { company }),
-          link: found.linkId,
-          version: found.versionId,
+          link: one.linkId,
+          version: one.versionId,
         }).toString()}`;
-      if (files.length < DOCUMENT_PAGE_SIZE) return null;
+      }
+      if (files.length < DOCUMENT_PAGE_SIZE) return address;
       after = files.at(-1)!.linkId;
     }
   } catch (error) {
@@ -22079,7 +22082,10 @@ export async function renderOutsidePreview(
         kept = true;
         continue;
       }
-      const pictures = new Map<string, string | null | 'kept'>();
+      const pictures = new Map<
+        string,
+        Awaited<ReturnType<typeof outsidePicture>>
+      >();
       for (const { kind, fieldId } of one.parts) {
         if (kind !== 'picture') continue;
         if (late()) return unread;
@@ -22101,9 +22107,15 @@ export async function renderOutsidePreview(
           if (kind === 'picture') {
             const picture = pictures.get(fieldId)!;
             kept ||= picture === 'kept';
-            return picture === 'kept'
-              ? { label, text: 'Not shown to you', picture: null }
-              : { label, text: null, picture };
+            if (picture === 'kept')
+              return { label, text: 'Not shown to you', picture: null };
+            if (picture === 'several')
+              return {
+                label,
+                text: 'More than one is kept. Take one off.',
+                picture: null,
+              };
+            return { label, text: null, picture };
           }
           const value = record.values[fieldId];
           // Absent is not empty: it is kept from this person.
