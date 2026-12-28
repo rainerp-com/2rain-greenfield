@@ -1,6 +1,6 @@
 # SOURCES-MORE-1 — approvals, working time and issued papers as rows of any list
 
-Status: BUILDING
+Status: CODE FINAL, for its one read
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, on more entries of `engine-sources.ts`; yes, a company makes,
