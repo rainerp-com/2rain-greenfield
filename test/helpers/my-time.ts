@@ -2,10 +2,7 @@
  * SOURCES-MORE-1: a person's own time as the lists a company makes tell it. The
  * tests of the page "My time", which is such a list now, read it here.
  */
-import {
-  TIME,
-  TIME_SOURCES,
-} from '../../packages/canonical-model/src/index.js';
+import { TIME } from '../../packages/canonical-model/src/index.js';
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
