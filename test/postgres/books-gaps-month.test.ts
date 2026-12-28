@@ -1,4 +1,4 @@
-// postgres-suite: postgres-803 (estimate 110 s)
+// postgres-suite: postgres-803 (estimate 170 s)
 /**
  * BOOKS-GAPS-1, point 4 on PostgreSQL: what still stands open before a month is
  * closed, put on the page of the company in Customize from sources anybody can
@@ -36,6 +36,7 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 
 const PAGE = `${NS}:surface.legal_entity_detail`;
@@ -90,10 +91,17 @@ test(
   { timeout: 600_000 },
   async (t) => {
     const chain: Json[] = [supplierTypes()];
-    const list = readyList(BANK_LEFT_SOURCE)(booksAuthored(chain)) as Json;
+    // Each of the four as a list too, as Customize offers it.
+    for (const source of [
+      BANK_LEFT_SOURCE,
+      UNPOSTED_SOURCE,
+      OWED_BESIDE_SOURCE,
+      STOCK_BESIDE_SOURCE,
+    ])
+      chain.push(readyList(source)(booksAuthored(chain)) as Json);
     await withMonthlyBooks(
       'books-gaps-month',
-      [...chain, list, monthEnd(chain)],
+      [...chain, monthEnd(chain)],
       async (w) => {
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
@@ -325,6 +333,28 @@ test(
                 ['1010 Bank', '1,000.00 CAD'],
               ].sort(),
             );
+          },
+        );
+
+        await t.test(
+          'without one list, each in turn: never another figure',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view as never),
+                ),
+              company: COMPANY,
+            });
+            assert.deepEqual([...asked].sort(), [
+              'northstar.bank:source.not_matched',
+              'northstar.owed:source.beside_the_books',
+              'northstar.stockworth:source.beside_the_books',
+              'northstar.unposted:source.papers',
+            ]);
           },
         );
 

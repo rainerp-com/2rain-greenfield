@@ -82,16 +82,25 @@ export async function oneListAway({
     return {
       queries: lists,
       asked: [
-        ...engines.sources.map((source) => ({
-          what: source.sourceId,
-          columns: source.columns.map(({ columnId }) => columnId),
-          figures: null,
-          queryId: surfaces.find(
-            ({ list, lifecycle }) =>
+        // One that answers for the record of its page stands in no list; what a
+        // caller expects to be asked is compared by the caller.
+        ...engines.sources.flatMap((source) => {
+          const list = surfaces.find(
+            ({ list: shown, lifecycle }) =>
               lifecycle === 'active' &&
-              list?.source?.sourceId === source.sourceId,
-          )!.dataSourceQueryId,
-        })),
+              shown?.source?.sourceId === source.sourceId,
+          );
+          return list
+            ? [
+                {
+                  what: source.sourceId,
+                  columns: source.columns.map(({ columnId }) => columnId),
+                  figures: null,
+                  queryId: list.dataSourceQueryId,
+                },
+              ]
+            : [];
+        }),
         ...engines.figures.map((figure) => ({
           what: figure.figureId,
           columns: [

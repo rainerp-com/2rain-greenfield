@@ -15,6 +15,7 @@ import {
   BANK_PROVIDER,
   OWED_BESIDE,
   OWED_PROVIDER,
+  OWED_WHAT,
   STOCK_BESIDE,
   STOCK_BESIDE_PROVIDER,
   UNPOSTED,
@@ -191,7 +192,7 @@ registerEngineSourceReader({
           })
           .join(' UNION ALL ');
         const net = direction === 'receivable' ? 'b.net' : '-b.net';
-        return `SELECT '${direction}/' || c.currency AS row_id, '${direction}' AS what, c.currency, c.own, c.books, c.own - c.books AS difference,
+        return `SELECT '${direction}/' || c.currency AS row_id, '${OWED_WHAT[direction]}' AS what, c.currency, c.own, c.books, c.own - c.books AS difference,
             ${bind(CURE[direction])}::text AS cure, ${own}::text AS company
           FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books
             FROM (SELECT x.currency, sum(x.amount) AS amount FROM (${papers}) x GROUP BY 1) p

@@ -12,7 +12,7 @@ Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by cont
 4. **The month's list.** There: parts of a page from sources, "Journals still to be reversed", the customer and supplier accounts beside the books on the company page. Missing: drafts, unmatched bank lines and the kept-twice figures as sources. Slice: four sources; the page is the company's.
 
 ## Where this stands
-- All four points are built and their own tests are green. The wide gates are running.
+- All four points are built. Batch 283 is not on main yet (main is 8cbfe2c74), so main is not merged in.
 
 ## How each works
 1. **"Turn back this journal"** (act `turnBack`, any page of a journal). The person names a day; the exact opposite is read; one yes posts it once and each page names the other entry. Refused in words: a closed month, a day before the journal or after today, a second time, a journal that names its own day. A paper's entry is not turned back there: the posted lines have a column "Where it is taken back" that says the paper, the journal or a new journal.
@@ -41,10 +41,19 @@ Rent 350.00 taken back: bank 0.00, rent 0.00. Bank 1,000.00, moved 400.00: 600.0
 4. Customize, the company page, "Add a part", and pick the four sources. Leave a draft open: it is there, and gone once it is posted.
 
 ## Gates
-GATES_HERE
+Run in the lane's sandbox (4 cores, about three times slower than the estimates; no real docker).
+- Own PostgreSQL tests: journals 6/6, money 7/7, write-off 7/7, month 6/6; a small year and, for the turning back, December closed and January open.
+- PostgreSQL files near the change, 41 more, green: reversal by hand, journals, repeating journals, payment run, open items, credits, bank, statements, sources and rights over every source, record parts, reports, stock figures, tenant isolation, grants, ticked rows, step actions.
+- Red here and in the same way on the base 462244ce2: `migrations` 3 (this sandbox sorts one pair of functions the other way; all rows are equal), `step-buttons-clicks` and `record-parts-made-up` (click time limits; the same times on both), `logistics-discovery` 1 (90 s limit), `dependency-boundaries` 3 and `repository-hygiene` 1 (docker).
+- Expected-red controls: 8 of 8 turn red and are restored (`BOOKS-GAPS-1.expected-red.json`); all 700 manifests still name live text, none was changed.
+- Unit and architecture: UNIT_HERE. Web contracts 93/93.
+- Both type checks, eslint and prettier on every touched file, the boundary check, the application and the demo release: clean. Schema snapshot: only lines added.
+- Tests changed, none weaker: `step-buttons` has a design for the write-off and answers a text no longer than its field takes; `source-report-rights` counts the three new engines; `one-list-away` (helper) passes over a source that no list shows, and each caller still names what was asked; `company-rule-pins`, see above; the count of classified controls.
 
 ## Not verified
-NOT_HERE
+- `check:language-coverage` and `check:reachability` (they need the evidence of a whole CI run); `test-lock-observability` (docker; over 15 minutes here).
+- No browser test of its own: the four points are proved through the served pages and forms, not by a mouse. The step by step above was not walked by a person.
+- No control for "turned back twice" and for a month that closes meanwhile: two guards hold each, so no single line can break it. Both are tested.
 
 ## Filed
 - A transfer that was turned back stands as two lines not matched on each of its accounts (one out, one in).

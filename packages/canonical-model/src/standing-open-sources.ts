@@ -333,12 +333,11 @@ export const OWED_WHAT = {
 type Direction = keyof typeof OWED_WHAT;
 const besideColumns = (
   C: ReturnType<typeof beside>,
-  what: EngineValue,
   own: string,
   typeIds: readonly string[],
   more: readonly EngineColumnDeclaration[] = [],
 ): readonly EngineColumnDeclaration[] => [
-  { columnId: C.what, label: 'Figure', value: what },
+  text(C.what, 'Figure'),
   money(C.own, own, C.currency),
   money(C.books, 'In the books', C.currency),
   ...more,
@@ -384,19 +383,31 @@ registerEngineSourceProvider({
         sourceId: OWED_BESIDE_SOURCE,
         label: 'What is owed, beside the books',
         row: 'What the open papers of customers, or of suppliers, add up to in one currency, and what the books hold.',
-        columns: besideColumns(
-          OWED_BESIDE,
-          choice(OWED_WHAT),
-          'By the open papers',
-          own,
-        ),
+        columns: besideColumns(OWED_BESIDE, 'By the open papers', own),
         standsFor: { columnId: OWED_BESIDE.company },
         parts,
         speaksOf: 'now',
         companies: 'one',
         narrowedBy: [OWED_BESIDE.company],
-        order: [{ columnId: OWED_BESIDE.what, direction: 'descending' }],
+        order: [{ columnId: OWED_BESIDE.what, direction: 'ascending' }],
         limits: { rows: 1_000 },
+        ready: [
+          {
+            label: 'Owed, beside the books',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  OWED_BESIDE.what,
+                  OWED_BESIDE.own,
+                  OWED_BESIDE.books,
+                  OWED_BESIDE.difference,
+                  OWED_BESIDE.cure,
+                ],
+              },
+            ],
+          },
+        ],
       },
     ];
   },
@@ -419,19 +430,9 @@ registerEngineSourceProvider({
         sourceId: STOCK_BESIDE_SOURCE,
         label: 'What stock is worth, beside the books',
         row: 'What the goods in stock cost in one currency, and what the books hold.',
-        columns: besideColumns(
-          STOCK_BESIDE,
-          { kind: 'text' },
-          'By the movements of stock',
-          own,
-          [
-            money(
-              STOCK_BESIDE.held,
-              'Waits to be booked',
-              STOCK_BESIDE.currency,
-            ),
-          ],
-        ),
+        columns: besideColumns(STOCK_BESIDE, 'By the movements of stock', own, [
+          money(STOCK_BESIDE.held, 'Waits to be booked', STOCK_BESIDE.currency),
+        ]),
         standsFor: { columnId: STOCK_BESIDE.company },
         parts: [
           {
@@ -445,6 +446,24 @@ registerEngineSourceProvider({
         narrowedBy: [STOCK_BESIDE.company],
         order: [{ columnId: STOCK_BESIDE.currency, direction: 'ascending' }],
         limits: { rows: 1_000 },
+        ready: [
+          {
+            label: 'Stock, beside the books',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  STOCK_BESIDE.what,
+                  STOCK_BESIDE.own,
+                  STOCK_BESIDE.books,
+                  STOCK_BESIDE.held,
+                  STOCK_BESIDE.difference,
+                  STOCK_BESIDE.cure,
+                ],
+              },
+            ],
+          },
+        ],
       },
     ];
   },
