@@ -1721,6 +1721,37 @@ const REACHES: readonly (readonly [StepEffect, RegExp])[] = [
   ['books', /resource_assignments|booking-commitments/u],
   ['givesAccess', /customer_access|staff-identity|role_assignments/u],
 ];
+/** An answer of type `record` is read for its shape only; that this person could
+ * have been offered it is the engine's to ask. Where each one is proved: an ask
+ * that is not here has no proof yet. */
+const FORGED = 'a record answer that could not have been offered is refused';
+const FORGED_IN: Readonly<Record<string, string>> = {
+  'changeLink.to': 'change-link-button',
+  'mergeDuplicate.other': 'change-link-button',
+  'moveToCompany.fromPlace': 'company-moves-step',
+  'moveToCompany.toPlace': 'company-moves-step',
+  'moveToCompany.goods.item': 'company-moves-step',
+};
+test('every ask for a record has a test that forges its answer', () => {
+  const asked = Object.entries(STEP_CATALOG).flatMap(([kind, entry]) =>
+    (entry.button?.asks ?? []).flatMap((ask) =>
+      'asks' in ask
+        ? ask.asks
+            .filter(({ type }) => type === 'record')
+            .map(({ id }) => `${kind}.${ask.id}.${id}`)
+        : ask.type === 'record'
+          ? [`${kind}.${ask.id}`]
+          : [],
+    ),
+  );
+  assert.deepEqual(asked.sort(), Object.keys(FORGED_IN).sort());
+  for (const file of new Set(Object.values(FORGED_IN)))
+    assert.ok(
+      readFileSync(`test/postgres/${file}.test.ts`, 'utf8').includes(FORGED),
+      file,
+    );
+});
+
 test('every entry says truly what it does, compared with what its operations and its engine reach for', () => {
   const folder = 'packages/postgres-provider/src/';
   const sources = readdirSync(folder)

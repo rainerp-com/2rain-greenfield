@@ -93,6 +93,26 @@ const STEPS: readonly Step[] = [
       });
     },
   },
+  {
+    name: 'one of two firings goes away',
+    draft: (authored) => {
+      const option = allPopupOptions(
+        authored as unknown as LayoutDefinition,
+      ).find(
+        ({ engine, surface }) =>
+          engine?.kind === 'mergeDuplicate' &&
+          surface === `${N}surface.${FIRINGS}_detail`,
+      )!;
+      return popupCommand([option], {
+        option: popupOptionId(option),
+        label: 'Noted twice',
+        inputs: option.fields.map(({ id }) => ({
+          binding: id,
+          source: 'entry',
+        })),
+      });
+    },
+  },
 ];
 
 /** A role that may change the firing and not the spare one. */
@@ -275,6 +295,81 @@ test(
             assert.equal(done?.kind, 'done', JSON.stringify(done));
             assert.equal(await firing(), null);
           });
+
+          await t.test(
+            'a record answer that could not have been offered is refused',
+            async () => {
+              const at = await run('buyer', (view) =>
+                Promise.resolve(view as RequestRuntimeView),
+              );
+              const give = await rolesOf(
+                pool,
+                { tenantId: at.tenantId, environmentId: at.environmentId },
+                at.principalId,
+              );
+              const move = press(own.actionId);
+              const twice = {
+                ...press(''),
+                surfaceId: `${N}surface.${FIRINGS}_detail`,
+                recordId: north,
+              };
+              twice.actionId = (
+                await run('manager', (view) =>
+                  runtime.stepButtons.offered(view, {
+                    surfaceId: twice.surfaceId,
+                    company: COMPANY,
+                    recordId: north,
+                  }),
+                )
+              ).find(({ label }) => label === 'Noted twice')!.actionId;
+              const gone = await make(FIRINGS, 'Cold kiln');
+              const { revision } = await world.read(FIRINGS, gone);
+              const archived = await world.invoke(`${FIRINGS}_archive`, {
+                recordId: gone,
+                expectedRevision: revision,
+              });
+              assert.equal(archived.outcome, 'succeeded');
+              for (const [where, answers] of [
+                [move, (to: string) => ({ to })],
+                [twice, (other: string) => ({ other, stays: 'other' })],
+              ] as const) {
+                const forged = async (actor: DemoActor, id: string) => {
+                  // The review of somebody who may, taken by who may not.
+                  const seen = await run('manager', (view) =>
+                    gateway.read(view, where, answers(south)),
+                  );
+                  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+                  for (const answer of [
+                    await run(actor, (view) =>
+                      gateway.read(view, where, answers(id)),
+                    ),
+                    await run(actor, (view) =>
+                      gateway.agree(view, where, answers(id), seen),
+                    ),
+                  ]) {
+                    assert.equal(
+                      answer?.kind,
+                      'refused',
+                      `an ID that was never offered went through: ${JSON.stringify(answer)}`,
+                    );
+                    assert.doesNotMatch(
+                      JSON.stringify(answer),
+                      /South kiln|Cold kiln/u,
+                    );
+                  }
+                };
+                // One that is not there, one of another type, an archived one.
+                await forged('manager', randomUUID());
+                await forged('manager', mould);
+                await forged('manager', gone);
+                // One that is there, for who may not read it.
+                await give({ company: null, without: [`${FIRINGS}_read`] });
+                await forged('buyer', south);
+                await give({ company: null });
+              }
+              assert.equal(await firing(), null);
+            },
+          );
 
           await t.test('a button gives nobody a right', async () => {
             const at = await run('buyer', (view) =>
