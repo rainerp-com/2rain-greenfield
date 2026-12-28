@@ -30,7 +30,7 @@
         {
           "file": "test/postgres/going-out-paid.test.ts",
           "name": "one action lets a job go, with a reason",
-          "expected": "Barn is not paid yet"
+          "expected": "one that nobody let go went out"
         }
       ]
     },
