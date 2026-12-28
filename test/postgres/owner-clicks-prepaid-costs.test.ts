@@ -29,11 +29,21 @@ import {
 // signed-in owner may not make the choice yet, so the design is installed.
 const NS = 'northstar.app:';
 const BOOK = 'Book the months that are due';
-/** The first day of the month `n` months from the company's today. */
-const month = (n: number) => {
-  const [y, m] = companyToday().split('-').map(Number) as [number, number];
-  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
-};
+/**
+ * The first day of the month `n` months from the one that is due first. One month
+ * is due and no other: that is the last one, and on the last day of a month, when
+ * it is due itself, this one.
+ */
+const month = (() => {
+  const [y, m, d] = companyToday().split('-').map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  const first = d === new Date(Date.UTC(y, m, 0)).getUTCDate() ? m - 1 : m - 2;
+  return (n: number) =>
+    new Date(Date.UTC(y, first + n, 1)).toISOString().slice(0, 10);
+})();
 const INSTALLED = [
   {
     name: 'Supplier bills',
@@ -105,11 +115,11 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
           await o.press('New');
           await o.fill('Name', 'Policy of the year');
           await o.fill('Currency', 'CAD');
-          await o.fill('Document date', month(-1));
+          await o.fill('Document date', month(0));
           await o.choose('Supplier', 'Insurer', 'Insurer A');
           await o.fill('Line 1 item', 'Insurance for twelve months');
           await o.fill('Line 1 amount', '1200');
-          await o.fill('Line 1 cost from', month(-1));
+          await o.fill('Line 1 cost from', month(0));
           await o.fill('Line 1 number of months', '12');
           await o.press('Save draft');
           await o.press('Issue');
@@ -165,13 +175,13 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
           await o.press('Review ' + BOOK);
           assert.equal(await o.heading(), 'No month is due now');
           await o.tick(
-            `OB-000001: CAD 1100.00 left, 11 months, the last ${month(10).slice(0, 7)}`,
+            `OB-000001: CAD 1100.00 left, 11 months, the last ${month(11).slice(0, 7)}`,
           );
           await o.press('Review the rest');
           const rest = await o.preview();
           assert.ok(
             rest.summary.includes(
-              `OB-000001: ${month(0).slice(0, 7)} to ${month(10).slice(0, 7)}, CAD 1100.00 in all. No month of this bill comes after it.`,
+              `OB-000001: ${month(1).slice(0, 7)} to ${month(11).slice(0, 7)}, CAD 1100.00 in all. No month of this bill comes after it.`,
             ),
             rest.summary,
           );
