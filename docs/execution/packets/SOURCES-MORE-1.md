@@ -61,10 +61,9 @@ Blocks near this one: List over a source and figures in a List, widened (contrac
 
 ## Limits and filed
 - Hours are rounded once for each row, the sum of a day once from its seconds. A request on a type every company shares is named at `?recordApprovals` and decided on its record. Your own time in another company is in that company's list; `?myTime` opens one company. A company that had the column "Sent" adds it again. "How many times sent" counts sends taken back.
-- With hundreds waiting in each of two companies the address still reads those of one of them, one by one; and for a person kept to their own records each request they could answer outside the list is asked for by itself.
+- With hundreds waiting in each of two companies the address still reads those of one of them, one by one; and for a person kept to their own records each request they could answer outside the list is asked for by itself. The engine compares each waiting request with every one ever made (`move_approval_other_step`): slower with a long history.
 - Without a test: the second sentence on page 2, a card, the file and the assistant (the path of the first one, which is tested); that the real sign-in's server is given `staffMakesLists()`.
   `plans-beside-lists` gives both sides the same plans in place of the workflow engine; `workflow-record-created-approval` has the real one.
-- The approval engine compares each waiting request with every request ever made (`move_approval_other_step`): slower with a long history. Filed.
 - Measured: 10,000 clocked times, a page 133 to 165 ms, whole days 272, the same 36 transactions as with three. 500 requests waiting: a page 294, the figure 332, the address 870 (13,485 before), three companies 929.
 
 ## Resolved by hand in the merge of b3fdd18bcb (076e29cf8), to be read once more
