@@ -80,7 +80,7 @@ export function designWords(view: RequestRuntimeView, entityId: string) {
       return (
         [...(editor?.lineFields ?? []), ...(editor?.lineRelations ?? [])].find(
           ({ fieldId }) => fieldId === id,
-        )?.label ?? local(id)
+        )?.label ?? (/_line_number$/u.test(id) ? 'Line' : local(id))
       );
     },
   };

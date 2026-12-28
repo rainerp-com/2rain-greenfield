@@ -90,3 +90,35 @@ export const placeEvery =
             : [],
       ),
     )(authored);
+
+/** What a company makes of buttons it has: words of its own, and moved to the
+ * front of the page they stand on. */
+export const inOwnWords =
+  (
+    ...own: readonly (readonly [
+      type: string,
+      action: StepEngineKind,
+      label: string,
+      yes: string,
+    ])[]
+  ) =>
+  (authored: Design): void => {
+    for (const [type, action, label, yes] of [...own].reverse()) {
+      const page = (authored.surfaces as Design[]).find(({ surfaceId }) =>
+        String(surfaceId).endsWith(`:surface.${type}_detail`),
+      )!;
+      const buttons = page.popupActions as PopupRevision[];
+      const at = buttons.findIndex(
+        ({ target }) =>
+          target.kind === 'engineAction' && target.action === action,
+      );
+      const [button] = buttons.splice(at, 1);
+      const text = (words: string) =>
+        ({ schemaVersion: 'v6', text: words }) as const;
+      buttons.unshift({
+        ...button!,
+        label: text(label),
+        words: { yes: text(yes) },
+      });
+    }
+  };
