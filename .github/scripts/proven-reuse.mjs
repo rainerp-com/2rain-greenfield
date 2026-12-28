@@ -4,7 +4,7 @@ import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
 import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
-import { patiently, readJobs } from './pr-narrow-reuse.mjs';
+import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
   executedFull,
   fullTitle,
@@ -118,11 +118,16 @@ async function lookupQueue({
 
   // A full run of these files: every job of this ci.yml, from this ci.yml.
   const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
+  let redFull = null;
   for (const full of await dispatched(head)) {
     const tested = fullTitle(full)?.[1];
     if (!tested || !(await holdsTheseFiles(tested))) continue;
-    if (full.status !== 'completed' || full.conclusion !== 'success')
+    if (full.status !== 'completed')
       return no(`full run ${full.id} of the same files is not green`);
+    if (full.conclusion !== 'success') {
+      redFull ??= full;
+      continue;
+    }
     if (
       full.head_sha !== head ||
       git('rev-parse', `${head}:.github/workflows/ci.yml`).trim() !== workflow
@@ -137,7 +142,7 @@ async function lookupQueue({
       )
     )
       return no(`full run ${full.id} left something out`);
-    if (repeatedLater(full)) return yes(full);
+    if (repeatedLater(full) && !redFull) return yes(full);
   }
 
   // No full run of these very files. The pull request's own run answers when it
@@ -162,20 +167,42 @@ async function lookupQueue({
   )
     return no(`run ${run.id} has no green gate`);
   const reused = tookOver(jobs);
+  // CI-ONCE-2: a red full run of these files stands, unless this small run came
+  // after it: pr-narrow-reuse.mjs then repeated whatever was not green in it.
+  if (
+    redFull &&
+    !(reused && Date.parse(run.created_at) > Date.parse(redFull.updated_at))
+  )
+    return no(`full run ${redFull.id} of the same files is not green`);
   if (reused) {
-    // CI-ONCE-2: a red is repeated once. A small run of these files that was red
-    // before this green one was that repeat, so now everything runs.
-    for (const { run: other } of same) {
-      if (other === run || greenAtOnce(other)) continue;
-      const shown = await readJobs(other, get);
-      if (
-        tookOver(shown) &&
-        (other.run_attempt !== 1 ||
-          shown.some(({ conclusion }) =>
-            ['failure', 'timed_out'].includes(conclusion),
-          ))
-      )
-        return no(`small run ${other.id} of the same files was red before`);
+    // CI-ONCE-2: a red is repeated once. A small run that was red before this
+    // green one was that repeat, so now everything runs. A push of records or
+    // documents, or an empty one, is no cure and does not start the count again;
+    // a changed test, helper or control is, and ends the walk.
+    for (const { candidate, changed } of smallSteps(git, head)) {
+      if (!changed.every((path) => path.endsWith('.md'))) break;
+      for (const other of await listed(
+        `head_sha=${candidate}&event=pull_request`,
+      )) {
+        const tested = TITLE.exec(other?.display_title ?? other?.name ?? '');
+        if (!tested || other.id === run.id || greenAtOnce(other)) continue;
+        const { parents: of } = await mergeCommit(tested[1]);
+        if (of[0] !== base || of[1] !== candidate) continue;
+        const shown = await readJobs(other, get);
+        if (
+          tookOver(shown) &&
+          (other.run_attempt !== 1 ||
+            // The gate is red in every run that was stopped, too.
+            shown.some(
+              ({ name, conclusion }) =>
+                name !== 'CI gate' &&
+                ['failure', 'timed_out'].includes(conclusion),
+            ))
+        )
+          return no(
+            `small run ${other.id} was red before without a cure since`,
+          );
+      }
     }
     return yes(run);
   }

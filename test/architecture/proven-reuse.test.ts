@@ -27,6 +27,7 @@ jobs:
     name: CI gate
     if: always()
 `;
+const EARLIER = hash('9');
 type Job = { name: string; conclusion: string | null; steps?: object[] };
 type World = {
   parents?: string[];
@@ -39,6 +40,9 @@ type World = {
   queue?: object[];
   earlier?: object[];
   nights?: object[];
+  // The file that the newest commit changed, and the runs of the head before it.
+  last?: string;
+  previous?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
 };
@@ -122,6 +126,13 @@ async function decide(w: World = {}) {
       return w.critical ?? false;
     },
     git: (...args: string[]) => {
+      // The pull request's own commits: the head, and one before it.
+      const own = args.at(-1);
+      if (args[0] === 'rev-list' && own === HEAD && w.last)
+        return `${HEAD} ${EARLIER}\n`;
+      if (args[0] === 'rev-list' && own === EARLIER) return `${EARLIER}\n`;
+      if (args[0] === 'diff')
+        return `:100644 100644 ${BASE} ${HEAD} M\0${w.last}\0`;
       if (args[0] === 'rev-list')
         return `${[QUEUE, ...(w.parents ?? [BASE, HEAD])].join(' ')}\n`;
       if (args[0] === 'show') return WORKFLOW;
@@ -144,6 +155,8 @@ async function decide(w: World = {}) {
         return list([{ id: 60 }, ...(w.queue ?? [])]);
       if (path.includes(`head_sha=${HEAD}&event=pull_request`))
         return list([{ ...own, ...w.run }, ...(w.more ?? [])]);
+      if (path.includes(`head_sha=${EARLIER}&event=pull_request`))
+        return list(w.previous ?? []);
       if (path.includes(`head_sha=${HEAD}&event=workflow_dispatch`))
         return list(w.full ?? [full]);
       const sha = /^git\/commits\/(.*)$/u.exec(path)?.[1];
@@ -405,13 +418,56 @@ test('a red part is repeated once, not until it is green', async () => {
   const red: Job = { name: 'Database', conclusion: 'failure' };
   const again = await at([answered('success'), red]);
   assert.equal(again.proven, false);
-  assert.match(again.reason!, /small run 45 of the same files was red/u);
+  assert.match(again.reason!, /small run 45 was red before/u);
+  // A red full run of the same head, repeated by reopening the pull request.
+  const reopened = (created_at: string) =>
+    decide({
+      ...small,
+      run: { created_at },
+      full: [
+        { ...full, conclusion: 'failure', updated_at: '2026-12-28T11:00:00Z' },
+      ],
+    });
+  assert.equal((await reopened('2026-12-28T12:00:00Z')).proven, true);
+  assert.match(
+    (await reopened('2026-12-28T10:00:00Z')).reason ?? '',
+    /full run 40 of the same files is not green/u,
+  );
   // The first red itself, and a small run that was only replaced, say nothing.
   assert.equal((await at([answered('skipped'), red])).proven, true);
   const stopped = { ...earlier, conclusion: 'cancelled' };
-  assert.equal((await at([answered('success')], stopped)).proven, true);
+  assert.equal(
+    (
+      await at(
+        [answered('success'), { ...gate, conclusion: 'failure' }],
+        stopped,
+      )
+    ).proven,
+    true,
+  );
   const hidden = { ...earlier, conclusion: 'success', run_attempt: 2 };
   assert.equal((await at([answered('success')], hidden)).proven, false);
+  // The red repeat was of the head before: only a changed test is a cure.
+  const since = (last: string) =>
+    decide({
+      ...small,
+      last,
+      previous: [
+        {
+          ...earlier,
+          head_sha: EARLIER,
+          display_title: `CI quick · ${hash('8')}`,
+        },
+      ],
+      commits: { [hash('8')]: { parents: [BASE, EARLIER], tree: OTHER } },
+      jobs: { ...small.jobs, 45: [answered('success'), red] },
+    });
+  assert.match(
+    (await since('docs/execution/packets/LANE.md')).reason ?? '',
+    /small run 45 was red before/u,
+  );
+  const cured = await since('test/postgres/first.test.ts');
+  assert.equal(cured.proven, true, cured.reason);
 });
 
 test('main runs full once a night, and not again on a commit that was green', async () => {

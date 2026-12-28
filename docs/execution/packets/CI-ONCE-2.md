@@ -1,6 +1,6 @@
 # CI-ONCE-2: full runs only when they can find something
 
-Status: BUILT (tests green; the second read is open)
+Status: BUILT (tests green; the third read is open)
 CI tier: pull request
 Owner, 28 December 2026: "implement this", on a list of five cuts: the queue's repeat (CI-ONCE-1), full runs after small fixes, full runs started too early, checks after merging, and later the database tests. No page, block, right or grant.
 
@@ -15,7 +15,7 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 |---|---|
 | Any push stopped the full run that was going, with all its answers | A push of tests, records or documents waits for a run of 30 minutes or more and repeats only what was not green |
 | Every ready pull request got a full run at each push | A packet gets one only when its record says `Status: BUILT` or `CODE FINAL` |
-| A red by chance in the queue made that queue entry run full for good | One later green repeat of its red parts settles it; a second red of the same files, in the queue or in the repeat, runs full |
+| A red by chance in the queue made that queue entry run full for good | One later green repeat of its red parts settles it; a second red without a changed test since, in the queue or in the repeat, runs full |
 | A full run replaced before its first job began blocked the small run after it (283 today) | It says nothing and is passed over |
 | After a landing main ran types, build, unit and architecture tests again (22 minutes) | The security scans only, also after a landing of documents; the changed controls run as before |
 | No regular full run of main | One each night, not repeated on a commit that had its green one |
@@ -35,4 +35,4 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 The night run is a net only if its red is read: the orchestrator's watcher reports it. GitHub may start it late or drop it.
 
 ## Reviews
-Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed.
+Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed. Review 2: REVISE at 35c9bf569, a push of a note started the count of repeats again; closed.
