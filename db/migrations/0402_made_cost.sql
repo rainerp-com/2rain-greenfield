@@ -710,8 +710,10 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalo
     THEN jsonb_build_object('for',north_star_internal.stock_mark_names(c,released,a->'dimensions')) ELSE '{}'::jsonb END ORDER BY n)
     FROM jsonb_array_elements(plan->'accounts') WITH ORDINALITY x(a,n))); END IF;
   -- What each line takes follows from the lines and the plan, and both are what the yes names.
-  RETURN plan||jsonb_build_object('parts',(SELECT jsonb_agg(jsonb_build_object('id',p.id,'amount',p.amount::text) ORDER BY p.n)
-    FROM north_star_internal.stock_finish_parts(lines,ARRAY(SELECT (x->>'share')::numeric FROM jsonb_array_elements(plan->'accounts') WITH ORDINALITY y(x,k) ORDER BY k)) p)); END $$;
+  RETURN plan||jsonb_build_object('parts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'amount',p.amount::text) ORDER BY p.n)
+      FROM north_star_internal.stock_finish_parts(lines,ARRAY(SELECT (x->>'share')::numeric FROM jsonb_array_elements(plan->'accounts') WITH ORDINALITY y(x,k) ORDER BY k)) p),
+    -- Goods before these took it all: the last ones cost nothing.
+    (SELECT jsonb_agg(jsonb_build_object('id',l->'id','amount','0') ORDER BY n) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,n)))); END $$;
 
 -- Which hours a press counted, for the job's own figure; nothing where the type counts none.
 CREATE FUNCTION north_star_internal.cost_hours_keep(c uuid,entity text,record uuid,press uuid,counted jsonb,plan jsonb,at timestamptz) RETURNS void

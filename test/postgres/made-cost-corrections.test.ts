@@ -41,6 +41,7 @@ test(
           let n = 0;
           /** A job for so many of an item of its own. */
           const job = async (count: string) => {
+            stood = await cents('1410');
             const item = await w.item(`MADE${String(++n)}`);
             const { recordId } = await w.making(
               `Job ${String(n)}`,
@@ -52,7 +53,10 @@ test(
           };
           const cents = async (code: string) =>
             Math.round(Number((await w.books(code))[0]) * 100);
-          const waits = async () => (await w.books('1410'))[0];
+          /** On the waiting account since the last job was made: each case for itself. */
+          let stood = 0;
+          const waits = async () =>
+            (((await cents('1410')) - stood) / 100).toFixed(2);
           await w.rate('40', { work: 'welding' });
           await w.choose((await job('1')).id, [
             { line: 'parts', waits: true },
@@ -130,6 +134,10 @@ test(
               await w.back(id);
               assert.equal((await cents('6100')) - wages, 4000);
               assert.equal(await waits(), '0.00');
+              // Nothing is left of its cost: the last two are finished at 0.00.
+              const { summary } = await w.finish(id, item, '2');
+              assert.match(summary, /at CAD 0\.00/u);
+              assert.deepEqual(await w.held(item), ['5', '60.00']);
               await w.nothingApart();
             },
           );
@@ -200,7 +208,7 @@ test(
             'a finish undone puts back what waited where it waited, and what did not where it was',
             async () => {
               const { id, item } = await job('5');
-              const start = await w.books('6100', '1410');
+              const start = [...(await w.books('6100')), await waits()];
               await w.clocked(id, 60, { work: 'welding' });
               await w.put(id);
               await w.clocked(id, 90, { work: 'welding' });
