@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { CodedRecord } from '../../packages/runtime/src/record-codes.js';
+import { recordCodeEngines } from '../../packages/postgres-provider/src/record-code-actions.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
   authoredWith,
@@ -451,6 +452,20 @@ test('a code names one record, for whoever may open it', async (t) => {
       },
     );
 
+    const buyer = await w.rolesFor('buyer');
+    // Made while the manager still has every right.
+    const frame = { entityId: ITEM, recordId: randomUUID() };
+    const framed = await invoke('item_create', {
+      recordId: frame.recordId,
+      relations: {},
+      values: {
+        [`${NS}:field.item_sku`]: 'FRAME',
+        [`${NS}:field.item_name`]: 'Frame',
+        [`${NS}:field.item_base_unit`]: 'EA',
+      },
+    });
+    assert.equal(framed.outcome, 'succeeded', JSON.stringify(framed));
+
     await t.test(
       'a batch of a shared item is told only to who sees stock in its company',
       async () => {
@@ -474,7 +489,6 @@ test('a code names one record, for whoever may open it', async (t) => {
         );
         const told = (code: string, actor: Actor, company: string) =>
           w.as(actor, (view) => codes.find(view, company, code));
-        const buyer = await w.rolesFor('buyer');
         const everywhere = { company: null, only: ['item_read'] };
         await buyer(everywhere, { company: scope });
         assert.deepEqual(await told('BATCH-ONE', 'buyer', scope), [
@@ -498,8 +512,95 @@ test('a code names one record, for whoever may open it', async (t) => {
       },
     );
 
+    await t.test(
+      'of 201 units with a code each comes off, and who sees no stock reads of none',
+      async () => {
+        const units = Array.from({ length: 201 }, (_, at) => at + 1);
+        for (let at = 0; at < units.length; at += 8)
+          await Promise.all(
+            units
+              .slice(at, at + 8)
+              .map((unit) =>
+                add(
+                  { ...frame, trackingNumber: `SF-${String(unit)}` },
+                  `STICKER-${String(unit).padStart(3, '0')}`,
+                ),
+              ),
+          );
+        await add({ ...frame, trackingNumber: 'SF-900' }, 'WRONG-ONE');
+        await add(frame, 'OWN-LAST');
+        const page = (
+          actor: Actor,
+          only?: { codeId?: string; looked?: string },
+        ) =>
+          w.as(
+            actor,
+            async (view) => (await codes.codesOf(view, scope, frame, only))!,
+          );
+        // Its own code stands first, whenever it was put on.
+        const all = await page('manager');
+        assert.equal(all.codes[0]!.code, 'OWN-LAST');
+        assert.equal(all.codes.length, 200);
+        assert.equal(all.more, true);
+        // One that is not listed is found by what stands on it, and by its unit.
+        assert.ok(!all.codes.some(({ code }) => code === 'WRONG-ONE'));
+        for (const looked of ['wrong-one', 'sf-900']) {
+          const found = await page('manager', { looked });
+          assert.deepEqual(
+            found.codes.map(({ code }) => code),
+            ['WRONG-ONE'],
+          );
+          assert.equal(found.more, false);
+        }
+        // The very one comes before those that only begin like it.
+        assert.equal(
+          (await page('manager', { looked: 'SF-20' })).codes[0]!.trackingNumber,
+          'SF-20',
+        );
+        // The button takes off the one it stands for, listed or not.
+        const engine = recordCodeEngines({
+          codes,
+          queryGateway: app.runtime.queryGateway,
+        }).find(({ kind }) => kind === 'takeOffCode')!;
+        for (const looked of ['WRONG-ONE', 'OWN-LAST']) {
+          const { codeId } = (await page('manager', { looked })).codes[0]!;
+          await w.as('manager', async (view) => {
+            const review = await engine.read(
+              view,
+              { ...frame, company: scope, rowId: codeId },
+              {},
+              { filled: true, search: {} },
+            );
+            assert.ok(review.kind === 'review', JSON.stringify(review));
+            const done = await review.run({
+              requestKey: randomUUID(),
+            } as never);
+            assert.equal(done.kind, 'done', JSON.stringify(done));
+          });
+          assert.equal(await find(looked), null);
+        }
+        const everywhere = { company: null, only: ['item_read'] };
+        await buyer(everywhere, {
+          company: scope,
+          without: ['inventory_movement_read'],
+        });
+        const { zone: _zone, ...told } = await page('buyer');
+        void _zone;
+        assert.deepEqual(
+          { ...told, codes: told.codes.map(({ code }) => code) },
+          { codes: ['OWN-LAST'], more: false, numbers: false },
+        );
+        assert.deepEqual((await page('buyer', { looked: 'SF-1' })).codes, []);
+        assert.deepEqual(
+          (await page('buyer', { codeId: all.codes[1]!.codeId })).codes,
+          [],
+        );
+        await buyer(everywhere, { company: scope });
+        assert.equal((await page('buyer')).more, true);
+      },
+    );
+
     await t.test('a code gives nobody a right', async () => {
-      const buyer = await w.rolesFor('buyer');
       await buyer({ company: scope, without: ['custom_kettle_update'] });
       assert.equal(await find('KT-100', 'buyer'), blue.recordId);
       await assert.rejects(add(blue, 'KT-300', 'buyer'), refused('notAllowed'));
@@ -535,7 +636,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       const codesOf = (actor: Actor) =>
         asked(
           actor,
-          'SELECT * FROM platform.record_codes_of($1,$2,$3,$4,NULL)',
+          'SELECT * FROM platform.record_codes_of($1,$2,$3,$4,NULL,true,NULL,NULL)',
           [`${NS}:permission.custom_kettle_read`, KETTLE, scope, blue.recordId],
         );
       assert.ok((await codesOf('buyer')).length);

@@ -9437,6 +9437,7 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
+      entry?.shared ? entry.selected : null,
     );
   }
   if (Object.hasOwn(submission, 'emailAction')) {
@@ -12537,6 +12538,9 @@ async function submitStepButton(
   binding: CompiledSurfaceDataBinding,
   url: URL,
   submission: SurfaceRuntimeSubmission,
+  /** SCAN-1: of a record every company shares, the company its page is read in:
+   * the one its buttons were offered for. */
+  settled: string | null,
 ): Promise<SurfaceRuntimeResponse> {
   const asked = readStepSubmission(submission);
   const steps = gateways.stepButtons;
@@ -12548,7 +12552,7 @@ async function submitStepButton(
     renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const companies = legalEntitySelectionForSurface(binding, url);
   if (companies.length > 1) return missing();
-  const company = companies[0] ?? null;
+  const company = companies[0] ?? settled;
   const press = pressOf(asked, {
     surfaceId: selection.selected.surfaceId,
     company,

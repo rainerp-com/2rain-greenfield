@@ -79,8 +79,10 @@ export class RecordCodeRefusal extends Error {
 export const RECORD_CODES_SHOWN = 200;
 export interface CodesOfRecord {
   readonly codes: readonly RecordCode[];
-  /** There are more than these. */
+  /** There are more than these that this person may see. */
   readonly more: boolean;
+  /** Whether those of its batches and units are among them. */
+  readonly numbers: boolean;
   /** The zone of the company whose days the moments are told in. */
   readonly zone: string;
 }
@@ -118,12 +120,14 @@ export interface RecordCodesGateway {
     record: CodedRecord,
   ): Promise<CodedRecord | 'noPart' | null>;
   /** The codes of one record, live ones first; null when its type has none. Of a
-   * batch or unit that is named, only its own; without one, all: those of its
-   * batches and units too, where this person may see stock numbers. */
+   * batch or unit that is named, only its own; without one, all: its own, and
+   * after them those of its batches and units, where this person may see stock
+   * numbers. Every one can be reached: by its ID, or by what stands on it. */
   codesOf(
     view: RequestRuntimeView,
     company: string | null,
     record: CodedRecord,
+    only?: { readonly codeId?: string; readonly looked?: string },
   ): Promise<CodesOfRecord | null>;
   /** The types whose codes this person may change, for a record of `company`;
    * of this one type alone, where it is named. */

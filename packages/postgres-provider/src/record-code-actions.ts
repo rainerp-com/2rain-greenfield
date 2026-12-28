@@ -33,6 +33,7 @@ const refused = (reason: string, wayOut?: StepRecord): StepRefused => ({
   reason,
   ...(wayOut && { wayOut }),
 });
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const FOUND_BY =
   'Whoever may open the record finds it by this code. A code gives nobody a right, and a scan changes nothing.';
 
@@ -162,9 +163,13 @@ export function recordCodeEngines({
 
   /** The live code a row stands for. */
   const codeOf = async (view: RequestRuntimeView, thing: StepThing) =>
-    (await codes.codesOf(view, thing.company, recordOf(thing)))?.codes.find(
-      ({ codeId, removedAt }) => codeId === thing.rowId && removedAt === null,
-    );
+    UUID.test(thing.rowId ?? '')
+      ? (
+          await codes.codesOf(view, thing.company, recordOf(thing), {
+            codeId: thing.rowId!,
+          })
+        )?.codes.find(({ removedAt }) => removedAt === null)
+      : undefined;
   /** Every type whose codes this person may change. */
   const targets = (view: RequestRuntimeView, company: string | null) =>
     codes.mayChange(view, company);
@@ -323,7 +328,8 @@ export function recordCodeEngines({
                 { label: 'Record', value: own },
                 {
                   label: 'Codes it has now',
-                  value: `${String(live)}${has.more ? ' or more' : ''}`,
+                  // Its own stand first: more of a unit is not more of it.
+                  value: `${String(live)}${has.more && live === has.codes.length ? ' or more' : ''}`,
                 },
               ],
             },

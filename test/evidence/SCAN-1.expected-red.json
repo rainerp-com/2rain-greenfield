@@ -300,6 +300,55 @@
           "expected": "deep-equal"
         }
       ]
+    },
+    {
+      "name": "scan-more-told",
+      "claim": "Who may not see the numbers of stock is not told that an item has codes of its batches and units, not even that there are more.",
+      "file": "db/migrations/0394_record_codes.sql",
+      "original": "      AND (numbers OR c.tracking_number IS NULL)",
+      "replacement": "      AND (numbers IS NOT NULL OR c.tracking_number IS NULL)",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a batch of a shared item is told only to who sees stock in its company",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "of 201 units with a code each comes off, and who sees no stock reads of none",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "scan-unit-once",
+      "claim": "One unit that is scanned twice is on a document once.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "    if (its && (one || its.numbers !== undefined)) {",
+      "replacement": "    if (its && its.numbers !== undefined) {",
+      "test": {
+        "files": ["test/postgres/scan-units-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/scan-units-clicks.test.ts",
+          "name": "lines without a box for the number: each unit once, and that is said",
+          "expected": "LABEL-7"
+        },
+        {
+          "file": "test/postgres/scan-units-clicks.test.ts",
+          "name": "by a button of the page: the number goes along to the form",
+          "expected": "LABEL-7"
+        },
+        {
+          "file": "test/postgres/scan-units-clicks.test.ts",
+          "name": "lines with a box for the number: a line for each, filled",
+          "expected": "LABEL-7"
+        }
+      ]
     }
   ]
 }

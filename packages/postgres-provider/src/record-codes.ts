@@ -262,7 +262,7 @@ export function createRecordCodesGateway(options: {
       return null;
     },
 
-    async codesOf(view, company, record) {
+    async codesOf(view, company, record, only = {}) {
       const type = typeOf(view, record.entityId);
       if (!type) return null;
       if (!(await mayOpen(view, company, record)))
@@ -270,6 +270,7 @@ export function createRecordCodesGateway(options: {
       const numbers = await seesNumbers(view, type, company);
       if (record.trackingNumber && !numbers)
         throw new RecordCodeRefusal('notFound');
+      const looked = only.looked?.trim();
       return withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -282,27 +283,29 @@ export function createRecordCodesGateway(options: {
             added_at: Date;
             removed_at: Date | null;
           }>(
-            'SELECT code_id::text, code, made, tracking_number, added_at, removed_at FROM platform.record_codes_of($1,$2,$3,$4,$5)',
+            'SELECT code_id::text, code, made, tracking_number, added_at, removed_at FROM platform.record_codes_of($1,$2,$3,$4,$5,$6,$7,$8)',
             [
               type.readPermissionId,
               record.entityId,
               company,
               record.recordId,
               record.trackingNumber ?? null,
+              // What is not for this person is left out before it is counted.
+              numbers,
+              only.codeId ?? null,
+              looked ? looked : null,
             ],
           );
           return {
-            codes: rows
-              .slice(0, RECORD_CODES_SHOWN)
-              .filter((row) => numbers || row.tracking_number === null)
-              .map((row) => ({
-                codeId: row.code_id,
-                code: row.code,
-                made: row.made,
-                trackingNumber: row.tracking_number,
-                addedAt: row.added_at.toISOString(),
-                removedAt: row.removed_at?.toISOString() ?? null,
-              })),
+            numbers,
+            codes: rows.slice(0, RECORD_CODES_SHOWN).map((row) => ({
+              codeId: row.code_id,
+              code: row.code,
+              made: row.made,
+              trackingNumber: row.tracking_number,
+              addedAt: row.added_at.toISOString(),
+              removedAt: row.removed_at?.toISOString() ?? null,
+            })),
             more: rows.length > RECORD_CODES_SHOWN,
             zone: await zoneOf(client, company),
           };

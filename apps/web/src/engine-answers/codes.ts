@@ -7,7 +7,10 @@ import {
   LIVE_CODES_SOURCE,
   pinnedRecordCodes,
 } from '../../../../packages/canonical-model/src/record-codes.js';
-import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
+import {
+  partLook,
+  type RecordPartAnswer,
+} from '../../../../packages/canonical-model/src/record-parts.js';
 import type { CodesOfRecord } from '../../../../packages/runtime/src/record-codes.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import { displayInstant } from '../date-time-field.js';
@@ -15,11 +18,12 @@ import { composed } from './composed.js';
 import { named, row } from './rows.js';
 
 /** SCAN-1: the codes a record is found by, and those it had. */
-export function codeAnswers({
-  codes,
-  more,
-  zone,
-}: CodesOfRecord): readonly RecordPartAnswer[] {
+export function codeAnswers(
+  { codes, more, numbers, zone }: CodesOfRecord,
+  query: URLSearchParams = new URLSearchParams(),
+): readonly RecordPartAnswer[] {
+  const name = partLook(LIVE_CODES_SOURCE);
+  const looked = query.get(name)?.trim() ?? '';
   const when = (at: string) => ({
     text: displayInstant(at, zone) + (zone === 'UTC' ? ' UTC' : ''),
     value: at,
@@ -40,9 +44,21 @@ export function codeAnswers({
         called: one.code,
       })),
       say: [
-        ...(live.length ? [] : ['No code yet.']),
+        ...(live.length
+          ? []
+          : [looked ? `No code here has “${looked}” on it.` : 'No code yet.']),
         ...(more ? ['There are more codes than the ones listed here.'] : []),
       ],
+      ...((more || looked) && {
+        look: {
+          name,
+          label: numbers
+            ? 'Look for a code, or the number of a batch or unit'
+            : 'Look for a code',
+          value: looked,
+          beside: [...query].filter(([one]) => one !== name),
+        },
+      }),
     },
     ...(off.length
       ? [
@@ -67,7 +83,7 @@ registerEngineSourceReader({
   provider: 'northstar.codes',
   recordSources: [LIVE_CODES_SOURCE, TAKEN_OFF_CODES_SOURCE],
   record: async (at) => {
-    const { view, company, record } = at;
+    const { view, company, record, query } = at;
     const { recordCodes } = composed(at);
     if (
       !recordCodes ||
@@ -76,10 +92,12 @@ registerEngineSourceReader({
       )
     )
       return [];
-    const found = await recordCodes.codesOf(view, company, {
-      entityId: record.entityId,
-      recordId: record.recordId,
-    });
-    return found ? codeAnswers(found) : [];
+    const found = await recordCodes.codesOf(
+      view,
+      company,
+      { entityId: record.entityId, recordId: record.recordId },
+      { looked: query.get(partLook(LIVE_CODES_SOURCE))?.slice(0, 120) ?? '' },
+    );
+    return found ? codeAnswers(found, query) : [];
   },
 });

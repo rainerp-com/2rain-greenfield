@@ -175796,12 +175796,12 @@
     {
       "schema": "platform",
       "name": "record_codes_of",
-      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text",
+      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text, numbers boolean, wanted uuid, looked text",
       "kind": "f",
       "language": "sql",
       "owner": "postgres",
       "result_type": "TABLE(code_id uuid, code text, made boolean, tracking_number text, added_at timestamp with time zone, removed_at timestamp with time zone)",
-      "definition": "CREATE OR REPLACE FUNCTION platform.record_codes_of(permission text, entity text, company uuid, record uuid, tracking text)\n RETURNS TABLE(code_id uuid, code text, made boolean, tracking_number text, added_at timestamp with time zone, removed_at timestamp with time zone)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT c.code_id,c.code_text,c.made,c.tracking_number,c.added_at,c.removed_at FROM platform.record_codes c\n    WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),entity,record)\n      AND (c.company_id IS NULL OR c.company_id=company) AND (tracking IS NULL OR c.tracking_number=tracking)\n      AND north_star_internal.file_import_reader(permission,entity,c.company_id)\n    ORDER BY c.removed_at DESC NULLS FIRST,c.added_at,c.code_id LIMIT 201\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.record_codes_of(permission text, entity text, company uuid, record uuid, tracking text, numbers boolean, wanted uuid, looked text)\n RETURNS TABLE(code_id uuid, code text, made boolean, tracking_number text, added_at timestamp with time zone, removed_at timestamp with time zone)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT c.code_id,c.code_text,c.made,c.tracking_number,c.added_at,c.removed_at FROM platform.record_codes c\n    WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),entity,record)\n      AND (c.company_id IS NULL OR c.company_id=company) AND (tracking IS NULL OR c.tracking_number=tracking)\n      AND (numbers OR c.tracking_number IS NULL)\n      AND (wanted IS NULL OR c.code_id=wanted)\n      AND (looked IS NULL OR strpos(c.code_key,north_star_internal.record_code_key(looked))>0\n        OR strpos(north_star_internal.record_code_key(c.tracking_number),north_star_internal.record_code_key(looked))>0)\n      AND north_star_internal.file_import_reader(permission,entity,c.company_id)\n    ORDER BY c.removed_at IS NOT NULL,\n      looked IS NOT NULL AND north_star_internal.record_code_key(looked) NOT IN (c.code_key,\n        coalesce(north_star_internal.record_code_key(c.tracking_number),c.code_key)),\n      c.tracking_number IS NOT NULL,c.removed_at DESC,c.added_at,c.code_id LIMIT 201\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -202050,7 +202050,7 @@
     {
       "schema": "platform",
       "name": "record_codes_of",
-      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text",
+      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text, numbers boolean, wanted uuid, looked text",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -202059,7 +202059,7 @@
     {
       "schema": "platform",
       "name": "record_codes_of",
-      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text",
+      "identity_arguments": "permission text, entity text, company uuid, record uuid, tracking text, numbers boolean, wanted uuid, looked text",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

@@ -170,17 +170,27 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
 $$;
 
--- The codes of one record, or of one batch or unit of it alone, those taken off after the live ones; one more than a page
--- shows, so that it can say so. Of a shared record also those of the batches and units this company has.
-CREATE FUNCTION platform.record_codes_of(permission text,entity text,company uuid,record uuid,tracking text)
+-- The codes of one record, or of one batch or unit of it alone: live ones first, and the record's own before those of its
+-- batches and units, which are left out unless `numbers` says that the person sees them: nobody is told of what is not
+-- theirs to see, not even that there is more. One more than a page shows, so that it can say so. `wanted` is one of them
+-- by its ID, `looked` those with this text in the code or in the number, so that each can be reached however many there are.
+CREATE FUNCTION platform.record_codes_of(permission text,entity text,company uuid,record uuid,tracking text,numbers boolean,
+  wanted uuid,looked text)
 RETURNS TABLE(code_id uuid,code text,made boolean,tracking_number text,added_at timestamptz,removed_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c.code_id,c.code_text,c.made,c.tracking_number,c.added_at,c.removed_at FROM platform.record_codes c
     WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(),entity,record)
       AND (c.company_id IS NULL OR c.company_id=company) AND (tracking IS NULL OR c.tracking_number=tracking)
+      AND (numbers OR c.tracking_number IS NULL)
+      AND (wanted IS NULL OR c.code_id=wanted)
+      AND (looked IS NULL OR strpos(c.code_key,north_star_internal.record_code_key(looked))>0
+        OR strpos(north_star_internal.record_code_key(c.tracking_number),north_star_internal.record_code_key(looked))>0)
       AND north_star_internal.file_import_reader(permission,entity,c.company_id)
-    ORDER BY c.removed_at DESC NULLS FIRST,c.added_at,c.code_id LIMIT 201
+    ORDER BY c.removed_at IS NOT NULL,
+      looked IS NOT NULL AND north_star_internal.record_code_key(looked) NOT IN (c.code_key,
+        coalesce(north_star_internal.record_code_key(c.tracking_number),c.code_key)),
+      c.tracking_number IS NOT NULL,c.removed_at DESC,c.added_at,c.code_id LIMIT 201
 $$;
 
 -- What a code names for a person who works in this company.
@@ -195,11 +205,11 @@ $$;
 REVOKE ALL ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
   platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
   platform.record_code_standing(text,text,uuid,uuid,text,text),platform.record_code_did(uuid),
-  platform.record_codes_of(text,text,uuid,uuid,text),platform.record_code_find(text,uuid) FROM PUBLIC;
+  platform.record_codes_of(text,text,uuid,uuid,text,boolean,uuid,text),platform.record_code_find(text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
   platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
   platform.record_code_standing(text,text,uuid,uuid,text,text),platform.record_code_did(uuid),
-  platform.record_codes_of(text,text,uuid,uuid,text),platform.record_code_find(text,uuid) TO north_star_runtime;
+  platform.record_codes_of(text,text,uuid,uuid,text,boolean,uuid,text),platform.record_code_find(text,uuid) TO north_star_runtime;
 
 -- The parts of a change that stay closed for a signed-in owner until their own review: the text of 0392, with
 -- four rows of this packet. Batch 283 states it last; whoever joins the two keeps every row of both.

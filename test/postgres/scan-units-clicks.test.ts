@@ -55,14 +55,21 @@ const design = (): Json => {
     },
     { kind: 'declareRecordCodes', entity: entity('item'), codes: 'addAndMake' },
   ].reduce<Json>((release, patch) => changed(release, patch), finishDesign());
-  return changed(
-    own,
-    buttonOn(own, {
+  return [
+    {
       page: `${ns}surface.${BASKETS}_detail`,
       act: 'countLine',
       label: 'Lend one',
       scanned: 'what',
-    }),
+    },
+    {
+      page: `${ns}surface.item_detail`,
+      act: 'takeOffCode',
+      label: 'Take off',
+    },
+  ].reduce<Json>(
+    (release, button) => changed(release, buttonOn(release, button)),
+    own,
   );
 };
 
@@ -219,6 +226,57 @@ test(
                 /by its own number\. It was not counted/u,
               );
               assert.equal((await lines(...boxes)).length, 4);
+            },
+          );
+
+          await t.test(
+            'the page of an item with 203 codes: its own first, and any other by looking for it',
+            async () => {
+              const units = Array.from(
+                { length: 200 },
+                (_, at) => `U-${String(at + 1).padStart(3, '0')}`,
+              );
+              for (let at = 0; at < units.length; at += 8)
+                await Promise.all(
+                  units
+                    .slice(at, at + 8)
+                    .map((unit) => coded(drill, `TAG-${unit}`, unit)),
+                );
+              const open = () =>
+                page.goto(
+                  `${w.origin}/?surface=${ns}surface.item_detail&record=${drill}`,
+                );
+              await open();
+              const part = page.locator(
+                '[data-known="northstar.codes:source.live"]',
+              );
+              const rows = part.locator('[data-known-row]');
+              assert.equal(await rows.count(), 200);
+              assert.match(await rows.first().innerText(), /ANY-DRILL/u);
+              assert.match(await part.innerText(), /There are more codes/u);
+              await part.getByRole('searchbox').fill('U-200');
+              await part.getByRole('button', { name: 'Look' }).click();
+              await page.waitForLoadState('load');
+              assert.equal(await rows.count(), 1);
+              assert.ok(page.url().includes(drill), page.url());
+              await rows.getByRole('button', { name: /^Take off/u }).click();
+              await page
+                .locator('[data-step-review] button')
+                .click()
+                .catch(async () =>
+                  assert.fail(
+                    `${page.url()}: ${await page.locator('main').innerText()}`,
+                  ),
+                );
+              await page.locator('[data-step-done]').first().waitFor();
+              await open();
+              await part.getByRole('searchbox').fill('U-200');
+              await part.getByRole('button', { name: 'Look' }).click();
+              await page.waitForLoadState('load');
+              assert.match(
+                await part.innerText(),
+                /No code here has “U-200” on it/u,
+              );
             },
           );
         } finally {
