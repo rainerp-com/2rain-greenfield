@@ -473,12 +473,13 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       if (answer || (!ask.from && !asOf)) return answer;
       if (ask.from) {
         const opened = await read(asOf, null);
-        const meta = opened && datedMeta.safeParse(opened);
-        if (meta && !meta.success) return opened;
-        if (meta) {
-          const { from } = meta.data.meta;
-          const through = (meta.data.meta.through ?? meta.data.meta.asOf)!;
-          if (from && ask.from > through) {
+        if (opened) {
+          const days = datedMeta.safeParse(opened);
+          if (!days.success) return opened;
+          const { meta } = days.data;
+          const through = (meta.through ?? meta.asOf)!;
+          if (meta.from && ask.from > through) {
+            const { from } = meta;
             moved = [
               firstDayMoved(box('from')!.label, ask.from, { from, through }),
             ];
