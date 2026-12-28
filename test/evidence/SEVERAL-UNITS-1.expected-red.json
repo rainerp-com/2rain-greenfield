@@ -57,8 +57,8 @@
       "name": "su-billed-unit-never-left-out",
       "claim": "A unit whose issued charge stands is not left out as “not handed over” (silent harm: an invoice for a hand-over that never was stays, and nobody is told).",
       "file": "packages/postgres-provider/src/billing-members.ts",
-      "original": "    !stillIssued\n",
-      "replacement": "    !undefined\n",
+      "original": "  return hasNotBegun(error) && !stillIssued ? NOT_HANDED_OVER : null;",
+      "replacement": "  return hasNotBegun(error) && !undefined ? NOT_HANDED_OVER : null;",
       "test": {
         "files": ["test/unit/several-units-twice.test.ts"]
       },

@@ -82,6 +82,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
@@ -3864,7 +3865,10 @@ const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
-const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+const changeHistory = {
+  ...changeHistorySchemas(CanonicalIdSchema),
+  ...farDatesSchemas(CanonicalIdSchema),
+};
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.

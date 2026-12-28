@@ -183,6 +183,7 @@ export const reachabilityProducers = [
     'test/unit/tax-proofs.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/bills-paid-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -252,6 +253,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/declare-far-dates-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',

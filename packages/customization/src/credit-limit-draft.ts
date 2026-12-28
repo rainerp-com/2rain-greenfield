@@ -209,7 +209,7 @@ function sayZeroIsNothing(source: unknown): void {
 }
 
 /** The staff roles that hold an action's right as the design stands. */
-function rolesWith(source: unknown, move: Json): string[] {
+export function rolesWith(source: unknown, move: Json): string[] {
   const operation = rows(source, 'operations').find(
     (op) =>
       active(op) &&

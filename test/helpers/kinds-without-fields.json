@@ -29,6 +29,7 @@
   "declareBudget",
   "declareBuyingOrders",
   "declareChangeHistory",
+  "declareFarDates",
   "declareClockStages",
   "declareClockStart",
   "declareCostPlan",

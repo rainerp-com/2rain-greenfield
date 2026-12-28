@@ -176,6 +176,12 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         await o.fill('Line 1 unit rate', '2.5');
         await o.fill('Line 1 amount', '7.5');
         await o.press('Save draft');
+        // GOING-OUT-1: a date years ahead is said once before it is saved.
+        assert.match(
+          await o.text(),
+          /“Expected on” is 2031-05-06, \d+ days from today\. That is further away than a year\. .* Nothing was saved yet\./u,
+        );
+        await o.press('Save draft');
         assert.equal(await o.heading(), 'Order 1');
         const order = o.address();
         assert.match(

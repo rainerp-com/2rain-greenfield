@@ -110,6 +110,21 @@ export const BOOKING_KIND_OPERATION_READER = 260;
  * the reason need migration 0356; an older runtime would refuse the key
  * unnamed, and could not read that reason in a charge. */
 export const BOOKING_MOMENTS_OPERATION_READER = 262;
+/** GOING-OUT-1: a role that goes out after its booked end with a new one needs
+ * migration 0396; an older runtime would refuse the key unnamed. */
+export const BOOKING_LATE_END_OPERATION_READER = 279;
+/** Whether a role of the design does. */
+export const hasLateEnd = (revision: unknown): boolean => {
+  const operations = (revision as { readonly operations?: unknown } | null)
+    ?.operations;
+  return (
+    Array.isArray(operations) &&
+    operations.some(
+      (op: { readonly booking?: { readonly lateEnd?: unknown } } | null) =>
+        op?.booking?.lateEnd === true,
+    )
+  );
+};
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -960,6 +975,15 @@ export function bookingDeclarationProblem(
       )
         return operation.operationId;
     }
+    // GOING-OUT-1: one named unit that is handed over and returned.
+    if (
+      b.lateEnd &&
+      (b.kind !== 'unit' ||
+        b.fulfilmentMode !== 'tracked' ||
+        b.bindingVersion === 'booking.kit/v1' ||
+        b.bindingVersion === 'booking.exactSet/v1')
+    )
+      return operation.operationId;
     if (b.bindingVersion === 'booking.fulfilment/v1') {
       const steward = pkg.permissions.find(
         (p) => p.permissionId === b.stewardPermission,

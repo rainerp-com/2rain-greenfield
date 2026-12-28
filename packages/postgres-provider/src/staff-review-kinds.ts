@@ -129,6 +129,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFarDates',
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
@@ -296,6 +297,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
+      // GOING-OUT-1: what goes out only when it is paid, and who lets it go.
+      'kind=billsPaid',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
@@ -320,6 +323,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'corrections',
       'dates',
       'losses',
+      // GOING-OUT-1: what goes out after its booked end.
+      'late',
       'asks',
       'placeChanges',
       'byKind',

@@ -1632,6 +1632,19 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewExchangeAsks(...args));
   }
+  // GOING-OUT-1: what stands now, never as an older page read it.
+  override async previewGoingOut(
+    ...args: Parameters<SemanticOperationGateway['previewGoingOut']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewGoingOut(...args));
+  }
+  override async previewUnpaid(
+    ...args: Parameters<SemanticOperationGateway['previewUnpaid']>
+  ): ReturnType<SemanticOperationGateway['previewUnpaid']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnpaid(...args));
+  }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
   ) {

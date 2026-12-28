@@ -15,6 +15,10 @@ import {
   declaresOwnCompanyBills,
 } from '../../canonical-model/src/own-company-bills.js';
 import {
+  declaresFarDates,
+  farDatesIn,
+} from '../../canonical-model/src/far-dates.js';
+import {
   bindChangeHistories,
   bindLinkChangeTypes,
   declaresChangeHistory,
@@ -1406,6 +1410,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
+  // GOING-OUT-1: how far ahead a date lies before a form says so.
+  if (declaresFarDates(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      farDates: farDatesIn(verificationPackageRevision),
     };
   }
   // LINK-SET-LATER S3: the types whose link may change, with every name what

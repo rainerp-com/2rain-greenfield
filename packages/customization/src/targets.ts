@@ -33,6 +33,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
@@ -182,6 +183,7 @@ import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
 } from './booking-slot-corrections.js';
+import { slotLateTargets, type SlotLateTarget } from './booking-slot-late.js';
 import {
   slotDatesTargets,
   type SlotDatesTarget,
@@ -446,6 +448,8 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** GOING-OUT-1: the roles that can go out after their booked end. */
+  readonly bookingSlotLate?: readonly SlotLateTarget[];
   /** LOST-UNIT-1B: the record types that can get one more action. */
   readonly lifecycleActions?: readonly LifecycleActionTarget[];
   /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
@@ -564,6 +568,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
@@ -2736,6 +2741,7 @@ function formOffers(definition: unknown): {
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotLate?: readonly SlotLateTarget[];
   bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2884,6 +2890,11 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotLate = safe(
+    'booking role late hand-over',
+    () => slotLateTargets(definition),
+    [],
+  );
   const bookingSlotCorrections = safe(
     'booking role corrections',
     () => slotCorrectionsTargets(definition),
@@ -2947,6 +2958,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLate.length ? { bookingSlotLate } : {}),
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),

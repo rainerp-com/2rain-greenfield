@@ -34,6 +34,7 @@ import {
   DOCUMENT_EMAIL_OPERATION_READER,
   declaresDocumentEmail,
 } from './document-email.js';
+import { declaresFarDates, FAR_DATES_OPERATION_READER } from './far-dates.js';
 import {
   CHANGE_HISTORY_OPERATION_READER,
   declaresChangeHistory,
@@ -86,6 +87,7 @@ import {
   declaresHasLine,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
+  BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
   declaresNobodyHas,
@@ -98,6 +100,7 @@ import {
   STAYS_FINISHED_OPERATION_READER,
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
+import { declaresBillsPaid } from './bills-paid.js';
 import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
@@ -256,6 +259,8 @@ import {
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
+  BOOKING_LATE_END_OPERATION_READER,
+  hasLateEnd,
   BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_KIND_OPERATION_READER,
@@ -521,6 +526,8 @@ export function postingOperationReaderFloors(
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
+  // GOING-OUT-1: a lower runtime would let a record go that is not paid.
+  if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))
@@ -693,6 +700,7 @@ export function postingOperationReaderFloors(
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
+  if (hasLateEnd(revision)) declared.push(BOOKING_LATE_END_OPERATION_READER);
   if (hasBookingKindChoice(revision))
     declared.push(BOOKING_KIND_OPERATION_READER);
   // RENT-STOPS-1: also a record that follows the stop of a charge.
@@ -797,6 +805,8 @@ export function postingOperationReaderFloors(
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);
+  // GOING-OUT-1: a runtime below this rung would warn after a year only.
+  if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);
   if (declaresFileImportDesign(revision))

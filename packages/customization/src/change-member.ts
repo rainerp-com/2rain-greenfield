@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // GOING-OUT-1: a word before the yes, never a refusal.
+  declareFarDates: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -274,6 +276,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
@@ -391,6 +394,16 @@ function slotLossesPhrase(member: { readonly kind: string }): string | null {
     : 'Lets a booked record be reported lost';
 }
 
+/** GOING-OUT-1: a hand-over after the booked end, with a new one; or null. */
+function slotLatePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('late' in choices)) return null;
+  return choices.late === null
+    ? 'Stops the hand-over after the booked end'
+    : 'Lets a booked record be handed over after its booked end, with a new end';
+}
+
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
 function slotDatesPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -492,6 +505,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
+    slotLatePhrase(member) ??
     slotCorrectionsPhrase(member) ??
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??

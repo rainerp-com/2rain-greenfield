@@ -1,5 +1,6 @@
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
+import { offeredBillsPaid } from './bills-paid-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
@@ -48,6 +49,7 @@ import {
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotLate } from './booking-slot-late.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
@@ -578,12 +580,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               clocks,
               partsBill,
               creditLimit,
+              billsPaid,
               signatures,
               files,
               facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}${offeredBillsPaid(billsPaid)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -902,6 +905,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotLate?.length
+      ? [
+          'Booking roles for a hand-over after the booked end, with a new end (addBookingSlotTasks with action allowLate or stopLate): the dates of the record that change with it (follows), whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotLate.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotCorrections?.length
@@ -1968,7 +1977,7 @@ export function kindChoiceSystemPrompt(
   return [
     "You read a business person's request for a change to their ERP and choose which kinds of change will draft it. You do not draft it.",
     `Answer ONLY by calling the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool, exactly once. Never answer in text.`,
-    'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
+    'List every kind any part of the request needs; an extra kind is harmless, a missing one is not. If none fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
     ...(targets.customerCreditRefunds?.length
@@ -2478,6 +2487,46 @@ function guardMoveMember(
       ...otherwise,
     };
   }
+  // GOING-OUT-1: its bills are paid.
+  if (req.billsPaid !== undefined) {
+    const { letThrough, ...wanted } = req.billsPaid as {
+      share?: string;
+      held?: string[];
+      atOut?: true;
+      letThrough?: { action: string; reason: string };
+    };
+    const through = target?.moves.find(
+      (m) => m.operationId === letThrough?.action,
+    );
+    if (
+      !target?.billsPaid ||
+      !move ||
+      (letThrough && !through) ||
+      (wanted.atOut && !target.billsPaid.goesOut) ||
+      Object.keys(req).some(
+        (key) =>
+          !['entity', 'kind', 'action', 'billsPaid', 'otherwise'].includes(
+            key,
+          ) && req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type whose bills can be waited for, listed actions, and nothing else to wait for; it refuses, it never warns.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'billsPaid',
+        ...wanted,
+        ...(letThrough && through
+          ? { letThrough: { action: through.label, reason: letThrough.reason } }
+          : {}),
+      },
+    };
+  }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
   if (req.creditLimit !== undefined) {
     const wanted = req.creditLimit as {
@@ -2936,6 +2985,8 @@ function convertMember(
         ];
       if (setting.action === 'allowLosses' || setting.action === 'stopLosses')
         return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
+      if (setting.action === 'allowLate' || setting.action === 'stopLate')
+        return [draftSlotLate(local().bookingSlotLate ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (

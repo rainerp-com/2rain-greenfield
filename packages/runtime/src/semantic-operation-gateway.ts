@@ -878,6 +878,14 @@ export interface SuggestedLink {
   readonly recordId: string;
   readonly from: string;
 }
+/** GOING-OUT-1: a bill that stands between a record and its going out. */
+export interface UnpaidBill {
+  readonly entityId: string;
+  readonly recordId: string;
+  /** Its number, or its name while it has none. */
+  readonly name: string | null;
+  readonly draft: boolean;
+}
 export interface SemanticOperationExecutor {
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
    * is followed by others. */
@@ -938,6 +946,15 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string;
   }): Promise<string | null>;
+  /** GOING-OUT-1: read-only; the bills of this record that are in draft or
+   * still owe, by what this person may read; none where they may not. */
+  previewUnpaid?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<readonly UnpaidBill[]>;
   /** STEPS-2: whether an approval covers the action and its figures now. */
   ownApprovalStands?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1962,6 +1979,14 @@ export interface RegisteredCapabilityOperationExecutor {
     > & { readonly tells: IssuedFacts },
   ): Promise<IssuedInvoice>;
   /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
+  /** GOING-OUT-1: read-only; why nothing may go out of this record now. */
+  previewGoingOut?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredCapabilityOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<string | null>;
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
@@ -3158,7 +3183,8 @@ export class SemanticOperationGateway {
           ((!only &&
             (one.kind === 'partsBack' ||
               one.kind === 'partsBilled' ||
-              one.kind === 'creditLimit')) ||
+              one.kind === 'creditLimit' ||
+              one.kind === 'billsPaid')) ||
             // SELL-HOME-1: who has it, before the press that would be refused.
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
@@ -4198,6 +4224,80 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /** GOING-OUT-1: the bills to issue or to pay first, where an action or a
+   * hand-over that waits for them was stopped: a page links to each. */
+  async previewUnpaid(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<readonly UnpaidBill[]> {
+    await this.#requireOwn(view, operationId, recordId);
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const entityId =
+      definition?.effect.kind === 'transitionStateEffect'
+        ? definition.effect.conditions?.some(({ kind }) => kind === 'billsPaid')
+          ? definition.effect.entity.targetId
+          : undefined
+        : definition &&
+            isRegisteredCapabilityOperation(definition) &&
+            (definition.booking?.operation === 'start' ||
+              definition.booking?.operation === 'swap')
+          ? definition.booking.ownerEntity
+          : undefined;
+    if (
+      entityId === undefined ||
+      !this.executor?.previewUnpaid ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return [];
+    return this.executor.previewUnpaid({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      entityId,
+      recordId,
+      company,
+    });
+  }
+
+  /** GOING-OUT-1: why this booking may not be handed over now, by what the
+   * company asked of its record; null when it may, or when nothing is asked. */
+  async previewGoingOut(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | null> {
+    await this.#requireOwn(view, operationId, recordId);
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    return (
+      (await executor?.previewGoingOut?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+        company,
+      })) ?? null
+    );
   }
 
   /**
@@ -9009,7 +9109,8 @@ export class SemanticOperationGateway {
                   ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
-            ...(definition.booking?.operation === 'changeInterval'
+            ...(definition.booking?.operation === 'changeInterval' ||
+            (definition.booking && 'lateEnd' in definition.booking)
               ? {
                   editOwnerDates: (
                     ...edit: Parameters<

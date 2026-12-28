@@ -126,6 +126,7 @@ import {
   slotCorrectionsSentence,
   slotCorrectionsTargets,
 } from './booking-slot-corrections.js';
+import { slotLateSentence, slotLateTargets } from './booking-slot-late.js';
 import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
   slotExchangeAsksSentence,
@@ -249,6 +250,7 @@ import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
+import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
@@ -1015,6 +1017,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotLateSentences(from, to)) lines.push(sentence);
   for (const sentence of slotCorrectionsSentences(from, to))
     lines.push(sentence);
   for (const sentence of slotLossesSentences(from, to)) lines.push(sentence);
@@ -1121,6 +1124,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // GOING-OUT-1: how far ahead a date may lie without a word.
+  lines.push(
+    ...farDatesSentences(from as unknown as Json, to as unknown as Json),
+  );
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),
@@ -4842,6 +4849,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     }
   return out;
+}
+
+/** GOING-OUT-1: a role that can now go out after its booked end, or no more. */
+function slotLateSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotLateTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotLateSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId)
+        ? []
+        : [
+            `A ${t.resourceLabel} booked as “${t.role}” on a ${t.ownerLabel} can no longer be handed over once its booked end has passed. It has to be booked again first.`,
+          ],
+    ),
+  ];
 }
 
 /** HIRE-CORRECT-1: what was recorded of a role's hand-overs and returns can now

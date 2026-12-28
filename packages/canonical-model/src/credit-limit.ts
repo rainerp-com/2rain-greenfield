@@ -539,10 +539,13 @@ export const FIGURES_SEEN = 'figuresSeen';
 /** Held, beside the reads, by who may be told every amount that counts: one that
  * is worked out from an agreed rate is withheld from others (EXT-FIELDS-1). */
 export const CREDIT_AMOUNTS = 'creditLimit:amounts';
-/** Whether a compiled move lets a record through although the limit is reached. */
+/** Whether a compiled move lets a record through although the limit is reached;
+ * GOING-OUT-1: or although it is not paid. */
 export const letsThroughCredit = (effect: unknown): boolean =>
   rows(effect, 'conditions').some(
-    (one) => one.kind === 'creditLimit' && one.otherwise === 'warn',
+    (one) =>
+      (one.kind === 'creditLimit' || one.kind === 'billsPaid') &&
+      one.otherwise === 'warn',
   );
 
 export const CREDIT_LIMIT_SENTENCES = Object.freeze({

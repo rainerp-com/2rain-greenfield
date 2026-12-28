@@ -41,6 +41,7 @@ import { StockLeaves } from '../../../packages/canonical-model/src/move-conditio
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
+import { billsPaidSubmission, HELD_TICK } from './bills-paid-form.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -217,6 +218,11 @@ import {
   slotCorrectionsSentence,
   type SlotCorrectionsTarget,
 } from '../../../packages/customization/src/booking-slot-corrections.js';
+import {
+  draftSlotLate,
+  slotLateSentence,
+  type SlotLateTarget,
+} from '../../../packages/customization/src/booking-slot-late.js';
 import {
   draftSlotDates,
   slotDatesWords,
@@ -499,6 +505,7 @@ interface CustomizationTargets {
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
+  readonly bookingSlotLate?: ServiceTargets['bookingSlotLate'];
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
@@ -2106,6 +2113,21 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
+          return drafted(
+            await service.draft(
+              draftSlotLate((await loadTargets()).bookingSlotLate ?? [], {
+                action:
+                  submission.lateAction === 'stopLate'
+                    ? 'stopLate'
+                    : 'allowLate',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (
           submission.kind === 'addBookingSlotTasks' &&
           submission.correctionsAction
@@ -3442,6 +3464,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotLateForms(targets.bookingSlotLate ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
         lifecycleActionForms(targets.lifecycleActions ?? []),
@@ -5804,6 +5827,10 @@ function describe(patch: PatchSummary): string {
         return choices.dates
           ? 'The dates of a booking can be changed on its page'
           : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'late' in choices)
+        return choices.late
+          ? 'The booked record can be handed over after its booked end, with a new end'
+          : 'The booked record can no longer be handed over after its booked end';
       if (choices && 'losses' in choices)
         return choices.losses
           ? 'What is booked can be reported lost'
@@ -8322,6 +8349,8 @@ export function ownWorkSubmission(
     return { kind: 'whenThen', ...whenThenSubmitted(form) };
   const credit = creditLimitSubmission(target, form);
   if (credit) return credit;
+  const paid = billsPaidSubmission(target, form);
+  if (paid) return paid;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
   if (form.requires === 'partsBack' && target.parts)
@@ -8451,6 +8480,21 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
 const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
 
+/** GOING-OUT-1: the form of the rule that waits for the bills of a record. */
+export function billsPaidForms(target: GuardMoveTarget): string[] {
+  const offer = target.billsPaid;
+  if (!offer) return [];
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const actions = target.moves
+    .map((move) => option(move.operationId, `${move.label} (to ${move.to})`))
+    .join('');
+  const type = escapeHtml(target.label);
+  return [
+    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}). A bill in draft is not enough. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label><label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>${offer.held.length ? `<fieldset><legend>Money held for it that counts as paid</legend><p class="hint">Tick only money that pays the price. A security that comes back, such as a damage deposit, pays nothing. What is not ticked is named and left out.</p>${offer.held.map((kind) => `<label><input type="checkbox" name="${escapeHtml(HELD_TICK + kind.entityId)}" value="yes"${kind.partOfPrice ? ' checked' : ''}> ${escapeHtml(kind.label)}</label>`).join(' ')}</fieldset>` : ''}${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over, exchanged for another one, or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? `, with a stage of its own that no other action leads to. One that was let go and then moves on to another stage is asked again when it goes out` : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
+  ];
+}
+
 /** CREDIT-LIMIT-2: one form for each customer link of a record type. */
 export function creditLimitForms(target: GuardMoveTarget): string[] {
   const offer = target.creditLimit;
@@ -8493,6 +8537,7 @@ function guardMoveForms(targets: CustomizationTargets): string {
         : []),
       ...ownWorkForms(target),
       ...creditLimitForms(target),
+      ...billsPaidForms(target),
       ...target.linkedLifecycles.map(
         (link) =>
           `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused. You can leave such records out below.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}${OTHERWISE}<label><input type="checkbox" name="whenEmpty" value="allow"> Not for a record with no ${escapeHtml(link.targetLabel)} linked (a warning never is)</label><label>Your own sentence (optional, only when it refuses with nothing linked too) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
@@ -10344,6 +10389,31 @@ function bookingSlotExchangeForms(
             'Review exchange',
             exchangeAsksFields(t),
           );
+    })
+    .join('');
+}
+
+/** GOING-OUT-1: whether what a role books can go out after its booked end. */
+function bookingSlotLateForms(targets: readonly SlotLateTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'stopLate',
+            `No hand-over of ${name} after its booked end`,
+            `A ${t.resourceLabel} whose booked end has passed then has to be booked again before it is handed over. What is out stays out.`,
+            'Review removal',
+          ] as const)
+        : ([
+            'allowLate',
+            `Hand over ${name} after its booked end`,
+            slotLateSentence(t),
+            'Review late hand-over',
+          ] as const);
+      return t.problem && !t.allowed
+        ? `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="lateAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

@@ -1,3 +1,4 @@
+import { asHandedOver } from './booking-slot-late.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -386,7 +387,7 @@ export function applySlotPause(
   }
   const label = labelOf(authored, String(b.resourceEntity));
   // The hand-over's stock is the hand-over's: a pause moves no unit.
-  const { stock: _stock, ...plain } = structuredClone(b);
+  const { stock: _stock, ...plain } = asHandedOver(b);
   void _stock;
   const operation = (operationId: string, words: string, booking: Row) => ({
     ...structuredClone(start),
