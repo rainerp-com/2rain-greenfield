@@ -88,7 +88,7 @@ const permits = {
     },
   ],
 };
-const RULE = `${PERMIT}_rules`;
+const RULE = `${PERMIT}_lines`;
 const FOR_ALL = field(`${PERMIT}_for_all_to_see`);
 const permitsView = {
   kind: 'declareOutsideView',
@@ -848,37 +848,54 @@ test('lines that are not all a person’s to see are not shown as if they were',
   assert.equal(own.rows.length, 3);
 });
 
-test('a role in one company lifts nothing in a type of all companies', async () => {
-  // The lists of such a type name no company, so a role in one alone does not
-  // count there, whatever it may read.
-  const inOne = { ...all, in: COMPANY };
-  const technician = { key: TECHNICIAN, may: () => true };
+// The lists of a type of all companies name no company, so a role in one
+// alone does not count there, whatever it may read.
+const inOne = { ...all, in: COMPANY };
+const technician = { key: TECHNICIAN, may: () => true };
+
+test('a role in one company does not tell whose the records of all companies are', async () => {
   await w.holdsOnly(w.ben, technician, inOne);
   const whose = await look(viewId('Your permits'));
   assert.ok(whose.html.includes(`customer=${w.ben.worker}`));
   assert.ok(!whose.html.includes(w.ana.worker), 'whose the others are is told');
-  // The yes is kept from the technician; which have it would tell it.
+});
+
+test('a yes that is hidden in all companies is not told by a role in one', async () => {
+  await w.holdsOnly(w.ben, technician, inOne);
   const open = await look(viewId('Permits we have'));
   assert.deepEqual(open.names, []);
   assert.doesNotMatch(open.html, /permit<|nothing here at the moment/u);
   assert.match(open.html, /cannot be shown just now/u);
-  // Three roles: own records; every permit without its rules; the rules, in
-  // one company. The list of the rules is cut, and was told as none.
+  await w.holdsOnly(w.ben, all);
+  assert.deepEqual((await look(viewId('Permits we have'))).names, [
+    'Crane permit',
+    'Road permit',
+  ]);
+});
+
+test('lines of all companies that are cut are not told as none by a role in one', async () => {
+  const road = permit.get('Road permit')!;
+  const mine = { customer: w.ana.worker };
+  // Own records; every permit without its rules; the rules, in one company.
   await w.holdsOnly(
     w.ben,
     technician,
     { key: OFFICE, may: (id) => !id.endsWith(`${RULE}_read`) },
     inOne,
   );
-  const road = permit.get('Road permit')!;
-  const cut = await alone(RULES, road, { customer: w.ana.worker });
+  const cut = await alone(RULES, road, mine);
   assert.equal(cut.status, 200, cut.html.slice(0, 600));
   assert.match(cut.html, /<h1>Road permit<\/h1>/u);
   assert.match(cut.lines!, /cannot be shown just now/u);
   assert.doesNotMatch(cut.html, /no lines|Carry the/u);
   assert.match(cut.html, /so not everything is shown/u);
-  // Who opens the type in one company alone does not open it, nor learns whose
-  // its records are.
+  await w.holdsOnly(w.ben, all);
+  assert.deepEqual((await alone(RULES, road, mine)).rows, [
+    ['Carry the Road permit'],
+  ]);
+});
+
+test('who opens a type of all companies in one alone does not open it', async () => {
   await w.holdsOnly(
     w.ben,
     { key: OFFICE, may: (id) => !id.includes(PERMIT) },
@@ -888,14 +905,6 @@ test('a role in one company lifts nothing in a type of all companies', async () 
   assert.match(closed.html, /cannot be shown just now/u);
   assert.ok(!closed.html.includes(w.ana.worker));
   assert.ok(!closed.html.includes(w.ben.worker));
-  // By a role in every company all of it is shown.
-  await w.holdsOnly(w.ben, all);
-  assert.deepEqual((await look(viewId('Permits we have'))).names, [
-    'Crane permit',
-    'Road permit',
-  ]);
-  const whole = await alone(RULES, road, { customer: w.ana.worker });
-  assert.deepEqual(whole.rows, [['Carry the Road permit']]);
 });
 
 /** The preview as Ben sees it, with a gateway that is watched or changed. */
