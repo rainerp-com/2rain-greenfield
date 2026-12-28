@@ -1,4 +1,4 @@
-// postgres-suite: postgres-843 (estimate 420 s)
+// postgres-suite: postgres-843 (estimate 500 s)
 /**
  * CODE-FLOW-1: a workflow reads a company's own query, whole for its robot and
  * for its approver or not at all; and it stops no change of the company, also
