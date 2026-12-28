@@ -1664,6 +1664,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareFirstPage',
   // OUTSIDE-1: parity is asserted in outside-view-customize.test.ts.
   'declareOutsideView',
+  // and in outside-page.test.ts.
+  'declareOutsidePage',
   'declareStepDeadline',
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.

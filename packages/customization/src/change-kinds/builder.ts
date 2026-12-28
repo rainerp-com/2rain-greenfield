@@ -72,6 +72,17 @@ export function changeKindFormInput(
       ).filter((value) => value !== '');
       continue;
     }
+    if (field.control === 'texts') {
+      const texts = Array.from({ length: field.places ?? 0 }, (_, at) =>
+        (form[`${field.name}:${String(at + 1)}`] ?? '')
+          .replaceAll('\r\n', '\n')
+          .trim(),
+      );
+      // The places after the last text say nothing.
+      while (texts.at(-1) === '') texts.pop();
+      values[field.name] = texts;
+      continue;
+    }
     // A browser sends the line breaks of a text box as CRLF.
     const value =
       field.control === 'textarea'

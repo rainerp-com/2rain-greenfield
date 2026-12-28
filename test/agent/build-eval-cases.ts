@@ -4010,6 +4010,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     },
     // OUTSIDE-1: scored offline by a scripted model through the same member
     // the Customize form saves (outside-view-customize.test.ts).
+    declareOutsidePage: {
+      since: '2026-12-28',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model through the same member the form saves (outside-page.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareOutsideView: {
       since: '2026-12-28',
       owner: 'orchestrator: live-scored eval wave',

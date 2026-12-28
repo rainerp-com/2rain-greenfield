@@ -37,6 +37,7 @@ import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { OutsidePageOffer } from './change-kinds/declare-outside-page.js';
 import type { OutsideViewOffer } from './change-kinds/declare-outside-view.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
@@ -531,6 +532,7 @@ export interface CustomizationTargets {
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
   readonly firstPageOffers?: readonly FirstPageOffer[];
   readonly outsideViewOffers?: readonly OutsideViewOffer[];
+  readonly outsidePageOffers?: readonly OutsidePageOffer[];
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];

@@ -5,6 +5,7 @@ import {
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
@@ -493,6 +494,14 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID' as const,
         message: outside.rule,
+        patchIndex: patches.length - 1,
+      });
+    const outsidePage = recorded ? null : outsidePageProblem(authored);
+    if (outsidePage)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_PAGE_INVALID' as const,
+        message: outsidePage.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

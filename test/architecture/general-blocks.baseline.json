@@ -442,6 +442,7 @@
     "declare-due.ts": "stood on 27 December 2026",
     "declare-file-import.ts": "stood on 27 December 2026",
     "declare-first-page.ts": "stood on 27 December 2026",
+    "declare-outside-page.ts": "Outside page: a page for people outside made of parts (words, any Show-outside view as cards or a table, a button to a page); proof on made-up types in test/unit/outside-page.test.ts",
     "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts",
     "declare-follower.ts": "stood on 27 December 2026",
     "declare-held-money.ts": "stood on 27 December 2026",

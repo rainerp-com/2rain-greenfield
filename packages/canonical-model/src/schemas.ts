@@ -94,6 +94,7 @@ import {
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
 import { firstPageSchemas } from './first-page.js';
+import { outsidePageSchemas } from './outside-page.js';
 import { outsideViewSchemas } from './outside-view.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3796,7 +3797,10 @@ const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
 // OUTSIDE-1: what somebody outside the company may be shown of a record type.
-const outsideViews = outsideViewSchemas(CanonicalIdSchema);
+const outsideViews = {
+  ...outsideViewSchemas(CanonicalIdSchema),
+  ...outsidePageSchemas(CanonicalIdSchema),
+};
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);

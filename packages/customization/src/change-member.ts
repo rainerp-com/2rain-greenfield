@@ -168,6 +168,7 @@ const KIND_EFFECTS: Readonly<
   declareFirstPage: NONE,
   // It opens nothing, but says what a customer may one day see.
   declareOutsideView: PRICE,
+  declareOutsidePage: PRICE,
   declareStepDeadline: NONE,
   declareFollower: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
@@ -281,6 +282,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
   declareOutsideView: 'Says what outsiders may see of a record type',
+  declareOutsidePage: 'Makes a page for people outside the company',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',
   declareFollower: 'Makes a record that follows',

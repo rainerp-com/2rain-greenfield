@@ -4,6 +4,17 @@ import {
 } from '../../../canonical-model/src/document-posting-schema.js';
 import { slug } from '../../../canonical-model/src/record-field.js';
 export { slug };
+
+/** The first name nobody has: two titles in another script give one slug. */
+export function free(
+  name: string,
+  joint: string,
+  taken: (name: string) => boolean,
+): string {
+  let next = name;
+  for (let n = 2; taken(next); n += 1) next = `${name}${joint}${String(n)}`;
+  return next;
+}
 import { isCustomizableRecordType } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
@@ -62,6 +73,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ORDERED_COST_INVALID'
   | 'CUSTOMIZE_FIRST_PAGE_INVALID'
   | 'CUSTOMIZE_OUTSIDE_VIEW_INVALID'
+  | 'CUSTOMIZE_OUTSIDE_PAGE_INVALID'
   | 'CUSTOMIZE_STEP_DEADLINE_INVALID'
   | 'CUSTOMIZE_HELD_MONEY_INVALID'
   | 'CUSTOMIZE_CHANGE_HISTORY_INVALID'

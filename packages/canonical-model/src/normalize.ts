@@ -777,6 +777,13 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.viewId, right.viewId)),
       }),
+    // The parts of a page keep their order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsidePages && {
+        outsidePages: [...authored.outsidePages].sort((left, right) =>
+          compareCodeUnits(left.pageId, right.pageId),
+        ),
+      }),
     ...(authored.languageVersion === 'v6' &&
       authored.stepDeadlines && {
         stepDeadlines: [...authored.stepDeadlines].sort(

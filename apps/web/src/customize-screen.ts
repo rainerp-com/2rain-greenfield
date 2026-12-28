@@ -10186,6 +10186,12 @@ export function renderChangeKindForm(
               `<option value="${h(o.value)}"${o.value === chosen[0] ? ' selected' : ''}>${h(o.label)}</option>`,
           )
           .join('')}</select></label>`;
+      if (field.control === 'texts')
+        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
+          { length: field.places ?? 0 },
+          (_, at) =>
+            `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(chosen[at] ?? '')}</textarea></label>`,
+        ).join('')}</fieldset>`;
       if (field.control === 'textarea')
         return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></textarea></label>`;
       const value = field.value?.(offer) ?? '';

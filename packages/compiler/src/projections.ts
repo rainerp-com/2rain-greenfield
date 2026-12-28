@@ -42,10 +42,14 @@ import {
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
+import { bindOutsideViews } from '../../canonical-model/src/outside-binding.js';
+import {
+  declaresOutsidePages,
+  outsidePagesOf,
+} from '../../canonical-model/src/outside-page.js';
 import {
   OUTSIDE_VIEW_SURFACE_READER,
   declaresOutsideViews,
-  outsideViewsOf,
 } from '../../canonical-model/src/outside-view.js';
 import {
   STEP_DEADLINE_SURFACE_READER,
@@ -1375,14 +1379,24 @@ export function lowerBaseProjectionPayloads(
       }),
     };
   }
-  // OUTSIDE-1: what of a type an outsider may be shown. Nothing reads it yet.
+  // OUTSIDE-1: what of a type an outsider may be shown, and on which pages.
+  // Only the preview for staff reads it.
   if (declaresOutsideViews(verificationPackageRevision)) {
     const surface = plans.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      outsideViews: outsideViewsOf(verificationPackageRevision),
+      outsideViews: bindOutsideViews(verificationPackageRevision),
+    };
+  }
+  if (declaresOutsidePages(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      outsidePages: outsidePagesOf(verificationPackageRevision),
     };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
@@ -2713,7 +2727,9 @@ function surfaceManifestPayload(
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     // OUTSIDE-1: an older reader would not know what was chosen.
-    declaresOutsideViews(original) ? OUTSIDE_VIEW_SURFACE_READER : 0,
+    declaresOutsideViews(original) || declaresOutsidePages(original)
+      ? OUTSIDE_VIEW_SURFACE_READER
+      : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')

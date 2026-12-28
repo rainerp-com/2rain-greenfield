@@ -8,6 +8,7 @@ import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
   type Outcome,
+  free,
   list,
   refusal,
   slug,
@@ -72,12 +73,24 @@ export function applyOutsideView(
     );
   const title = patch.title ?? before?.title ?? label;
   const [space, local] = patch.entity.split(':entity.') as [string, string];
-  const viewId =
-    before?.viewId ??
-    `${space}:outside_view.custom_${local.replace(/^custom_/u, '')}_${patch.audience}_${slug(title)}`;
-  if (!before && views.some((one) => one.viewId === viewId))
+  if (
+    !before &&
+    views.some(
+      (one) =>
+        one.entityId === patch.entity &&
+        one.audience.kind === patch.audience &&
+        one.title === title,
+    )
+  )
     return refuse(
       `“${title}” shows “${label}” already. Change that one, or give this one another name.`,
+    );
+  const viewId =
+    before?.viewId ??
+    free(
+      `${space}:outside_view.custom_${local.replace(/^custom_/u, '')}_${patch.audience}_${slug(title)}`,
+      '_',
+      (id) => views.some((one) => one.viewId === id),
     );
   if (!before && views.length >= MAX_OUTSIDE_VIEWS)
     return refuse(

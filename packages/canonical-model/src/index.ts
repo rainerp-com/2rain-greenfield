@@ -354,6 +354,8 @@ export * from './press-undo.js';
 export * from './line-move.js';
 export * from './exchange-asks.js';
 export * from './first-page.js';
+export * from './outside-binding.js';
+export * from './outside-page.js';
 export * from './outside-view.js';
 export * from './step-deadline.js';
 export * from './document-email.js';
