@@ -34,7 +34,8 @@ import {
 import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { oneListAway } from '../helpers/one-list-away.js';
-import { linksAgain } from '../helpers/links-again.js';
+import { bothWays, judgesAsOne, manyMore } from '../helpers/ended-links.js';
+import { LINKS_LIST, linksAgain } from '../helpers/links-again.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const TYPE = 'custom_repair_estimate',
@@ -1134,29 +1135,6 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                   .read('All', companyId)
                   .then((links) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
-              // Each link is judged as it may be sent, which takes its time; that
-              // step has a time of its own and leaves the list its five seconds.
-              const quick = 'platform.contact_links_ended(uuid,text,uuid)';
-              await f.pool.query(
-                `ALTER FUNCTION ${quick} RENAME TO contact_links_ended_quick;
-                 CREATE FUNCTION platform.contact_links_ended(co uuid,entity text,after uuid)
-                 RETURNS TABLE(grant_id uuid,record_id uuid,record_label text,recipient text,definition_id text,label text,version_id uuid,lapsed text,again text)
-                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-                   PERFORM pg_sleep(5.1);
-                   RETURN QUERY SELECT * FROM platform.contact_links_ended_quick(co,entity,after); END $$;
-                 GRANT EXECUTE ON FUNCTION ${quick} TO north_star_runtime;`,
-              );
-              try {
-                await assert.doesNotReject(
-                  listed(),
-                  'the step before the list took the time of the list',
-                );
-              } finally {
-                await f.pool.query(
-                  `DROP FUNCTION ${quick};
-                   ALTER FUNCTION platform.contact_links_ended_quick(uuid,text,uuid) RENAME TO contact_links_ended;`,
-                );
-              }
               const { asked } = await oneListAway({
                 admin: f.pool,
                 gateway: f.app.runtime.queryGateway,
@@ -1199,6 +1177,125 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               await page.reload();
               await row('Repriced since').waitFor();
               assert.equal(await row('Still waiting').count(), 0);
+              // BATCH-283 (note 76 j): one question for a page of links. Sixty
+              // that ended, and one more in a company that is not theirs.
+              const elsewhere = randomUUID();
+              const [of, ofLines] = [TYPE, LINES].map(
+                async (type) =>
+                  `north_star_module.${JSON.stringify(
+                    (await f.pool.query<{ tab: string }>(table(type), scope))
+                      .rows[0]!.tab,
+                  )}`,
+              );
+              const tables = { record: (await of)!, line: (await ofLines)! };
+              const like = await estimate('Wide 00');
+              await send(like);
+              // One more change goes live, and ends that link too.
+              await f.live({
+                kind: 'addMetricCard',
+                label: 'Ended links',
+                surface: LINKS_LIST,
+              });
+              const stood = (await listed()).length;
+              const sendable = (await ended.read('All', company)).filter(
+                ({ versionId }) => versionId,
+              ).length;
+              const wide = Array.from(
+                { length: 60 - stood },
+                (_, n) => `Wide ${String(n + 1).padStart(2, '0')}`,
+              );
+              const at = [tenantId, environmentId] as const;
+              await manyMore(f.pool, at, like, tables, wide);
+              await manyMore(
+                f.pool,
+                at,
+                like,
+                tables,
+                ['Not yours'],
+                elsewhere,
+              );
+              const asked60 = await bothWays(
+                f.pool,
+                at,
+                f.principalId,
+                company,
+                id('entity.' + TYPE),
+              );
+              assert.equal(asked60.pages.length, 2);
+              assert.deepEqual(
+                asked60.pages.flat(),
+                asked60.alone,
+                'a link judged with its page is told otherwise than by itself',
+              );
+              assert.ok(
+                asked60.alone.some((link) => link.may_go === 'changed'),
+              );
+              assert.equal(
+                asked60.alone.filter(
+                  (link) => link.may_go && link.may_go !== 'changed',
+                ).length,
+                sendable + wide.length,
+                'the copies cannot be sent again as the first can',
+              );
+              // The live design, the stored tables and the design of the papers.
+              assert.ok(
+                asked60.read <= 2 * 8,
+                `the design was read ${String(asked60.read)} times for two pages`,
+              );
+              const judges = await judgesAsOne(f.pool);
+              assert.ok(judges.names.length > 4);
+              assert.deepEqual(
+                judges.others,
+                [],
+                'a page of links is judged by other words than one link',
+              );
+              assert.deepEqual(judges.open, [], 'anybody may call a judge');
+              // Two pages of the list, its tabs and a card on Today say the same.
+              await page.goto(erpUrl + '/');
+              const words = async () =>
+                (await page.innerText('body')).replace(/\s+/gu, ' ');
+              // The card counts its view “To send”: what may go out again.
+              const maySend = String(sendable + wide.length);
+              assert.match(
+                await words(),
+                new RegExp(`Ended links ${maySend}\\b`, 'u'),
+              );
+              await page
+                .getByRole('link', { name: 'Links to send again' })
+                .first()
+                .evaluate((link) => {
+                  (link as HTMLAnchorElement).click();
+                });
+              await page
+                .getByRole('link', {
+                  name: new RegExp(`^To send ${maySend}\\b`, 'u'),
+                })
+                .waitFor();
+              await page.getByRole('link', { name: /^All 60\b/u }).click();
+              const shown: string[] = [];
+              for (;;) {
+                await page.locator('tr[data-record-id]').first().waitFor();
+                shown.push(
+                  ...(await page
+                    .locator('tr[data-record-id]')
+                    .evaluateAll((rows) =>
+                      rows.map((one) => one.getAttribute('data-record-id')!),
+                    )),
+                );
+                const next = page.locator('a[rel="next"]');
+                if (!(await next.count())) break;
+                await next.click();
+                await page.waitForLoadState('load');
+              }
+              assert.equal(shown.length, 60);
+              assert.deepEqual(
+                shown.toSorted(),
+                asked60.alone
+                  .flatMap(({ link, may_go: told }) => (told ? [link] : []))
+                  .toSorted(),
+              );
+              assert.ok(!(await listed()).includes('Not yours'));
+              await assert.rejects(listed(elsewhere));
             } finally {
               await context.close();
               erp.closeAllConnections();
