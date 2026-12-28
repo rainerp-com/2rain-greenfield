@@ -87,10 +87,16 @@ export async function rulesWorld(name: string) {
       status: response.status,
       html,
       text: plain(html),
+      /** The top bar too. */
+      whole: plain(html.replaceAll(/<\/?main[^>]*>/gu, ' ')),
       cookie: response.headers.get('set-cookie'),
     };
   };
-  const recordPath = (type: string, recordId: string, company: string = COMPANY) =>
+  const recordPath = (
+    type: string,
+    recordId: string,
+    company: string = COMPANY,
+  ) =>
     `/?${new URLSearchParams({
       surface: `${NS}:surface.${type}_detail`,
       record: recordId,
@@ -182,8 +188,12 @@ export async function rulesWorld(name: string) {
     button,
     recordPath,
     listPath,
-    page: (who: Person, type: string, recordId: string, company: string = COMPANY) =>
-      send(who, recordPath(type, recordId, company)),
+    page: (
+      who: Person,
+      type: string,
+      recordId: string,
+      company: string = COMPANY,
+    ) => send(who, recordPath(type, recordId, company)),
     /** One picture on the record, as its upload leaves it. */
     async picture(who: Person, recordId: string, at?: string) {
       const bytes = Buffer.from(`picture ${randomUUID()}`);

@@ -76,6 +76,16 @@ test('left empty the clock runs on and the page says what is missing; answered, 
     entryRevision: String(open.revision),
   });
   assert.match(String(bar.cookie), /timeClock\.toFillIn/u);
+  const told = await s.send(
+    w.ben,
+    s.recordPath(FIRING, firing),
+    undefined,
+    String(bar.cookie).split(';')[0],
+  );
+  assert.match(
+    told.whole,
+    /To be filled in: What came out, Glaze, Kiln picture Open it/u,
+  );
   assert.equal((await s.one(FIRING, firing)).state, 'open');
   await s.picture(w.ben, firing);
   const done = await s.task(w.ben, FIRING, firing, 'clock_out', said);

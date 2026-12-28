@@ -31,6 +31,9 @@ export interface TimeClockOpenEntryView {
   /** CLOCK-FIX-1: the clock of the person's whole day, not of a job. */
   readonly day?: boolean;
   readonly startedAt: string;
+  /** TIME-RULES-1: what is still to be filled in on it, by what was asked. */
+  readonly owed?: readonly string[];
+  readonly companyId?: string | null;
   /** TIME-RULES-1: since when this person is on a break. */
   readonly onBreakSince?: string;
   readonly zone: string | null;

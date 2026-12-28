@@ -160,6 +160,14 @@ test('Clock out asks in the words and with the choices the fields have now', () 
     ['What kept you? (if your day began after 07:00)', false],
     ['Why more hours than planned? (if the hours pass the plan)', false],
   ]);
+  assert.match(
+    String(
+      withClockAsks(after, pageOf(after)).actions.find(
+        ({ actionId }) => actionId === `${NS}:action.${FIRING}_clock_out`,
+      )!.description,
+    ),
+    /picture to this record under “Kiln picture”\. When it ran longer than 5\.00 hours, 0\.50 hours are taken off as “Tea”\.$/u,
+  );
   const renamed = structuredClone(after);
   const field = (renamed.fields as Json[]).find((f) => f.fieldId === RESULT)!;
   field.label = 'How the glaze came out';

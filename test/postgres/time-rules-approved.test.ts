@@ -43,6 +43,11 @@ test('a late start and hours over the plan ask for a reason, stop nothing, and a
   await s.task(w.ben, FIRING, firing, 'clock_in');
   const late = await s.one(FIRING, firing);
   assert.deepEqual([late.state, late.owed], ['open', ['$late']]);
+  // Asked at the clock, on whatever page that person is.
+  assert.match(
+    (await s.page(w.ben, FIRING, firing)).whole,
+    /To be filled in: What kept you\?/u,
+  );
   await s.picture(w.ben, firing);
   await w.clock('2025-04-07T15:40:00Z');
   await s.task(w.ben, FIRING, firing, 'clock_out', {

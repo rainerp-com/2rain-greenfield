@@ -572,6 +572,8 @@ export interface TimeClockOpenEntry {
   readonly day?: boolean;
   readonly companyId: string | null;
   readonly startedAt: string;
+  /** TIME-RULES-1: what is still to be filled in on it. */
+  readonly owed?: readonly string[];
   /** TIME-RULES-1: since when this person is on a break. */
   readonly onBreakSince?: string;
   /** The zone of the company calendar that dated the entry. */

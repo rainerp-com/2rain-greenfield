@@ -367,6 +367,7 @@ import {
   type MyTimeRowView,
   type MyTimeView,
   type TimeClockMineView,
+  type TimeClockOpenEntryView,
   type PayRateRowView,
   type TimeClockPageGateway,
   type TimeEntryRowView,
@@ -9929,6 +9930,12 @@ export function renderTimeClockIndicator(
   returnTo?: string,
   /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
   askJobToo = false,
+  /** TIME-RULES-1: what its clock asks of this person, in the company's words,
+   * and the page of the record, where it is answered. */
+  asked: (entry: TimeClockOpenEntryView) => {
+    readonly words: readonly string[];
+    readonly href: string | null;
+  } = () => ({ words: [], href: null }),
 ): string {
   if (!mine || mine.entries.length === 0) return '';
   const onJob = mine.entries.find((entry) => !entry.day);
@@ -9944,7 +9951,11 @@ export function renderTimeClockIndicator(
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}${entry.onBreakSince ? ` · on a break since ${wallTime(entry.onBreakSince, entry.zone)}` : ''}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
+      const { words: owed, href } = asked(entry);
+      const answer = owed.length
+        ? ` <span data-time-clock-asks>To be filled in: ${h(owed.join(', '))}${href ? ` <a href="${h(href)}">Open it</a>` : ''}</span>`
+        : '';
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span>${answer}<form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10405,6 +10416,32 @@ export async function withTimeClockIndicator<
           new Date(),
           `${url.pathname}${url.search}`,
           outcome === 'timeClock.jobRunning',
+          (entry) => {
+            const design = designOf(view);
+            const ends =
+              outcome !== null &&
+              /^timeClock\.(?:toFillIn|photoMissing|jobToFillIn)$/u.test(
+                outcome,
+              )
+                ? (clockAsksOf(design, entry.entityId)?.atEnd ?? []).map(
+                    ({ fieldId }) => fieldId,
+                  )
+                : [];
+            const page = lineRecordPage(view, entry.entityId);
+            return {
+              words: [...ends, ...(entry.owed ?? [])].map((about) =>
+                askedWords(design, entry.entityId, about),
+              ),
+              href: page
+                ? linePageHref(
+                    view,
+                    page,
+                    entry.recordId,
+                    entry.companyId ?? null,
+                  )
+                : null,
+            };
+          },
         )
       );
     });

@@ -229,16 +229,24 @@ export function withClockAsks<C>(definition: unknown, composition: C): C {
         : []),
     ];
     const photos = atEnd.filter(({ kind }) => kind === 'photo');
-    if (!wanted.length && !photos.length) return action;
+    const rule = asks.breaks?.rule;
+    if (!wanted.length && !photos.length && !rule) return action;
     changed = true;
     const inputs = rows(action, 'inputs');
     const from = Math.max(0, ...inputs.map((one) => Number(one.orderKey)));
     return {
       ...action,
-      ...(photos.length && {
-        description:
-          `${String(action.description ?? '')} First add a picture to this record under ${photos.map(({ label }) => `“${label!}”`).join(' and ')}.`.trim(),
-      }),
+      description: [
+        action.description ?? '',
+        photos.length
+          ? `First add a picture to this record under ${photos.map(({ label }) => `“${label!}”`).join(' and ')}.`
+          : '',
+        rule
+          ? `When it ran longer than ${secondsAsHours(rule.afterSeconds)} hours, ${secondsAsHours(rule.offSeconds)} hours are taken off as “${asks.breaks!.name}”.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       inputs: [
         ...inputs,
         ...wanted.map(({ inputId, label, required, presentation }, at) => ({
