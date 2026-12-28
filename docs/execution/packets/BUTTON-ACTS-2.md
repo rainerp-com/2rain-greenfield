@@ -1,6 +1,6 @@
 # BUTTON-ACTS-2: the other hand-made forms become ordinary buttons
 
-Status: CODE FINAL
+Status: BUILT
 CI tier: pull request
 Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: rights, company separation, what goes to a customer, money read. No PR, no full run.
 
