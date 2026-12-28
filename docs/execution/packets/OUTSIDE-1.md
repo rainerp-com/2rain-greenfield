@@ -43,10 +43,19 @@ with its two addresses. No catalogue was added. Why it is not a role's first pag
 - General form of Customize: a set of text boxes, and a link to what stands. Upgrades know a view and a page.
 
 ## Controls
-None are declared yet. The two rights findings of the read have a database test each; GATES_RED
+None are declared as expected-red yet; the first come with slice 5. The two rights findings of the read have a
+database test each: with only those two lines taken out, exactly these two tests fail, for that reason.
 
 ## Gates (laptop)
-GATES
+- Typecheck of the whole repository, eslint and prettier on touched files, `regen-shared --check`, language
+  coverage: clean.
+- PostgreSQL: `outside-preview` 7 of 7 (over HTTP, also with one database connection).
+- `outside-page` 10 of 10 and `outside-view-customize` 11 of 11 on made-up types; registries, assistant gates,
+  form, customer B, five upgrade cases, the architecture files this touches: green.
+- Beside every other block (`part-pairs-generate`): all work but the later-changed link named under Limits.
+- Looked at in Chromium at 1280 and 390 wide, with invented records.
+- **Not run:** the full CI, the ten `part-pairs` files as tests, the rest of `customization-upgrade`, the signed-in
+  browser suite. Nobody has clicked it through in the demo.
 
 ## Review
 One independent read of slices 2 and 3 (verdict: revise). Four things to fix now, all fixed: own records in
