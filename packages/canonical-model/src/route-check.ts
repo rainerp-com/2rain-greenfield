@@ -57,6 +57,9 @@ export interface RouteInput {
   readonly stops: readonly RouteStop[];
   /** From one place to another, in that direction; null: not known. */
   readonly travel: (from: string, to: string) => RouteTravel | null;
+  /** True: the caller made it from what was read before, piece by piece, and
+   * asks again and again. What it says of the route stays the same. */
+  readonly read?: boolean;
 }
 
 export type RouteProblem =
@@ -140,8 +143,7 @@ const begun = (t: Timed, arrives: number): number | null => {
 const lateBy = (t: Timed, begins: number) =>
   t.last ? Math.max(0, begins - t.last.until) : 0;
 
-export function checkRoute(input: RouteInput): CheckedRoute {
-  const { from, until, stops, end } = input;
+function readable({ from, until, stops }: RouteInput): void {
   routeWhole(from, 'the beginning');
   if (routeWhole(until, 'the end') < from)
     throw new RouteInputError('it ends before it begins');
@@ -157,6 +159,11 @@ export function checkRoute(input: RouteInput): CheckedRoute {
       before = window.until;
     }
   }
+}
+
+export function checkRoute(input: RouteInput): CheckedRoute {
+  const { from, until, stops, end } = input;
+  if (!input.read) readable(input);
   const loading = loadRoute(input);
   const problems: RouteProblem[] = [...loading.problems];
 

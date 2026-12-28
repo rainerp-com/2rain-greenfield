@@ -17,6 +17,7 @@ export * from './work-plan-binding.js';
 export * from './work-plan-page.js';
 export * from './route-load.js';
 export * from './route-check.js';
+export * from './route-search.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';

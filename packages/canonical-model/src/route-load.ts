@@ -133,12 +133,13 @@ export function loadRoute(input: {
   /** On board before the first stop, the deepest first on each carrier. */
   readonly onBoard: readonly RouteLoad[];
   readonly stops: readonly RouteLoadStop[];
+  /** True: the caller made it from what was read before, piece by piece. */
+  readonly read?: boolean;
 }): RouteLoading {
   const { carriers, limits, onBoard, stops } = input;
   const all = [...onBoard, ...stops.flatMap((stop) => stop.on)];
-  const loads = new Map(all.map((load) => [load.id, load]));
   const reach = new Map(carriers.map((one) => [one.id, one.reach]));
-  readable();
+  if (!input.read) readable();
 
   const problems: RouteLoadProblem[] = [];
   const warnings: RouteLoadProblem[] = [];
@@ -181,14 +182,35 @@ export function loadRoute(input: {
     list[n] = { kind: 'over', limitId: limit.id, stopId, loadId, by };
     said.set(key, { n, by });
   };
+  const openSums = new Set(open.filter((limit) => limit.kind === 'sum'));
+  const totals = limits.flatMap((limit) =>
+    limit.kind === 'sum'
+      ? [
+          {
+            limit,
+            sum: limit.counts ?? 0,
+            // While one of them is not known, neither is the sum.
+            notKnown: limit.counts === null ? 1 : 0,
+          },
+        ]
+      : [],
+  );
+  const count = (load: RouteLoad, sign: 1 | -1) => {
+    for (const total of totals) {
+      if (!total.limit.carrierIds.includes(load.carrierId)) continue;
+      const amount = load.amounts.get(total.limit.measureId) ?? null;
+      if (amount === null) total.notKnown += sign;
+      else total.sum = routeWhole(total.sum + sign * amount, 'a sum');
+    }
+  };
   /** Checks each piece that came, then everything together. */
   const check = (stopId: string | null, came: readonly RouteLoad[]) => {
     for (const limit of open)
       for (const load of came) {
         if (!limit.carrierIds.includes(load.carrierId)) continue;
         const amount = load.amounts.get(limit.measureId) ?? null;
-        const key = JSON.stringify([load.id, limit.measureId]);
         if (amount === null) {
+          const key = JSON.stringify([load.id, limit.measureId]);
           if (!asked.has(key))
             problems.push({
               kind: 'amountNotKnown',
@@ -200,27 +222,30 @@ export function loadRoute(input: {
           over(limit, stopId, load.id, limit.counts! + amount);
       }
     const sums = new Map<string, number | null>();
-    for (const limit of limits) {
-      if (limit.kind !== 'sum') continue;
-      let sum: number | null = limit.counts;
-      for (const carrierId of limit.carrierIds)
-        for (const load of stacks.get(carrierId)!) {
-          const amount = load.amounts.get(limit.measureId) ?? null;
-          sum =
-            sum === null || amount === null
-              ? null
-              : routeWhole(sum + amount, 'a sum');
-        }
-      sums.set(limit.id, sum);
-      if (sum !== null && open.includes(limit)) over(limit, stopId, null, sum);
+    for (const { limit, sum, notKnown } of totals) {
+      sums.set(limit.id, notKnown ? null : sum);
+      if (!notKnown && openSums.has(limit)) over(limit, stopId, null, sum);
     }
     return sums;
   };
 
-  const standing = () =>
-    new Map([...stacks].map(([id, stack]) => [id, stack.map((one) => one.id)]));
+  /** The IDs of each pile, made anew only where it changed. */
+  const piles = new Map<string, readonly string[]>();
+  const changed = new Set(stacks.keys());
+  const standing = () => {
+    for (const id of changed)
+      piles.set(
+        id,
+        stacks.get(id)!.map((one) => one.id),
+      );
+    changed.clear();
+    return new Map(piles);
+  };
 
-  for (const load of onBoard) stacks.get(load.carrierId)!.push(load);
+  for (const load of onBoard) {
+    stacks.get(load.carrierId)!.push(load);
+    count(load, 1);
+  }
   check(null, onBoard);
 
   const done = stops.map((stop): RouteLoadedStop => {
@@ -230,29 +255,35 @@ export function loadRoute(input: {
     const going = new Set(stop.off);
     // Off the carrier for a moment, in the order they stood.
     const lifted = new Map<string, RouteLoad[]>();
-    for (const [carrierId, stack] of stacks) {
-      const deepest = stack.findIndex((load) => going.has(load.id));
-      if (deepest < 0) continue;
-      const end = reach.get(carrierId) === 'end';
-      // From the end inward: each comes off once, however many wait behind it.
-      for (const load of stack.slice(deepest).reverse())
-        if (going.has(load.id)) {
-          off.push(load.id);
-          seconds += load.off;
-        } else if (end) {
-          if (load.aside === null)
-            problems.push({
-              kind: 'inTheWay',
-              stopId: stop.id,
-              loadId: load.id,
-            });
-          aside.push(load.id);
-          seconds += load.aside ?? 0;
-        }
-      const stay = (load: RouteLoad) => !going.has(load.id);
-      if (end) lifted.set(carrierId, stack.slice(deepest).filter(stay));
-      stacks.set(carrierId, end ? stack.slice(0, deepest) : stack.filter(stay));
-    }
+    if (going.size)
+      for (const [carrierId, stack] of stacks) {
+        const deepest = stack.findIndex((load) => going.has(load.id));
+        if (deepest < 0) continue;
+        changed.add(carrierId);
+        const end = reach.get(carrierId) === 'end';
+        // From the end inward: each comes off once, however many wait behind it.
+        for (const load of stack.slice(deepest).reverse())
+          if (going.has(load.id)) {
+            off.push(load.id);
+            count(load, -1);
+            seconds += load.off;
+          } else if (end) {
+            if (load.aside === null)
+              problems.push({
+                kind: 'inTheWay',
+                stopId: stop.id,
+                loadId: load.id,
+              });
+            aside.push(load.id);
+            seconds += load.aside ?? 0;
+          }
+        const stay = (load: RouteLoad) => !going.has(load.id);
+        if (end) lifted.set(carrierId, stack.slice(deepest).filter(stay));
+        stacks.set(
+          carrierId,
+          end ? stack.slice(0, deepest) : stack.filter(stay),
+        );
+      }
     for (const id of stop.off)
       if (!off.includes(id))
         problems.push({ kind: 'notOnBoard', stopId: stop.id, loadId: id });
@@ -264,14 +295,20 @@ export function loadRoute(input: {
     const on = [...stop.on].sort(
       (a, b) => leaves(b) - leaves(a) || (a.id < b.id ? -1 : 1),
     );
-    for (const load of on) seconds += load.on;
-    for (const [carrierId, stack] of stacks)
-      stack.push(
-        ...[
-          ...(lifted.get(carrierId) ?? []),
-          ...on.filter((load) => load.carrierId === carrierId),
-        ].sort((a, b) => leaves(b) - leaves(a)),
-      );
+    const back = new Map<string, RouteLoad[]>(lifted);
+    for (const load of on) {
+      seconds += load.on;
+      count(load, 1);
+      const list = back.get(load.carrierId);
+      if (list) list.push(load);
+      else back.set(load.carrierId, [load]);
+    }
+    for (const [carrierId, list] of back) {
+      if (list.length) changed.add(carrierId);
+      stacks
+        .get(carrierId)!
+        .push(...list.sort((a, b) => leaves(b) - leaves(a)));
+    }
     return {
       stopId: stop.id,
       off,
@@ -321,6 +358,7 @@ export function loadRoute(input: {
       for (const amount of load.amounts.values())
         if (amount !== null) routeWhole(amount, 'an amount');
     }
+    const loads = new Set(all.map(({ id }) => id));
     for (const id of stops.flatMap((stop) => stop.off))
       if (!loads.has(id))
         throw new RouteInputError('a load that comes off is not there');
