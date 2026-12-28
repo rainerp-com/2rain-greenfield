@@ -1,0 +1,12 @@
+# BATCH-284: the join with the screens (28 December)
+
+You take over packet/BATCH-284 (head b58b036c43 or later, accepted at 883dce1d7; 892cc9b9f read since: test only). One task: bring packet/SCREENS-JOIN-1 (aaf860a21 or later; it holds main 9e079f1bc with batch 283, and CI-ONCE-2) into it, so that 284 can go to main right after the screens (pull request 387, in its full run now). No new feature, no new right beyond the grants the record of 284 lists, no migration number changed that is not forced.
+
+1. git merge origin/packet/SCREENS-JOIN-1 (never a rebase). A trial showed conflicts in: ci.yml, component-registry.ts, customize-screen.ts, surface-runtime.ts, package.json, run-matrix.sh, general-blocks.baseline.json, company-rule-pins.json, golden-renders.json, reachability-producers.ts, line-host.test.ts.
+2. Product files: both sides' lines, read the record of each side for a file before you settle it. Never take one whole side. The hand-made pages one side took away stay away. general-blocks.baseline.json: what is gone on either side stays gone; it never grows by the join.
+3. Derived files by their scripts, never by hand: node scripts/regen-shared.mjs, company-rule-pins from the joined tree (say in the record what changed and why), golden pages rewritten only when each difference is explained by one of the two sides.
+4. package.json test lists follow the order of reachability-producers.ts. ci.yml and run-matrix.sh: every test in one job, no test in two, none lost; count the files of both sides before and after.
+5. Company code (the sandboxed blocks) must keep its limits on the new screens: a company's own view-only screen shows data and links and changes nothing, also inside a board, a timeline or a form layout; write one test for that meeting point if none stands.
+6. Gates: types, lint, prettier, check-expected-red.sh, regen --check, then only the tests of the files the join touched and those of the two sides that meet there. The full run is GitHub's.
+7. Record docs/execution/packets/BATCH-284.md (80 lines at most): a part "The join with the screens" that names every product file whose text is neither side's. Status stays BUILT only when the gates are green; STOP until then.
+8. Push. First line of the last commit: "READY BATCH-284: joined with the screens". Then fetch your own branch and packet/SCREENS-JOIN-1 every fifteen minutes: a commit that begins with FOR THE LANE is for you, and small cures on the screens are merged in.
