@@ -15,6 +15,8 @@ import {
   applicationFromFixture,
   NOTE,
   openItemAuthored,
+  type Authored,
+  type OpenItemOptions,
 } from './open-item-fixture.js';
 import { readSourceView, readyList } from './source-lists.js';
 
@@ -25,9 +27,11 @@ export const NOTE_SENT = paperFigureId(NOTE);
 export const NOTES_WITH_SENDING = `${NS}list_view.custom_custom_fee_note_list_with_sending`;
 
 export function issuedPapersApplication(
-  ...options: Parameters<typeof openItemAuthored>
+  options: OpenItemOptions = {},
+  /** BUTTON-ACTS-2: what the company places on its pages. */
+  place?: (authored: Authored) => void,
 ) {
-  const fixture = openItemAuthored(...options);
+  const fixture = openItemAuthored(options);
   const base = fixture.authored as Record<string, unknown>;
   const listed = applied(base, [
     readyList(PAPERS_SOURCE)(base) as unknown as CustomizationPatch,
@@ -40,10 +44,9 @@ export function issuedPapersApplication(
       filters: [],
     } as unknown as CustomizationPatch,
   ]);
-  return applicationFromFixture({
-    ...fixture,
-    authored: { ...listed, package: base.package } as never,
-  });
+  const authored = { ...listed, package: base.package } as Authored;
+  place?.(authored);
+  return applicationFromFixture({ ...fixture, authored });
 }
 
 /** The issued papers of one company that nobody marked as sent, by record. */
