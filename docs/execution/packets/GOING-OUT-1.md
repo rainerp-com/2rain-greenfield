@@ -26,6 +26,7 @@ Yes, all of it in Customize, on any record type it makes. (1) the rule of an act
 - A record form that saves at once shows the sentence first and saves with the same button; a form with a review says it there.
 - The late price counts from the hand-over: 90.00 for each day that has begun until the new end, as an end moved by hand is billed.
 - The rule about money and the late hand-over stay closed in the real sign-in until their own review, like the credit limit (0393 restates `staff_member_closed_part`).
+- Three older click tests type dates of 2031: they now read the sentence and press again. No check of theirs was taken away.
 - Found and repaired: the price of planned dates was refused once the agreed start had passed with nothing handed over; the look at who is in the way failed beyond 400 days and stopped the page.
 
 ## Test it yourself
@@ -43,10 +44,10 @@ GATES
 
 ## Not verified
 - Not asked: an exchange of what is out, a file of bookings that is imported, and a hand-over that a step of ANOTHER record's button does past the booked end (stays refused, as before).
-- An action with a hand-over among its steps says "not paid" when it is confirmed, not yet in its review. No test presses that path with an unpaid bill.
+- An action with a hand-over among its steps says "not paid" when it is confirmed, not yet in its review.
 - A booking made before the choice of part 2 keeps the days its role had.
 - Records that follow the dates (RECORD-FOLLOWS) beside a late hand-over that moves stock. A unit that is one of a kit or a set cannot go out late.
-- Part 3 is not said of days asked on the confirmation page itself (expiry of lots that come in) nor on the ready-made pages of the books. The document editor has no test of its own for it.
+- Part 3 is not said of days asked on the confirmation page itself (expiry of lots that come in) nor in the questions of a button of an engine (step buttons), nor on the ready-made pages of the books. A save that also changes records that follow asks twice: the date, then those.
 - No real browser was opened; the pages were read and posted over HTTP or through their renderer. No CI has run.
 
 ## Filed

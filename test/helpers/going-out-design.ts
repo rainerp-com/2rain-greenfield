@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { guardMoveTargets } from '../../packages/customization/src/guard-move.js';
 import { billsPaidSubmission } from '../../apps/web/src/bills-paid-form.js';
 import { EXTRA, HIRE_STEPS, JOB } from './money-asks-design.js';
-import { entity, field } from './proof-names.js';
+import { entity, field, relation } from './proof-names.js';
 import { set, type Step } from './three-in-one-setup.js';
 
 export const UNPAID = field(`${JOB}_why_unpaid`);
@@ -72,13 +72,37 @@ export const STAGES: Step = {
         kind: 'declareLifecycle',
         entity: entity(EXTRA),
         initial: 'Draft',
-        states: [{ label: 'Draft' }, { label: 'Going' }],
+        states: [{ label: 'Draft' }, { label: 'Going' }, { label: 'Along' }],
         transitions: [
           { label: 'Go', from: 'Draft', to: 'Going' },
           { label: 'Back', from: 'Going', to: 'Draft' },
+          { label: 'Take along', from: 'Draft', to: 'Along' },
         ],
       },
     ]),
+};
+
+/** An extra that leaves takes the tent of its job along. */
+const TAKES_ALONG: Step = {
+  name: 'An extra takes the tent of its job along',
+  draft: (authored) => {
+    const out = (authored.operations as Record<string, unknown>[]).find(
+      (one) => {
+        const booking = one.booking as Record<string, unknown> | undefined;
+        return (
+          booking?.operation === 'start' && booking.ownerEntity === entity(JOB)
+        );
+      },
+    );
+    assert.ok(out, 'no hand-over of a tent');
+    return {
+      kind: 'addLinkedStep',
+      entity: entity(EXTRA),
+      action: 'Take along',
+      link: relation(`${EXTRA}_job`),
+      operation: out.operationId,
+    };
+  },
 };
 
 export const GOING_STEPS: readonly Step[] = [
@@ -86,4 +110,5 @@ export const GOING_STEPS: readonly Step[] = [
   STAGES,
   paidRule(JOB, 'Make ready', { through: 'Let go unpaid' }),
   paidRule(EXTRA, 'Go', { share: '50' }),
+  TAKES_ALONG,
 ];

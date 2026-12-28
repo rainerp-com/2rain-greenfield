@@ -116,6 +116,29 @@ test('nothing goes out before it is paid', { timeout: 900_000 }, (t) =>
       assert.equal(await tent.state(), 'inUse');
     });
 
+    await t.test(
+      'an action of another record hands nothing over unpaid',
+      async () => {
+        const one = await job('Arch');
+        const bill = await w.billAndIssue(JOB, one.id);
+        const tent = await w.booked(JOB, one.id);
+        const extra = await w.priced(EXTRA, 'Lights', [], { job: one.id });
+        const page = await w.pressed(EXTRA, extra.id, 'take_along');
+        const done = await w.goOn(EXTRA, extra.id, page.html);
+        assert.match(
+          done.text,
+          /Arch is not paid yet: CAD 180\.00 is missing.*Nothing was done/u,
+        );
+        assert.equal(await w.stage(EXTRA, extra.id), 'draft');
+        assert.equal(await tent.state(), 'confirmed', 'it went out unpaid');
+        await w.pay(bill, '180');
+        const again = await w.pressed(EXTRA, extra.id, 'take_along');
+        await w.goOn(EXTRA, extra.id, again.html);
+        assert.equal(await w.stage(EXTRA, extra.id), 'along');
+        assert.equal(await tent.state(), 'inUse');
+      },
+    );
+
     await t.test('two at once: one of them waits its turn', async () => {
       const one = await job('Wall');
       const bill = await w.billAndIssue(JOB, one.id);
