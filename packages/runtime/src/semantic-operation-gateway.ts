@@ -3922,7 +3922,7 @@ export class SemanticOperationGateway {
    * ROLE-SHARED-2: how a page offers a press of a record every company shares
    * to a person whom only a tick opens it. Null: no tick has a say, or their
    * own right is enough, and the page stays as it is. One decision answers
-   * both, from the rights the page has read; the database is asked only for
+   * both, from the rights the page has read; what is stored is read only for
    * somebody who holds the tick. Advisory: the press asks everything again.
    */
   async previewTickPress(
