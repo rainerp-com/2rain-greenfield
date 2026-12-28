@@ -550,6 +550,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/label-paper.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/stored-start-removals.test.ts',

@@ -232,6 +232,23 @@
           "expected": "Timeout"
         }
       ]
+    },
+    {
+      "name": "scan-label-right",
+      "claim": "Who may not open papers prints no label of a record.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "    let permissions = preview\n      ? [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download]",
+      "replacement": "    let permissions = preview\n      ? [DOCUMENT_PERMISSIONS.view]",
+      "test": {
+        "files": ["test/postgres/label-paper-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/label-paper-clicks.test.ts",
+          "name": "none without a code, none of another company, none kept, none for who may not",
+          "expected": "200 !== 404"
+        }
+      ]
     }
   ]
 }

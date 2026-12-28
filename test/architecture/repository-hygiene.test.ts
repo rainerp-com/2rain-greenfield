@@ -294,6 +294,7 @@ const suiteDefinitions = [
       'test/unit/kept-records.test.ts',
       'test/unit/kind-count.test.ts',
       'test/unit/label-key.test.ts',
+      'test/unit/label-paper.test.ts',
       'test/unit/labour-cost-routes.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
