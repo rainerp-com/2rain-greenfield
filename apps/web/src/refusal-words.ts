@@ -597,6 +597,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The bill has no line for goods that arrived. Add one, or use an ordinary bill.',
   'billClaim.liveSettlement':
     'A bill stands for these goods. Void that bill first.',
+  'billClaim.postingRequired':
+    'This press also moves goods that are not on this bill. Issue the bill on its own.',
   'billClaim.quantityExceedsRemaining':
     'A line bills more than arrived and is not billed yet. Lower its quantity.',
   'billClaim.quantityInvalid': 'A line needs a quantity above 0.',

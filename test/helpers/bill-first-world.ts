@@ -84,12 +84,14 @@ async function onTop(
       came = dayOf(ago(5)),
       of = supplierId,
       number = `P-${randomUUID()}`,
-    } = {},
+      ...more
+    }: Record<string, string> = {},
+    links: Record<string, string> = {},
   ) => {
     const record = await w.create(
       R.paper,
       { name: 'Paper', currency: 'CAD', number, dated, came_on: came },
-      { location: w.location, supplier: of },
+      { location: w.location, supplier: of, ...links },
     );
     await w.create(
       `${R.paper}_lines`,
@@ -100,6 +102,7 @@ async function onTop(
         unit: 'EA',
         unit_price: price,
         amount,
+        ...more,
       },
       { parent: record, product: itemId, place: w.location },
     );

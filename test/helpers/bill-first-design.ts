@@ -222,9 +222,31 @@ const PLAIN: Pairs = [
   ['name', 'name'],
   ['currency', 'currency'],
 ];
+/** How much of what came is on the bill, said on each line. */
+const saysHowMuch = (authored: Json) =>
+  [R.paper, R.order, R.arrival]
+    .flatMap((of) =>
+      [
+        { label: 'Billed', type: 'decimal', scale: 9 },
+        { label: 'Billed amount', ...MONEY },
+      ].map((one) => ({
+        kind: 'addField',
+        entity: entity(`${of}_lines`),
+        field: one,
+      })),
+    )
+    .reduce<Json>(changed, authored);
+
 /** The four record types and their three buttons, as a company makes them. */
-export function billFirstDesign(): Json {
+export function billFirstDesign({ parts = false } = {}): Json {
   let design = bills(arrivals(ordering(papers(base()), true)));
+  if (parts) design = saysHowMuch(design);
+  const part: Pairs = parts
+    ? [
+        ['billed', 'billed'],
+        ['billed_amount', 'billed_amount'],
+      ]
+    : [];
   for (const patch of [
     link(R.order, 'Paper', R.paper, false),
     link(R.arrival, 'Supplier', 'party', false),
@@ -248,6 +270,7 @@ export function billFirstDesign(): Json {
           ['unit', 'unit'],
           ['unit_price', 'unit_price'],
           ['amount', 'amount'],
+          ...part,
         ],
         links: [
           ['product', 'product'],
@@ -275,6 +298,7 @@ export function billFirstDesign(): Json {
           ['unit', 'unit'],
           ['unit_price', 'unit_cost'],
           ['amount', 'amount'],
+          ...part,
         ],
         links: [
           ['product', 'product'],
@@ -292,10 +316,10 @@ export function billFirstDesign(): Json {
       {
         back: 'delivery',
         fields: [
-          ['received', 'billed'],
+          [parts ? 'billed' : 'received', 'billed'],
           ['unit', 'unit'],
           ['unit_cost', 'price'],
-          ['amount', 'amount'],
+          [parts ? 'billed_amount' : 'amount', 'amount'],
         ],
         links: [
           ['product', 'product'],
@@ -309,6 +333,13 @@ export function billFirstDesign(): Json {
     ),
   ])
     design = changed(design, patch);
+  // A bill may then say another price, and bill a part of what came.
+  if (parts)
+    design = changed(design, {
+      kind: 'declareStockCosts',
+      entity: entity(R.bill),
+      billPrice: true,
+    });
   return design;
 }
 
@@ -407,6 +438,24 @@ export const onePaper = (authored: Json): Json =>
       }),
     authored,
   );
+
+/** The paper has two more buttons: one takes other goods in with it, one sends
+ * other goods back. */
+export function besideOthers(authored: Json): Json {
+  return [
+    link(R.paper, 'Other goods', D.arrival, false),
+    link(R.paper, 'Goods back', D.sent, false),
+    {
+      kind: 'extendLifecycle',
+      entity: entity(R.paper),
+      states: [],
+      transitions: [
+        { label: 'Book with other goods', from: 'Checked', to: 'Booked' },
+        { label: 'Book with goods back', from: 'Checked', to: 'Booked' },
+      ],
+    },
+  ].reduce<Json>(changed, authored);
+}
 
 /** One more step of an action, chosen in the form as a company chooses it. */
 export function step(
