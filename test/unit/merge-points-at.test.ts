@@ -152,6 +152,9 @@ const GAPS: Answers = {
     words(`
     workflow_condition_gaps workflow_condition_states
     workflow_date_registrations workflow_instances`),
+  'what a workflow asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
+    words(`
+    workflow_proposals workflow_record_waits`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -278,7 +281,7 @@ const NO_RECORD = [
     workflow_pending_approvals workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
-    workflow_verification_evidence`,
+    workflow_verification_evidence workflow_waits`,
     'platform',
   ),
 ];

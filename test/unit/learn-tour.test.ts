@@ -342,10 +342,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
     '<button class="primary-action" type="submit">': 9,
-    '<button name="action" value="retry">': 1,
-    '<button name="action" value="cancel">': 1,
-    '<button name="action" value="approve">': 1,
-    '<button name="action" value="decline">': 1,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,
