@@ -197,6 +197,11 @@
           "file": "test/unit/cancelled-charges.test.ts",
           "name": "from cancelled to a closing stage it stays cancelled; into work it does not",
           "expected": "put away"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "the approver reads which stage counts as closed because nothing tells",
+          "expected": "Reinstated"
         }
       ]
     },
