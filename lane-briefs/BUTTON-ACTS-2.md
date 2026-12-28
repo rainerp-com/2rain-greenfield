@@ -30,3 +30,10 @@ Each door by clicking on a record type named nowhere in the code, with the butto
 
 ## Ending
 "PLAN READY", "CODE FINAL", then "BUILT", each in the commit's first line, pushed. Record docs/execution/packets/BUTTON-ACTS-2.md, at most 80 lines, with "Blocks near this one" and "Test it yourself". If a door grows large, finish the ones before it, say "SLICE READY" and go on. PostgreSQL in your sandbox: see "POSTGRES IN THE SANDBOX" and "INSTALLS" in FIELD-MEANING-1.md. No PR, no workflow dispatch, never main, never force. Never end your turn while something still runs.
+CODE REVIEW (28 Dec, ~06:55Z): ACCEPT at 1cc47ff92, nothing blocking; origin/claude/review-BUTTON-ACTS-2-code. 356563b20 (controls and one label) read by the orchestrator: fine. Before the branch is joined, small and with a test each:
+A. F1: the two sides of a merge call every filled link "not shown to you" (record-sides.ts, `hidden` of the links: a get gives an ID and no name). Read the names of these IDs as this person; only what may not be opened is hidden. Test: a filled, different link, for the owner and for a person who may not open it.
+B. F3: Date of a lot compares the day that was shown under its lock, as it says; the migration 0393 is unreleased and may change.
+C. F4 (a named file only for emailPaper), F6 (a right lost in between is told as not allowed), F7 (two presses with one form key and different lots: compare the stored row).
+D. F10: the record: status, gates with their results, the filed points that stay (F2, F5, F8, F9 and the debt).
+F2 is NOT yours: nothing is opened in the real sign-in without the owner; the record names it for them.
+Then CODE FINAL with the range since 1cc47ff92 in one line: only that difference is read again. Status `BUILDING` until then.
