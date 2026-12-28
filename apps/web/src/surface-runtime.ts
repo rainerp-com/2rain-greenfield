@@ -19829,6 +19829,11 @@ function pageMessageSection(ref: SurfaceMessageRef): string {
         </section>`;
 }
 
+/** SCAN-1: what the reader of scans says and asks with; the script copies it and
+ * makes no markup of its own. A page without it takes no scan. */
+const scanParts = (company: string) =>
+  `<template data-scan-parts data-company="${escapeHtml(company)}"><div class="scan-said" role="status" data-scan-said></div><button type="button" class="secondary-action" data-scan-choice></button></template>`;
+
 function shellDocument(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -19920,7 +19925,6 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <meta name="scan-company" content="${escapeHtml(workspaceContext?.selectedRecordId ?? '')}">
     <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
   </head>
   <body>
@@ -19948,6 +19952,7 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
+    ${scanParts(workspaceContext?.selectedRecordId ?? '')}
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;

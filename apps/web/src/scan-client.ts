@@ -63,13 +63,13 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     take(read);
   }, true);
 
+  // What it says and asks with is the page's own markup; nothing is made here.
+  const parts = document.querySelector('template[data-scan-parts]');
   let region = null;
   const say = (words, actions = []) => {
+    if (!parts) return;
     if (!region) {
-      region = document.createElement('div');
-      region.className = 'scan-said';
-      region.setAttribute('role', 'status');
-      region.setAttribute('data-scan-said', '');
+      region = parts.content.querySelector('[data-scan-said]').cloneNode(true);
       document.body.append(region);
     }
     const text = document.createElement('p');
@@ -78,9 +78,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     region.hidden = false;
   };
   const button = (label, press) => {
-    const made = document.createElement('button');
-    made.type = 'button';
-    made.className = 'secondary-action';
+    const made = parts.content.querySelector('[data-scan-choice]').cloneNode(true);
     made.textContent = label;
     made.addEventListener('click', press);
     return made;
@@ -160,9 +158,8 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
 
   const run = async ({ target, text, before }) => {
     const code = text.trim();
-    const at = document.querySelector('meta[name=scan-company]');
-    if (!at) return say('“' + code + '” was scanned. This page takes no scans.');
-    const query = new URLSearchParams({ scanned: code, ...(at.content ? { scannedFor: at.content } : {}) });
+    if (!parts) return;
+    const query = new URLSearchParams({ scanned: code, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
     if (!response.ok || !list) throw new Error('no answer');

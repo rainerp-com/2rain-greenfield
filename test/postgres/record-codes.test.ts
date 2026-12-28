@@ -1,4 +1,4 @@
-// postgres-suite: postgres-833 (estimate 120 s)
+// postgres-suite: postgres-841 (estimate 120 s)
 /**
  * SCAN-1: codes on records, on PostgreSQL and over the page's own search. The
  * types are made up here (a kettle of one company, a shelf all companies

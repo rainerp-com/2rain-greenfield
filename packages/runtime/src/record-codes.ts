@@ -48,6 +48,17 @@ export const RECORD_CODE_REFUSALS: Readonly<
   gone: 'This code is not on this record any more.',
 });
 
+/** The sentence of a refusal the database raised itself; null for another. */
+export function recordCodeSentence(message: string): string | null {
+  const [family, reason = ''] = message.split('.');
+  if (family !== 'recordCode') return null;
+  if (reason === 'kept')
+    return 'What was put on or taken off stays readable as it was. Put the code on again, or take it off.';
+  return Object.hasOwn(RECORD_CODE_REFUSALS, reason)
+    ? RECORD_CODE_REFUSALS[reason as RecordCodeRefusalReason]
+    : null;
+}
+
 export class RecordCodeRefusal extends Error {
   readonly reason: RecordCodeRefusalReason;
   constructor(reason: RecordCodeRefusalReason) {

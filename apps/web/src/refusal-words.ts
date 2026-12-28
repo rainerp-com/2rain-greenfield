@@ -24,6 +24,7 @@ import {
 } from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
@@ -1716,6 +1717,8 @@ function elsewhere(error: Error): string | null {
       );
       return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
     }
+    case 'recordCode':
+      return recordCodeSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':
