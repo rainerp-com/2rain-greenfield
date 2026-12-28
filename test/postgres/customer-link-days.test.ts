@@ -1372,6 +1372,22 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               );
               assert.ok(!(await listed()).includes('Not yours'));
               await assert.rejects(listed(elsewhere));
+              // Two hundred are counted within the time of a card as well.
+              await manyMore(
+                f.pool,
+                at,
+                like,
+                tables,
+                Array.from({ length: 140 }, (_, n) => `Many ${String(n + 1)}`),
+              );
+              await page.goto(erpUrl + '/');
+              assert.match(
+                await words(),
+                new RegExp(
+                  `Ended links ${String(Number(maySend) + 140)}\\b`,
+                  'u',
+                ),
+              );
             } finally {
               await context.close();
               erp.closeAllConnections();
