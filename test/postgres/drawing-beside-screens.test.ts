@@ -35,6 +35,7 @@ import { startedDrawing } from '../helpers/drawing-start.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 
 type Row = Record<string, unknown>;
+type Asked = Record<string, string>;
 const TYPE = 'custom_mooring';
 const of = (kind: string, local: string) => `${NS}:${kind}.${TYPE}_${local}`;
 const MOORING = `${NS}:entity.${TYPE}`;
@@ -160,7 +161,7 @@ test(
         );
         return { status: answer.status, html };
       };
-      const address = (asked: Row) =>
+      const address = (asked: Asked) =>
         `/?${new URLSearchParams({ [scope]: f.scope, ...asked }).toString()}`;
       const OURS = {
         'sec-fetch-dest': 'iframe',
@@ -225,7 +226,7 @@ test(
 
       await t.test('no other screen draws, whatever is asked', async () => {
         const getScope = scope.replace('_list_', '_get_');
-        const screens: Record<string, Row> = {
+        const screens: Record<string, Asked> = {
           board: { surface: at.board },
           timeline: { surface: at.timeline, date: '2031-05-05' },
           form: { surface: of('surface', 'form'), [getScope]: f.scope },
