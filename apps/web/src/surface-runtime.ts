@@ -1,3 +1,4 @@
+import { AUTOMATIONS_SOURCE } from '../../../packages/canonical-model/src/automation-source.js';
 import { WORKFLOW_READ_REFUSALS } from '../../../packages/runtime/src/workflow-plans.js';
 import {
   compiledTickActions,
@@ -225,11 +226,7 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
-import type {
-  MyTimeRowView,
-  MyTimeView,
-  TimeClockPageGateway,
-} from './time-clock.js';
+import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
 import {
   DOCUMENT_SEND_LABEL,
@@ -399,7 +396,6 @@ import {
 import {
   landingWords,
   readRecordMergeAsk,
-  type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
 import {
@@ -445,7 +441,6 @@ import {
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
-  renderMyTimeEntries,
   renderArrivingLots,
   renderDailyStockPage,
   renderStockNumberTrace,
@@ -476,13 +471,10 @@ import {
   stepFieldLabels,
   recordApprovalForm,
   recordApprovalLabel,
-  recordApprovalTarget,
   lineRecordOf,
   recordDisplayName,
   recordTypeLabel,
 } from './surface-composition.js';
-import { APPROVAL_STEP_READ_REQUIRED_SENTENCE } from '../../../packages/runtime/src/approval-linked-step.js';
-import { recordApprovalSteps } from './approval-linked-step.js';
 import {
   bookingRefusal,
   refusalCode,
@@ -590,13 +582,7 @@ import type {
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
   APPROVAL_READ_CHANGE_SENTENCE,
-  APPROVAL_READ_UNDECLARED_SENTENCE,
-  APPROVAL_AMOUNT_HIDDEN_SENTENCE,
-  APPROVAL_AMOUNT_MISSING_SENTENCE,
-  APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
-  APPROVAL_DECIDED_BEFORE_SENTENCE,
   openApproval,
-  APPROVAL_READ_UNAVAILABLE_SENTENCE,
   APPROVAL_VALUE_HIDDEN_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
@@ -18488,7 +18474,33 @@ export function renderWorkflowApprovals(
   { worklist, message, results }: WorkflowApprovalsData,
 ): SurfaceRuntimeResponse {
   assertRequestRuntimeView(view);
-  const plans = worklist.approvals.map(renderApprovalPlan).join('');
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  // SOURCES-MORE-1: what the company's own list tells is answered there. Here
+  // stay a plan of no single company or on records without a list, and the runs
+  // that need a hand.
+  const list = listOver(selection.surfaces, AUTOMATIONS_SOURCE);
+  const told = new Set(
+    list
+      ? (sourceOfList(view, list.list)?.columns ?? []).flatMap(({ value }) =>
+          value.kind === 'record' ? value.typeIds : [],
+        )
+      : [],
+  );
+  const effects = new Map(
+    parsePinnedOperationCatalog(view.projections.operation.payload).map(
+      ({ operationId, effect }) => [
+        operationId,
+        'entity' in effect ? effect.entity.targetId : '',
+      ],
+    ),
+  );
+  const onList = ({ companyId, operationId }: ApprovalPlan) =>
+    companyId !== null && told.has(effects.get(operationId) ?? '');
+  const plans = worklist.approvals
+    .filter((plan) => !onList(plan))
+    .map(renderApprovalPlan)
+    .join('');
   const waiting = (worklist.waitingStarts ?? [])
     .map(
       ({ instanceId, workflowId, disposition, notBefore }) =>
@@ -18513,6 +18525,7 @@ export function renderWorkflowApprovals(
         .join('')}</ul></section>`
     : '';
   const content = `<h1>Approvals</h1><div data-workflow-approvals>${notice}${outcome}
+    ${list ? `<p><a href="/?${escapeHtml(new URLSearchParams({ surface: list.surfaceId }).toString())}">Open “${escapeHtml(list.label)}”</a>, where plans on records of one company are answered.</p>` : ''}
     <section class="panel"><h2>Pending plans</h2>
       ${plans || workflowWorklistEmpty('WORKFLOW_APPROVALS_EMPTY')}
     </section>
@@ -18529,8 +18542,6 @@ export function renderWorkflowApprovals(
       }
     </section></div>
   `;
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
   return {
     html: shellDocument(
       view,
@@ -20011,88 +20022,60 @@ async function openAccountsCompanies(
 
 export { recordApprovalWarnings } from '../../../packages/runtime/src/approval-card.js';
 
-export function renderRecordApprovals(
+/** The list the company made over an engine's source, if it has one. */
+const listOver = (
+  surfaces: readonly CompiledSurfaceDefinition[],
+  sourceId: string,
+) =>
+  surfaces.find(
+    ({ list, lifecycle }) =>
+      lifecycle === 'active' && list?.source?.sourceId === sourceId,
+  );
+
+/**
+ * SOURCES-MORE-1: an address of a page that is a list of the company's own now.
+ * It leads to that list. Without one it says where to add it, and names what
+ * waits for this person, so nobody loses sight of it meanwhile.
+ */
+export function renderListAddress(
   view: RuntimeViewContract.RequestRuntimeView,
-  requests: readonly RecordApprovalRequest[],
-  outcome: string | { readonly receivedQuantity: string } | null,
-  /** MERGE-RECORDS-1: goods to be put back that come in as another part. */
-  landing: ReadonlyMap<string, readonly LandingPart[]> = new Map(),
-  /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
-  warnings: ReadonlyMap<string, string> = new Map(),
+  sourceId: string,
+  {
+    title,
+    waits = [],
+    unopened = [],
+  }: {
+    readonly title: string;
+    /** Requests this person may answer on a record they may not open: a list
+     * has no row for them, and they may still say no. */
+    readonly unopened?: readonly RecordApprovalRequest[];
+    readonly waits?: readonly {
+      readonly label: string;
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string | null;
+    }[];
+  },
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
+  const list = listOver(selection.surfaces, sourceId);
+  const location =
+    list && `/?${new URLSearchParams({ surface: list.surfaceId }).toString()}`;
+  if (location && !unopened.length)
+    return { statusCode: 303, html: '', location };
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const messages: Record<string, string> = {
-    decided: `${surfaceMessage('WORKFLOW_APPROVAL_DECIDED').sentence}.`,
-    stale:
-      'The record changed after submission. Decline this request to clear it.',
-    selfRefused: 'Another authorized person must decide this request.',
-    alreadyDecided: 'This request already has a decision.',
-    notDecidable: 'This request is no longer available to you.',
-    readRequired:
-      'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
-    valueHidden: APPROVAL_VALUE_HIDDEN_SENTENCE,
-    readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
-    readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
-    linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,
-    nextStep:
-      'Your approval is saved. This amount also needs the next approver, who finds the request here now.',
-    earlierStep:
-      'An earlier step of this approval no longer counts. It is replaced first, on the record.',
-    sameDecider: APPROVAL_DECIDED_BEFORE_SENTENCE,
-    amountReadRequired: APPROVAL_AMOUNT_HIDDEN_SENTENCE,
-    amountMissing: APPROVAL_AMOUNT_MISSING_SENTENCE,
-    amountUnavailable: APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
-    invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
-  };
-  const fieldLabels = recordApprovalFieldLabels(view);
-  const cards = requests
-    .map((request) => {
-      const recordSurface = selection.surfaces.find(
-        (surface) =>
-          surface.surfaceRole === 'record' &&
-          surfaceSourceEntityId(view, surface) === request.recordType,
-      );
-      const recordQuery =
-        recordSurface &&
-        registeredSemanticQueryFromPinnedView(
-          view,
-          recordSurface.dataSourceQueryId,
-        );
-      const recordHref = recordSurface
-        ? new URLSearchParams({
-            surface: recordSurface.surfaceId,
-            record: request.recordId,
-          })
-        : null;
-      if (recordHref && recordQuery?.legalEntityScope && request.companyId)
-        recordHref.set(
-          recordQuery.legalEntityScope.operand.parameterId,
-          request.companyId,
-        );
-      const record =
-        recordHref && !request.valuesHidden
-          ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
-          : escapeHtml(request.recordId);
-      // OWNER-APPROVER-1: a named approver's asker who may not decide reads
-      // who can, and is offered no button that is always refused.
-      const form =
-        request.approver && !request.viewerMayDecide
-          ? ''
-          : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs)}${recordApprovalDecider(request)}${form}</article>`;
-    })
-    .join('');
-  const message =
-    typeof outcome === 'string'
-      ? (messages[outcome] ?? messages.invalid!)
-      : outcome
-        ? `Already received: ${outcome.receivedQuantity}. The ordered quantity cannot be lower. Decline this request to clear it.`
-        : null;
-  const notice = message ? `<p role="status">${escapeHtml(message)}</p>` : '';
+  const labels = recordApprovalFieldLabels(view);
+  const cards = unopened.map(
+    (request) =>
+      `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${escapeHtml(recordTypeLabel(view, request.recordType))}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Every company')}</dd></div>${recordApprovalFacts(request, labels)}</dl>${recordApprovalDecider(request)}${recordApprovalForm(operations, request)}</article>`,
+  );
+  const rows = waits.map(({ label, company, ...record }) => {
+    const href = recordPageHref(view, selection.surfaces, record, company);
+    return `<li>${href ? `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
+  });
   return {
     statusCode: 200,
     html: shellDocument(
@@ -20100,11 +20083,44 @@ export function renderRecordApprovals(
       selection.surfaces,
       selection.navigation,
       null,
-      `<h1>Record approvals</h1>${notice}${cards || '<p>No requests are waiting for your decision.</p>'}`,
+      `<h1>${escapeHtml(title)}</h1>${cards.length ? `<p>You may not open the records of these, so they are on no list of yours.</p>${cards.join('')}` : ''}${location ? `<p><a href="${escapeHtml(location)}">Open “${escapeHtml(list.label)}”</a></p>` : ''}${location ? '' : `<section class="panel" data-no-list-yet><p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>${rows.length ? `<p>These wait for you. Open one to read and answer it:</p><ul data-waits>${rows.join('')}</ul>` : ''}</section>`}`,
       null,
       false,
       null,
-      'Record approvals',
+      title,
+    ),
+  };
+}
+
+/** What an answer given on a record's page did, with the way back to it. */
+export function renderApprovalAnswer(
+  view: RuntimeViewContract.RequestRuntimeView,
+  sentence: string,
+  request: RecordApprovalRequest | undefined,
+): SurfaceRuntimeResponse {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const href =
+    request &&
+    !request.valuesHidden &&
+    recordPageHref(
+      view,
+      selection.surfaces,
+      { entityId: request.recordType, recordId: request.recordId },
+      request.companyId,
+    );
+  return {
+    statusCode: 200,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>Approvals</h1><p role="status" data-approval-answer>${escapeHtml(sentence)}</p><p>${href ? `<a href="${escapeHtml(href)}">Back to the record</a> ` : ''}<a href="/?recordApprovals">What else waits</a></p>`,
+      null,
+      false,
+      null,
+      'Approvals',
     ),
   };
 }
@@ -20269,30 +20285,6 @@ export async function clockInNamed(
       return refused('You have no permission to clock in there.');
     throw error;
   }
-}
-
-export function renderMyTime(
-  view: RuntimeViewContract.RequestRuntimeView,
-  mine: MyTimeView | null,
-): SurfaceRuntimeResponse {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const hrefOf = (row: MyTimeRowView): string | null =>
-    recordPageHref(view, selection.surfaces, row, row.companyId);
-  return {
-    statusCode: 200,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>My time</h1>${renderMyTimeEntries(mine, hrefOf)}`,
-      null,
-      false,
-      null,
-      'My time',
-    ),
-  };
 }
 
 /** SHOP-STOCK-1: the pick list, or the expiry dates of lots. */

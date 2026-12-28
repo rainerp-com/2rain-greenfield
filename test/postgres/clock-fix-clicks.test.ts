@@ -130,6 +130,26 @@ test(
             () => Promise.resolve(),
             [/Adds to the Work day page: Start the day, End the day/u],
           );
+          // What “My time” and “Your days” were: the lists that Customize says
+          // are ready, added with one press.
+          await page.goto(`${app.baseUrl}/?customize`);
+          const lists = page.locator('[data-ready-lists]');
+          await lists.evaluate((element) => {
+            for (let at: Element | null = element; at; at = at.parentElement)
+              if (at instanceof HTMLDetailsElement) at.open = true;
+          });
+          await lists
+            .getByRole('button', {
+              name: 'Add “Time”, “Time by day”, “Whole days”',
+            })
+            .click({ timeout: 120_000 });
+          await main
+            .getByRole('button', { name: 'Approve' })
+            .click({ timeout: 180_000 });
+          await main
+            .getByRole('button', { name: 'Activate now' })
+            .click({ timeout: 180_000 });
+          assert.match(await text(), /The change is live/u);
 
           const w = (world = await timeWorld('clock-fix-clicks', undefined, {
             ...worldOver(
@@ -172,15 +192,14 @@ test(
           await at('16:30');
           await press(onDay, 'End the day as Ana Ruiz');
           const myTime = async () => {
-            await page.goto(`${app.baseUrl}/?myTime`);
-            return (await page.locator('[data-my-days]').innerText()).replace(
-              /\s+/gu,
-              ' ',
+            await page.goto(
+              `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.custom_whole_days_list`, [`${NS}:parameter.${DAY}_list_legal_entity_scope`]: COMPANY, [`${NS}:parameter.${JOB}_list_legal_entity_scope`]: COMPANY }).toString()}`,
             );
+            return text();
           };
           assert.match(
             await myTime(),
-            /Monday 2031-05-06 08:00 16:30 8 h 30 min 5 h 30 min 3 h 0 min/u,
+            /Monday May 6, 2031 .*8\.5 h 5\.5 h 3 h/u,
           );
 
           // Ana holds every right, and still does not correct time.
@@ -208,7 +227,7 @@ test(
           assert.match(await text(), /Corrected/u);
           assert.match(
             await myTime(),
-            /8 h 30 min 5 h 0 min 3 h 30 min/u,
+            /8\.5 h 5 h 3\.5 h/u,
             'the day does not follow a corrected job',
           );
 
@@ -256,22 +275,25 @@ test(
           );
           await o.press('Confirm Add time');
           assert.match(await text(), /Add time: done/u);
-          assert.match(await myTime(), /8 h 30 min 5 h 30 min 3 h 0 min/u);
+          assert.match(await myTime(), /8\.5 h 5\.5 h 3 h/u);
           await again();
 
-          // The last change is taken back: the day is gone from its page, its
-          // entry is kept, and the time on jobs is as it was.
-          await page.goto(`${app.baseUrl}/?customize`);
-          await page
-            .getByRole('button', { name: 'Roll back the latest change' })
-            .click({ timeout: 180_000 });
-          assert.match(await text(), /The change is rolled back/u);
+          // The last changes are taken back, the lists and then the day's clock:
+          // the day is gone from its page, its entry is kept, and the time on
+          // jobs is as it was.
+          for (const what of ['the lists', 'the clock of the day']) {
+            await page.goto(`${app.baseUrl}/?customize`);
+            await page
+              .getByRole('button', { name: 'Roll back the latest change' })
+              .click({ timeout: 180_000 });
+            assert.match(await text(), /The change is rolled back/u, what);
+          }
           await o.visit(onDay);
           assert.equal(await o.offers('Start the day as Ana Ruiz'), false);
           await o.visit(onJob);
           assert.match(await text(), /Corrected/u);
           await page.goto(`${app.baseUrl}/?myTime`);
-          assert.equal(await page.locator('[data-my-days]').count(), 0);
+          assert.equal(await page.locator('[data-no-list-yet]').count(), 1);
           assert.equal((await w.heads()).length, 4, 'a roll back lost time');
         } catch (error) {
           // What the person saw, for whoever reads a red run.

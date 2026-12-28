@@ -8,6 +8,7 @@
 import type { Pool } from 'pg';
 
 import {
+  APPROVAL_OUTCOMES,
   approvalFactRows,
   approvalFieldLabels,
   approvalFieldWords,
@@ -15,6 +16,7 @@ import {
   approvalRefusal,
   approvalStepLines,
   approvalTargetRows,
+  changeRefusal,
   nameApprovalSteps,
   proposedRows,
   recordApprovalWarnings,
@@ -24,18 +26,10 @@ import {
 import {
   approvalDeciderSentence,
   approvalFormOffered,
-  APPROVAL_AMOUNT_HIDDEN_SENTENCE,
-  APPROVAL_AMOUNT_MISSING_SENTENCE,
-  APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
-  APPROVAL_DECIDED_BEFORE_SENTENCE,
-  APPROVAL_READ_UNAVAILABLE_SENTENCE,
-  APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_VALUE_HIDDEN_SENTENCE,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { APPROVAL_STEP_READ_REQUIRED_SENTENCE } from '../../runtime/src/approval-linked-step.js';
-import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -110,106 +104,26 @@ const facts = (
 const follows = (sentences: readonly string[]): StepPart[] =>
   sentences.length ? [{ kind: 'follows', sentences }] : [];
 
-const COULD_NOT_BE_READ = APPROVAL_READ_UNAVAILABLE_SENTENCE;
 /** An answer of the engine that is no decision, as the catalogue names it. */
-const OUTCOMES: Readonly<
-  Record<
-    Exclude<
-      Awaited<ReturnType<RecordApprovalGateway['decide']>>,
-      'decided' | 'nextStep'
-    >,
-    StepRefused
-  >
-> = {
-  notDecidable: refused('notFound'),
-  selfRefused: refused('selfRefused'),
-  alreadyDecided: refused('alreadyDecided'),
-  stale: refused('stale'),
-  earlierStep: refused('earlierStep'),
-  sameDecider: refused('sameDecider', APPROVAL_DECIDED_BEFORE_SENTENCE),
-  readRequired: refused(
-    'notReadable',
-    'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
-  ),
-  readUnavailable: refused('notReadable', COULD_NOT_BE_READ),
-  readUndeclared: refused('notReadable', APPROVAL_READ_UNDECLARED_SENTENCE),
-  linkedReadRequired: refused(
-    'notReadable',
-    APPROVAL_STEP_READ_REQUIRED_SENTENCE,
-  ),
-  amountReadRequired: refused('notReadable', APPROVAL_AMOUNT_HIDDEN_SENTENCE),
-  amountMissing: refused('notReadable', APPROVAL_AMOUNT_MISSING_SENTENCE),
-  amountUnavailable: refused(
-    'notReadable',
-    APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
-  ),
-  valueHidden: refused('notReadable', APPROVAL_VALUE_HIDDEN_SENTENCE),
-};
+const reasonOf = (
+  outcome: Awaited<ReturnType<RecordApprovalGateway['decide']>>,
+): string =>
+  outcome === 'notDecidable'
+    ? 'notFound'
+    : /^(?:read|amount|linkedRead|valueHidden)/u.test(outcome)
+      ? 'notReadable'
+      : outcome;
 
 /** Whether a request waits for an answer at all, whoever gives it. */
 const waits = ({ status, lapsed }: RecordApprovalRequest) =>
   status === 'PENDING' || (status === 'APPROVED' && lapsed !== undefined);
 
-export function approvalAnswerEngines(options: Options): StepEngine[] {
-  const { pool, approvals, queryGateway, operationGateway } = options;
-
-  const asModule = <T extends object>(
-    view: RequestRuntimeView,
-    sql: string,
-    values: readonly unknown[],
-  ): Promise<readonly T[]> =>
-    withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      (client) =>
-        withModuleRuntimeRole(
-          client,
-          async () => (await client.query<T>(sql, [...values])).rows,
-        ),
-    );
-  /** The record a request is on, told only to whom the request itself is. */
-  const recordOf = async (
-    view: RequestRuntimeView,
-    { company, entityId, recordId, rowId }: StepThing,
-  ): Promise<{ entityId: string; recordId: string } | null> => {
-    if (recordId && entityId) return { entityId, recordId };
-    const bindings = JSON.stringify(approvalBindings(view));
-    // What waits first; then what was answered in the last days, for a form
-    // whose answer was lost.
-    for (const [zone, since] of [
-      [null, null],
-      ['UTC', new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)],
-    ]) {
-      const [row] = await asModule<{ entityId: string; recordId: string }>(
-        view,
-        `SELECT a.record_type AS "entityId", a.record_id::text AS "recordId"
-           FROM north_star_internal.move_approval_rows($1::jsonb, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::date) a
-          WHERE a.approval_id::text = $7`,
-        [
-          bindings,
-          company,
-          view.release.releaseId,
-          view.pointer.fence,
-          zone,
-          since,
-          rowId,
-        ],
-      );
-      if (row) return row;
-    }
-    return null;
-  };
-  /** The request as its record tells it to this person now. */
-  const requestOf = async (view: RequestRuntimeView, thing: StepThing) => {
-    if (!thing.rowId || !thing.company) return null;
-    const record = await recordOf(view, thing);
-    if (!record) return null;
-    const found = (
-      await approvals.history(view, { ...record, companyId: thing.company })
-    ).find(({ approvalId }) => approvalId === thing.rowId);
-    return found && found.companyId === thing.company ? found : null;
-  };
-
+/** Everything a person is told of a request today, before they answer it. */
+export function approvalCard({
+  queryGateway,
+  operationGateway,
+  landing,
+}: Pick<Options, 'queryGateway' | 'operationGateway' | 'landing'>) {
   const labelsOf = (
     view: RequestRuntimeView,
     entityId: string,
@@ -224,8 +138,7 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
       company,
     ).then((labels) => labels.get(recordId) ?? null);
 
-  /** Everything the card of this request says today. */
-  const cardOf = async (
+  return async (
     view: RequestRuntimeView,
     asked: RecordApprovalRequest,
   ): Promise<StepPart[]> => {
@@ -254,7 +167,7 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
     const lands = asked.valuesHidden
       ? undefined
       : (
-          await options.landing(view, [
+          await landing(view, [
             {
               entityId: asked.recordType,
               recordId: asked.recordId,
@@ -333,6 +246,69 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
       ),
     ];
   };
+}
+
+export function approvalAnswerEngines(options: Options): StepEngine[] {
+  const { pool, approvals } = options;
+
+  const asModule = <T extends object>(
+    view: RequestRuntimeView,
+    sql: string,
+    values: readonly unknown[],
+  ): Promise<readonly T[]> =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(
+          client,
+          async () => (await client.query<T>(sql, [...values])).rows,
+        ),
+    );
+  /** The record a request is on, told only to whom the request itself is. */
+  const recordOf = async (
+    view: RequestRuntimeView,
+    { company, entityId, recordId, rowId }: StepThing,
+  ): Promise<{ entityId: string; recordId: string } | null> => {
+    if (recordId && entityId) return { entityId, recordId };
+    const bindings = JSON.stringify(approvalBindings(view));
+    // What waits first; then what was answered in the last days, for a form
+    // whose answer was lost.
+    for (const [zone, since] of [
+      [null, null],
+      ['UTC', new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)],
+    ]) {
+      const [row] = await asModule<{ entityId: string; recordId: string }>(
+        view,
+        `SELECT a.record_type AS "entityId", a.record_id::text AS "recordId"
+           FROM north_star_internal.move_approval_rows($1::jsonb, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::date) a
+          WHERE a.approval_id::text = $7`,
+        [
+          bindings,
+          company,
+          view.release.releaseId,
+          view.pointer.fence,
+          zone,
+          since,
+          rowId,
+        ],
+      );
+      if (row) return row;
+    }
+    return null;
+  };
+  /** The request as its record tells it to this person now. */
+  const requestOf = async (view: RequestRuntimeView, thing: StepThing) => {
+    if (!thing.rowId || !thing.company) return null;
+    const record = await recordOf(view, thing);
+    if (!record) return null;
+    const found = (
+      await approvals.history(view, { ...record, companyId: thing.company })
+    ).find(({ approvalId }) => approvalId === thing.rowId);
+    return found && found.companyId === thing.company ? found : null;
+  };
+
+  const cardOf = approvalCard(options);
 
   const engineOf = (decision: 'APPROVED' | 'DECLINED'): StepEngine => ({
     kind: decision === 'APPROVED' ? 'approveRequest' : 'sendBackRequest',
@@ -369,7 +345,7 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
         const who = approvalDeciderSentence(request);
         return refused(
           'selfRefused',
-          `Another authorized person must decide this request.${who ? ` ${who}` : ''}`,
+          [APPROVAL_OUTCOMES.selfRefused, who].filter(Boolean).join(' '),
         );
       }
       const operations = operationsOf(view);
@@ -431,15 +407,10 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
             return refused('refused', said);
           }
           return outcome === 'nextStep'
-            ? {
-                kind: 'done',
-                says: [
-                  'Your approval is saved. This amount also needs the next approver, who finds the request in their own list now.',
-                ],
-              }
+            ? { kind: 'done', says: [APPROVAL_OUTCOMES.nextStep] }
             : outcome === 'decided'
               ? done(decision, request)
-              : OUTCOMES[outcome];
+              : refused(reasonOf(outcome), APPROVAL_OUTCOMES[outcome]);
         },
       };
     },
@@ -489,17 +460,6 @@ const choiceWords = (
   /:(?:option|state)\./u.test(row.value)
     ? { ...row, value: word(row.value) }
     : row;
-function changeRefusal(error: unknown): string | null {
-  const { details, code } = (error ?? {}) as {
-    readonly code?: unknown;
-    readonly details?: { readonly receivedBefore?: unknown };
-  };
-  return code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
-    typeof details?.receivedBefore === 'string'
-    ? `This line has already received ${details.receivedBefore}. The ordered quantity cannot be lower. Send this request back to clear it.`
-    : (personFacingRefusal(error)?.sentence ?? null);
-}
-
 /** The same for the plan of an automation, by the workflow engine. */
 export function planAnswerEngines(
   options: Pick<Options, 'pool' | 'approvals' | 'queryGateway'> & {

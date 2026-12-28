@@ -9,6 +9,7 @@
  */
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { draftSettlement } from '../../packages/customization/src/index.js';
+import { withTimeLists } from './my-time.js';
 import {
   BILL,
   JOB,
@@ -58,4 +59,5 @@ export const correctionsAuthored = () =>
   timeBillingAuthored(undefined, correctionSteps);
 let fixture: ReturnType<typeof releaseOf> | undefined;
 export const correctionsRelease = () =>
-  (fixture ??= releaseOf(correctionsAuthored().authored));
+  // With the lists of clocked time, as one press in Customize adds them.
+  (fixture ??= releaseOf(withTimeLists(correctionsAuthored().authored)));

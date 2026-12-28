@@ -9,10 +9,14 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
+import { TIME_SOURCES } from '../../packages/canonical-model/src/index.js';
+import { myTime } from '../helpers/my-time.js';
+import { readyList } from '../helpers/source-lists.js';
 import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
 import { timeWorld } from '../helpers/time-clock-world.js';
 import {
   composeFacts,
+  FACT_STEPS,
   PURCHASE,
   RECEIPT,
   VISIT,
@@ -21,7 +25,18 @@ import {
 const open = () =>
   edgesWorld(
     'record-facts-linked',
-    edgesRelease([], undefined, undefined, composeFacts()),
+    edgesRelease(
+      [],
+      undefined,
+      undefined,
+      composeFacts([
+        ...FACT_STEPS,
+        {
+          name: 'the list of clocked time',
+          draft: readyList(TIME_SOURCES.entries),
+        },
+      ]),
+    ),
   );
 let opened: ReturnType<typeof open> | undefined;
 const shared = () => (opened ??= open());
@@ -335,10 +350,10 @@ test('a clock left running on a closed job is said on the job and in the personâ
     'a clock runs on a closed job and nothing says so',
   );
   const mine = await t.run('manager', (view) =>
-    w.world.runtime.timeClock.myTime(view),
+    myTime(w.world.runtime, view, { days: false }),
   );
   assert.deepEqual(
-    mine?.rows
+    mine.rows
       .filter((row) => row.recordId === record)
       .flatMap((row) => row.marks),
     ['Still running on a finished record'],

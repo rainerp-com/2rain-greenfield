@@ -11,7 +11,6 @@ import {
   wallTime,
   type CorrectedEntryView,
   type TimeClockOpenEntryView,
-  type TimeEntryRowView,
   hours,
 } from '../../../packages/runtime/src/time-words.js';
 export {
@@ -48,7 +47,6 @@ export interface PayRateRowView {
 export interface TimeClockPageGateway {
   myOpenEntries(view: never): Promise<TimeClockMineView>;
   /** The viewer's own latest entries, each as its record's Time list shows it. */
-  myTime?(view: never): Promise<MyTimeView>;
   /** The record's pay rates; null when the viewer may not read them. */
   payRates?(
     view: never,
@@ -75,32 +73,6 @@ export interface TimeClockPageGateway {
       readonly jobToo?: boolean;
     },
   ): Promise<{ readonly refused: string } | { readonly entryId: string }>;
-}
-
-/** One row of My time: an entry of the viewer's own, and its record. */
-export interface MyTimeRowView extends TimeEntryRowView {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly companyId: string | null;
-  readonly title: string | null;
-}
-
-export interface MyTimeView {
-  readonly rows: readonly MyTimeRowView[];
-  /** On an archived record the viewer could otherwise read. */
-  readonly archived: number;
-  readonly hidden: number;
-  readonly more: boolean;
-  /** CLOCK-FIX-1: the person's days, newest first; absent without any. */
-  readonly days?: readonly MyDayView[];
-}
-
-/** One day of a person: its clock, and how much of it was on jobs. */
-export interface MyDayView extends MyTimeRowView {
-  /** Up to now while the day still runs. */
-  readonly daySeconds: number;
-  /** Null: not worked out, because not every entry of it is known here. */
-  readonly jobSeconds: number | null;
 }
 
 /** CLOCK-FIX-1: why Clock in is not offered on this record now. */

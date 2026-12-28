@@ -7,7 +7,6 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { renderRecordApprovals } from '../../apps/web/src/surface-runtime.js';
 import { ReportChoicesSchema } from '../../packages/canonical-model/src/schemas.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
@@ -24,6 +23,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { answerCards } from '../helpers/approval-cards.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -390,15 +390,7 @@ test(
           const approvals = (actor: 'buyer' | 'manager') =>
             as(actor, (view) => app.runtime.recordApprovals!.worklist(view));
           const approvalsPage = (actor: 'buyer' | 'manager') =>
-            as(
-              actor,
-              async (view) =>
-                renderRecordApprovals(
-                  view,
-                  await app.runtime.recordApprovals!.worklist(view),
-                  null,
-                ).html,
-            );
+            as(actor, (view) => answerCards(app.runtime, view));
           const ways = async (actor: 'buyer' | 'manager') => ({
             api: await get(actor),
             search: await search(actor),

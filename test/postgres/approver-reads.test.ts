@@ -10,12 +10,9 @@ import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
-import {
-  nameRecordApprovals,
-  renderRecordApprovals,
-} from '../../apps/web/src/surface-runtime.js';
 import type { RecordApprovalRequest } from '../../packages/runtime/src/record-approvals.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { answerCard } from '../helpers/approval-cards.js';
 import { manager, visitWorld } from '../helpers/booking-slot-ui-world.js';
 import { visitId } from '../helpers/linked-move-fixture.js';
 import {
@@ -119,13 +116,9 @@ async function openWorld() {
       const requests: readonly RecordApprovalRequest[] = (
         await approvals.worklist(view)
       ).filter((request) => request.approvalId === approvalId);
-      const named = await nameRecordApprovals(view, world.runtime, requests);
       return {
         request: requests[0],
-        html: renderRecordApprovals(view, named, null).html.replaceAll(
-          '&#39;',
-          "'",
-        ),
+        ...(await answerCard(world.runtime, view, approvalId, COMPANY)),
       };
     });
   const decide = (approvalId: string, decision: 'APPROVED' | 'DECLINED') =>
@@ -170,7 +163,7 @@ test('R1: a person with the bookings right but no right to read the visit does n
   const w = await opened();
   await w.giveTo(w.buyerId, [VISIT_BOOKINGS, visitId]);
   const { approvalId } = await w.proposed('R1');
-  const { request, html } = await w.worklist(approvalId);
+  const { request, html, approve, sendBack } = await w.worklist(approvalId);
   assert.ok(request, 'the request still waits on their list');
   assert.ok(
     !JSON.stringify(request).includes(PROPOSED),
@@ -185,8 +178,7 @@ test('R1: a person with the bookings right but no right to read the visit does n
     html,
     /the owner adds the permission to read the record to your staff role in Customize, and then gives you that role again\. The request waits until somebody decides it\./u,
   );
-  assert.doesNotMatch(html, /value="APPROVED"/u);
-  assert.match(html, /value="DECLINED"/u);
+  assert.deepEqual([approve, sendBack], [false, true]);
 });
 
 test('R2: their direct request to approve it is refused, and the request waits', async () => {
@@ -208,10 +200,10 @@ test('R3: a person who may read the visit but not its bookings sees the change a
   await w.takeFromAll(VISIT_BOOKINGS);
   await w.giveTo(w.buyerId, [VISIT_READ, visitId]);
   const { approvalId, lineId } = await w.proposed('R3');
-  const { request, html } = await w.worklist(approvalId);
+  const { request, html, approve } = await w.worklist(approvalId);
   assert.equal(request?.valuesHidden, undefined);
   assert.match(html, PROPOSED_SHOWN);
-  assert.match(html, /value="APPROVED"/u);
+  assert.equal(approve, true);
   assert.equal(await w.decide(approvalId, 'APPROVED'), 'decided');
   assert.equal(await w.quantity(lineId), Number(PROPOSED));
 });

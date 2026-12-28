@@ -15,6 +15,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { withTimeLists } from './my-time.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
@@ -94,6 +95,17 @@ export function timeClockRelease() {
     );
   }
   return fixture;
+}
+
+/** The same with the ready list of clocked time, as one press in Customize adds
+ * it: what the page “My time” was. */
+export function timeClockListsRelease() {
+  const authored = withTimeLists(timeClockAuthored(readApp()), ['entries']);
+  return nextPlatformRelease(
+    readCompiled(),
+    authored,
+    customPermissionBindings(authored),
+  );
 }
 
 /** The same chain before the shipped pages took lot or serial numbers, for a

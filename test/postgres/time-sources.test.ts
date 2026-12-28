@@ -404,4 +404,60 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
         assert.ok(ms < 1_500, `${String(ms)} ms`);
     },
   );
+
+  await t.test(
+    'only what lies inside a day counts as on jobs, and a night stays one day',
+    async () => {
+      const put = async (isDay: boolean, from: string, to: string) => {
+        const client = await w.admin.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SET LOCAL session_replication_role='replica'");
+          const entry = randomUUID();
+          for (const table of ['time_entry_revisions', 'time_entry_heads'])
+            await client.query(
+              `INSERT INTO platform.${table} SELECT (jsonb_populate_record(t, jsonb_build_object('entry_id', $1::uuid, 'principal_id', $2::uuid,
+                 'revision', 1, 'started_at', $3::timestamptz, 'ended_at', $4::timestamptz,
+                 'seconds', extract(epoch FROM $4::timestamptz - $3::timestamptz)::bigint, 'work_day', left($5, 10)::date))).*
+               FROM (SELECT * FROM platform.time_entry_heads h WHERE h.is_day = $6 AND h.state = 'closed' AND h.principal_id = $2 LIMIT 1) h
+               JOIN platform.${table} t ON (t.entry_id, t.revision) = (h.entry_id, h.revision)`,
+              [entry, w.ana.principal, from, to, from, isDay],
+            );
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+      };
+      const [monday, tuesday, night, after] = [
+        '2031-05-12',
+        '2031-05-13',
+        '2031-05-14',
+        '2031-05-15',
+      ];
+      await put(true, at(monday, '08:00'), at(monday, '16:30'));
+      await put(false, at(monday, '08:15'), at(monday, '10:15'));
+      await put(false, at(monday, '11:00'), at(monday, '14:30'));
+      // A quarter of an hour of the first and half an hour of the second.
+      await put(true, at(tuesday, '08:00'), at(tuesday, '16:30'));
+      await put(false, at(tuesday, '07:00'), at(tuesday, '08:15'));
+      await put(false, at(tuesday, '16:00'), at(tuesday, '18:00'));
+      await put(true, at(night, '22:00'), at(after, '06:00'));
+      await put(false, at(night, '23:30'), at(after, '01:00'));
+      const mine = said(
+        await read('shifts', 'Mine'),
+        TIME.hours,
+        TIME.onJobs,
+        TIME.onNoJob,
+      );
+      for (const figures of [
+        ['8.5 h', '5.5 h', '3 h'],
+        ['8.5 h', '0.75 h', '7.75 h'],
+        ['8 h', '1.5 h', '6.5 h'],
+      ])
+        assert.ok(
+          mine.some((row) => row.join() === figures.join()),
+          `${figures.join(', ')} is not among ${JSON.stringify(mine)}`,
+        );
+    },
+  );
 });

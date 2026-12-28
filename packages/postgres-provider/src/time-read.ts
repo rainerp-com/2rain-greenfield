@@ -130,7 +130,8 @@ registerEngineSourceReader({
     const mine = `COALESCE(t.principal_id = ${me}::uuid, false) AS mine`;
     const marks = `(SELECT string_agg(m, ' · ' ORDER BY n) FROM (
         SELECT m, n FROM jsonb_array_elements_text(t.marks) WITH ORDINALITY AS a(m, n)
-        UNION ALL SELECT t.over_mark, 100 WHERE t.state = 'open' AND t.over_mark IS NOT NULL) said) AS marks`;
+        UNION ALL SELECT t.over_mark, 100 WHERE t.state = 'open' AND t.over_mark IS NOT NULL
+        UNION ALL SELECT 'On an archived record', 101 WHERE NOT t.is_live) said) AS marks`;
     const onRecord = `t.type || ' ' || t.record_id::text AS of_record, t.title, t.type`;
     const shared = {
       of_record: TIME.record,
@@ -159,13 +160,14 @@ registerEngineSourceReader({
     });
     switch (sourceId) {
       case TIME_SOURCES.entries:
+        // Time on an archived record is still somebody's time: it is there, and says so.
         return answer(
           `SELECT t.entry_id::text AS row_id, ${onRecord}, t.person_name AS person, ${mine},
                   t.work_day AS day, t.started_at AS begins, t.ended_at AS ends,
                   ${hoursOf('t.seconds')} AS hours,
                   CASE t.state WHEN 'open' THEN ${sqlText(TIME_STATES.open)} ELSE ${sqlText(TIME_STATES.closed)} END AS state,
                   t.cause IN ('correct', 'add') AS corrected, ${marks}, t.note
-             FROM time_all t WHERE t.is_live AND NOT t.is_day AND t.work_day >= ${since}`,
+             FROM time_all t WHERE NOT t.is_day AND t.work_day >= ${since}`,
           {
             ...shared,
             state: TIME.state,

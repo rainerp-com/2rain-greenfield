@@ -360,9 +360,6 @@ import {
   timeClockSentence,
   wallDay,
   wallTime,
-  type MyDayView,
-  type MyTimeRowView,
-  type MyTimeView,
   type TimeClockMineView,
   type PayRateRowView,
   type TimeClockPageGateway,
@@ -9894,74 +9891,6 @@ function timeEntryCells(row: TimeEntryRowView): string {
     : '';
   const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
   return `<td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td>`;
-}
-
-/**
- * CLOCK-FIX-1: the viewer's days: from when to when, how much of each was on
- * jobs, and how much on none. The two parts add up to the day, to the minute.
- */
-function renderMyDays(
-  days: readonly MyDayView[],
-  hrefOf: (row: MyTimeRowView) => string | null,
-): string {
-  const minutes = (count: number) => duration(count * 60);
-  let unknown = false;
-  const body = days
-    .map((day) => {
-      const words = h(day.title ?? entityWords(day.entityId));
-      const href = hrefOf(day);
-      const whole = Math.floor(day.daySeconds / 60);
-      const jobs =
-        day.jobSeconds === null ? null : Math.floor(day.jobSeconds / 60);
-      unknown ||= jobs === null;
-      const ended = day.endedAt
-        ? `${wallTime(day.endedAt, day.zone)}${wallDay(day.endedAt, day.zone) !== wallDay(day.startedAt, day.zone) ? ' +1 day' : ''}`
-        : 'still running';
-      return `<tr data-my-day="${h(day.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td><td>${h(day.workDay)}</td><td>${h(wallTime(day.startedAt, day.zone))}</td><td>${h(ended)}</td><td>${h(minutes(whole))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(jobs))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(whole - jobs))}</td><td>${h(day.marks.join(' · '))}</td></tr>`;
-    })
-    .join('');
-  return `<section class="panel time-entries" data-my-days><h2>Your days</h2><table><thead><tr><th scope="col">Record</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Length</th><th scope="col">On jobs</th><th scope="col">On no job</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table><p>On jobs counts only what lies inside the day. A day or a job that still runs counts up to now.</p>${unknown ? '<p>Not worked out: some time of that day is on a record whose time you may not see, or is older than your latest entries.</p>' : ''}</section>`;
-}
-
-/**
- * TIME-NOTES-1: My time, the viewer's own latest entries across records.
- * What is left out is said, so missing hours never look unrecorded.
- */
-export function renderMyTimeEntries(
-  mine: MyTimeView | null,
-  hrefOf: (row: MyTimeRowView) => string | null,
-): string {
-  const open = '<section class="panel time-entries" data-my-time>';
-  if (mine === null)
-    return `${open}<p>Your time could not be read. Try again.</p></section>`;
-  const body = mine.rows
-    .map((row) => {
-      const words = h(row.title ?? entityWords(row.entityId));
-      const href = hrefOf(row);
-      return `<tr data-time-entry="${h(row.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td>${timeEntryCells(row)}</tr>`;
-    })
-    .join('');
-  const hidden =
-    mine.hidden === 0
-      ? ''
-      : `<p>${mine.hidden === 1 ? '1 of your entries is' : `${String(mine.hidden)} of your entries are`} not listed, because you may not see time on ${mine.hidden === 1 ? 'its record' : 'those records'}.</p>`;
-  const archived =
-    mine.archived === 0
-      ? ''
-      : `<p>${mine.archived === 1 ? '1 of your entries is not listed, because its record is archived' : `${String(mine.archived)} of your entries are not listed, because their records are archived`}.</p>`;
-  const older = mine.more
-    ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
-    : '';
-  const days = mine.days?.length ? renderMyDays(mine.days, hrefOf) : '';
-  const table =
-    mine.rows.length > 0
-      ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
-      : mine.hidden + mine.archived === 0
-        ? days
-          ? '<p>You have not recorded any time on a job yet.</p>'
-          : '<p>You have not recorded any time yet.</p>'
-        : '';
-  return `${days}${open}${table}${archived}${hidden}${older}</section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {

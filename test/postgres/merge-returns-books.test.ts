@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import { approvalCard } from '../../packages/postgres-provider/src/approval-answers.js';
 import type {
   MergePair,
   RecordMergeAnswer,
@@ -16,7 +17,6 @@ import type {
 import { landingWords, mergeEffects } from '../../apps/web/src/record-merge.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
-  renderRecordApprovals,
   returnShown,
   withLandingNotice,
 } from '../../apps/web/src/surface-runtime.js';
@@ -274,33 +274,33 @@ test('the person reads where the goods come in before they confirm', async () =>
         document,
         w.runtime.recordMerges as never,
       ),
-      approvals: renderRecordApprovals(
-        view,
-        [
-          {
-            approvalId: randomUUID(),
-            kind: 'move',
-            recordId: document.recordId,
-            recordType: document.entityId,
-            companyId: COMPANY,
-            operationId: w.f.fullReturn!.operation.operationId,
-            requestedBy: 'somebody',
-            input: null,
-            status: 'PENDING',
-            decidedBy: null,
-            decisionReason: null,
-          },
-        ],
-        null,
-        await w.runtime.recordMerges.landing(view, [document]),
+      approvals: JSON.stringify(
+        await approvalCard({
+          queryGateway: w.runtime.queryGateway,
+          operationGateway: w.runtime.operationGateway,
+          landing: (of, documents) =>
+            w.runtime.recordMerges.landing(of as never, documents),
+        })(view, {
+          approvalId: randomUUID(),
+          kind: 'move',
+          recordId: document.recordId,
+          recordType: document.entityId,
+          companyId: COMPANY,
+          operationId: w.f.fullReturn!.operation.operationId,
+          requestedBy: 'somebody',
+          input: null,
+          status: 'PENDING',
+          decidedBy: null,
+          decisionReason: null,
+        }),
       ),
     };
   });
   assert.deepEqual(pages.shown, document, 'its page does not know it');
-  for (const { html } of [pages.page, pages.approvals])
+  assert.ok(pages.page.html.includes('data-lands-as'));
+  for (const told of [pages.page.html, pages.approvals])
     assert.ok(
-      html.includes('data-lands-as') &&
-        html.includes('When they are put back, they come in as'),
+      told.includes('When they are put back, they come in as'),
       'whoever opens or approves the return does not read where it lands',
     );
   assert.match(

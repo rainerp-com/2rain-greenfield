@@ -208,6 +208,11 @@ export function sourceListTargets(
       },
     );
   };
+  const over = new Set(
+    definition.surfaces.flatMap(({ lifecycle, list }) =>
+      lifecycle !== 'retired' && hasSource(list) ? [list.source.sourceId] : [],
+    ),
+  );
   const made = [...sources.values()].map((source): ListTarget => {
     const title = sourceTitleColumn(source);
     const columns = offeredSourceColumns(source);
@@ -219,6 +224,7 @@ export function sourceListTargets(
       ofSource: {
         row: source.row,
         isNew: true,
+        ...(over.has(source.sourceId) && { made: true as const }),
         ...(source.reaches && {
           reaches: { days: source.reaches.days, most: source.reaches.most },
         }),

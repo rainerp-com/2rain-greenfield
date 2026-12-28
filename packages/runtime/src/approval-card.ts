@@ -11,18 +11,27 @@ import {
   NOT_SHOWN_FOR_ROLE,
 } from '../../canonical-model/src/role-reads.js';
 import {
+  APPROVAL_AMOUNT_HIDDEN_SENTENCE,
+  APPROVAL_AMOUNT_MISSING_SENTENCE,
+  APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
+  APPROVAL_DECIDED_BEFORE_SENTENCE,
   APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_READ_UNAVAILABLE_SENTENCE,
+  APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_VALUE_HIDDEN_SENTENCE,
   approvalAmountSentence,
   approvalOtherStepSentence,
   approvalReadSentence,
+  type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from './record-approvals.js';
 import {
+  APPROVAL_STEP_READ_REQUIRED_SENTENCE,
   approvalStepRefusal,
   approvalStepSentence,
   type ApprovalLinkedStep,
 } from './approval-linked-step.js';
+import { personFacingRefusal } from './refusal-sentences.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {
   RegisteredOperationDefinition,
@@ -407,6 +416,44 @@ export function approvalRefusal(
       approvalReadSentence(request, requesterMayDecide),
     ...(missing && { change: APPROVAL_READ_CHANGE_SENTENCE }),
   };
+}
+
+/** What the engine's answer to a yes or a no says, in words. */
+export const APPROVAL_OUTCOMES: Readonly<
+  Record<Awaited<ReturnType<RecordApprovalGateway['decide']>>, string>
+> = {
+  decided: 'Decision recorded.',
+  nextStep:
+    'Your approval is saved. This amount also needs the next approver, who finds the request in their own list now.',
+  stale:
+    'The record, or the application itself, changed after the request was made, so it cannot be approved any more. Send it back; whoever asked can ask again.',
+  selfRefused: 'Another authorized person must decide this request.',
+  alreadyDecided: 'This request already has a decision.',
+  notDecidable: 'This request is no longer available to you.',
+  readRequired:
+    'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
+  valueHidden: APPROVAL_VALUE_HIDDEN_SENTENCE,
+  readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
+  readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
+  linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,
+  earlierStep:
+    'An earlier step of this approval no longer counts. It is replaced first, on the record.',
+  sameDecider: APPROVAL_DECIDED_BEFORE_SENTENCE,
+  amountReadRequired: APPROVAL_AMOUNT_HIDDEN_SENTENCE,
+  amountMissing: APPROVAL_AMOUNT_MISSING_SENTENCE,
+  amountUnavailable: APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
+};
+
+/** Why the change itself cannot be made as the record is now. */
+export function changeRefusal(error: unknown): string | null {
+  const { details, code } = (error ?? {}) as {
+    readonly code?: unknown;
+    readonly details?: { readonly receivedBefore?: unknown };
+  };
+  return code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
+    typeof details?.receivedBefore === 'string'
+    ? `This line has already received ${details.receivedBefore}. The ordered quantity cannot be lower. Send this request back to clear it.`
+    : (personFacingRefusal(error)?.sentence ?? null);
 }
 
 /**

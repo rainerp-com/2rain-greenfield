@@ -1,3 +1,12 @@
+import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { APPROVAL_SOURCES } from '../../../packages/canonical-model/src/approval-source.js';
+import {
+  APPROVAL_OUTCOMES,
+  approvalLabel,
+  changeRefusal,
+} from '../../../packages/runtime/src/approval-card.js';
+import { approvalFormOffered } from '../../../packages/runtime/src/record-approvals.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { planAsRead } from '../../../packages/runtime/src/workflow-plans.js';
 import {
   isStaffFieldType,
@@ -139,11 +148,10 @@ import {
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
-  renderMyTime,
   clockInNamed,
-  recordApprovalWarnings,
+  renderApprovalAnswer,
   renderStockNumberPage,
-  renderRecordApprovals,
+  renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
   renderWorkflowApprovals,
@@ -1830,6 +1838,8 @@ async function handleRequest(
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
+          const waiting = await approvalGateway.worklist(view);
+          const asked = waiting.find(({ approvalId }) => approvalId === id);
           const outcome = !submission
             ? null
             : id &&
@@ -1839,45 +1849,33 @@ async function handleRequest(
                 reason.length <= 1000
               ? await approvalGateway
                   .decide(view, id, decision, reason)
+                  .then((answer) => APPROVAL_OUTCOMES[answer])
                   .catch((error: unknown) => {
-                    if (
-                      error instanceof Error &&
-                      (error.name === 'ModuleRuntimeInterpreterError' ||
-                        error.name === 'InventoryPostingError') &&
-                      'code' in error &&
-                      error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
-                      'details' in error &&
-                      error.details &&
-                      typeof error.details === 'object' &&
-                      'receivedBefore' in error.details &&
-                      typeof error.details.receivedBefore === 'string'
-                    )
-                      return { receivedQuantity: error.details.receivedBefore };
-                    throw error;
+                    const said = changeRefusal(error);
+                    if (said === null) throw error;
+                    return said;
                   })
-              : 'invalid';
-          const waiting = await approvalGateway.worklist(view);
+              : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
-          return renderRecordApprovals(
-            view,
-            await nameRecordApprovals(view, gateways, waiting),
-            outcome,
-            await gateways.recordMerges?.landing(
-              view as never,
-              waiting
-                .filter((one) => !one.valuesHidden)
-                .map((one) => ({
-                  entityId: one.recordType,
-                  recordId: one.recordId,
-                  company: one.companyId,
-                })),
-            ),
-            await recordApprovalWarnings(
-              view,
-              waiting,
-              gateways.operationGateway,
-            ),
+          if (outcome !== null)
+            return renderApprovalAnswer(view, outcome, asked);
+          const operations = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
           );
+          return renderListAddress(view, APPROVAL_SOURCES.waiting, {
+            title: 'Approvals',
+            unopened: waiting.filter(
+              (one) => one.valuesHidden && approvalFormOffered(one),
+            ),
+            waits: waiting
+              .filter((one) => !one.valuesHidden && approvalFormOffered(one))
+              .map((one) => ({
+                label: `${approvalLabel(operations, one)}, asked by ${one.requestedByName ?? 'somebody'}`,
+                entityId: one.recordType,
+                recordId: one.recordId,
+                company: one.companyId,
+              })),
+          });
         },
       );
       writeHtml(
@@ -1892,10 +1890,10 @@ async function handleRequest(
       );
       return;
     }
-    // TIME-NOTES-1: the viewer's own entries, read as their Time lists read them.
+    // My time is a list of the company's own over the clocked time.
     if (
       request.method === 'GET' &&
-      gateways?.timeClock?.myTime &&
+      gateways?.timeClock &&
       url.searchParams.has('myTime')
     ) {
       const clock = gateways.timeClock;
@@ -1903,10 +1901,9 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           await loadShellMenu(view, gateways);
-          return renderMyTime(
-            view,
-            await clock.myTime!(view as never).catch(() => null),
-          );
+          return renderListAddress(view, TIME_SOURCES.entries, {
+            title: 'My time',
+          });
         },
       );
       writeHtml(
@@ -3378,7 +3375,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
