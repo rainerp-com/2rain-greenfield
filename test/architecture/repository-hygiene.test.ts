@@ -57,6 +57,7 @@ const suiteDefinitions = [
       'test/unit/app-size-once.test.ts',
       'test/unit/app-size-replay.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/approval-by-lines.test.ts',
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
       'test/unit/approve-by-amount.test.ts',

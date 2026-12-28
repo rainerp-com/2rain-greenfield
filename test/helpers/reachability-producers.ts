@@ -406,6 +406,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/approval-by-lines.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

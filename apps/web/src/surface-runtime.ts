@@ -1,6 +1,6 @@
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
-import { linesOverHtml } from './lines-over.js';
+import { linesOverHtml } from './surface-composition.js';
 import {
   compiledTickActions,
   type CompiledTickAction,

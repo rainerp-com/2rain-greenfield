@@ -104,13 +104,13 @@
       "original": "      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").lines')),",
       "replacement": "      ('approvalLines',false),",
       "test": {
-        "files": ["test/postgres/supplier-money.test.ts"],
-        "namePattern": "money paid before the bill stands"
+        "files": ["test/postgres/bill-control-clicks.test.ts"],
+        "namePattern": "an owner sets both by clicking"
       },
       "kills": [
         {
-          "file": "test/postgres/supplier-money.test.ts",
-          "name": "where people sign in, both changes wait for a yes to their own name",
+          "file": "test/postgres/bill-control-clicks.test.ts",
+          "name": "BILL-CONTROL-1: an owner sets both by clicking, each once it was opened by its name",
           "expected": "BILL-CONTROL-1 closed: approval by lines goes live with nothing opened"
         }
       ]
@@ -122,13 +122,13 @@
       "original": "      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),",
       "replacement": "      ('supplierMoney',false),",
       "test": {
-        "files": ["test/postgres/supplier-money.test.ts"],
-        "namePattern": "money paid before the bill stands"
+        "files": ["test/postgres/bill-control-clicks.test.ts"],
+        "namePattern": "an owner sets both by clicking"
       },
       "kills": [
         {
-          "file": "test/postgres/supplier-money.test.ts",
-          "name": "where people sign in, both changes wait for a yes to their own name",
+          "file": "test/postgres/bill-control-clicks.test.ts",
+          "name": "BILL-CONTROL-1: an owner sets both by clicking, each once it was opened by its name",
           "expected": "BILL-CONTROL-1 closed: a supplier’s money goes live with nothing opened"
         }
       ]

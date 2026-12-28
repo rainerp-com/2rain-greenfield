@@ -9,19 +9,15 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { limits } from '../helpers/bill-control-designs.js';
 import { formWith } from '../helpers/bill-control-world.js';
 import {
-  booksAuthored,
   PAYMENT_TYPE,
-  supplierTypes,
   today,
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
 import {
   AHEAD,
-  aheadOn,
   BACK,
   supplierMoney,
 } from '../helpers/supplier-money-designs.js';
@@ -246,49 +242,6 @@ test(
           const page = await owed();
           assert.match(page.text, /Supplier A\s*80\.00\s*100\.00/u);
           assert.match(page.html, /data-ledger="agrees"/u);
-        },
-      );
-
-      await t.test(
-        'where people sign in, both changes wait for a yes to their own name',
-        async () => {
-          const waits = async (change: Json) =>
-            (
-              await w.asOwner<{ waits: boolean }>(
-                'SELECT north_star_internal.staff_part_waits($1,$2,$3::jsonb) AS waits',
-                [w.tenantId, w.environmentId, JSON.stringify(change)],
-              )
-            )[0]!.waits;
-          const open = (kind: string) =>
-            w.asOwner(
-              `INSERT INTO north_star_internal.staff_change_admissions
-                 (tenant_id,environment_id,change_kind,opened,ruling) VALUES ($1,$2,$3,true,'a ruling of this test')`,
-              [w.tenantId, w.environmentId, kind],
-            );
-          const ahead = aheadOn(booksAuthored([supplierTypes()]));
-          const lines = limits();
-          await open('approvalAmount');
-          assert.equal(
-            await waits(ahead),
-            true,
-            'BILL-CONTROL-1 closed: a supplier’s money goes live with nothing opened',
-          );
-          assert.equal(
-            await waits(lines),
-            true,
-            'BILL-CONTROL-1 closed: approval by lines goes live with nothing opened',
-          );
-          await open('supplierMoney');
-          assert.equal(await waits(ahead), false);
-          assert.equal(await waits(lines), true);
-          await open('approvalLines');
-          assert.equal(await waits(lines), false);
-          const [shape] = await w.asOwner<{ exact: boolean; more: boolean }>(
-            `SELECT north_star_internal.staff_reviewable_without_storage($1::jsonb) AS exact,
-                    north_star_internal.staff_reviewable_without_storage($1::jsonb || '{"other":1}') AS more`,
-            [JSON.stringify(lines)],
-          );
-          assert.deepEqual(shape, { exact: true, more: false });
         },
       );
 

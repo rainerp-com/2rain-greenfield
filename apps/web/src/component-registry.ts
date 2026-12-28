@@ -3025,7 +3025,15 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
               ) +
               hidden(names.percent, check.percent ?? '') +
               hidden(names.amount, check.amount ?? '') +
-              hidden(names.together, check.together ? 'together' : 'each') +
+              // Left as usual stays so: the provider says how, on every step alike.
+              hidden(
+                names.together,
+                choice.byLines!.asUsual?.includes(at)
+                  ? ''
+                  : check.together
+                    ? 'together'
+                    : 'each',
+              ) +
               (check.whenNone ? hidden(names.none, 'yes') : '')
             );
           })
