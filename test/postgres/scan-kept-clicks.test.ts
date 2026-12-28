@@ -295,6 +295,39 @@ test(
           );
 
           await t.test(
+            'a page that only waits for a yes says that it takes none',
+            async () => {
+              const page = await opened(
+                `${app.baseUrl}/?surface=${N}surface.${KETTLES}_detail&record=${blue}&${N}parameter.${KETTLES}_get_legal_entity_scope=${COMPANY}`,
+              );
+              await page
+                .locator('main details > summary')
+                .evaluateAll((all) => {
+                  for (const one of all)
+                    (one.parentElement as HTMLDetailsElement).open = true;
+                });
+              await page
+                .getByRole('button', { name: /^Archive/u })
+                .first()
+                .click();
+              await page.waitForLoadState('load');
+              assert.equal(
+                await page.locator('template[data-scan-parts]').count(),
+                0,
+                await page.locator('body').innerText(),
+              );
+              const asks = page.url();
+              await page.locator('button').first().focus();
+              await scan(page, 'KT-100');
+              await page
+                .getByText('“KT-100” was not taken: this page takes no scan.')
+                .waitFor();
+              assert.equal(page.url(), asks);
+              await page.close();
+            },
+          );
+
+          await t.test(
             'the camera reads several, from the page of a record into its form',
             async () => {
               await context.addInitScript({

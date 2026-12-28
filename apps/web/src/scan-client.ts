@@ -283,12 +283,14 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : ''), [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
   };
 
-  const run = async ({ target, text, before, kept, camera }) => {
+  const run = async (one) => {
+    const { target, text, before, kept, camera } = one;
     const code = codeIn(text);
-    if (!parts) return;
     const query = new URLSearchParams({ scanned: code, scannedOn: location.search, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
+    // The page was left meanwhile, and the next one named it.
+    if (one.told) return;
     if (!response.ok || !list) throw new Error('no answer');
     const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
     const focused = placeOf(target);
@@ -350,6 +352,15 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   };
   /** False: it is not taken, and nobody keeps it. */
   const take = (one) => {
+    if (!parts) {
+      // A bare page that waits for a yes has no words of ours to copy.
+      const said = document.querySelector('[data-scan-left]') || document.createElement('p');
+      said.setAttribute('role', 'status');
+      said.setAttribute('data-scan-left', '');
+      said.textContent = '“' + one.text.trim() + '” was not taken: this page takes no scan. Scan it again on the next page.';
+      document.body.prepend(said);
+      return false;
+    }
     if (leaving) {
       const kept = keepFor([one]);
       say(kept ? '“' + one.text.trim() + '” waits for the page that is opening.' : '“' + one.text.trim() + '” was not taken. Scan it again on the next page.', [], !kept);
