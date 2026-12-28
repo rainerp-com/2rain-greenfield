@@ -4,6 +4,7 @@ import {
   fieldsHiddenFromRoles,
   ownedLinkTarget,
   roleReadsOfView,
+  ownRecordsFor,
 } from '../../runtime/src/role-reads.js';
 import {
   fieldsWithheldFrom,
@@ -104,6 +105,8 @@ import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
 } from '../../canonical-model/src/approval-source.js';
+import { AUTOMATIONS_SOURCE } from '../../canonical-model/src/automation-source.js';
+import { plansOutsideList } from './automation-beside.js';
 import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
@@ -893,6 +896,19 @@ export function composeServingGateways(
       policy: async (view) => (await servingFor(view.release.releaseId)).policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storage,
       beside: {
+        [AUTOMATIONS_SOURCE]: async (view, company, partIds) => ({
+          untold: 0,
+          elsewhere: await plansOutsideList(
+            runtimePool,
+            view,
+            {
+              company,
+              partIds,
+              own: await ownRecordsFor(policy, view, [company]),
+            },
+            (asked, step) => recordApprovals.readStep!(asked, step),
+          ),
+        }),
         // The same worklist and right as the record's page asks.
         [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
           approvals.outsideList(

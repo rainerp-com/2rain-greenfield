@@ -18,6 +18,7 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
   const { runtime } = w.world;
   let plans: readonly ApprovalPlan[] = [];
   let listsAreMade = false;
+  let offered: readonly string[] | null = null;
   const server = createSurfaceRuntimeServer(
     runtime.entry,
     // As the real sign-in until a test says otherwise: no list can be made.
@@ -26,7 +27,19 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
       get: () => listsAreMade,
     }) as never,
     undefined,
-    undefined,
+    // Customize, as far as the address asks it: null for whoever may not.
+    () =>
+      Promise.resolve(
+        offered && {
+          targets: () =>
+            Promise.resolve({
+              lists: offered!.map((surfaceId) => ({
+                surfaceId,
+                ofSource: { row: '', isNew: true, ready: [] },
+              })),
+            }),
+        },
+      ) as never,
     {
       workflowApprovals: {
         worklist: () => Promise.resolve({ approvals: plans, suspended: [] }),
@@ -46,8 +59,9 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
     runtime,
     close: () => new Promise((resolve) => server.close(resolve)),
     /** Whether whoever may change the application can make such lists here. */
-    makesLists: (can: boolean) => {
+    makesLists: (can: boolean, sources: readonly string[] | null = null) => {
       listsAreMade = can;
+      offered = sources;
     },
     waiting: (these: readonly ApprovalPlan[]) => {
       plans = these;

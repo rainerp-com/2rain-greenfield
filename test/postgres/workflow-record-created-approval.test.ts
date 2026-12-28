@@ -29,6 +29,7 @@ import { withTrustedRequestTransaction } from '../../packages/postgres-provider/
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import {
   AUTOMATIONS,
+  AUTOMATIONS_ELSEWHERE,
   AUTOMATIONS_SOURCE,
 } from '../../packages/canonical-model/src/automation-source.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -452,6 +453,30 @@ test(
             [waiting, undefined, followCreate, 'follow-up-approval'],
           ]);
           assert.deepEqual(await planned(COMPANY), []);
+          // The list of the company where nothing waits says that one waits
+          // elsewhere, and no word more; where it waits, nothing is left out.
+          const beside = async (company: string) => {
+            let untold: string | undefined;
+            await readSourceView(
+              {
+                invoke: async (...asked) => {
+                  const answer = await runtime.queryGateway.invoke(...asked);
+                  untold = answer.listCoverage?.untold;
+                  return answer;
+                },
+              },
+              await gateways.loadView(operator),
+              `${NS}:surface.custom_automations_that_wait_list`,
+              'Waiting for a yes',
+              company,
+            );
+            return untold;
+          };
+          assert.equal(
+            await beside(COMPANY),
+            `1 ${AUTOMATIONS_ELSEWHERE.one}.`,
+          );
+          assert.equal(await beside(otherCompany), undefined);
           const { asked } = await oneListAway({
             admin: pool,
             gateway: runtime.queryGateway,

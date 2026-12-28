@@ -1466,6 +1466,11 @@ export interface SurfaceRuntimeGateways {
   /** SOURCES-MORE-1: whoever may change the application can make a list over an
    * engine's rows. Not so in the real sign-in until that is reviewed. */
   readonly listsAreMade?: boolean;
+  /** Whether Customize offers this person the ready list over a source. */
+  readonly offersList?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    sourceId: string,
+  ) => Promise<boolean>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -19995,7 +20000,7 @@ interface ListWait {
  */
 export async function renderListAddress(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'> &
+  gateways: Pick<SurfaceRuntimeGateways, 'offersList' | 'queryGateway'> &
     Parameters<typeof loadShellMenu>[1],
   sourceId: string,
   words: {
@@ -20047,13 +20052,19 @@ export async function renderListAddress(
       );
       const first = entry?.selected ?? null;
       opens = first ? [first] : [];
-      for (const one of new Set([
-        ...opens,
-        ...(entry?.options.map(({ recordId }) => recordId) ?? []),
-      ])) {
-        const here = await rowsTold(view, gateways.queryGateway, list, [one]);
-        if (here.size > told.size) [told, opens] = [here, [one]];
-      }
+      const companies = [
+        ...new Set([
+          ...opens,
+          ...(entry?.options.map(({ recordId }) => recordId) ?? []),
+        ]),
+      ];
+      const tells = await Promise.all(
+        companies.map((one) =>
+          rowsTold(view, gateways.queryGateway, list, [one]),
+        ),
+      );
+      for (const [at, here] of tells.entries())
+        if (here.size > told.size) [told, opens] = [here, [companies[at]!]];
     }
     if (parameter) for (const one of opens) to.append(parameter, one);
     href = `/?${to.toString()}`;
@@ -20079,8 +20090,8 @@ export async function renderListAddress(
   const untold = words.untold && untoldWords(words.untold, kept.length);
   const first = list
     ? `<p><a href="${escapeHtml(href)}">Open “${escapeHtml(list.label)}”</a>, the list of one company. What stands here is not in it: it is in another company, or on a record that no list of a company has.</p>`
-    : loadedShellMenus.get(view)?.listsAreMade
-      ? '<p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>'
+    : gateways.listsAreMade && (await gateways.offersList?.(view, sourceId))
+      ? '<p>This is a list that your company makes itself, and it has none yet. You may change the application: add it in Customize, under “Lists that are ready for you”.</p>'
       : `<p>Your application has no list of this. ${escapeHtml(words.instead)}</p>`;
   return {
     statusCode: 200,

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  STAFF_PARTS_CLOSED,
+  READY_LIST_PARTS,
   staffMakesLists,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import test from 'node:test';
@@ -605,10 +605,14 @@ test('a record type is called by its own list, never by a list over an engine th
   );
 });
 
-test('the real sign-in leads to no list while nobody there can make one', () => {
-  assert.equal(
-    staffMakesLists(),
-    !STAFF_PARTS_CLOSED.untilOwnReview.saveListView?.includes('listLabel'),
-  );
+test('the real sign-in leads to no list while one part of it is closed', () => {
   assert.equal(staffMakesLists(), false);
+  assert.equal(staffMakesLists({ forGood: {}, untilOwnReview: {} }), true);
+  for (const [kind, parts] of Object.entries(READY_LIST_PARTS))
+    for (const part of parts)
+      assert.equal(
+        staffMakesLists({ forGood: {}, untilOwnReview: { [kind]: [part] } }),
+        false,
+        `${kind} ${part}`,
+      );
 });

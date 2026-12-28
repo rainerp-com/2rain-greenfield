@@ -10,12 +10,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { rowsTold } from '../../apps/web/src/list-told.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
   APPROVAL_SOURCES,
   approvalFigureId,
+  TIME_SOURCES,
 } from '../../packages/canonical-model/src/index.js';
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
 import {
+  permission,
   clockOnJobs,
   entity,
   field,
@@ -24,6 +28,7 @@ import {
   ownJobs,
   shop,
   TECHNICIAN,
+  VISIT,
 } from '../helpers/role-reads-fixture.js';
 import { readyList } from '../helpers/source-lists.js';
 import { outcome, type Person } from '../helpers/time-clock-world.js';
@@ -34,6 +39,17 @@ const KIT = 'custom_tool_kits';
 const WAITS = approvalFigureId(entity(JOB));
 const WAITING = `${N}surface.custom_approvals_list`;
 
+/** Visits are nobody's own, and need a yes too. */
+const visits = [
+  {
+    kind: 'declareLifecycle',
+    entity: entity(VISIT),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Agreed' }],
+    transitions: [{ label: 'Confirm', from: 'Planned', to: 'Agreed' }],
+  },
+  { kind: 'requireApproval', entity: entity(VISIT), action: 'Confirm' },
+];
 /** A tool kit is lent between the companies: it belongs to none of them. */
 const kits = [
   {
@@ -70,6 +86,7 @@ test('a request that the list does not tell is named at its address', async (t) 
     ...jobApprovals,
     ownJobs,
     ...kits,
+    ...visits,
     clockOnJobs,
     readyList(APPROVAL_SOURCES.waiting),
     {
@@ -134,12 +151,22 @@ test('a request that the list does not tell is named at its address', async (t) 
         const typed = await open(w.ana, '/?myTime');
         assert.match(typed.html, /stands on its own page/u);
         assert.doesNotMatch(typed.html, /Customize, under/u);
-        w.makesLists(true);
-        assert.match((await open(w.ana, '/')).html, menu);
-        assert.match(
-          (await open(w.ana, '/?myTime')).html,
-          /Lists that are ready for you/u,
-        );
+        // "Add it" is said only to whom Customize offers this very list.
+        for (const [sources, says] of [
+          [[TIME_SOURCES.entries], true],
+          [[APPROVAL_SOURCES.decided], false],
+          [null, false],
+        ] as const) {
+          w.makesLists(true, sources);
+          assert.match((await open(w.ana, '/')).html, menu);
+          assert.equal(
+            (await open(w.ana, '/?myTime')).html.includes(
+              'Lists that are ready for you',
+            ),
+            says,
+            JSON.stringify(sources),
+          );
+        }
         w.makesLists(false);
       },
     );
@@ -281,6 +308,20 @@ test('a request that the list does not tell is named at its address', async (t) 
         const page = await timed('the address', 2_000, () =>
           open(w.ana, '/?recordApprovals'),
         );
+        const third = await w.invokeAs(w.ana, 'legal_entity_create', {
+          recordId: randomUUID(),
+          values: {
+            [field('legal_entity_code')]: 'TC-C',
+            [field('legal_entity_name')]: 'Company C',
+            [field('legal_entity_is_default')]: false,
+            [field('legal_entity_status')]:
+              `${N}option.legal_entity_status_active`,
+          },
+        });
+        assert.equal(third.outcome, 'succeeded');
+        await timed('the address with three companies', 2_000, () =>
+          open(w.ana, '/?recordApprovals'),
+        );
         assert.ok(named(page.html).length < 10, 'it names what the list tells');
       },
     );
@@ -347,6 +388,49 @@ test('a request that the list does not tell is named at its address', async (t) 
           'timeClock.readRefused',
           'the times of another person are told without the right',
         );
+      },
+    );
+    await t.test('a list that fails tells nothing, so all of it stays', () =>
+      w.run(w.ana.actor, async (view) => {
+        const surface = readCompiledSurfaceManifest(view).surfaces.find(
+          ({ surfaceId }) => surfaceId === WAITING,
+        )!;
+        const told = async (gateway: Parameters<typeof rowsTold>[1]) =>
+          (await rowsTold(view, gateway, surface, [COMPANY])).size;
+        assert.ok((await told(runtime.queryGateway)) > 0);
+        assert.equal(
+          await told({ invoke: () => Promise.reject(new Error('gone')) }),
+          0,
+        );
+      }),
+    );
+
+    await t.test(
+      'a request they may not open, in their other company, keeps the address and gives no name',
+      async () => {
+        const visit = await w.made(
+          VISIT,
+          { name: 'Quiet visit' },
+          {},
+          w.ana,
+          w.companyB,
+        );
+        await ask(`${VISIT}_action_confirm`, visit, w.companyB);
+        await w.holdsOnly(w.ana, {
+          key: 'office',
+          may: (id) => id !== permission(`${VISIT}_read`),
+        });
+        const page = await open(w.ana, '/?recordApprovals');
+        assert.equal(page.status, 200);
+        assert.match(
+          page.html,
+          /1 more request waits on a record you may not open\./u,
+        );
+        for (const word of [visit, 'Quiet visit', 'Confirm'])
+          assert.ok(!page.html.includes(word), `the page tells ${word}`);
+        const here = await list(w.ana, WAITING, 'Mine to decide');
+        assert.match(String(here.untold), /outside this list/u);
+        assert.ok(!String(here.untold).includes('may not open'));
       },
     );
   } finally {

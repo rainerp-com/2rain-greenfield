@@ -18,6 +18,10 @@ export const AUTOMATIONS_PROVIDER = P;
 export const AUTOMATIONS_SOURCE = `${P}:source.waiting`;
 /** The engine tells a person of a hundred at once, those that wait longest. */
 export const AUTOMATIONS_LIMIT = 100;
+export const AUTOMATIONS_ELSEWHERE = {
+  one: 'more plan of an automation waits for you outside this list, such as in another company; the page “Approvals” of the automations tells of it',
+  many: 'more plans of automations wait for you outside this list, such as in another company; the page “Approvals” of the automations tells of them',
+} as const;
 export const AUTOMATIONS = {
   record: `${P}:column.record`,
   title: `${P}:column.title`,
@@ -104,6 +108,7 @@ registerEngineSourceProvider({
         ],
         standsFor: { columnId: AUTOMATIONS.record },
         parts: typeParts(P, types),
+        elsewhere: AUTOMATIONS_ELSEWHERE,
         speaksOf: 'now',
         companies: 'one',
         judged: true,

@@ -343,6 +343,21 @@ export function createSurfaceRuntimeServer(
   ) => Promise<CustomizeScreenService | null>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
+  const offersList: SurfaceRuntimeGateways['offersList'] = async (
+    view,
+    sourceId,
+  ) => {
+    const service = await customize?.(view);
+    const targets = await service?.targets(
+      trustedContextForRequestRuntimeView(view),
+    );
+    return (targets?.lists ?? []).some(
+      ({ surfaceId, ofSource }) =>
+        surfaceId === sourceId &&
+        ofSource?.isNew === true &&
+        ofSource.ready !== undefined,
+    );
+  };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
@@ -460,7 +475,7 @@ export function createSurfaceRuntimeServer(
       const page = () =>
         handleRequest(
           entry,
-          gateways,
+          gateways && { ...gateways, offersList },
           request,
           response,
           demoActors,
