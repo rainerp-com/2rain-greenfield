@@ -1,4 +1,6 @@
 import {
+  outsideFieldParts,
+  outsideLinesPart,
   outsideTypes,
   outsideViewsOf,
   type OutsideView,
@@ -13,13 +15,24 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       id: string,
     ) => type?.[of].find((c) => c.id === id)?.label ?? id;
     const { audience, only, stateIds } = one;
+    const lines = outsideLinesPart(one);
+    const table = type?.lines.find((l) => l.relationId === lines?.relationId);
     const who =
       audience.kind === 'everyone'
         ? 'everyone, also people nobody knows'
         : `the customer it belongs to, by its link “${name('owners', audience.relationId)}”`;
     return [
       `“${one.title}” may show ${type?.label ?? one.entityId} outside the company to ${who}`,
-      `: ${one.parts.map(({ kind, fieldId }) => (kind === 'picture' ? `the picture “${name('pictures', fieldId)}”` : name('fields', fieldId))).join(', ')}`,
+      `: ${outsideFieldParts(one)
+        .map(({ kind, fieldId }) =>
+          kind === 'picture'
+            ? `the picture “${name('pictures', fieldId)}”`
+            : name('fields', fieldId),
+        )
+        .join(', ')}`,
+      lines
+        ? `; of its lines “${table?.label ?? lines.relationId}”: ${lines.fieldIds.map((id) => table?.fields.find((f) => f.id === id)?.label ?? id).join(', ')}`
+        : '',
       stateIds
         ? `; only in the stages ${stateIds.map((id) => name('stages', id)).join(', ')}`
         : '',

@@ -37,7 +37,12 @@ export function applyOutsideView(
   const others = views.filter((one) => one !== before);
   if (patch.fields.length === 0) {
     if (!before) return refuse('Choose the fields to show.');
-    if (patch.ownBy || patch.onlyWhen || patch.stages?.length)
+    if (
+      patch.ownBy ||
+      patch.onlyWhen ||
+      patch.stages?.length ||
+      patch.lines?.length
+    )
       return refuse(
         `Choose what “${before.title}” shows, or leave everything empty to take it off.`,
       );
@@ -51,8 +56,10 @@ export function applyOutsideView(
   );
   const type = outsideTypes(authored).find((t) => t.entityId === patch.entity);
   if (!type) return refuse(`Choose a listed record type (${patch.entity}).`);
+  const chosenLines = patch.lines ?? [];
   for (const [chosen, offered, what] of [
     [patch.fields, [...type.fields, ...type.pictures], 'field'],
+    [chosenLines, type.lines.flatMap((l) => l.fields), 'line field'],
     [patch.stages ?? [], type.stages, 'stage'],
     [patch.ownBy ? [patch.ownBy] : [], type.owners, 'link'],
     [patch.onlyWhen ? [patch.onlyWhen] : [], type.yes, 'yes-or-no field'],
@@ -63,6 +70,16 @@ export function applyOutsideView(
     if (new Set(chosen).size !== chosen.length)
       return refuse(`Choose each ${what} once.`);
   }
+  const lines = type.lines.find((l) =>
+    l.fields.some((f) => f.id === chosenLines[0]),
+  );
+  const other = chosenLines.find(
+    (id) => !lines?.fields.some((f) => f.id === id),
+  );
+  if (lines && other !== undefined)
+    return refuse(
+      `A view shows one kind of lines: “${lines.label}”, or “${type.lines.find((l) => l.fields.some((f) => f.id === other))!.label}”. For the other make a second view.`,
+    );
   if (patch.audience === 'customer' && !patch.ownBy)
     return refuse(
       `Choose the link that says which customer “${label}” belongs to.`,
@@ -104,10 +121,23 @@ export function applyOutsideView(
       ? { kind: 'customer', relationId: patch.ownBy }
       : { kind: 'everyone' },
     title,
-    parts: patch.fields.map((fieldId) => ({
-      kind: type.pictures.some((f) => f.id === fieldId) ? 'picture' : 'field',
-      fieldId,
-    })),
+    parts: [
+      ...patch.fields.map((fieldId) => ({
+        kind: type.pictures.some((f) => f.id === fieldId)
+          ? ('picture' as const)
+          : ('field' as const),
+        fieldId,
+      })),
+      ...(lines
+        ? [
+            {
+              kind: 'lines' as const,
+              relationId: lines.relationId,
+              fieldIds: [...chosenLines],
+            },
+          ]
+        : []),
+    ],
     ...(patch.stages?.length && { stateIds: [...patch.stages].sort() }),
     ...(patch.onlyWhen && { only: { kind: 'yes', fieldId: patch.onlyWhen } }),
   };
@@ -116,7 +146,9 @@ export function applyOutsideView(
       one.audience.kind,
       one.audience.kind === 'customer' && one.audience.relationId,
       one.title,
-      one.parts.map(({ fieldId }) => fieldId),
+      one.parts.map((part) =>
+        part.kind === 'lines' ? part.fieldIds : part.fieldId,
+      ),
       [...(one.stateIds ?? [])].sort(),
       one.only?.fieldId ?? null,
     ]);

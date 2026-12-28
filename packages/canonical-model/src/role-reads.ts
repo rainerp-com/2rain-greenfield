@@ -82,7 +82,7 @@ const WITHHELD: readonly RegExp[] = [
   // OUTSIDE-1: what a role of the company does not see says nothing of what a
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
-  /^outsideViews\[\]\.(?:parts\[\]|only)\.fieldId$/u,
+  /^outsideViews\[\]\.(?:(?:parts\[\]|only)\.fieldId|parts\[\]\.fieldIds\[\])$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */

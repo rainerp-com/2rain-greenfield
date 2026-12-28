@@ -20,10 +20,12 @@ import { fieldLabels, hiddenWith, markedUpPrices } from './role-reads.js';
  */
 export const OUTSIDE_VIEW_SURFACE_READER = 273;
 export const MAX_OUTSIDE_PARTS = 16;
+export const MAX_OUTSIDE_LINE_FIELDS = 8;
 export const MAX_OUTSIDE_STAGES = 64;
 export const MAX_OUTSIDE_VIEWS = 64;
 
-/** What a view can show of a record. */
+/** What a view can show of a record by one of its fields; `lines` stand
+ * beside them. */
 export const OUTSIDE_PARTS = ['field', 'picture'] as const;
 export type OutsidePart = (typeof OUTSIDE_PARTS)[number];
 export const OUTSIDE_AUDIENCES = ['everyone', 'customer'] as const;
@@ -46,16 +48,42 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
         ]),
         /** What an outsider reads over it. */
         title: z.string().trim().min(1).max(80),
-        /** In the order they are shown. Tagged, so that lines and a figure of
-         * an engine can stand beside them when they are built. `picture`: what
-         * a files field for one file keeps, so that a company says which. */
+        /** In the order they are shown. Tagged, so that a figure of an engine
+         * can stand beside them when it is built. `picture`: what a files
+         * field for one file keeps, so that a company says which. `lines`:
+         * the lines of the record by the link that makes them its own, last
+         * and of one kind; they are shown where one record is. */
         parts: z
-          .array(z.strictObject({ kind: z.enum(OUTSIDE_PARTS), fieldId: id }))
+          .array(
+            z.discriminatedUnion('kind', [
+              z.strictObject({ kind: z.enum(OUTSIDE_PARTS), fieldId: id }),
+              z.strictObject({
+                kind: z.literal('lines'),
+                relationId: id,
+                fieldIds: z
+                  .array(id)
+                  .min(1)
+                  .max(MAX_OUTSIDE_LINE_FIELDS)
+                  .refine(once, 'A field is shown once'),
+              }),
+            ]),
+          )
           .min(1)
-          .max(MAX_OUTSIDE_PARTS)
           .refine(
-            (all) => once(all.map(({ fieldId }) => fieldId)),
+            (all) =>
+              outsideFieldParts({ parts: all }).length <= MAX_OUTSIDE_PARTS,
+            `At most ${String(MAX_OUTSIDE_PARTS)} fields are shown`,
+          )
+          .refine(
+            (all) =>
+              once(
+                outsideFieldParts({ parts: all }).map(({ fieldId }) => fieldId),
+              ),
             'A field is shown once',
+          )
+          .refine(
+            (all) => all.slice(0, -1).every(({ kind }) => kind !== 'lines'),
+            'The lines stand once, after everything else',
           ),
         /** Only records in one of these. Said for every type with stages. */
         stateIds: z
@@ -79,6 +107,19 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
     .optional(),
 });
 
+/** A part that is one field of the record itself. */
+export interface OutsideFieldPart {
+  readonly kind: OutsidePart;
+  readonly fieldId: string;
+}
+export interface OutsideLinesPart {
+  readonly kind: 'lines';
+  /** The link that makes them lines of the record. */
+  readonly relationId: string;
+  readonly fieldIds: readonly string[];
+}
+export type OutsideViewPart = OutsideFieldPart | OutsideLinesPart;
+
 export interface OutsideView {
   readonly schemaVersion: 'v6';
   readonly viewId: string;
@@ -87,14 +128,21 @@ export interface OutsideView {
     | { readonly kind: 'everyone' }
     | { readonly kind: 'customer'; readonly relationId: string };
   readonly title: string;
-  readonly parts: readonly {
-    readonly kind: OutsidePart;
-    readonly fieldId: string;
-  }[];
+  readonly parts: readonly OutsideViewPart[];
   readonly stateIds?: readonly string[] | undefined;
   readonly only?:
     { readonly kind: 'yes'; readonly fieldId: string } | undefined;
 }
+
+type Parts = { readonly parts: readonly OutsideViewPart[] };
+export const outsideFieldParts = ({
+  parts,
+}: Parts): readonly OutsideFieldPart[] =>
+  parts.flatMap((part) => (part.kind === 'lines' ? [] : [part]));
+export const outsideLinesPart = ({
+  parts,
+}: Parts): OutsideLinesPart | undefined =>
+  parts.flatMap((part) => (part.kind === 'lines' ? [part] : []))[0];
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -113,6 +161,17 @@ export interface OutsideChoice {
   readonly id: string;
   readonly label: string;
 }
+/** One kind of lines of a record type, and what may be chosen of them. */
+export interface OutsideLines {
+  /** The link that makes them lines of the record. */
+  readonly relationId: string;
+  readonly label: string;
+  readonly fields: readonly OutsideChoice[];
+  /** The list that gives every line of a record, by the right to the lines. */
+  readonly queryId: string;
+  /** The number they are ordered by, when they have one. */
+  readonly numberFieldId?: string;
+}
 /** One record type, and all that may be chosen of it. */
 export interface OutsideType {
   readonly entityId: string;
@@ -120,6 +179,7 @@ export interface OutsideType {
   readonly fields: readonly OutsideChoice[];
   /** Its files fields that keep one file, and take a picture. */
   readonly pictures: readonly OutsideChoice[];
+  readonly lines: readonly OutsideLines[];
   /** Links of the type to one other record: whose it is. */
   readonly owners: readonly (OutsideChoice & { readonly typeId: string })[];
   /** Its yes-or-no fields: which records are shown at all. */
@@ -181,6 +241,32 @@ function pictureFields(def: unknown, entityId: string): OutsideChoice[] {
     .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
 }
 
+/** A normalized query without a condition of its own states one that is
+ * always true. */
+const unfiltered = (filter: unknown) =>
+  filter === undefined ||
+  ((filter as Row | null)?.kind === 'booleanPredicate' &&
+    (filter as Row).value === true);
+
+/** The one list of a kind of lines that gives them all: it narrows nothing by
+ * itself, and asks for a company at most. */
+function linesList(def: unknown, entityId: string): Row | undefined {
+  const lists = rows(def, 'queries').filter(
+    (q) =>
+      active(q) &&
+      q.queryType === 'list' &&
+      q.tier === 'q0' &&
+      !q.readModel &&
+      unfiltered(q.filter) &&
+      ref(q.sourceEntity) === entityId &&
+      ((q.legalEntityScope as Row | undefined)?.cardinality ?? 'exactlyOne') ===
+        'exactlyOne' &&
+      rows(q, 'parameters').length === (q.legalEntityScope ? 1 : 0),
+  );
+  const own = entityId.replace(':entity.', ':query.') + '_list';
+  return lists.find((q) => q.queryId === own) ?? lists[0];
+}
+
 /** Every record type that can be shown outside, and what may be chosen of it. */
 export function outsideTypes(def: unknown): readonly OutsideType[] {
   const kept = costsAndWhatTellsThem(def);
@@ -196,21 +282,19 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
       .filter(active)
       .map((e) => [String(e.entityId), String(e.label)]),
   );
-  return [...types].flatMap(([entityId, label]) => {
-    // Lines are shown with their record, and what has no read of its own never.
-    const get = recordReadQuery(def as object, entityId) as Row | undefined;
-    const machines = rows(def, 'stateMachines').filter(
-      (m) => active(m) && ref(m.entity) === entityId,
+  const files = new Set(
+    rows(def, 'documentFields').map((f) => String(f.fieldId)),
+  );
+  const given = (query: Row) =>
+    new Set(
+      rows(query, 'selections').map((s) => String(s.fieldId ?? ref(s.field))),
     );
-    // With two sets of stages, one list could not say which it means.
-    if (lines.has(entityId) || !get || machines.length > 1) return [];
-    const read = new Set(
-      rows(get, 'selections').map((s) => String(s.fieldId ?? ref(s.field))),
-    );
-    const files = new Set(
-      rows(def, 'documentFields').map((f) => String(f.fieldId)),
-    );
-    const fields = [
+  /** The fields of a type that its read gives, but for files and costs. */
+  const fieldsOf = (
+    entityId: string,
+    read: ReadonlySet<string>,
+  ): OutsideChoice[] =>
+    [
       ...rows(def, 'fields'),
       ...WORKED_OUT.flatMap((section) => rows(def, section)),
     ]
@@ -228,6 +312,51 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
           all.indexOf(id) === at,
       )
       .map((id) => ({ id, label: names.get(id) ?? id }));
+  const linesOf = (entityId: string): OutsideLines[] =>
+    relations
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          ref(r.targetEntity) === entityId,
+      )
+      .flatMap((r) => {
+        const line = ref(r.sourceEntity);
+        const label = types.get(line);
+        const list = linesList(def, line);
+        if (label === undefined || !list) return [];
+        const read = given(list);
+        const fields = fieldsOf(line, read);
+        // As a paper and a history of changes know the number of a line.
+        const number = rows(def, 'fields').find(
+          (f) =>
+            active(f) &&
+            ref(f.entity) === line &&
+            (f.fieldType as Row | undefined)?.kind === 'integerFieldType' &&
+            String(f.fieldId).endsWith('_line_number') &&
+            read.has(String(f.fieldId)),
+        );
+        return fields.length === 0
+          ? []
+          : [
+              {
+                relationId: String(r.relationId),
+                label,
+                fields,
+                queryId: String(list.queryId),
+                ...(number && { numberFieldId: String(number.fieldId) }),
+              },
+            ];
+      });
+  return [...types].flatMap(([entityId, label]) => {
+    // Lines are shown with their record, and what has no read of its own never.
+    const get = recordReadQuery(def as object, entityId) as Row | undefined;
+    const machines = rows(def, 'stateMachines').filter(
+      (m) => active(m) && ref(m.entity) === entityId,
+    );
+    // With two sets of stages, one list could not say which it means.
+    if (lines.has(entityId) || !get || machines.length > 1) return [];
+    const read = given(get);
+    const fields = fieldsOf(entityId, read);
     if (fields.length === 0) return [];
     return [
       {
@@ -235,6 +364,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
         label,
         fields,
         pictures: pictureFields(def, entityId),
+        lines: linesOf(entityId),
         owners: relations
           .filter(
             (r) =>
@@ -296,7 +426,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         subject: one.entityId,
         rule: `${said} shows “${label}”, which cannot be shown any more: it is gone, or is only a line of another record. Take that view off first.`,
       };
-    const lost = one.parts.find(
+    const lost = outsideFieldParts(one).find(
       ({ kind, fieldId }) =>
         !type[kind === 'picture' ? 'pictures' : 'fields'].some(
           (f) => f.id === fieldId,
@@ -310,8 +440,25 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
     if (!one.parts.some(({ kind }) => kind === 'field'))
       return {
         subject: one.entityId,
-        rule: `${said} shows only pictures. Choose a field too, so that people read what “${label}” they look at.`,
+        rule: `${said} shows only ${outsideLinesPart(one) ? 'pictures or lines' : 'pictures'}. Choose a field too, so that people read what “${label}” they look at.`,
       };
+    const lines = outsideLinesPart(one);
+    if (lines) {
+      const table = type.lines.find((l) => l.relationId === lines.relationId);
+      if (!table)
+        return {
+          subject: lines.relationId,
+          rule: `${said} shows lines of “${label}” that would not be there any more. Take the lines off that view first.`,
+        };
+      const gone = lines.fieldIds.find(
+        (id) => !table.fields.some((f) => f.id === id),
+      );
+      if (gone !== undefined)
+        return {
+          subject: gone,
+          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, or is not on the lines any more. Take it off there first.`,
+        };
+    }
     const { audience } = one;
     if (audience.kind === 'customer') {
       const owner = type.owners.find((o) => o.id === audience.relationId);

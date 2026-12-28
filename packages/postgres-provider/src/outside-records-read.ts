@@ -66,6 +66,8 @@ export interface OutsideRecordsGateway {
       readonly company: string;
       readonly viewId: string;
       readonly customer: string | null;
+      /** This one record alone, when the view shows it: else none. */
+      readonly record?: string | null;
     },
   ): Promise<OutsideRecords>;
 }
@@ -126,12 +128,18 @@ export function createOutsideRecordsGateway(options: {
 
   const read: OutsideRecordsGateway['read'] = async (
     view,
-    { company, viewId, customer },
+    { company, viewId, customer, record = null },
   ) => {
     const one = boundOutsideViews(view.projections.surface.payload).find(
       (candidate) => candidate.viewId === viewId,
     );
     if (!one || !UUID.test(company) || (customer && !UUID.test(customer)))
+      return { kind: 'unavailable' };
+    // Whose a record is would be told by asking about it without a customer.
+    if (
+      record !== null &&
+      (!UUID.test(record) || (one.audience.kind === 'customer' && !customer))
+    )
       return { kind: 'unavailable' };
     const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => Math.max(1, Math.floor(end - performance.now()));
@@ -169,6 +177,7 @@ export function createOutsideRecordsGateway(options: {
         ? `r.${at.column(one.audience.relationId)}`
         : null;
     if (link && customer) conditions.push(`${link} = ${bound(customer)}::uuid`);
+    if (record !== null) conditions.push(`r.${at.id} = ${bound(record)}::uuid`);
     const where = [at.live('r'), ...conditions].join(' AND ');
     const answer = await withReportReadSnapshot(
       pool,

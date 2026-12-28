@@ -192,10 +192,13 @@ import {
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
+import { outsideFieldParts } from '../../../packages/canonical-model/src/outside-view.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
+  NAMELESS,
   outsideDocument,
+  outsideName,
   type OutsideRecordsPageGateway,
   type OutsideShown,
   type OutsideValue,
@@ -21871,6 +21874,8 @@ export async function renderLate(
 
 /** How long the reads of one looked-at page may take together. */
 const OUTSIDE_READ_MS = 10_000;
+/** Lines of one record that are shown; of more it is said. */
+const OUTSIDE_LINES = 100;
 
 /** A record through its type's own read, which decides about it again; null
  * when it is not this person's to see. */
@@ -21963,11 +21968,84 @@ async function outsidePicture(
   }
 }
 
+/** The lines of one record by the ordinary list of them, with this person's
+ * own rights and in the order of their numbers; null when that list is not
+ * theirs to open. Whatever goes wrong is thrown, never answered as no lines. */
+async function outsideLines(
+  view: RuntimeViewContract.RequestRuntimeView,
+  {
+    queryId,
+    relationId,
+    numberFieldId,
+  }: NonNullable<BoundOutsideView['lines']>,
+  recordId: string,
+  company: string,
+  queryGateway: SemanticQueryGateway,
+): Promise<{
+  readonly records: readonly SemanticRecordDto[];
+  readonly more: boolean;
+} | null> {
+  const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (definition?.queryType !== 'list')
+    throw new Error('The list of the lines is not in this release');
+  const scope = definition.legalEntityScope;
+  // Asked first without recording a denial.
+  if (
+    (await queryGateway.previewEligibility(
+      view,
+      queryId,
+      scope ? company : null,
+    )) !== 'eligible'
+  )
+    return null;
+  // A number that is kept from this person orders nothing for them.
+  const numbered =
+    numberFieldId !== undefined &&
+    !(await queryGateway.previewWithheldFields(view, queryId, [company])).has(
+      numberFieldId,
+    );
+  const parentScope = { relationId, recordId };
+  try {
+    const { records, listCoverage } = requireSharedListResult(
+      await queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: {
+          ...(scope && { [scope.operand.parameterId]: company }),
+          includeArchived: false,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: OUTSIDE_LINES,
+            search: '',
+            sort: numbered
+              ? [{ fieldId: numberFieldId, direction: 'ascending' }]
+              : [],
+            relationLabels: [],
+            parentScope,
+          },
+        },
+      }),
+    );
+    // A list that did not narrow to the record would show the lines of others.
+    if (
+      listCoverage.parentScope?.relationId !== relationId ||
+      listCoverage.parentScope.recordId !== recordId
+    )
+      throw new Error('The lines were not narrowed to their record');
+    return { records, more: listCoverage.hasMore };
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
+}
+
 /**
- * OUTSIDE-1: a page for people outside, or one view alone, as staff see it
- * before anybody does. Each part is asked with this person's own rights, so it
- * never shows them more than the application does; the note says so. Nothing is
- * opened, stored or sent by looking.
+ * OUTSIDE-1: a page for people outside, one view alone, or one record of a
+ * view, as staff see it before anybody does. Each part is asked with this
+ * person's own rights, so it never shows them more than the application does;
+ * the note says so. Nothing is opened, stored or sent by looking.
  */
 export async function renderOutsidePreview(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -21998,11 +22076,17 @@ export async function renderOutsidePreview(
   if (!page || !outsideRecords || !company)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const customer = url.searchParams.get(CUSTOMER_PARAMETER);
+  // One record of the view alone. A page has no records of its own.
+  const only = url.searchParams.get('record');
+  const none = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  if (only !== null && !alone) return none();
   const href = (
     target: string,
     with_: {
       readonly company?: string;
       readonly customer?: string | null;
+      readonly record?: string;
     } = {},
   ) => {
     const chosen = with_.customer === undefined ? customer : with_.customer;
@@ -22010,6 +22094,7 @@ export async function renderOutsidePreview(
       [OUTSIDE_PARAMETER]: target,
       company: with_.company ?? company.recordId,
       ...(chosen && { [CUSTOMER_PARAMETER]: chosen }),
+      ...(with_.record && { record: with_.record }),
     }).toString()}`;
   };
   /** What a customer is called, when this person may open them. */
@@ -22035,20 +22120,46 @@ export async function renderOutsidePreview(
   // Something is kept from this person, and the note says so.
   let kept = false;
   const end = performance.now() + OUTSIDE_READ_MS;
-  /** What a view shows; `unread` when it failed or took too long. */
+  const late = () => performance.now() > end;
+  /** A value as people read it; of a line, with the record it is a line of. */
+  const valueOf = (
+    one: BoundOutsideView,
+    record: SemanticRecordDto,
+    fieldId: string,
+    header?: SemanticRecordDto,
+  ): OutsideValue => {
+    const label = one.labels[fieldId] ?? fieldId;
+    const value = record.values[fieldId];
+    // Absent is not empty: it is kept from this person.
+    if (value === undefined) {
+      kept = true;
+      return { label, text: 'Not shown to you' };
+    }
+    return {
+      label,
+      text:
+        value === null || value === ''
+          ? null
+          : displayFieldValue(view, record, fieldId, value, header),
+    };
+  };
+  /** What a view shows; `unread` when it failed or took too long. Of `only`
+   * one record that one, and none when the view does not show it. */
   const recordsOf = async (
     one: BoundOutsideView,
+    only: string | null = null,
   ): Promise<{
     rows: OutsideValue[][] | 'unread' | 'whose';
     more: boolean;
+    first?: SemanticRecordDto;
   }> => {
     const unread = { rows: 'unread' as const, more: false };
-    const late = () => performance.now() > end;
     if (late()) return unread;
     const answer = await outsideRecords.read(view as never, {
       company: company.recordId,
       viewId: one.viewId,
       customer,
+      record: only,
     });
     if (answer.kind === 'customers') {
       moreCustomers ||= answer.more;
@@ -22063,9 +22174,14 @@ export async function renderOutsidePreview(
     }
     if (answer.kind !== 'records') {
       kept ||= answer.kind === 'unavailable';
-      return unread;
+      // One that is not theirs to see is told as one that is not there.
+      return only !== null && answer.kind === 'unavailable'
+        ? { rows: [], more: false }
+        : unread;
     }
+    const fields = outsideFieldParts(one);
     const rows: OutsideValue[][] = [];
+    let first: SemanticRecordDto | undefined;
     for (const recordId of answer.recordIds) {
       if (late()) return unread;
       const record = await outsideRecord(
@@ -22074,7 +22190,7 @@ export async function renderOutsidePreview(
         recordId,
         company.recordId,
         queryGateway,
-        one.parts.flatMap(({ kind, fieldId }) =>
+        fields.flatMap(({ kind, fieldId }) =>
           kind === 'field' ? [fieldId] : [],
         ),
       );
@@ -22082,11 +22198,12 @@ export async function renderOutsidePreview(
         kept = true;
         continue;
       }
+      first ??= record;
       const pictures = new Map<
         string,
         Awaited<ReturnType<typeof outsidePicture>>
       >();
-      for (const { kind, fieldId } of one.parts) {
+      for (const { kind, fieldId } of fields) {
         if (kind !== 'picture') continue;
         if (late()) return unread;
         pictures.set(
@@ -22101,8 +22218,10 @@ export async function renderOutsidePreview(
           ),
         );
       }
+      const name = fields.find(({ kind }) => kind === 'field');
       rows.push(
-        one.parts.map(({ kind, fieldId }) => {
+        fields.map((part) => {
+          const { kind, fieldId } = part;
           const label = one.labels[fieldId] ?? fieldId;
           if (kind === 'picture') {
             const picture = pictures.get(fieldId)!;
@@ -22117,28 +22236,67 @@ export async function renderOutsidePreview(
               };
             return { label, text: null, picture };
           }
-          const value = record.values[fieldId];
-          // Absent is not empty: it is kept from this person.
-          if (value === undefined) {
-            kept = true;
-            return { label, text: 'Not shown to you' };
-          }
           return {
-            label,
-            text:
-              value === null || value === ''
-                ? null
-                : displayFieldValue(view, record, fieldId, value),
+            ...valueOf(one, record, fieldId),
+            // Its lines are read there, and never for a list.
+            ...(one.lines &&
+              only === null &&
+              part === name && {
+                href: href(one.viewId, { record: recordId }),
+              }),
           };
         }),
       );
     }
-    return { rows, more: answer.more };
+    return { rows, more: answer.more, ...(first && { first }) };
   };
   const read = new Map<string, Awaited<ReturnType<typeof recordsOf>>>();
   const shown: OutsideShown[] = [];
+  let { title } = page;
+  if (alone && only !== null) {
+    const { rows, first } = await recordsOf(alone, only).catch(() => ({
+      rows: 'unread' as const,
+      first: undefined,
+    }));
+    if (typeof rows === 'string')
+      shown.push({
+        kind: 'records',
+        as: 'cards',
+        title,
+        records: 'unread',
+        more: false,
+      });
+    else {
+      const [values] = rows;
+      if (!values || !first) return none();
+      title = outsideName(values)?.text ?? NAMELESS;
+      shown.push({ kind: 'record', values });
+      const { lines } = alone;
+      if (lines) {
+        const read = late()
+          ? undefined
+          : await outsideLines(
+              view,
+              lines,
+              only,
+              company.recordId,
+              queryGateway,
+            ).catch(() => undefined);
+        kept ||= read === null;
+        shown.push({
+          kind: 'lines',
+          title: lines.label,
+          lines:
+            read?.records.map((line) =>
+              lines.fieldIds.map((id) => valueOf(alone, line, id, first)),
+            ) ?? 'unread',
+          more: read?.more ?? false,
+        });
+      }
+    }
+  }
   // One at a time: each read takes a connection.
-  for (const part of page.parts) {
+  for (const part of only === null ? page.parts : []) {
     if (part.kind === 'words') {
       shown.push(part);
       continue;
@@ -22180,7 +22338,7 @@ export async function renderOutsidePreview(
     : undefined;
   const chosen = theirs && (await nameOf(theirs, customer!).catch(() => null));
   return Object.freeze({
-    html: outsideDocument(page, company.label, shown, {
+    html: outsideDocument({ title }, company.label, shown, {
       note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
       choices: [
         ...(companies.length > 1
@@ -22214,7 +22372,13 @@ export async function renderOutsidePreview(
                   label: 'As',
                   options: [
                     ...(chosen
-                      ? [{ label: chosen, href: href(target), current: true }]
+                      ? [
+                          {
+                            label: chosen,
+                            href: href(target, only ? { record: only } : {}),
+                            current: true,
+                          },
+                        ]
                       : []),
                     {
                       label: 'Another customer',

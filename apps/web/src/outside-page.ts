@@ -23,6 +23,7 @@ export interface OutsideRecordsPageGateway {
       readonly company: string;
       readonly viewId: string;
       readonly customer: string | null;
+      readonly record?: string | null;
     },
   ): Promise<OutsideRecords>;
 }
@@ -33,6 +34,8 @@ export interface OutsideValue {
   readonly text: string | null;
   /** This part is a picture: its address with us, or null when there is none. */
   readonly picture?: string | null;
+  /** What the record is called leads to the record alone. */
+  readonly href?: string;
 }
 /** A part with what it shows, ready to be drawn. */
 export type OutsideShown =
@@ -45,6 +48,15 @@ export type OutsideShown =
        * for one customer and none is chosen. */
       readonly records:
         readonly (readonly OutsideValue[])[] | 'unread' | 'whose';
+      readonly more: boolean;
+    }
+  /** One record alone; what it is called is the heading of the page. */
+  | { readonly kind: 'record'; readonly values: readonly OutsideValue[] }
+  | {
+      readonly kind: 'lines';
+      readonly title: string;
+      /** `unread`: they failed, or are not this person's to see. */
+      readonly lines: readonly (readonly OutsideValue[])[] | 'unread';
       readonly more: boolean;
     }
   | { readonly kind: 'page'; readonly title: string; readonly href: string };
@@ -82,10 +94,10 @@ const STYLES = `
 .outside-preview a{min-height:32px;display:inline-flex;align-items:center}
 .outside-preview a[aria-current]{font-weight:600;text-decoration:none}
 .outside-head{max-width:1120px;margin:0 auto;padding:28px 24px 0;font-weight:600;letter-spacing:-.01em}
-.outside-main{max-width:1120px;margin:0 auto;padding:24px 24px 96px;display:grid;gap:56px}
+.outside-main{max-width:1120px;margin:0 auto;padding:24px 24px 96px;display:grid;grid-template-columns:minmax(0,1fr);gap:56px}
 .outside-words{max-width:680px}
 .outside-words h1{font-size:clamp(34px,6vw,60px);line-height:1.05;letter-spacing:-.03em;margin:32px 0 20px;text-wrap:balance}
-.outside-words h2,.outside-records h2{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+.outside-words h2,.outside-records h2,.outside-lines h2{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
 .outside-words p{margin:0 0 14px;font-size:18px;color:#465063}
 .outside-words ul{margin:0 0 14px;padding-left:20px;font-size:18px;color:#465063}
 .outside-cards{list-style:none;margin:0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
@@ -97,6 +109,14 @@ const STYLES = `
 .outside-cards dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .outside-cards .outside-picture{display:grid;place-items:center;width:calc(100% + 44px);max-width:none;margin:-22px -22px 0;aspect-ratio:4/3;object-fit:cover;background:#ecece6;color:#5b6576;font-size:14px;border-radius:15px 15px 0 0}
 .outside-cards .outside-picture~.outside-picture{margin-top:0;border-radius:0}
+.outside-record{max-width:680px}
+.outside-record .outside-picture{display:block;width:100%;max-height:480px;object-fit:contain;background:#ecece6;border-radius:16px;margin:0 0 20px}
+.outside-record span.outside-picture{padding:24px;color:#5b6576;text-align:center}
+.outside-record dl{margin:0;background:#fff;border:1px solid #e4e4dd;border-radius:16px;padding:8px 22px}
+.outside-record dl div{display:flex;justify-content:space-between;gap:16px;padding:12px 0}
+.outside-record dl div+div{border-top:1px solid #efefe9}
+.outside-record dt{color:#5b6576}
+.outside-record dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .outside-table .outside-picture{display:block;width:72px;height:54px;object-fit:cover;border-radius:8px}
 .outside-table{overflow-x:auto;background:#fff;border:1px solid #e4e4dd;border-radius:16px}
 .outside-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
@@ -151,47 +171,97 @@ function words(text: string, heading: (words: string) => string): string {
 }
 
 /** What a record is called: the first of its values that is no picture. */
+export const outsideName = (
+  row: readonly OutsideValue[],
+): OutsideValue | undefined => row.find((one) => one.picture === undefined);
 const nameOf = (row: readonly OutsideValue[]): string =>
-  row.find((one) => one.picture === undefined)?.text ?? '';
+  outsideName(row)?.text ?? '';
+/** A text, and where it leads to the record, the link to it. */
+const linked = (one: OutsideValue | undefined, empty: string) => {
+  const text = h(one?.text ?? empty);
+  return one?.href ? `<a href="${h(one.href)}">${text}</a>` : text;
+};
 const picture = (src: string, name: string) =>
   `<img class="outside-picture" loading="lazy" alt="${h(name)}" src="${h(src)}">`;
 
+/** A picture where there is one, or the words why it is not shown. */
+const pictures = (row: readonly OutsideValue[]) =>
+  row
+    .filter((one) => one.picture !== undefined)
+    .map((one) =>
+      one.picture
+        ? picture(one.picture, nameOf(row))
+        : `<span class="outside-picture">${h(one.text ?? '')}</span>`,
+    );
+const facts = (values: readonly OutsideValue[]) =>
+  values.length
+    ? `<dl>${values.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text ?? '–')}</dd></div>`).join('')}</dl>`
+    : '';
+export const NAMELESS = 'Without a name';
+const quiet = (text: string) => `<p class="outside-quiet">${text}</p>`;
+const UNREAD = 'This cannot be shown just now.';
+const MORE = 'There are more. Ask us.';
+const table = (
+  title: string,
+  rows: readonly [
+    readonly OutsideValue[],
+    ...(readonly (readonly OutsideValue[])[]),
+  ],
+) =>
+  `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${rows[0].map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
+    .map(
+      (row) =>
+        `<tr>${row.map((one) => `<td>${one.picture ? picture(one.picture, nameOf(row)) : linked(one, '–')}</td>`).join('')}</tr>`,
+    )
+    .join('')}</tbody></table></div>`;
+
+/** One record alone, below its name. */
+function record({ values }: Extract<OutsideShown, { kind: 'record' }>): string {
+  const name = outsideName(values);
+  // A picture there is none of is a gap on a card, and nothing here.
+  const seen = pictures(values.filter((one) => one.picture || one.text));
+  const said = facts(
+    values.filter((one) => one.picture === undefined && one !== name),
+  );
+  return seen.length || said
+    ? `<section class="outside-record" data-outside-part="record">${seen.join('')}${said}</section>`
+    : '';
+}
+
+function lines(part: Extract<OutsideShown, { kind: 'lines' }>): string {
+  const { lines: rows, title } = part;
+  const [first, ...rest] = rows === 'unread' ? [] : rows;
+  const body =
+    rows === 'unread'
+      ? quiet(UNREAD)
+      : first
+        ? table(title, [first, ...rest])
+        : quiet('There are no lines.');
+  return `<section class="outside-lines" data-outside-part="lines"><h2>${h(title)}</h2>${body}${part.more ? quiet(MORE) : ''}</section>`;
+}
+
 function records(part: Extract<OutsideShown, { kind: 'records' }>): string {
   const { records: rows, title } = part;
-  const quiet = (text: string) => `<p class="outside-quiet">${text}</p>`;
   if (typeof rows === 'string')
-    return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${quiet(rows === 'whose' ? 'Each customer sees their own here.' : 'This cannot be shown just now.')}</section>`;
-  const [first] = rows;
+    return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${quiet(rows === 'whose' ? 'Each customer sees their own here.' : UNREAD)}</section>`;
+  const [first, ...rest] = rows;
   const body =
     first === undefined
       ? quiet('There is nothing here at the moment.')
       : part.as === 'table'
-        ? `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${first.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
-            .map(
-              (row) =>
-                `<tr>${row.map((one) => `<td>${one.picture ? picture(one.picture, nameOf(row)) : h(one.text ?? '–')}</td>`).join('')}</tr>`,
-            )
-            .join('')}</tbody></table></div>`
+        ? table(title, [first, ...rest])
         : `<ul class="outside-cards">${rows
             .map((row) => {
               // The first value is what the card is called; an empty one is
               // left out, for a card has room only for what there is.
               // A picture stands above the name, wherever it was chosen.
-              const [name, ...facts] = row.filter(
+              const [name, ...others] = row.filter(
                 (one) => one.picture === undefined,
               );
-              const said = facts.filter(({ text }) => text !== null);
-              const pictures = row
-                .filter((one) => one.picture !== undefined)
-                .map((one) =>
-                  one.picture
-                    ? picture(one.picture, nameOf(row))
-                    : `<span class="outside-picture">${h(one.text ?? '')}</span>`,
-                );
-              return `<li>${pictures.join('')}<h3>${h(name?.text ?? 'Without a name')}</h3>${said.length ? `<dl>${said.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text!)}</dd></div>`).join('')}</dl>` : ''}</li>`;
+              return `<li>${pictures(row).join('')}<h3>${linked(name, NAMELESS)}</h3>${facts(others.filter(({ text }) => text !== null))}</li>`;
             })
             .join('')}</ul>`;
-  return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${part.more ? quiet('There are more. Ask us.') : ''}</section>`;
+  return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${part.more ? quiet(MORE) : ''}</section>`;
 }
 
 /** The whole document of one page. */
@@ -217,6 +287,10 @@ export function outsideDocument(
           return `<p data-outside-part="page"><a class="outside-button" href="${h(part.href)}">${h(part.title)}</a></p>`;
         case 'records':
           return records(part);
+        case 'record':
+          return record(part);
+        case 'lines':
+          return lines(part);
       }
     })
     .join('');

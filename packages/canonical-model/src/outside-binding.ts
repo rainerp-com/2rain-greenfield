@@ -1,4 +1,6 @@
 import {
+  outsideFieldParts,
+  outsideLinesPart,
   outsideTypes,
   outsideViewsOf,
   type OutsideView,
@@ -29,6 +31,15 @@ export interface BoundOutsideView extends OutsideView {
     /** Their own read, which says whether they may be named. */
     readonly queryId?: string;
   };
+  /** Its lines: what they are called, the list that gives them by their
+   * record, and the number they are ordered by. */
+  readonly lines?: {
+    readonly label: string;
+    readonly relationId: string;
+    readonly queryId: string;
+    readonly numberFieldId?: string;
+    readonly fieldIds: readonly string[];
+  };
   readonly labels: Readonly<Record<string, string>>;
 }
 
@@ -49,6 +60,9 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
         : undefined;
     const who =
       owner && (recordReadQuery(def as object, owner.typeId) as Row | null);
+    const part = outsideLinesPart(one);
+    const lines =
+      part && type.lines.find((l) => l.relationId === part.relationId)!;
     return {
       ...one,
       typeLabel: type.label,
@@ -67,11 +81,24 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
           ...(who && { queryId: String(who.queryId) }),
         },
       }),
+      ...(lines && {
+        lines: {
+          label: lines.label,
+          relationId: lines.relationId,
+          queryId: lines.queryId,
+          ...(lines.numberFieldId && { numberFieldId: lines.numberFieldId }),
+          fieldIds: part.fieldIds,
+        },
+      }),
       labels: Object.fromEntries(
-        one.parts.map(({ fieldId }) => [
+        [
+          ...outsideFieldParts(one).map(({ fieldId }) => fieldId),
+          ...(part?.fieldIds ?? []),
+        ].map((fieldId) => [
           fieldId,
-          [...type.fields, ...type.pictures].find((f) => f.id === fieldId)
-            ?.label ?? fieldId,
+          [...type.fields, ...type.pictures, ...(lines?.fields ?? [])].find(
+            (f) => f.id === fieldId,
+          )?.label ?? fieldId,
         ]),
       ),
     };

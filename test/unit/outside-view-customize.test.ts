@@ -25,13 +25,17 @@ import {
   ESTIMATE,
   JOB,
   MACHINE,
+  SHOP,
   TASK,
   entity,
   field,
   hide,
   ownJobs,
+  permission,
   relation,
   shop,
+  shopOf,
+  technicianRole,
 } from '../helpers/role-reads-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -263,6 +267,7 @@ test('the form starts from what stands, and proposes what the assistant does', a
     view: viewId(design, 'What we rent'),
     title: 'What we rent',
     fields: [NAME, SELL],
+    lines: [],
     stages: [],
     onlyWhen: SITE,
   });
@@ -304,6 +309,7 @@ test('the form starts from what stands, and proposes what the assistant does', a
     ...machines,
     view: standing.now!.view,
     fields: [SELL, NAME],
+    lines: [],
     stages: [],
   });
   const [built] = customization.changeKindMembers(
@@ -406,4 +412,314 @@ test('a picture is shown from a field that keeps one, and never alone', () => {
     (f) => f.fieldId === PICTURE,
   )!.maxCount = 2;
   assert.match(outsideViewProblem(several)!.rule, /no field for one picture/u);
+});
+
+const [WHAT, HOURS, RATE] = ['what', 'hours', 'rate'].map((one) =>
+  field(`${TASK}_${one}`),
+) as [string, string, string];
+const withLines = (authored: Json) => ({
+  ...jobs(authored),
+  lines: [HOURS, WHAT],
+});
+/** A second kind of lines on the same made-up type. */
+const costs = {
+  kind: 'addLineTable',
+  entity: entity(JOB),
+  label: 'Costs',
+  fields: [{ label: 'Of what', type: 'text', required: true }],
+};
+const linesOf = (design: Json) =>
+  outsideTypes(design).find((t) => t.entityId === entity(JOB))!.lines;
+
+test('the lines of a record are chosen by their fields, and stand last', () => {
+  const plain = made(jobs);
+  const design = made(withLines);
+  assert.deepEqual(outsideViewsOf(design)[0]!.parts, [
+    { kind: 'field', fieldId: field(`${JOB}_name`) },
+    { kind: 'field', fieldId: VALUE },
+    {
+      kind: 'lines',
+      relationId: relation(`${TASK}_parent`),
+      fieldIds: [HOURS, WHAT],
+    },
+  ]);
+  const { outsideViews: _, ...rest } = design;
+  const { outsideViews: __, ...before } = plain;
+  void [_, __];
+  assert.equal(JSON.stringify(rest), JSON.stringify(before));
+  // Without them again, the design has the same bytes as without ever.
+  const change = (more: Json) => (now: Json) => ({
+    ...jobs(now),
+    view: viewId(now, 'Your jobs'),
+    ...more,
+  });
+  assert.equal(
+    JSON.stringify(made(withLines, change({}))),
+    JSON.stringify(plain),
+  );
+  assert.equal(
+    JSON.stringify(made(withLines, change({ lines: [] }))),
+    JSON.stringify(plain),
+  );
+  assert.match(
+    refused(withLines, change({ lines: [HOURS, WHAT] })),
+    /is exactly this already/u,
+  );
+  made(withLines, change({ lines: [WHAT, HOURS] }));
+  // Taking a view off says nothing else beside it.
+  assert.match(
+    refused(withLines, (now: Json) => ({
+      kind: 'declareOutsideView',
+      entity: entity(JOB),
+      audience: 'customer',
+      view: viewId(now, 'Your jobs'),
+      fields: [],
+      lines: [WHAT],
+    })),
+    /leave everything empty to take it off/u,
+  );
+});
+
+test('one view shows one kind of lines, and only what is listed', () => {
+  const both = made(costs);
+  assert.deepEqual(
+    linesOf(both).map(({ label, fields }) => [
+      label,
+      fields.map((f) => f.label),
+    ]),
+    [
+      ['Tasks', ['Line number', 'What', 'Hours', 'Rate']],
+      ['Costs', ['Line number', 'Of what']],
+    ],
+  );
+  const other = linesOf(both)[1]!.fields[1]!.id;
+  const chosen = (lines: readonly string[]) => (now: Json) => ({
+    ...jobs(now),
+    lines,
+  });
+  assert.match(
+    refused(costs, chosen([WHAT, other])),
+    /shows one kind of lines: “Tasks”, or “Costs”/u,
+  );
+  made(costs, chosen([other]));
+  assert.match(
+    refused(chosen([VALUE])),
+    /Choose a listed line field of “Jobs”/u,
+  );
+  assert.match(refused(chosen([WHAT, WHAT])), /Choose each line field once/u);
+  // The lines of another type are not lines of this one.
+  assert.match(
+    refused(onTheSite, { ...machines, lines: [WHAT] }),
+    /Choose a listed line field of “Machines”/u,
+  );
+});
+
+test('what tells an item’s cost is never offered of a line either', () => {
+  const WORTH = field(`${TASK}_worth`);
+  const steps = [
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addLink',
+          entity: entity(TASK),
+          label: 'Item',
+          target: ITEM,
+          required: false,
+        },
+        {
+          kind: 'addField',
+          entity: entity(TASK),
+          field: {
+            label: 'Worth',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        },
+      ],
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(TASK),
+      fieldId: WORTH,
+      from: `${relation(`${TASK}_item`)} ${field('item_standard_cost_cad')}`,
+    },
+  ];
+  // Whoever reads the lines has to read the item the value starts from.
+  const drawn = (...changes: readonly unknown[]) =>
+    shopOf(
+      SHOP,
+      (now: Json) => technicianRole(now, [permission('item_read')]),
+      ...changes,
+    );
+  const offered = (design: Json) => linesOf(design)[0]!.fields.map((f) => f.id);
+  assert.ok(offered(drawn(steps[0]).authored).includes(WORTH));
+  const told = drawn(...steps);
+  assert.equal(told.said, null);
+  assert.ok(!offered(told.authored).includes(WORTH));
+  const worth = (now: Json) => ({ ...jobs(now), lines: [WHAT, WORTH] });
+  assert.equal(drawn(steps[0], worth).said, null);
+  assert.match(drawn(...steps, worth).said!, /Choose a listed line field/u);
+  // A line shown first does not start to tell it afterwards.
+  assert.match(
+    drawn(steps[0], worth, steps[1]).said!,
+    /shows “Worth” of the lines “Tasks”.*tells what an item costs.*Take it off there first/u,
+  );
+});
+
+test('a files field of a line is not offered', () => {
+  const design = structuredClone(made(withLines));
+  design.documentFields = [
+    ...((design.documentFields ?? []) as Json[]),
+    { fieldId: WHAT, entityId: entity(TASK), type: 'files', label: 'What' },
+  ];
+  assert.ok(!linesOf(design)[0]!.fields.some((f) => f.id === WHAT));
+  assert.equal(outsideViewProblem(design)?.subject, WHAT);
+});
+
+test('a line or a field of it that is shown cannot go first', () => {
+  const design = made(withLines);
+  const without = (section: string, key: string, id: string) => {
+    const copy = structuredClone(design);
+    (copy[section] as Json[]).find((row) => row[key] === id)!.lifecycle =
+      'retired';
+    return outsideViewProblem(copy);
+  };
+  assert.match(
+    without('fields', 'fieldId', HOURS)!.rule,
+    /shows “Hours” of the lines “Tasks”.*is not on the lines any more\. Take it off there first/u,
+  );
+  for (const [section, key, id] of [
+    ['relations', 'relationId', relation(`${TASK}_parent`)],
+    ['entities', 'entityId', entity(TASK)],
+  ] as const)
+    assert.match(
+      without(section, key, id)!.rule,
+      /shows lines of “Jobs” that would not be there any more\. Take the lines off that view first/u,
+    );
+  // A field of the record itself is needed beside them.
+  const alone = structuredClone(design);
+  const [view] = alone.outsideViews as { parts: Json[] }[];
+  view!.parts = view!.parts.filter(({ kind }) => kind === 'lines');
+  assert.match(outsideViewProblem(alone)!.rule, /Choose a field too/u);
+  // A list that leaves some lines out by itself is no list of the lines.
+  const narrowed = structuredClone(design);
+  for (const query of narrowed.queries as Json[])
+    if (query.queryId === `northstar.app:query.${TASK}_list`)
+      query.filter = { kind: 'some' };
+  assert.deepEqual(linesOf(narrowed), []);
+});
+
+test('the design refuses lines that stand twice or in between', () => {
+  const design = made(withLines);
+  const [view] = outsideViewsOf(design);
+  const accepted = (parts: readonly unknown[]) => {
+    const copy = structuredClone(design);
+    (copy.outsideViews as Json[])[0]!.parts = parts;
+    try {
+      normalizeApplicationPackage(copy as never);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const [name, value, lines] = view!.parts;
+  assert.ok(accepted([name, value, lines]));
+  assert.ok(!accepted([name, lines, value]));
+  assert.ok(!accepted([name, lines, lines]));
+  assert.ok(!accepted([name, name]));
+});
+
+test('what a role does not see of a line may be shown to a customer', () => {
+  const rates = (now: Json) => ({ ...jobs(now), lines: [WHAT, RATE] });
+  made(rates, hide(TASK, RATE));
+  made(hide(TASK, RATE), rates);
+  made(withLines, ownJobs);
+  made(ownJobs, withLines);
+});
+
+test('the approver reads every field of the lines', () => {
+  const plain = made(jobs);
+  const design = made(withLines);
+  assert.match(
+    outsideViewSentences(plain, design).join(' '),
+    /: Name, Value; of its lines “Tasks”: Hours, What; only in the stages Done\. Before: .*: Name, Value; only in the stages Done\./u,
+  );
+});
+
+test('the form of the lines proposes what the assistant does', async () => {
+  const design = made(costs, withLines);
+  const targets = targetsOf(design);
+  const offers = customization.changeKindOffers(
+    outsideViewKind,
+    targets,
+  ) as readonly OutsideViewOffer[];
+  const at = offers.findIndex((one) => one.now?.title === 'Your jobs');
+  const standing = offers[at]!;
+  assert.deepEqual(standing.now!.lines, [HOURS, WHAT]);
+  assert.deepEqual(standing.now!.fields, [field(`${JOB}_name`), VALUE]);
+  // Which kind of lines a field is of stands before its name.
+  const page = renderChangeKindForm(outsideViewKind, targets as never, at);
+  assert.match(
+    page,
+    new RegExp(`value="${HOURS}" selected[^>]*>Tasks: Hours<`, 'u'),
+  );
+  assert.match(page, />Costs: Of what</u);
+  const input = customization.changeKindFormInput(outsideViewKind, standing, {
+    title: 'Your jobs',
+    ownBy: CUSTOMER,
+    'fields:1': field(`${JOB}_name`),
+    'lines:1': WHAT,
+    'lines:2': RATE,
+    [`stages:${stage(design, 'Done')}`]: 'yes',
+  }) as Json;
+  assert.deepEqual(input.lines, [WHAT, RATE]);
+  const spoken = { ...input, stages: [stage(design, 'Done')] };
+  const [built] = customization.changeKindMembers(
+    outsideViewKind,
+    spoken,
+    targets,
+  );
+  const answers = [
+    {
+      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareOutsideView'] },
+    },
+    { name: customization.DRAFT_CUSTOMIZATION_TOOL, input: spoken },
+  ];
+  let asked = 0;
+  const result = await customization.draftPatchFromRequest(
+    {
+      modelId: 'outside-view-lines',
+      next: () => {
+        const answer = answers[asked++];
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer ? [{ id: `c${String(asked)}`, ...answer }] : [],
+        });
+      },
+    },
+    'Customers see what was done on their jobs',
+    targets,
+    { maximumRepairs: 0 },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 400),
+  );
+  assert.deepEqual(result.patch, built);
+});
+
+test('a release tells a reader of the lines all it needs, and nothing without them', () => {
+  const view = (...changes: readonly unknown[]) =>
+    (pageManifest(...changes).payload.outsideViews as Json[])[0]!;
+  assert.deepEqual(view(withLines).lines, {
+    label: 'Tasks',
+    relationId: relation(`${TASK}_parent`),
+    queryId: `northstar.app:query.${TASK}_list`,
+    numberFieldId: field(`${TASK}_line_number`),
+    fieldIds: [HOURS, WHAT],
+  });
+  assert.deepEqual((view(withLines).labels as Json)[HOURS], 'Hours');
+  assert.equal('lines' in view(jobs), false);
 });

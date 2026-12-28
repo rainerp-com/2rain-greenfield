@@ -387,3 +387,103 @@ test('a picture stands above the name, and an address is only an address', () =>
   );
   assert.ok(page('table').includes(`<td>${image}</td>`));
 });
+
+test('a record alone is headed by its name, and its lines are a table', () => {
+  const evil = '<img src=x> "&';
+  const page = (
+    lines: Extract<
+      Parameters<typeof outsideDocument>[2][number],
+      { kind: 'lines' }
+    >['lines'],
+    more = false,
+  ) =>
+    outsideDocument(
+      { title: evil },
+      'Us',
+      [
+        {
+          kind: 'record',
+          values: [
+            { label: 'Picture', text: null, picture: '/documents?link="x' },
+            { label: 'Second', text: null, picture: null },
+            { label: 'Name', text: evil },
+            { label: evil, text: evil },
+            { label: 'Empty', text: null },
+          ],
+        },
+        { kind: 'lines', title: evil, lines, more },
+      ],
+      PREVIEW,
+    );
+  const said = '&lt;img src=x&gt; &quot;&amp;';
+  const html = page(
+    [
+      [
+        { label: evil, text: evil },
+        { label: 'Hours', text: null },
+      ],
+      [
+        { label: evil, text: 'Second' },
+        { label: 'Hours', text: 'Not shown to you' },
+      ],
+    ],
+    true,
+  );
+  assert.ok(!/<script|style="|\son\w+=|<img src=x/iu.test(html));
+  assert.ok(html.includes(`<h1>${said}</h1>`));
+  assert.ok(html.includes('src="/documents?link=&quot;x"'));
+  // The name is the heading and is not said twice.
+  assert.ok(
+    html.includes(
+      `<dl><div><dt>${said}</dt><dd>${said}</dd></div><div><dt>Empty</dt><dd>–</dd></div></dl>`,
+    ),
+  );
+  assert.ok(html.includes(`<h2>${said}</h2>`));
+  assert.ok(
+    html.includes(
+      `<thead><tr><th scope="col">${said}</th><th scope="col">Hours</th></tr></thead><tbody><tr><td>${said}</td><td>–</td></tr><tr><td>Second</td><td>Not shown to you</td></tr></tbody>`,
+    ),
+  );
+  assert.match(html, /There are more\. Ask us\./u);
+  // None is told as none, and what could not be read never is.
+  assert.match(page([]), /There are no lines\./u);
+  assert.doesNotMatch(page([]), /There are more|cannot be shown/u);
+  assert.match(page('unread'), /cannot be shown just now/u);
+  assert.doesNotMatch(page('unread'), /no lines/u);
+});
+
+test('the name of a record leads to it, and an address is only an address', () => {
+  const page = (as: 'cards' | 'table') =>
+    outsideDocument(
+      { title: 'Ours' },
+      'Us',
+      [
+        {
+          kind: 'records',
+          as,
+          title: 'All',
+          more: false,
+          records: [
+            [
+              { label: 'Picture', text: null, picture: '/documents?a' },
+              { label: 'Name', text: 'Fence <b>', href: '/?record="1&b' },
+              { label: 'Value', text: '80' },
+            ],
+            [
+              { label: 'Picture', text: null, picture: null },
+              { label: 'Name', text: null, href: '/?record=2' },
+              { label: 'Value', text: '9' },
+            ],
+          ],
+        },
+      ],
+      PREVIEW,
+    );
+  const link = '<a href="/?record=&quot;1&amp;b">Fence &lt;b&gt;</a>';
+  assert.ok(page('cards').includes(`<h3>${link}</h3>`));
+  assert.ok(
+    page('cards').includes('<h3><a href="/?record=2">Without a name</a></h3>'),
+  );
+  assert.ok(page('table').includes(`<td>${link}</td><td>80</td>`));
+  assert.ok(page('table').includes('<td><a href="/?record=2">–</a></td>'));
+});
