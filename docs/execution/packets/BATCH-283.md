@@ -8,6 +8,7 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7; main 8cbfe2c74 (bat
 
 ## Where this stands
 All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b`. The full run 52211352259 on `d11d42a25` was red (note 74). Its cures, and those of the two runs after it, are on `claude/cure-BATCH-283`: **CODE FINAL** (notes 83 a, 84, 85 and 86 are all done here):
+- **For the orchestrator:** full run 52274779389 is on `09d5fc805`. `4d8fbc33e` after it changes no code: the control `b283-page-cut-to-its-papers` names the line it really stops at (run red and restored since). Take it along before the queue, or the controls of main go red. Also green after the last change of the code: `read-link` 13, `read-link-clicks` 4, `batch-280-read-and-change` 6, `application-grants` 4, `engine-grants-explicit` 6.
 - **(a) type check, cured:** plain growth. Main: 1,970,341 types, 5,153 MB; here 2,034,942 types (+3.3 %), 5,404 MB. No type explodes. The limit stays 5,120 MB: `typecheck` runs in two parts (4,150 and 4,257 MB), `type-check-parts` proves they hold every file.
 - **(b) cured:** `ledgerFile` says what it shows. **(c) cured:** both list refusals have their reason declared.
 - **(d) cured, a fault of the page:** "Show prices" is a line of its own and covers no button, at 1,200 and at 390 pixels. `pause-rent-clicks` 5/5.
