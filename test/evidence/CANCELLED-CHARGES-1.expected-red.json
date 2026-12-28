@@ -89,19 +89,24 @@
       ]
     },
     {
-      "name": "cc-ahead-meanwhile",
-      "claim": "A period billed ahead that opened while the record was cancelled is billed from the moment it was opened again (silent harm: a whole period too much).",
+      "name": "cc-ahead-not-billed",
+      "claim": "Billed in advance but not billed yet when the record is cancelled, only the days until then are owed; a period stays whole only where it was billed or the plan states it (silent harm: 2,800.00 instead of 500.00).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "off.some((s) => s.start <= o.start && o.start < s.end)",
-      "replacement": "off.some((s) => s.start < o.start && o.start < s.start)",
+      "original": "c.timing?.earlyEnd === 'keepPaidPeriod'",
+      "replacement": "c.timing?.earlyEnd !== 'prorateAndRefund'",
       "test": {
         "files": ["test/unit/cancelled-charges.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/cancelled-charges.test.ts",
+          "name": "in advance but not billed yet: only the days until the cancelling",
+          "expected": "280000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
           "name": "opened again, billed ahead: a period that opened meanwhile begins then",
-          "expected": "560000"
+          "expected": "440000"
         }
       ]
     },
@@ -126,8 +131,8 @@
       "name": "cc-its-own-bill",
       "claim": "The bill a cancelling prepares itself goes up to that moment (silent harm: the last days are on no bill).",
       "file": "packages/postgres-provider/src/called-off-times.ts",
-      "original": "  for (const { at, off } of [...changes, now]) {",
-      "replacement": "  for (const { at, off } of now.at ? changes : []) {",
+      "original": "  for (const { at, to } of [...changes, now]) {",
+      "replacement": "  for (const { at, to } of now.at ? changes : []) {",
       "test": {
         "files": ["test/unit/cancelled-charges.test.ts"]
       },
@@ -143,8 +148,8 @@
       "name": "cc-lines-too",
       "claim": "The lines of a cancelled record stop with it (silent harm: every line goes on being billed).",
       "file": "packages/postgres-provider/src/called-off-times.ts",
-      "original": "    return parent.stages.length\n",
-      "replacement": "    return parent.stages.length < 0\n",
+      "original": "    return parent.off.length\n",
+      "replacement": "    return parent.off.length < 0\n",
       "test": {
         "files": ["test/postgres/cancelled-charges-together.test.ts"]
       },
@@ -153,6 +158,57 @@
           "file": "test/postgres/cancelled-charges-together.test.ts",
           "name": "a rack and its places: struck off, all of them stop, and it is said once",
           "expected": "1 !== 2"
+        }
+      ]
+    },
+    {
+      "name": "cc-billed-ahead-kept",
+      "claim": "What was billed ahead before the cancelling stays as it is billed (silent harm: it is named as too much, or credited).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "          .filter(({ componentId }) => componentId === c.id)",
+      "replacement": "          .filter(({ componentId }) => componentId !== c.id)",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "opened again, billed ahead: a period that opened meanwhile begins then",
+          "expected": "160000"
+        }
+      ]
+    },
+    {
+      "name": "cc-closing-stage",
+      "claim": "A cancelled record stays cancelled through a closing stage (silent harm: filed, it is charged again to the agreed end).",
+      "file": "packages/canonical-model/src/billed-moves.ts",
+      "original": "  if (!real(book).some(({ from }) => from === state)) return true;\n",
+      "replacement": "  if (!real(book).some(({ from }) => from === state)) return false;\n",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "from cancelled to a closing stage it stays cancelled; into work it does not",
+          "expected": "put away"
+        }
+      ]
+    },
+    {
+      "name": "cc-moved-line",
+      "claim": "A line that was moved takes no cancelled days of the record it came to (silent harm: ten days are on no bill).",
+      "file": "packages/postgres-provider/src/called-off-times.ts",
+      "original": "    const since = from !== undefined && at(from) > at(start) ? from : start;",
+      "replacement": "    const since = from !== undefined && at(from) > at(start) ? start : start;",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "when it was cancelled is read from its stages, in their order",
+          "expected": "2026-05-05T16:00"
         }
       ]
     }
