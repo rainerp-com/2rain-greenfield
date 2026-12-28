@@ -496,6 +496,7 @@ const suiteDefinitions = [
       'test/unit/rollups-nested.test.ts',
       'test/unit/route-check.test.ts',
       'test/unit/route-search.test.ts',
+      'test/unit/route-turns.test.ts',
       'test/unit/said-account.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/sales-tax-form.test.ts',

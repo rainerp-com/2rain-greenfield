@@ -27,7 +27,7 @@ It knows runners, work, stops, goods and a base (where a runner loads). A compan
 
 ## Left for later
 
-Loading places (how many load at once) couple the runners: slice 2. Reading a company's records, the blocks, the writer: after batch 283. Company code only feeds `suits` (not allowed, or costs so much) and chooses between routes that passed.
+Loading places (how many load at once): [ROUTES-2C](ROUTES-2C.md). Reading a company's records, the blocks, the writer: after batch 283. Company code only feeds `suits` (not allowed, or costs so much) and chooses between routes that passed.
 
 ## Proof
 

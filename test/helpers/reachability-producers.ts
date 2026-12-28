@@ -298,6 +298,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/engine-sources.test.ts',
+    'test/unit/route-turns.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
