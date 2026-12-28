@@ -241,6 +241,31 @@ for the store. Migrations start at 4 or 5; a number is taken at the join.
    - **Open, before slice 6:** proving an email needs the mail connection; until then checkout can make a passkey only.
      Some people have no device for a passkey, so a code by email should stand beside it.
 
+7. **What checkout asks differs from company to company, and from one customer to the next** (added the same day: "id
+   verification (maybe through stripe) credit card or picture or insurance etc, key is flexibility"). Slice 6:
+   - **There is no checkout page with fixed steps.** What a guest sends becomes a request, a record type of the
+     company's own, and sending it is a step of that record. What a step needs is said today by one block for every
+     record type (`guardMove`: a text or number given, a file or photo given, signed, a line, a credit limit), also
+     as "when this, then that" (`when-then.ts`). **Checkout asks exactly what that step needs, and draws itself from
+     it.** A company adds, changes or takes off a requirement in Customize, by hand or by the assistant.
+   - **By the case:** "photo of the insurance only for machines over 50,000", "card only for a first order", "nothing
+     for a customer on account". Conditions read the request, its lines and the customer.
+   - **Not everything at once.** The same block stands on any later step: some things to send the request, others
+     before the hand-over. The customer sees what is still open, in "Waiting for you".
+   - **Once is enough.** What a customer gave before counts again while it is valid, so it belongs to the customer's
+     record and is not asked for each order.
+   - **Missing, each a new fact in `record-fact.ts`, so every step of every type can ask it, staff's too:** the need
+     met on a *linked* record (the customer's insurance); still valid until a day (the last day of the hire);
+     identity checked; a card kept; an amount or part paid; looked at and accepted by a person.
+   - **Outside services sit behind the fact, not in the page.** "Identity checked" is met by Stripe, by another
+     service, or by a person who looked at the paper. "Card kept" comes with Stripe (slice 8). Until a service is
+     connected, the company chooses the way by hand.
+   - **We keep the answer, not the document,** where a service checks it: checked, by whom, when, until when. Where a
+     photo of an ID or licence is kept, only named roles open it, and it goes after a time the company sets.
+   - A need that cannot be met never fails silently: it says what is missing and offers "ask us". The server asks
+     all of it again when the request is sent, whatever the page showed.
+   - **For the owner, when we get there:** connecting an identity service, and what it costs for each check.
+
 Still to be asked: which service answers calls (slice 9), the Stripe and mail accounts themselves, and the
 moment a real site of a real company opens. Building behind a closed door needs none of these.
 
