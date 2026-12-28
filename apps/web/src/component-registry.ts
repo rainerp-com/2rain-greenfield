@@ -9847,6 +9847,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     : '';
   const notes =
     fileGaps ||
+    fileQuotes ||
     onlyThese ||
     viewerNotice ||
     linkedPins ||
@@ -9854,7 +9855,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${onlyThese}${fileGaps}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut = input.engine?.day

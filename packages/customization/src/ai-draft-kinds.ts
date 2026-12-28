@@ -14,10 +14,7 @@ import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
-import {
-  COST_HOLDING_ROLES,
-  PAID_AHEAD_ROLES,
-} from '../../canonical-model/src/recognition.js';
+import { PAID_AHEAD_ROLES } from '../../canonical-model/src/recognition.js';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import {
   CREDIT_INVOICE_LINES,

@@ -42,6 +42,7 @@ test(
         };
         const a = await supplier('Supplier A', A);
         const b = await supplier('Supplier B', B);
+        const c = await supplier('Supplier C', '+46 700 1');
         const bank = w.accounts.get(`${COMPANY} 1010`)!;
         const bills = w.listUrl('custom_office_bill');
         const payments = w.listUrl('custom_office_payment', {
@@ -159,6 +160,25 @@ test(
             const kept = await w.visit(only.toString());
             assert.match(kept.text, /Only the 2 records you chose/u);
             assert.match(kept.html, /only=[^"]*export=csv/u);
+            assert.doesNotMatch(kept.html, /data-file-quotes/u);
+            // A press with none ticked is no list of everything.
+            const none = new URL(payments);
+            none.searchParams.set('onlyTicked', 'yes');
+            const nothing = await w.visit(none.toString());
+            assert.match(nothing.text, /No row was ticked/u);
+            assert.doesNotMatch(nothing.html, /export=csv/u);
+            // A text that begins like a formula keeps its quote, and is named.
+            const plus = linkIn(
+              (await payRun(await issued(c, 'Plus', '5'))).html,
+            )!;
+            assert.match(
+              (await w.visit(new URL(plus, w.app.baseUrl).toString())).text,
+              /puts a ' in front of them: .*\(Pay to account\)/u,
+            );
+            assert.equal(
+              await download(plus),
+              HEAD + row("'+46 700 1", '5.00'),
+            );
           },
         );
 
