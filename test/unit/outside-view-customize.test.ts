@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { outsideViewKind } from '../../packages/customization/src/change-kinds/index.js';
 import type { OutsideViewOffer } from '../../packages/customization/src/change-kinds/declare-outside-view.js';
+import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { outsideViewSentences } from '../../packages/customization/src/outside-view-words.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -264,6 +265,34 @@ test('the form starts from what stands, and proposes what the assistant does', a
     stages: [],
     onlyWhen: SITE,
   });
+  // Drawn as well: what stands is written, chosen and ticked in the form.
+  const drawn = (
+    all: ReturnType<typeof targetsOf>,
+    title: string | undefined,
+  ) =>
+    renderChangeKindForm(
+      outsideViewKind,
+      all as never,
+      (
+        customization.changeKindOffers(
+          outsideViewKind,
+          all,
+        ) as readonly OutsideViewOffer[]
+      ).findIndex(
+        (one) =>
+          one.now?.title === title &&
+          one.entity === (title === 'Your jobs' ? entity(JOB) : one.entity),
+      ),
+    );
+  const own = targetsOf(made(jobs));
+  const page = drawn(own, 'Your jobs');
+  assert.match(page, /name="title" value="Your jobs"/u);
+  assert.match(page, new RegExp(`value="${CUSTOMER}" selected`, 'u'));
+  assert.equal(page.match(/ checked>/gu)?.length, 1);
+  assert.doesNotMatch(
+    drawn(own, undefined),
+    / checked>| selected>| value="Your/u,
+  );
   const input = customization.changeKindFormInput(outsideViewKind, standing, {
     title: 'What we rent',
     onlyWhen: SITE,

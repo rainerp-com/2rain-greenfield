@@ -77,7 +77,7 @@ export const firstPageKind = defineChangeKind({
   drafter: {
     input: FirstPagePatch,
     guidance:
-      'Use declareFirstPage when the owner says what a role should meet first ("the workshop starts with its open jobs and what is late", "the office sees unpaid bills first"). roleKey is a listed role. parts are listed values of that role, in the order the owner wants: a number of records or a sum (card), the first rows of a list (list), a report, a button that makes a record (create), or late, which shows what is late and what is due today and needs declareStepDeadline first. State every part that should be on the page, also those there now; an empty list takes the page off and the role opens Today. A person with two such roles changes between both pages. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
+      'Use declareFirstPage for what a role meets first. The owner says it, for example ("the workshop starts with its open jobs and what is late", "the office sees unpaid bills first"). roleKey is a listed role. parts are listed values of that role, in the order the owner wants: a number of records or a sum (card), the first rows of a list (list), a report, a button that makes a record (create), or late, which shows what is late and what is due today and needs declareStepDeadline first. State every part that should be on the page, also those there now; an empty list takes the page off and the role opens Today. A person with two such roles changes between both pages. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
     examples: [
       {
         kind: 'declareFirstPage',

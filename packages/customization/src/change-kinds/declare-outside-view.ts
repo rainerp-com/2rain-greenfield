@@ -51,6 +51,9 @@ export const OutsideViewPatch = z.strictObject({
   stages: z.array(draftId).max(MAX_OUTSIDE_STAGES).optional(),
 });
 
+/** The same on every machine, whatever its language. */
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function outsideViewOffers(
   definition: Readonly<Record<string, unknown>>,
 ): OutsideViewOffer[] {
@@ -95,9 +98,9 @@ export function outsideViewOffers(
     )
     .sort(
       (a, b) =>
-        a.label.localeCompare(b.label) ||
-        b.audience.localeCompare(a.audience) ||
-        (a.now?.title ?? '').localeCompare(b.now?.title ?? ''),
+        order(a.label, b.label) ||
+        order(b.audience, a.audience) ||
+        order(a.now?.title ?? '', b.now?.title ?? ''),
     );
 }
 
@@ -126,7 +129,7 @@ export const outsideViewKind = defineChangeKind({
   drafter: {
     input: OutsideViewPatch,
     guidance:
-      'Use declareOutsideView when the owner says what people outside the company may see of a record type: on a web shop ("show our machines with name and day price to everyone") or in a customer portal ("customers can see their own orders, number, date and status"). audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
+      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
     examples: [
       {
         kind: 'declareOutsideView',
