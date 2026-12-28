@@ -3095,6 +3095,7 @@ export class SemanticOperationGateway {
     if (
       (!ends &&
         !billsWork(view) &&
+        !takesUpCharged(view, catalog, definition) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
           (d) =>
             (d.effect as { conditions?: unknown }).conditions ||
@@ -9462,6 +9463,27 @@ const billsWork = (view: IssuedRequestRuntimeView): boolean =>
       } | null
     )?.documentGenerations ?? []
   ).some(({ target }) => target?.kind === 'bill');
+/** CANCELLED-CHARGES-1: a move of a record type that can be cancelled, in a
+ * design with price rules: it may take a cancelled one up again, and then says
+ * from when that is charged. */
+const takesUpCharged = (
+  view: IssuedRequestRuntimeView,
+  catalog: readonly RegisteredOperationDefinition[],
+  { effect }: RegisteredOperationDefinition,
+): boolean =>
+  effect.kind === 'transitionStateEffect' &&
+  !effect.cancels &&
+  ((
+    view.projections.surface.payload as {
+      readonly billingPlans?: readonly unknown[];
+    } | null
+  )?.billingPlans?.length ?? 0) > 0 &&
+  catalog.some(
+    ({ effect: other }) =>
+      other.kind === 'transitionStateEffect' &&
+      other.cancels === true &&
+      other.entity.targetId === effect.entity.targetId,
+  );
 /** The moves a press makes on records it links to. */
 const movedBesides = ({ effect }: RegisteredOperationDefinition) =>
   effect.kind === 'transitionStateEffect'

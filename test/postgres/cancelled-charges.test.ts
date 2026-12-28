@@ -308,7 +308,10 @@ test(
             });
             // An issued bill stands: it is not struck off before that is void,
             // and then the days until now are billed once more, and no other.
-            await assert.rejects(on.act('strike_off'), /void it first/u);
+            await assert.rejects(
+              on.act('strike_off'),
+              /void it, or credit each of its lines in full first/u,
+            );
             await on.voidInvoice((await f.standing(on))[0]!.invoice);
             await on.act('strike_off');
             await on.elapsed(90 * DAY);
