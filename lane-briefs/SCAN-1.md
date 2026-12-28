@@ -34,3 +34,9 @@ THEN slice 2: scans fill boxes and lines, on every form, custom ones too; first 
 Rulings until the owner answers: only who may edit a record gives it a code; NFC clock-in is a tap and then one press; nothing leaves stock by a scan alone (slice 5 is not yours yet). Slices 3 to 7 are not yours in this run. Critical: company separation (one company never learns of another's code).
 Say `SLICE 1 READY` in a commit when slice 1 is done, so that it can be read while you build slice 2.
 NOTE (28 Dec, 03:30Z): the full run of batch 283 on d11d42a25 is red in 17 jobs; the cures come on packet/BATCH-283 (every red by name: lane-briefs/BATCH-283-NOTES.md, point 74). Start on d11d42a25 all the same. A red named there is not yours: do not cure it, do not count it as yours. Merge packet/BATCH-283 once more when its record says BUILT.
+SLICE 1 IS ACCEPTED at 50d2786ef (28 Dec; git show origin/claude/review-SCAN-1-slice1-code). Cure with slice 2, before you say it is ready:
+1. (filed 1, comes first) A code on an archived or merged record can be taken off and moved by somebody with the edit right on that type, and the page of such a record shows the two buttons; adding it to the record that was kept says where it is and offers the move. Nothing else on an archived record becomes possible by it. Test: merged after stock moved, archived, and a record of another company, which is not told.
+2. (filed 2, 3) A test and a control each for the right checks in the database of make, remove, standing and codes_of; a test of two people at once giving one code to an own and to a shared record.
+3. (filed 5) `recordsNamed`: a read that failed is no "no match": the scan says that it could not look, and opens nothing.
+Filed 4 (a code moved to a shared record does not move back): one line under Not here.
+Slice 2 gets one read when it says SLICE 2 READY; slices 3 to 7 go on meanwhile, do not wait.
