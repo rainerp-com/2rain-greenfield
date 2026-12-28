@@ -526,6 +526,9 @@ export async function consumeMoveApproval(
         await client.query('ROLLBACK TO SAVEPOINT approval_steps');
       return false;
     }
+  // Closed again: what the move writes next is its transaction's own, which the
+  // books ask of a document they post.
+  if (asked.length > 1) await client.query('RELEASE SAVEPOINT approval_steps');
   return true;
 }
 

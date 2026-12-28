@@ -1547,6 +1547,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
+  MODULE_MOVE_APPROVAL_REASON_REQUIRED:
+    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PIECE_STAYS:

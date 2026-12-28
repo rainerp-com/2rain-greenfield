@@ -658,6 +658,8 @@ type DraftOutcome =
   | {
       readonly patchId: string;
       readonly renderedDiff: string;
+      /** BILL-CONTROL-1: what was issued before an approval comes onto it. */
+      readonly issuedBefore?: string;
       readonly workflowReviewDigest?: string;
       readonly changeSet?: ChangeSetReview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
@@ -5535,7 +5537,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }

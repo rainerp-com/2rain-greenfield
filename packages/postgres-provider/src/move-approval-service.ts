@@ -1,5 +1,6 @@
 import {
   fieldsHiddenFromRoles,
+  ownRecordsFor,
   roleHiddenFieldIds,
 } from '../../runtime/src/role-reads.js';
 import { amountsChangedSince } from './approved-amount.js';
@@ -408,7 +409,7 @@ export interface StagedChangeInvoker {
 }
 
 type ApprovalQueries = Pick<SemanticQueryGateway, 'invoke'> &
-  Partial<Pick<SemanticQueryGateway, 'authorizeWholeTypes'>>;
+  Partial<Pick<SemanticQueryGateway, 'previewEligibility'>>;
 
 /** A step as somebody is told of it who may not see what it goes by. */
 function withoutFigures({
@@ -936,13 +937,14 @@ export class PostgresMoveApprovalService {
     if (!amount) return 'missing';
     if (amount.of) {
       const { entityId, queryId, fieldId } = amount.of;
-      return this.#wholeRead(
+      return this.#typesRead(
         view,
         queries,
         [
           { entityId: found.headerEntityId, queryId: amount.queryId },
           { entityId, queryId },
         ],
+        [],
         [fieldId, amount.fieldId],
         target.companyId ?? null,
       );
@@ -985,32 +987,34 @@ export class PostgresMoveApprovalService {
     }
   }
 
-  /** BILL-CONTROL-1: may this person read every one of these types whole, and
-   * see each of these fields, in the record's company? */
-  async #wholeRead(
+  /** BILL-CONTROL-1: may this person read a record of every one of these types,
+   * and see each of these fields, in the record's company? Of the types in
+   * `whole` they are not kept to records of their own either. */
+  async #typesRead(
     view: RequestRuntimeView,
     queries: ApprovalQueries | undefined,
     types: readonly { readonly entityId: string; readonly queryId: string }[],
+    whole: readonly string[],
     fieldIds: readonly string[],
     company: string | null,
   ): Promise<AmountRead> {
-    if (!queries?.authorizeWholeTypes || !this.policy || !company)
-      return 'unavailable';
+    if (!queries?.previewEligibility || !this.policy) return 'unavailable';
+    const companies = company ? [company] : [];
     try {
-      const read = await queries.authorizeWholeTypes(
-        view as Parameters<
-          NonNullable<ApprovalQueries['authorizeWholeTypes']>
-        >[0],
-        types,
-        company,
-      );
-      if (!read) return 'policy';
+      for (const { queryId } of types)
+        if (
+          (await queries.previewEligibility(view, queryId, company)) !==
+          'eligible'
+        )
+          return 'policy';
+      const own = await ownRecordsFor(this.policy, view, companies);
+      if (whole.some((entityId) => own.has(entityId))) return 'policy';
       const hidden = await fieldsWithheldFrom(
         this.policy,
         view,
         fieldIds,
         undefined,
-        [company],
+        companies,
       );
       return fieldIds.some((id) => hidden.has(id)) ? 'policy' : 'shown';
     } catch (error) {
@@ -1026,10 +1030,19 @@ export class PostgresMoveApprovalService {
     lines: NonNullable<ApprovedMove['approval']['lines']>,
     target: { readonly companyId?: string | null },
   ): Promise<AmountRead> {
-    return this.#wholeRead(
+    // The record itself and its lines are this person's to see, or they were not
+    // shown the request. A sum over other records needs those as well.
+    const [record, own] = lines.reads;
+    return this.#typesRead(
       view,
       queries,
       lines.reads,
+      [
+        ...lines.reads.slice(2).map(({ entityId }) => entityId),
+        ...(lines.checks.some(({ together }) => together)
+          ? [record!.entityId, own!.entityId]
+          : []),
+      ],
       lines.checks.flatMap((check) => [
         check.fieldId,
         check.againstFieldId,
@@ -1883,6 +1896,16 @@ export class PostgresMoveApprovalService {
         expectedRevision: input.expectedRevision ?? record.revision,
         ...(input.stepFigures ? { linkedSteps: input.stepFigures } : {}),
       };
+      // BILL-CONTROL-1: whoever lets a line through that is over says why.
+      if (
+        input.decision === 'APPROVED' &&
+        now?.over?.length &&
+        !input.reason?.trim()
+      )
+        throw refuse(
+          'MODULE_MOVE_APPROVAL_REASON_REQUIRED',
+          'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
+        );
       const bindingOf = (at: number) =>
         needed?.includes(at)
           ? approvalStepBinding(target.approval, now, at, needed.at(-1)!)

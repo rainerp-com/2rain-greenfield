@@ -4242,6 +4242,7 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
+    const before = await this.#issuedBefore(context, active, patch);
     const rendered = withWhatReturns(
       withReuseReport(
         withZeroLimits(
@@ -4261,6 +4262,7 @@ export class PostgresCustomizationService {
       releaseRoot: candidate.compiled.releaseRoot,
       renderedDigest: rendered.renderedDigest,
       renderedDiff: rendered.renderedText,
+      ...(before && { issuedBefore: before }),
       ...(workflowReview && {
         workflowReviewDigest: workflowReviewDecision(
           recorded.patchId,
@@ -4589,7 +4591,9 @@ export class PostgresCustomizationService {
     return {
       status: 'drafted' as const,
       patchId,
-      renderedDiff: [binding.renderedText, before].filter(Boolean).join('\n\n'),
+      renderedDiff: binding.renderedText,
+      // Beside the text the approval is bound to, never in it.
+      ...(before && { issuedBefore: before }),
       ...(changeSet && { changeSet }),
       ...(reuse && { reuse }),
     };

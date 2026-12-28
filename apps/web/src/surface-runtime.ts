@@ -11778,7 +11778,12 @@ async function submitSurfaceRuntimeIntentInContext(
       return renderMoveApproval(
         selection.selected,
         operation,
-        submission,
+        // The yes of an engine's act carries its revision in the review alone.
+        {
+          ...submission,
+          expectedRevision:
+            submission.expectedRevision ?? String(input.expectedRevision),
+        },
         requestUrl,
         'unusable',
       );
