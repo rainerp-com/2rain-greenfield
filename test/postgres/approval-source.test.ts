@@ -100,34 +100,6 @@ test(
           filters: [],
         },
       ]);
-      // FIND-AND-NOTICE-1: a view of what waits for this person tells them.
-      await c.publish([
-        {
-          kind: 'saveListView',
-          surface: CLAIMS,
-          label: 'Waits for you',
-          columns: [`${NS}:list_column.custom_claim_list_name`],
-          sort: [],
-          filters: [],
-          conditions: {
-            kind: 'comparison',
-            schemaVersion: 'v6',
-            operator: 'equal',
-            left: { kind: 'engine', schemaVersion: 'v6', valueId: WAITS },
-            right: {
-              kind: 'literal',
-              schemaVersion: 'v6',
-              scalar: { kind: 'text', value: WAITS_FOR.me },
-            },
-          },
-          tells: 'A claim waits for your yes.',
-        },
-      ]);
-      const notices = (await c.service.targets()).lists.find(
-        ({ surfaceId }) => surfaceId === NOTICE_SOURCE,
-      )?.ofSource?.ready?.[0]?.patches;
-      assert.ok(notices, 'Customize offers no list of what a person is told');
-      await c.publish([...notices]);
       const buyer: Run = (work) =>
         c.app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=buyer' } },
@@ -165,26 +137,6 @@ test(
             records(await listOf(c, lea, 'Mine to decide')),
             ids(small, large, note),
           );
-        },
-      );
-
-      await t.test(
-        'a notice tells each person what waits for their yes, and nobody else',
-        async () => {
-          const toldTo = async (who: Run) => {
-            const told = await listOf(c, who, 'For you', NOTICES);
-            assert.ok(
-              told.rows.every(
-                ({ values }) =>
-                  values[NOTICE.words] === 'A claim waits for your yes.',
-              ),
-            );
-            return records(told);
-          };
-          assert.deepEqual(await toldTo(lea), ids(small, large));
-          // Who asked for them, and who neither asks nor decides, is told nothing.
-          assert.deepEqual(await toldTo(buyer), []);
-          assert.deepEqual(await toldTo(ada), []);
         },
       );
 
@@ -371,6 +323,71 @@ test(
           ),
         );
       });
+
+      const toldTo = async (who: Run) => {
+        const told = await listOf(c, who, 'For you', NOTICES);
+        assert.ok(
+          told.rows.every(
+            ({ values }) =>
+              values[NOTICE.words] === 'A claim waits for your yes.',
+          ),
+        );
+        return records(told);
+      };
+      await t.test(
+        'a notice tells each person what waits for their yes, and nobody else',
+        async () => {
+          await c.nowIs('lea', 'Lead');
+          // FIND-AND-NOTICE-1: a view of what waits for this person tells them.
+          await c.publish([
+            {
+              kind: 'saveListView',
+              surface: CLAIMS,
+              label: 'Waits for you',
+              columns: [`${NS}:list_column.custom_claim_list_name`],
+              sort: [],
+              filters: [],
+              conditions: {
+                kind: 'comparison',
+                schemaVersion: 'v6',
+                operator: 'equal',
+                left: { kind: 'engine', schemaVersion: 'v6', valueId: WAITS },
+                right: {
+                  kind: 'literal',
+                  schemaVersion: 'v6',
+                  scalar: { kind: 'text', value: WAITS_FOR.me },
+                },
+              },
+              tells: 'A claim waits for your yes.',
+            },
+          ]);
+          const notices = (await c.service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === NOTICE_SOURCE,
+          )?.ofSource?.ready?.[0]?.patches;
+          assert.ok(
+            notices,
+            'Customize offers no list of what a person is told',
+          );
+          await c.publish([...notices]);
+          // A change of the application ends what was asked before it.
+          const fresh = await c.claim('1250');
+          await c.ask(fresh);
+          const hers = await beside(c, lea);
+          assert.equal(hers.get(fresh.recordId), WAITS_FOR.me);
+          assert.deepEqual(
+            await toldTo(lea),
+            [...hers]
+              .flatMap(([id, waits]) => (waits === WAITS_FOR.me ? [id] : []))
+              .sort(),
+          );
+          // Who asked for it, and who neither asks nor decides, is told nothing.
+          assert.deepEqual(await toldTo(buyer), []);
+          assert.deepEqual(await toldTo(ada), []);
+          // Nor is she, once she may decide it no longer.
+          await c.nowIs('lea', 'Admin');
+          assert.deepEqual(await toldTo(lea), []);
+        },
+      );
 
       await t.test(
         'who may neither ask nor decide is told that it is kept',
