@@ -18,7 +18,7 @@ import {
   type SpendMeter,
 } from './metering.js';
 import type { ConversationEntry, ModelAdapter, ModelUsage } from './model.js';
-import { OPERATIONS_AGENT_TOOLS } from './tools.js';
+import { OPERATIONS_AGENT_TOOLS, type ModelToolDefinition } from './tools.js';
 
 export type AgentEvent =
   | {
@@ -65,6 +65,8 @@ export interface ModelStepOptions {
   readonly meter: SpendMeter;
   readonly system: string;
   readonly conversation: readonly ConversationEntry[];
+  /** Absent: the five that reach the business. */
+  readonly tools?: readonly ModelToolDefinition[];
   readonly signal?: AbortSignal;
   readonly onEvent?: (event: AgentEvent) => void;
 }
@@ -79,7 +81,7 @@ export async function askModel(options: ModelStepOptions): Promise<ModelStep> {
   try {
     reply = await meteredNext(model, meter, {
       system,
-      tools: OPERATIONS_AGENT_TOOLS,
+      tools: options.tools ?? OPERATIONS_AGENT_TOOLS,
       conversation,
       ...(signal ? { signal } : {}),
       ...(onEvent
@@ -162,6 +164,7 @@ export function fitConversation(
   conversation: readonly ConversationEntry[],
   system: string,
   meter: SpendMeter,
+  tools: readonly ModelToolDefinition[] = OPERATIONS_AGENT_TOOLS,
 ): ConversationEntry[] {
   const kept = [...conversation];
   let trimmed = false;
@@ -170,7 +173,7 @@ export function fitConversation(
     meter.outputBudget(
       estimateInputTokens({
         system,
-        tools: OPERATIONS_AGENT_TOOLS,
+        tools,
         conversation: kept,
       }),
     ) === 0

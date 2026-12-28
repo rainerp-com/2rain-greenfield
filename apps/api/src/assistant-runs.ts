@@ -11,17 +11,22 @@ import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 
 import {
+  nameOf,
   OperationsAgentSession,
+  readTaskBoard,
+  RunRefusal,
   RunTalk,
   RunWorker,
   runStanding,
   SONNET_MODEL,
   SONNET_PRICES,
   takeNewWords,
+  TaskRefusal,
   type HeldRun,
   type LiveEvent,
   type PanelEvent,
   type RunHost,
+  type RunStanding,
   type RunState,
   type RunStore,
 } from '@north-star/operations-agent';
@@ -33,10 +38,10 @@ import {
   AgentRunNotThere,
   AgentRunWorker,
   type AgentRunsOfPerson,
+  type PersonTaskEvent,
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
-import { RunRefusal } from '../../../packages/operations-agent/src/run-state.js';
 import {
   ASSISTANT_CONVERSATION_CAP_USD,
   ASSISTANT_DEFAULT_PRICES,
@@ -102,11 +107,49 @@ class UsedUp extends Error {
     super('the chat has spent what it may');
   }
 }
+/** The name of a new chat, until somebody gives it another: its first words. */
+const firstName = (text: string): string => {
+  const line = text.replace(/\s+/gu, ' ');
+  if (line.length <= 48) return line;
+  const cut = line.slice(0, 48);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 30))}…`;
+};
 /** Nothing is done in it, and nothing waits for the person. */
 const rests = (run: RunState) =>
   ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
     runStanding(run).now,
   );
+
+/** Where a chat stands in the list, and what the list says of it. */
+const LISTED: Record<
+  RunStanding['now'],
+  readonly ['needsYou' | 'working' | 'resting' | 'done', string]
+> = {
+  needsYes: ['needsYou', 'Needs your yes'],
+  waitsForPerson: ['needsYou', 'Needs your answer'],
+  needsLook: ['needsYou', 'Needs you to look'],
+  working: ['working', 'Working'],
+  stopping: ['working', 'Stopping'],
+  waitsForHelpers: ['working', 'Waits for a chat it opened'],
+  waitsForChat: ['working', 'Waits for another chat'],
+  waitsForTime: ['working', 'Waits for a time'],
+  waitsForHappening: ['working', 'Waits for something to happen'],
+  resting: ['resting', 'Resting'],
+  paused: ['resting', 'Has used its limit'],
+  done: ['done', 'Done'],
+  stopped: ['done', 'Stopped'],
+  failed: ['done', 'Could not finish'],
+};
+/** Whether a worker has it, or will in a moment. */
+const goes = (now: RunStanding['now']) =>
+  now === 'working' || now === 'stopping';
+const NO_COMPANY =
+  'I cannot tell which company this page is in. Open a page of the company you want me to work in, then ask again.';
+const TASK_SAYS: Partial<Record<string, string>> = {
+  inACircle: 'Then two tasks would wait for each other.',
+  notYours: 'This was already over, or was opened again. Look at the list.',
+  unknownTask: 'This task is not there any more.',
+};
 
 export function createAssistantRuns(
   options: AssistantRunsOptions,
@@ -119,6 +162,8 @@ export function createAssistantRuns(
   const eligibility = new Map<string, Map<string, boolean>>();
   const watching = new Map<string, Set<(event: LiveEvent) => void>>();
   const steps = new Map<string, string>();
+  /** What the AI is saying now, for a page that begins to look. */
+  const saying = new Map<string, string>();
   const streams = new Set<() => void>();
   let closed = false;
 
@@ -220,6 +265,15 @@ export function createAssistantRuns(
             : null;
       if (label) steps.set(runId, label);
       if (event.kind === 'left') steps.delete(runId);
+      if (event.kind === 'agent') {
+        const { event: said } = event;
+        if (said.kind === 'delta' || said.kind === 'text')
+          saying.set(
+            runId,
+            (saying.get(runId) ?? '') +
+              (said.kind === 'delta' ? said.text : '\n'),
+          );
+      } else if (event.kind !== 'step') saying.delete(runId);
       for (const tell of watching.get(runId) ?? []) tell(event);
     },
     onTrouble:
@@ -267,11 +321,26 @@ export function createAssistantRuns(
     while (talks.size >= 50) talks.delete(talks.keys().next().value!);
     talks.set(key, { talk, stored });
   };
-  const look = async (
+  type Looked = { talk: RunTalk; run: RunState } | null;
+  /** One look at a chat at a time: two would take the same words twice. */
+  const looking = new Map<string, Promise<unknown>>();
+  const look = (request: RunRequest, runId: string): Promise<Looked> => {
+    const key = talkKey(request, runId);
+    const next = (looking.get(key) ?? Promise.resolve()).then(() =>
+      lookNow(request, runId, key),
+    );
+    const settled = next.catch(() => undefined);
+    looking.set(key, settled);
+    void settled.then(() => {
+      if (looking.get(key) === settled) looking.delete(key);
+    });
+    return next;
+  };
+  const lookNow = async (
     request: RunRequest,
     runId: string,
-  ): Promise<{ talk: RunTalk; run: RunState } | null> => {
-    const key = talkKey(request, runId);
+    key: string,
+  ): Promise<Looked> => {
     const known = talks.get(key);
     const talk = known?.talk ?? new RunTalk();
     try {
@@ -330,6 +399,16 @@ export function createAssistantRuns(
       })),
   ];
 
+  const listed = ({ now }: RunStanding) => ({
+    group: LISTED[now][0],
+    says: LISTED[now][1],
+    now,
+  });
+  const whole = (value: unknown): number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : 0;
+
   const json = (response: ServerResponse, status: number, body?: unknown) => {
     response.statusCode = status;
     if (body === undefined) {
@@ -341,10 +420,79 @@ export function createAssistantRuns(
     response.end(JSON.stringify(body));
   };
 
-  async function ask(request: RunRequest): Promise<void> {
-    const { body, response, company, screen } = request;
+  const wordsOf = ({ body }: RunRequest): string | null => {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!text || text.length > 4_000) return json(response, 400);
+    return text && text.length <= 4_000 ? text : null;
+  };
+
+  /**
+   * Writes what the person says into their chat, or into a new one, whatever
+   * the AI is doing now. `wanted`: where it goes, before it is written.
+   */
+  async function speak(
+    request: RunRequest,
+    text: string,
+    wanted: (runId: string) => void = () => undefined,
+  ): Promise<{ readonly runId: string; readonly stored: StoredRun }> {
+    const { body, screen } = request;
+    const said = {
+      event: { kind: 'said' } as const,
+      words: [
+        {
+          what: 'said',
+          body: { text, screen, company: request.company!.label },
+        },
+      ],
+    };
+    const limit = Math.round(capUsd * 1_000_000);
+    const start = async (runId: string) => {
+      wanted(runId);
+      const stored = await inCompany(request, (runs) =>
+        runs.begin(
+          { runId, limit, mayWrite: true, title: firstName(text) },
+          said.words,
+        ),
+      );
+      return { runId, stored };
+    };
+    const asked = String(body.conversation ?? '');
+    const fresh = String(body.startId ?? '');
+    if (UUID.test(asked)) {
+      wanted(asked);
+      const key = talkKey(request, asked);
+      const known = talks.get(key);
+      try {
+        const stored = await inCompany(request, (runs) =>
+          runs.add(
+            asked,
+            (run) => {
+              if (run.status === 'paused') throw new UsedUp(run.spent);
+              return [...looked(run), said];
+            },
+            known?.stored,
+          ),
+        );
+        return { runId: asked, stored };
+      } catch (error) {
+        if (!(error instanceof AgentRunNotThere)) throw error;
+      }
+      return start(randomUUID());
+    }
+    try {
+      return await start(UUID.test(fresh) ? fresh : randomUUID());
+    } catch (error) {
+      // The number is somebody's already. Theirs is not told.
+      if (!(error instanceof AgentRunMovedOn)) throw error;
+      return start(randomUUID());
+    }
+  }
+  const usedUp = () =>
+    `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`;
+
+  async function ask(request: RunRequest): Promise<void> {
+    const { response, company } = request;
+    const text = wordsOf(request);
+    if (text === null) return json(response, 400);
     response.statusCode = 200;
     response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
     const write = (event: PanelEvent) => {
@@ -362,73 +510,19 @@ export function createAssistantRuns(
       });
       response.end();
     };
-    if (!company)
-      return over(
-        'no-company',
-        'I cannot tell which company this page is in. Open a page of the company you want me to work in, then ask again.',
-        0,
-      );
-    const said = {
-      event: { kind: 'said' } as const,
-      words: [{ what: 'said', body: { text, screen, company: company.label } }],
-    };
-    const limit = Math.round(capUsd * 1_000_000);
-    const start = async (runId: string) => {
-      const begun = await inCompany(request, (runs) =>
-        runs.begin(
-          { runId, limit, mayWrite: true, title: text.slice(0, 120) },
-          said.words,
-        ),
-      );
-      return begun;
-    };
-    const asked = String(body.conversation ?? '');
-    const wanted = String(body.startId ?? '');
-    let runId = UUID.test(asked)
-      ? asked
-      : UUID.test(wanted)
-        ? wanted
-        : (randomUUID() as string);
+    if (!company) return over('no-company', NO_COMPANY, 0);
     // From before it is written: the worker may be faster than this answer.
     const early: LiveEvent[] = [];
     let hear = (event: LiveEvent) => void early.push(event);
-    let leave = watch(runId, (event) => hear(event));
-    const again = async (): Promise<StoredRun | null> => {
-      const key = talkKey(request, runId);
-      const known = talks.get(key);
-      try {
-        const now = await inCompany(request, (runs) =>
-          runs.add(
-            runId,
-            (run) => {
-              if (run.status === 'paused') throw new UsedUp(run.spent);
-              return [...looked(run), said];
-            },
-            known?.stored,
-          ),
-        );
-        remember(key, known?.talk ?? new RunTalk(), now);
-        return now;
-      } catch (error) {
-        if (error instanceof AgentRunNotThere) return null;
-        throw error;
-      }
-    };
+    let leave = () => undefined as void;
+    let runId = '';
     let stored: StoredRun;
     try {
-      const goesOn = runId === asked ? await again() : null;
-      if (goesOn) stored = goesOn;
-      else
-        try {
-          stored = await start(runId);
-        } catch (error) {
-          if (!(error instanceof AgentRunMovedOn)) throw error;
-          // The number is somebody's already. Theirs is not told.
-          leave();
-          runId = randomUUID();
-          leave = watch(runId, (event) => hear(event));
-          stored = await start(runId);
-        }
+      ({ stored, runId } = await speak(request, text, (wanted) => {
+        leave();
+        runId = wanted;
+        leave = watch(wanted, (event) => hear(event));
+      }));
     } catch (error) {
       leave();
       if (!(error instanceof UsedUp)) throw error;
@@ -438,11 +532,7 @@ export function createAssistantRuns(
         capUsd,
         company: company.label,
       });
-      return over(
-        'spend-cap',
-        `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`,
-        error.spent / 1_000_000,
-      );
+      return over('spend-cap', usedUp(), error.spent / 1_000_000);
     }
     write({ type: 'conversation', id: runId, capUsd, company: company.label });
     const { seq } = stored;
@@ -472,6 +562,239 @@ export function createAssistantRuns(
       else worker.nudge(runId);
     });
     if (!response.writableEnded) response.end();
+  }
+
+  /** Says it, and does not wait for an answer: the page looks (`watch`). */
+  async function say(request: RunRequest): Promise<void> {
+    const { response, company } = request;
+    const text = wordsOf(request);
+    if (text === null)
+      return json(response, 400, {
+        text: 'Write something, at most 4,000 letters.',
+      });
+    if (!company) return json(response, 409, { text: NO_COMPANY });
+    try {
+      const { runId } = await speak(request, text);
+      worker.nudge(runId);
+      json(response, 200, { id: runId });
+    } catch (error) {
+      if (error instanceof UsedUp)
+        return json(response, 409, { text: usedUp() });
+      // Only a chat that another one opened takes no word any more.
+      if (error instanceof RunRefusal && error.code === 'ended')
+        return json(response, 409, {
+          text: 'This chat has done its part and is finished. Go on in the chat that opened it.',
+        });
+      throw error;
+    }
+  }
+
+  /**
+   * One chat, live: all there is after `after`, then what comes, for as long as
+   * a worker has it. What is shown comes from the store, in its order; only the
+   * words that the AI is just saying come from the worker itself.
+   */
+  async function watchChat(request: RunRequest, runId: string): Promise<void> {
+    const { body, response } = request;
+    let sent = whole(body.after);
+    const first = await look(request, runId);
+    if (!first) return json(response, 204);
+    response.statusCode = 200;
+    response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
+    response.setHeader('cache-control', 'no-store');
+    await new Promise<void>((resolve) => {
+      let over = false;
+      const write = (event: PanelEvent) => {
+        if (!over) response.write(`${JSON.stringify(event)}\n`);
+      };
+      const done = () => {
+        if (over) return;
+        over = true;
+        leave();
+        clearInterval(again);
+        streams.delete(done);
+        response.off('close', done);
+        resolve();
+      };
+      const show = (now: NonNullable<Looked>) => {
+        const { shown } = now.talk;
+        // Fewer than it has: this page is about something older. All again.
+        if (shown.length < sent) {
+          write({ type: 'again' });
+          sent = 0;
+        }
+        for (; sent < shown.length; sent += 1)
+          write({ type: 'entry', entry: shown[sent] });
+        const standing = runStanding(now.run);
+        write({
+          type: 'state',
+          name: nameOf(now.talk.title),
+          ...listed(standing),
+          leadId: now.run.leadId,
+          pending: waiting(now)?.card ?? null,
+          did: now.talk.lastChange(),
+          rests: rests(now.run),
+          lastAt: now.run.at,
+          step: goes(standing.now) ? (steps.get(runId) ?? 'Working') : null,
+        });
+        if (!goes(standing.now)) done();
+      };
+      const reread = async () => {
+        if (over) return;
+        const now = await look(request, runId);
+        if (now) show(now);
+        else done();
+      };
+      // One after the other, as they came.
+      let tail: Promise<unknown> = Promise.resolve();
+      const then = (work: () => unknown) => {
+        tail = tail.then(work).catch(done);
+      };
+      const leave = watch(runId, (event) =>
+        then(() => {
+          if (event.kind === 'step')
+            write({ type: 'step', label: event.label });
+          else if (event.kind !== 'agent') return reread();
+          else {
+            const label = stepLabel(event.event);
+            if (label) write({ type: 'step', label });
+            if (event.event.kind === 'delta' || event.event.kind === 'text')
+              write({ type: event.event.kind, text: event.event.text });
+          }
+          return undefined;
+        }),
+      );
+      const begun = saying.get(runId);
+      // Also when the one that works on it is another process.
+      const again = setInterval(() => then(reread), 3_000);
+      streams.add(done);
+      response.on('close', done);
+      if (closed) return done();
+      show(first);
+      if (begun) write({ type: 'delta', text: begun });
+      // What was written between the look and now.
+      then(reread);
+    });
+    if (!response.writableEnded) response.end();
+  }
+
+  /** Every chat of the person in this company, and what they share. */
+  async function chats(request: RunRequest): Promise<void> {
+    const { body, response, company } = request;
+    if (!company) return json(response, 200, { chats: [], text: NO_COMPANY });
+    const { cards, tasks } = await inCompany(request, async (runs) => ({
+      cards: await runs.list(200),
+      tasks: body.tasks === true ? await tasksOf(request, runs) : undefined,
+    }));
+    json(response, 200, {
+      company: company.label,
+      chats: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
+        id: runId,
+        leadId,
+        lastAt,
+        name: nameOf(title),
+        ...listed(standing),
+        spentUsd: standing.spent / 1_000_000,
+      })),
+      ...(tasks ? { tasks: tasks.tasks } : {}),
+    });
+  }
+
+  const tasksOf = async (
+    { principalId, company }: RunRequest,
+    runs: AgentRunsOfPerson,
+  ) =>
+    readTaskBoard(
+      principalId,
+      company!.companyId,
+      await runs.taskLists(),
+      (listId) => runs.tasks(listId),
+    );
+
+  /** The person changes the list of tasks. */
+  async function changeTask(request: RunRequest): Promise<void> {
+    const { body, response, company } = request;
+    if (!company) return json(response, 409, { text: NO_COMPANY });
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const taskId = String(body.task ?? '');
+    const events: Record<string, PersonTaskEvent> = {
+      add: { kind: 'added', taskId: randomUUID().slice(0, 8), after: [] },
+      move: {
+        kind: 'moved',
+        taskId,
+        before: typeof body.before === 'string' ? body.before : null,
+      },
+      done: { kind: 'done', taskId },
+      drop: { kind: 'dropped', taskId },
+      reopen: { kind: 'reopened', taskId },
+    };
+    const does = String(body.do ?? '');
+    const event = Object.hasOwn(events, does) ? events[does] : undefined;
+    if (!event || (does === 'add' && (!title || title.length > 200)))
+      return json(response, 400, {
+        text: 'Say in a few words what has to be done.',
+      });
+    try {
+      const tasks = await inCompany(request, async (runs) => {
+        const { tasks, newIn } = await tasksOf(request, runs);
+        const listId =
+          does === 'add'
+            ? newIn
+            : tasks.find((one) => one.taskId === taskId)?.listId;
+        if (listId === undefined) throw new TaskRefusal('unknownTask');
+        await runs.changeTasks(listId, [
+          {
+            event,
+            words: does === 'add' ? [{ what: 'title', body: title }] : [],
+          },
+        ]);
+        return tasksOf(request, runs);
+      });
+      json(response, 200, { tasks: tasks.tasks });
+    } catch (error) {
+      if (!(error instanceof TaskRefusal || error instanceof AgentRunMovedOn))
+        throw error;
+      json(response, 409, {
+        text:
+          (error instanceof TaskRefusal ? TASK_SAYS[error.code] : undefined) ??
+          'Somebody changed the list in the same moment. Look at it, and try again.',
+      });
+    }
+  }
+
+  async function stopRun(request: RunRequest, runId: string): Promise<void> {
+    try {
+      await inCompany(request, (runs) =>
+        runs.add(runId, (run) => {
+          if (rests(run) || run.status === 'stopping')
+            throw new RunRefusal('ended');
+          return [{ event: { kind: 'stopAsked' } }];
+        }),
+      );
+    } catch (error) {
+      // It came to its end in the same moment.
+      if (!(error instanceof RunRefusal || error instanceof AgentRunNotThere))
+        throw error;
+    }
+    worker.nudge(runId);
+  }
+
+  async function rename(request: RunRequest, runId: string): Promise<void> {
+    const { body, response } = request;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 120)
+      return json(response, 400, { text: 'A name has 1 to 120 letters.' });
+    try {
+      await inCompany(request, (runs) =>
+        runs.add(runId, [
+          { event: { kind: 'named' }, words: [{ what: 'title', body: name }] },
+        ]),
+      );
+    } catch (error) {
+      if (!(error instanceof AgentRunNotThere)) throw error;
+      return json(response, 409, { text: 'This chat is not there any more.' });
+    }
+    json(response, 204);
   }
 
   async function undo(request: RunRequest, runId: string): Promise<void> {
@@ -597,21 +920,41 @@ export function createAssistantRuns(
             });
       if (action === 'decide')
         return theirs ? decide(request, runId) : json(response, 409);
-      const now = theirs ? await look(request, runId) : null;
-      if (action === 'stop') {
-        if (now && !rests(now.run) && now.run.status !== 'stopping') {
-          try {
-            await inCompany(request, (runs) =>
-              runs.add(runId, [{ event: { kind: 'stopAsked' } }]),
-            );
-          } catch (error) {
-            // It came to its end in the same moment.
-            if (!(error instanceof RunRefusal)) throw error;
-          }
-          worker.nudge(runId);
-        }
+      if (action === 'chats') return chats(request);
+      if (action === 'say') return say(request);
+      if (action === 'task') return changeTask(request);
+      if (action === 'tasks')
+        return company
+          ? json(
+              response,
+              200,
+              await inCompany(request, async (runs) => ({
+                tasks: (await tasksOf(request, runs)).tasks,
+              })),
+            )
+          : json(response, 409, { text: NO_COMPANY });
+      if (action === 'stopAll') {
+        const all = company
+          ? await inCompany(request, (runs) => runs.list(200))
+          : [];
+        // Those that opened others first: they stop theirs themselves.
+        for (const { runId: one } of all
+          .filter(({ standing: { now } }) =>
+            ['needsYou', 'working'].includes(LISTED[now][0]),
+          )
+          .toSorted((a, b) => Number(!!a.leadId) - Number(!!b.leadId)))
+          await stopRun(request, one);
         return json(response, 204);
       }
+      if (action === 'watch')
+        return theirs ? watchChat(request, runId) : json(response, 204);
+      if (action === 'rename')
+        return theirs ? rename(request, runId) : json(response, 409);
+      if (action === 'stop') {
+        if (theirs) await stopRun(request, runId);
+        return json(response, 204);
+      }
+      const now = theirs ? await look(request, runId) : null;
       const running = now !== null && !rests(now.run);
       if (action === 'latest') {
         const last = now?.talk.shown.findLast(
@@ -625,14 +968,8 @@ export function createAssistantRuns(
         });
       }
       if (!now) return json(response, 204);
-      const after =
-        typeof body.after === 'number' &&
-        Number.isSafeInteger(body.after) &&
-        body.after >= 0
-          ? body.after
-          : 0;
       return json(response, 200, {
-        transcript: now.talk.shown.slice(after),
+        transcript: now.talk.shown.slice(whole(body.after)),
         pending: waiting(now)?.card ?? null,
         did: now.talk.lastChange(),
         running,

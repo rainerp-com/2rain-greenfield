@@ -35,7 +35,16 @@ export {
   type AgentRunResult,
 } from './loop.js';
 export { askModel, type AgentEvent } from './turn.js';
-export { runEnded, runStanding, type RunState } from './run-state.js';
+export {
+  runEnded,
+  RunRefusal,
+  runStanding,
+  type RunStanding,
+  type RunState,
+} from './run-state.js';
+export { nameOf } from './run-chats.js';
+export { readTaskBoard, type TaskOnBoard } from './task-board.js';
+export { TaskRefusal } from './task-list.js';
 export { RunTalk, takeNewWords, type PanelEvent } from './run-talk.js';
 export {
   RunWorker,

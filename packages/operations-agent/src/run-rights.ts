@@ -9,6 +9,7 @@
  * Fixed code, asked by the host before every deed. The model never sees or
  * sets a limit. It names no record type or trade: ids come from the caller.
  */
+import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import type { ConfirmationClass } from './risk.js';
 
 export interface AiLimit {
@@ -37,6 +38,28 @@ export interface AiDeed {
     readonly currency: string;
     readonly amount: bigint;
   } | null;
+}
+
+/**
+ * An exact amount in the smallest unit of its currency; `null` when either is
+ * not known. A part of the smallest unit counts as a whole one, so that an
+ * amount never looks smaller than it is.
+ */
+export function deedAmount(
+  currency: unknown,
+  amount: unknown,
+): AiDeed['amount'] {
+  if (typeof currency !== 'string' || typeof amount !== 'string') return null;
+  if (!Object.hasOwn(CURRENCY_MINOR_UNITS_V0, currency)) return null;
+  const units =
+    CURRENCY_MINOR_UNITS_V0[currency as keyof typeof CURRENCY_MINOR_UNITS_V0];
+  const parts = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount);
+  if (!parts) return null;
+  const [, minus, whole, rest = ''] = parts;
+  const size =
+    BigInt(whole + rest.slice(0, units).padEnd(units, '0')) +
+    (/[1-9]/u.test(rest.slice(units)) ? 1n : 0n);
+  return { currency, amount: minus ? -size : size };
 }
 
 /** The beginning: the AI may do everything. */

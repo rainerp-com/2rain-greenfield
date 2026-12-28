@@ -156,10 +156,25 @@ export interface AssistantEndpointOptions {
 }
 
 /** What a kept chat takes; the rest is about AI employees. */
-export type RunAction =
-  'ask' | 'decide' | 'undo' | 'latest' | 'history' | 'stop';
+const RUN_ACTIONS = [
+  'ask',
+  'decide',
+  'undo',
+  'latest',
+  'history',
+  'stop',
+  // The list of chats, one of them live, and the tasks they share.
+  'chats',
+  'say',
+  'watch',
+  'rename',
+  'stopAll',
+  'tasks',
+  'task',
+] as const;
+export type RunAction = (typeof RUN_ACTIONS)[number];
 const isRunAction = (action: string): action is RunAction =>
-  ['ask', 'decide', 'undo', 'latest', 'history', 'stop'].includes(action);
+  RUN_ACTIONS.some((one) => one === action);
 
 /** The one call the panel makes into the customization lane. */
 export interface CustomizeDrafter {
@@ -252,6 +267,8 @@ export interface AssistantEndpoint {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** AI-BASE-1: its chats are kept, and the panel shows all of them. */
+  readonly kept: boolean;
   /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
   dropSignedOut(): Promise<void>;
   /** The person signed out: this sign-in's go now; `everywhere`, all theirs. */
@@ -397,6 +414,7 @@ export function createAssistantEndpoint(
   };
 
   return {
+    kept: options.runs !== undefined && !options.signedIn,
     async dropSignedOut() {
       const { signedIn } = options;
       if (!signedIn) return;

@@ -36,6 +36,12 @@ export type TaskEvent =
       readonly taskId: string;
       readonly runId: string | null;
     }
+  /** To its place in the list: before another, or `null`, to the end. */
+  | {
+      readonly kind: 'moved';
+      readonly taskId: string;
+      readonly before: string | null;
+    }
   /** A person wants it after all, or again. */
   | { readonly kind: 'reopened'; readonly taskId: string }
   /** A chat stopped or ended: what it had is free. */
@@ -92,6 +98,15 @@ export function applyTaskEvent(list: TaskList, event: TaskEvent): TaskList {
   }
   if (!task) return refuse('unknownTask');
   switch (event.kind) {
+    case 'moved': {
+      const rest = list.filter((t) => t !== task);
+      const at =
+        event.before === null
+          ? rest.length
+          : rest.findIndex((t) => t.taskId === event.before);
+      if (at < 0) refuse('unknownTask');
+      return [...rest.slice(0, at), task, ...rest.slice(at)];
+    }
     case 'taken':
       if (task.state !== 'open') refuse('notYours');
       if (taskWaitsFor(list, task).length > 0) refuse('notYet');

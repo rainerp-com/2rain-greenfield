@@ -12,7 +12,7 @@
 --    event they have not seen; that history stays; and who says what. The login of the pages writes only what a
 --    person does, for the signed-in person, never for an AI or a robot. The login of the worker writes only what
 --    the AI does: it cannot speak, say yes, settle a doubt or raise a limit in a person's place.
--- No role, permission or table grant. Twelve functions may be called: six by both logins, three by the pages'
+-- No role, permission or table grant. Twelve functions may be called: seven by both logins, two by the pages'
 -- (north_star_runtime) and three by the worker's (north_star_workflow_worker). Both logins exist.
 
 CREATE TABLE platform.agent_runs (
@@ -213,7 +213,7 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
     n:=n+1; k:=one->>'kind'; moment:=(one->>'at')::bigint;
     -- Who says what. A kind that is in neither list does not exist.
     IF (k='began')<>(n=1) OR NOT (CASE WHEN k='began' THEN true
-        WHEN person THEN k IN ('said','answered','settled','paused','goOn','stopAsked')
+        WHEN person THEN k IN ('said','answered','settled','paused','goOn','stopAsked','named')
         WHEN k='stopAsked' THEN h.lead_run_id IS NOT NULL
         ELSE k IN ('taken','timeUp','helperEnded','wasTold','paused','released','read','spent','stepBegan','stepEnded','lookedUp',
           'waits','waitDropped','slept','told','linesAdded','lineEnded','helperBegan','ended') END)
@@ -257,10 +257,13 @@ DECLARE oldest uuid; BEGIN
     ORDER BY r.next_at,r.run_id LIMIT 1 FOR UPDATE SKIP LOCKED;
   RETURN oldest; END $$;
 
--- The runs of the signed-in person in this company, newest first, with what the card shows.
-CREATE FUNCTION platform.agent_runs_of(c uuid,most integer) RETURNS jsonb
+-- The runs of the signed-in person in this company, or those of the person of a run in its company (`run`, the
+-- worker's only: chats may write to each other), newest first, with what the card shows.
+CREATE FUNCTION platform.agent_runs_of(c uuid,run uuid,most integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE who uuid:=north_star_internal.agent_caller(c); BEGIN
+DECLARE who uuid:=north_star_internal.agent_caller(c); h platform.agent_runs; BEGIN
+  IF who IS NULL THEN
+    h:=north_star_internal.agent_run_of(run,NULL,false); who:=h.owner_principal_id; c:=h.company_id; END IF;
   IF who IS NULL THEN RAISE EXCEPTION 'agent.unavailable' USING ERRCODE='42501'; END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('runId',r.run_id,'leadId',r.lead_run_id,'lastAt',r.last_at,'standing',r.standing,'title',(
         SELECT x.body FROM platform.agent_run_contents x WHERE (x.tenant_id,x.environment_id,x.run_id)=(r.tenant_id,r.environment_id,r.run_id)
@@ -341,7 +344,7 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
   FOR one IN SELECT v FROM jsonb_array_elements(events) WITH ORDINALITY x(v,o) ORDER BY o LOOP
     n:=n+1; k:=one->>'kind';
     -- A run speaks only for itself; only the person opens a task again.
-    IF NOT (CASE WHEN k IN ('added','orderChanged') THEN true
+    IF NOT (CASE WHEN k IN ('added','orderChanged','moved') THEN true
         WHEN k IN ('done','givenBack','dropped') THEN one#>>'{data,runId}' IS NOT DISTINCT FROM run::text
         WHEN k IN ('taken','runEnded') THEN NOT person AND one#>>'{data,runId}'=run::text
         ELSE k='reopened' AND person END) THEN RAISE EXCEPTION 'agent.notYours' USING ERRCODE='42501'; END IF;
@@ -379,17 +382,17 @@ DECLARE l platform.agent_task_lists:=north_star_internal.agent_tasks_of(list,c,N
   RETURN erased; END $$;
 
 REVOKE ALL ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
-  platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_due(bigint,uuid[]),platform.agent_runs_of(uuid,integer),
+  platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_due(bigint,uuid[]),platform.agent_runs_of(uuid,uuid,integer),
   platform.agent_run_words(uuid,uuid,integer,integer),platform.agent_run_erase(uuid,uuid),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
   platform.agent_tasks_append(uuid,uuid,uuid,integer,jsonb),platform.agent_task_lists_of(uuid,uuid),platform.agent_task_lists_worked(uuid),
   platform.agent_task_erase(uuid,uuid,text) FROM PUBLIC;
 -- Both: read and add, each as far as agent_caller and the lists of kinds let them.
 GRANT EXECUTE ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
   platform.agent_run_words(uuid,uuid,integer,integer),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
-  platform.agent_tasks_append(uuid,uuid,uuid,integer,jsonb),platform.agent_task_lists_of(uuid,uuid) TO north_star_runtime,north_star_workflow_worker;
+  platform.agent_tasks_append(uuid,uuid,uuid,integer,jsonb),platform.agent_task_lists_of(uuid,uuid),
+  platform.agent_runs_of(uuid,uuid,integer) TO north_star_runtime,north_star_workflow_worker;
 -- The person alone.
-GRANT EXECUTE ON FUNCTION platform.agent_runs_of(uuid,integer),platform.agent_run_erase(uuid,uuid),platform.agent_task_erase(uuid,uuid,text)
-  TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.agent_run_erase(uuid,uuid),platform.agent_task_erase(uuid,uuid,text) TO north_star_runtime;
 -- The worker alone.
 GRANT EXECUTE ON FUNCTION platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_due(bigint,uuid[]),
   platform.agent_task_lists_worked(uuid) TO north_star_workflow_worker;

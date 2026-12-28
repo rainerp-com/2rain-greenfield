@@ -1976,7 +1976,9 @@ async function handleRequest(
       );
       writeHtml(
         response,
-        assistant ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF) : page,
+        assistant
+          ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF, assistant)
+          : page,
       );
       return;
     }
@@ -2136,6 +2138,7 @@ async function handleRequest(
           ? withAssistantPanel(
               customizePage,
               workflowApprovals && WORKFLOW_APPROVALS_HREF,
+              assistant,
             )
           : customizePage,
       );
@@ -2347,7 +2350,7 @@ async function handleRequest(
         ? withAssistantPanel(
             toured,
             workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            assistant.notice,
+            assistant,
           )
         : toured,
     );

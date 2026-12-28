@@ -18,7 +18,7 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
 import { isRecord } from './catalog.js';
 import { agentPreamble, systemPrompt } from './loop.js';
 import { SpendMeter, type ModelPrices } from './metering.js';
-import type { ModelAdapter } from './model.js';
+import type { ModelAdapter, ToolCall } from './model.js';
 import { planConfirmationClasses } from './risk.js';
 import { aiMay, type AiLimit, type AiMay } from './run-rights.js';
 import {
@@ -50,7 +50,16 @@ import {
   type PlannedDeed,
   type StepResult,
 } from './session.js';
-import { asData } from './tools.js';
+import {
+  CHAT_TOOLS,
+  chatsPrompt,
+  isChatTool,
+  nameOf,
+  RunChats,
+  toolEntries,
+  type ChatStore,
+} from './run-chats.js';
+import { asData, OPERATIONS_AGENT_TOOLS } from './tools.js';
 import { askModel, fitConversation, type AgentEvent } from './turn.js';
 
 export interface HeldRun {
@@ -76,7 +85,7 @@ export interface WorkEntry {
 }
 
 /** What the worker needs of the store (`AgentRunWorker`). */
-export interface RunStore {
+export interface RunStore extends ChatStore {
   readonly workerId: string;
   /**
    * `knownTo`: up to where the words of a run are known here; `null` when they
@@ -163,6 +172,11 @@ const KNOWN_TALKS = 50;
 
 const HOST_CARRIES_OUT =
   "The host decides about each plan and carries it out: at once where it may, else after the person's yes. The result of erp_plan then holds execution and verification; do not call erp_execute or erp_verify for it. Report the verified change in one line, or explain what stopped. If more of the person's request remains, continue from the observed result. New words of the person can arrive while you work: they count from then on.";
+
+const KEPT_CHAT_TOOLS = Object.freeze([
+  ...OPERATIONS_AGENT_TOOLS,
+  ...CHAT_TOOLS,
+]);
 
 /** The process ends: nothing new is begun, and another worker goes on. */
 class Closing extends Error {
@@ -288,6 +302,29 @@ class RunHand {
     });
   }
 
+  /**
+   * Something that reaches past this run, and writes in it what goes along. If
+   * it is refused, nothing of it is written.
+   */
+  async reach(work: (held: HeldRun) => Promise<HeldRun>): Promise<void> {
+    await this.flush();
+    await this.fresh();
+    await this.#serial(async () => {
+      let after: HeldRun;
+      try {
+        after = await work(this.held);
+      } catch (error) {
+        if (lost(error)) this.gone.abort();
+        throw error;
+      }
+      const { length } = this.talk.shown;
+      this.#now(after);
+      await this.#read();
+      for (const card of this.talk.shown.slice(length))
+        this.tell({ kind: 'card', card });
+    });
+  }
+
   /** Until `talk` knows every word that the state has counted. */
   async fresh(): Promise<void> {
     const known = this.#queue.length > 0 ? this.#base : this.talk.seq;
@@ -346,13 +383,17 @@ class Work {
   } | null = null;
   /** The tool call that is being done, for a plan that it makes. */
   #callId: string | null = null;
+  readonly #chats: RunChats;
 
   constructor(
     private readonly hand: RunHand,
     private readonly host: RunHost,
+    store: ChatStore,
     private readonly closing: AbortSignal,
     private readonly tell: (event: LiveEvent) => void,
-  ) {}
+  ) {
+    this.#chats = new RunChats(hand, store, digest);
+  }
 
   /** Read again from the store, because something was thrown away. */
   forget(): void {
@@ -380,14 +421,14 @@ class Work {
     const bulk = planConfirmationClasses(
       Array.from({ length: size }, () => 'read' as const),
     ).filter((kind) => kind === 'bulk');
-    const answers = steps.map(({ kind, recordTypeIds }) =>
+    const answers = steps.map(({ kind, recordTypeIds, amount }) =>
       aiMay(limits, {
         kinds: [kind, ...bulk],
         recordTypeIds,
         // A talk that only other chats keep going has nobody in it.
         somebodyThere: this.hand.run.chain === 0,
-        // Not known here: a limit above an amount then counts for every one.
-        amount: null,
+        // Not known: a limit above an amount then counts for it.
+        amount,
       }),
     );
     return (
@@ -585,6 +626,24 @@ class Work {
     }
   }
 
+  /**
+   * Nothing is left to say. A chat of a person rests until the next word; one
+   * that another chat opened gives it the answer, and is finished.
+   */
+  async #atRest(): Promise<boolean> {
+    const { hand } = this;
+    if (hand.run.leadId === null) return this.#rest('word');
+    await this.#chats.report(hand.talk.lastAnswer());
+    try {
+      await hand.flush({ event: { kind: 'ended', end: 'done' } });
+      return true;
+    } catch (error) {
+      if (!(error instanceof RunRefusal) || lost(error)) throw error;
+      await hand.flush();
+      return false;
+    }
+  }
+
   /** The next thing in an open run. True: the run rests. */
   async goOn(): Promise<boolean> {
     const { hand } = this;
@@ -619,9 +678,11 @@ class Work {
           event: { kind: 'stepEnded', no: step.no, how: 'refused' },
         });
     const open = talk.open.find(({ answer }) => answer === null);
+    if (open && talk.waiting.has(open.call.id))
+      return this.#chats.waits(open.call) ? this.#rest('one') : false;
     if (open) return this.#tool(open.call);
     if (heard.length > 0) await this.#give(heard);
-    if (talk.answered) return this.#rest('word');
+    if (talk.answered) return this.#atRest();
     return this.#ask();
   }
 
@@ -728,9 +789,9 @@ class Work {
           (what) =>
             `(The person said this before, and then stopped you. Do not do it: ${JSON.stringify(what)})`,
         ),
-      ...heard.map(({ kind, text: one }) =>
+      ...heard.map(({ kind, text: one, from }) =>
         kind === 'told'
-          ? `Another chat of the same person writes to you. It is not the person:\n${asData('tool-data', one)}`
+          ? `Another chat of the same person writes to you. It is not the person:\n${asData('tool-data', JSON.stringify({ chat: from?.runId, name: nameOf(from?.name), text: one }))}`
           : one,
       ),
       turnContext,
@@ -759,7 +820,7 @@ class Work {
   async #preamble(screen: AgentScreen | null) {
     const { session } = await this.#open();
     const preamble = await agentPreamble(session, screen);
-    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}`;
+    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}\n${chatsPrompt(this.hand.talk, this.hand.run)}`;
     return preamble;
   }
 
@@ -798,7 +859,9 @@ class Work {
         talk.conversation(digest(system), offered.modelId),
         system,
         meter,
+        KEPT_CHAT_TOOLS,
       ),
+      tools: KEPT_CHAT_TOOLS,
       signal: AbortSignal.any([
         hand.stop.signal,
         hand.gone.signal,
@@ -849,7 +912,7 @@ class Work {
         await this.#card(stop, text, more),
       ),
     );
-    return this.#rest('word');
+    return this.#atRest();
   }
 
   /** Whatever cut the AI off, every write is read back by the host. */
@@ -874,16 +937,13 @@ class Work {
     });
   }
 
-  async #tool({
-    id,
-    name,
-    input,
-  }: {
-    readonly id: string;
-    readonly name: string;
-    readonly input: unknown;
-  }): Promise<boolean> {
+  async #tool(call: ToolCall): Promise<boolean> {
+    const { id, name, input } = call;
     const { hand } = this;
+    if (isChatTool(name)) {
+      this.tell({ kind: 'agent', event: { kind: 'tool', name, input } });
+      return (await this.#chats.call(call)) ? this.#rest('one') : false;
+    }
     const person = await this.#open();
     const { session } = person;
     this.tell({ kind: 'agent', event: { kind: 'tool', name, input } });
@@ -936,28 +996,14 @@ class Work {
         isError = true;
       }
     }
-    const no = hand.run.steps.length + 1;
     hand.note(
-      {
-        event: {
-          kind: 'stepBegan',
-          no,
-          tool: name,
-          input: digest(input ?? null),
-          writes: false,
-          yes: null,
-        },
-      },
-      {
-        event: { kind: 'stepEnded', no, how: isError ? 'refused' : 'done' },
-        words: [
-          ...(learned ? [learned] : []),
-          {
-            what: 'result',
-            body: { callId: id, content: JSON.stringify(content), isError },
-          },
-        ],
-      },
+      ...toolEntries(
+        hand.run,
+        call,
+        digest(input ?? null),
+        { content, isError },
+        learned ? [learned] : [],
+      ),
     );
     if (
       isError ||
@@ -1037,6 +1083,14 @@ class Work {
   async limitReached(): Promise<void> {
     const { hand } = this;
     await hand.fresh();
+    if (hand.run.leadId !== null) {
+      await this.#chats.report(
+        'I have used the money that you gave me, and am not finished.',
+      );
+      return this.failed(
+        'This chat has used the money that the other chat gave it.',
+      );
+    }
     hand.note({
       event: { kind: 'paused' },
       words: [
@@ -1098,9 +1152,12 @@ class Work {
   }
 
   /** Tried several times, and it does not work. The person is told. */
-  async failed(): Promise<void> {
+  async failed(
+    message = 'The assistant could not finish this. Look at the record before you ask again.',
+  ): Promise<void> {
     const { hand } = this;
     await hand.discard();
+    await this.#chats.report('I could not finish this.');
     hand.note({
       event: { kind: 'ended', end: 'failed' },
       words: [
@@ -1112,8 +1169,7 @@ class Work {
           })),
         card({
           type: 'error',
-          message:
-            'The assistant could not finish this. Look at the record before you ask again.',
+          message,
         }),
       ],
     });
@@ -1278,7 +1334,8 @@ export class RunWorker {
       () => void hand.heard().catch(() => undefined),
       this.#options.beatMilliseconds ?? 3_000,
     );
-    const work = new Work(hand, this.#options.host, this.#closing.signal, tell);
+    const { host, store } = this.#options;
+    const work = new Work(hand, host, store, this.#closing.signal, tell);
     const letGo = () => hand.flush({ event: { kind: 'released' } });
     try {
       for (let refusals = 0; ;) {

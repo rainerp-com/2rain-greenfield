@@ -9,7 +9,7 @@ import { OPERATIONS_AGENT_TOOL_IDS } from '../../compiler/src/index.js';
 export type OperationsAgentToolId = (typeof OPERATIONS_AGENT_TOOL_IDS)[number];
 
 export interface ModelToolDefinition {
-  readonly name: OperationsAgentToolId;
+  readonly name: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
 }

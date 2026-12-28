@@ -178,7 +178,9 @@ type OutsideEvent =
     })
   | (Base & { readonly kind: 'paused' })
   | (Base & { readonly kind: 'goOn'; readonly limit: number })
-  | (Base & { readonly kind: 'stopAsked' });
+  | (Base & { readonly kind: 'stopAsked' })
+  /** A person gives it another name. It changes nothing of what comes next. */
+  | (Base & { readonly kind: 'named' });
 
 /** From the one worker that holds the run. */
 type WorkerEvent =
@@ -249,6 +251,7 @@ const FROM_OUTSIDE: Readonly<Record<OutsideEvent['kind'], true>> = {
   paused: true,
   goOn: true,
   stopAsked: true,
+  named: true,
 };
 const byTheWorker = (event: RunEvent): event is WorkerEvent =>
   !Object.hasOwn(FROM_OUTSIDE, event.kind);
@@ -368,11 +371,12 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
 
 /**
  * What still reaches a run that has ended. A helper's end: money was spent. A
- * word of a person takes a chat up again, also one they stopped. Another chat
+ * new name. A word of a person takes a chat up again, also one they stopped. Another chat
  * does so only where it was done: it never undoes a person's Stop.
  */
 const reachesEnded = (run: RunState, event: RunEvent) =>
   event.kind === 'helperEnded' ||
+  event.kind === 'named' ||
   (run.leadId === null &&
     (event.kind === 'said' ||
       (event.kind === 'wasTold' && run.status === 'done')));
@@ -482,6 +486,8 @@ function fromOutside(
     case 'stopAsked':
       // What was said before is stopped with it; what comes after is new.
       return { ...run, status: 'stopping', unread: 0 };
+    case 'named':
+      return run;
   }
 }
 

@@ -71,7 +71,9 @@ type Omitted<E, K extends PropertyKey> = E extends unknown ? Omit<E, K> : never;
 type Of<K extends RunEvent['kind']> = Extract<RunEvent, { kind: K }>;
 
 export type PersonRunEvent = Omitted<
-  Of<'said' | 'answered' | 'settled' | 'paused' | 'goOn' | 'stopAsked'>,
+  Of<
+    'said' | 'answered' | 'settled' | 'paused' | 'goOn' | 'stopAsked' | 'named'
+  >,
   'at'
 >;
 /** What takes a second run along has a method of its own. */
@@ -251,12 +253,43 @@ class Journal {
     };
   }
 
-  async begin(entries: readonly Written[]): Promise<void> {
+  async begin(
+    entries: readonly Written[],
+  ): Promise<{ run: RunState; seq: number }> {
     const run = entries.reduce<RunState | null>(
       (state, { event }) => applyRunEvent(state, event),
       null,
     );
-    await this.#append(run!, 0, entries);
+    return { run: run!, seq: await this.#append(run!, 0, entries) };
+  }
+
+  /** From one run to another, both locked: sent and arrived in one moment. */
+  async tell<S extends StoredRun>(
+    from: S,
+    fence: number,
+    to: { readonly other: StoredRun; readonly at: number },
+    words: readonly RunWords[],
+    at: number,
+  ): Promise<S> {
+    const { runId } = from.run;
+    const after = await this.add(from, [
+      {
+        event: { kind: 'told', toRunId: to.other.run.runId, fence, at },
+        words,
+      },
+    ]);
+    await this.add(to.other, [
+      {
+        event: {
+          kind: 'wasTold',
+          fromRunId: runId,
+          chain: nextChain(after.run),
+          at: to.at,
+        },
+        from: { runId, seq: after.seq },
+      },
+    ]);
+    return after;
   }
 
   #append(run: RunState, seq: number, entries: readonly Written[]) {
@@ -301,9 +334,11 @@ class Journal {
     ]);
   }
 
-  runs(most: number) {
-    return this.#ask<readonly RunCard[]>('agent_runs_of($1,$2)', [
+  /** `runId`: whose sister chats, for the worker; the person's are their own. */
+  runs(runId: string | null, most: number) {
+    return this.#ask<readonly RunCard[]>('agent_runs_of($1,$2,$3)', [
       this.company,
+      runId,
       most,
     ]);
   }
@@ -498,7 +533,7 @@ export class AgentRunsOfPerson {
   }
 
   list(most = 50): Promise<readonly RunCard[]> {
-    return this.#in((journal) => journal.runs(most));
+    return this.#in((journal) => journal.runs(null, most));
   }
 
   words(runId: string, after = 0, most = 200): Promise<readonly StoredWords[]> {
@@ -550,6 +585,21 @@ const signed = (
       ? { ...event, runId }
       : event) as TaskEvent,
     ...(words ? { words } : {}),
+  }));
+
+/** By the worker that holds the run, now. */
+const workerEntries = (
+  entries: readonly RunEntry<WorkerRunEvent>[],
+  fence: number,
+  at: number,
+): readonly Written[] =>
+  entries.map(({ event, words }) => ({
+    event: {
+      ...event,
+      ...(event.kind === 'paused' ? {} : { fence }),
+      at,
+    } as RunEvent,
+    words,
   }));
 
 export class AgentRunWorker {
@@ -663,14 +713,7 @@ export class AgentRunWorker {
       async (journal, mine, now, opened) => {
         const after = await journal.add(
           mine,
-          entries.map(({ event, words }) => ({
-            event: {
-              ...event,
-              ...(event.kind === 'paused' ? {} : { fence: held.fence }),
-              at: now,
-            } as RunEvent,
-            words,
-          })),
+          workerEntries(entries, held.fence, now),
         );
         if (!ends) return after;
         if (leadId !== null && runEnded(after.run.status)) {
@@ -706,38 +749,55 @@ export class AgentRunWorker {
     });
   }
 
-  /** Writes to another chat of the same person in the same company. */
+  /** The other chats of its person in its company, and itself. */
+  chats(held: HeldRun, most = 200): Promise<readonly RunCard[]> {
+    return this.#in((journal) => journal.runs(held.run.runId, most));
+  }
+
+  /**
+   * Writes to another chat of the same person in the same company. `then` is
+   * written in the same moment, so that it is never told twice.
+   */
   tell(
     held: HeldRun,
     toRunId: string,
     words: readonly RunWords[],
+    then: readonly RunEntry<WorkerRunEvent>[] = [],
   ): Promise<HeldRun> {
     return this.#held(held, [toRunId], async (journal, mine, now, opened) => {
-      const { runId } = held.run;
-      const after = await journal.add(mine, [
-        { event: { kind: 'told', toRunId, fence: held.fence, at: now }, words },
-      ]);
       const other = opened.get(toRunId)!;
-      await journal.add(other, [
-        {
-          event: {
-            kind: 'wasTold',
-            fromRunId: runId,
-            chain: nextChain(after.run),
-            at: other.now,
-          },
-          from: { runId, seq: after.seq },
-        },
-      ]);
-      return after;
+      const after = await journal.tell(
+        mine,
+        held.fence,
+        { other, at: other.now },
+        words,
+        now,
+      );
+      return this.#then(journal, after, then, now);
     });
   }
 
-  /** `mayWrite` is never more than the lead's. */
+  #then(
+    journal: Journal,
+    held: HeldRun,
+    entries: readonly RunEntry<WorkerRunEvent>[],
+    now: number,
+  ): Promise<HeldRun> {
+    return entries.length === 0
+      ? Promise.resolve(held)
+      : journal.add(held, workerEntries(entries, held.fence, now));
+  }
+
+  /**
+   * `mayWrite` is never more than the lead's. `first` is what the lead tells
+   * it to do, `then` what is written in the lead in the same moment.
+   */
   beginHelper(
     held: HeldRun,
     helper: Omit<NewRun, 'title'>,
     words: readonly RunWords[],
+    first: readonly RunWords[] | null = null,
+    then: readonly RunEntry<WorkerRunEvent>[] = [],
   ): Promise<HeldRun> {
     return this.#held(held, [], async (journal, mine, now) => {
       const { runId, limit } = helper;
@@ -752,7 +812,7 @@ export class AgentRunWorker {
           },
         },
       ]);
-      await journal.begin([
+      const begun = await journal.begin([
         {
           event: {
             kind: 'began',
@@ -765,7 +825,17 @@ export class AgentRunWorker {
           words,
         },
       ]);
-      return after;
+      const told =
+        first === null
+          ? after
+          : await journal.tell(
+              after,
+              held.fence,
+              { other: { ...after, ...begun }, at: now },
+              first,
+              now,
+            );
+      return this.#then(journal, told, then, now);
     });
   }
 
@@ -805,18 +875,23 @@ export class AgentRunWorker {
     return this.#in((journal) => journal.tasks(listId, held.run.runId, false));
   }
 
-  /** The run stays locked, so it cannot end while it takes a task. */
+  /**
+   * The run stays locked, so it cannot end while it takes a task. `then` is
+   * written in the run in the same moment.
+   */
   changeTasks(
     held: HeldRun,
     listId: string,
     entries: readonly RunEntry<WorkerTaskEvent>[],
-  ): Promise<TaskList> {
-    return this.#held(held, [], (journal) =>
-      journal.changeTasks(
+    then: readonly RunEntry<WorkerRunEvent>[] = [],
+  ): Promise<HeldRun> {
+    return this.#held(held, [], async (journal, mine, now) => {
+      await journal.changeTasks(
         listId,
         held.run.runId,
         signed(entries, held.run.runId),
-      ),
-    );
+      );
+      return this.#then(journal, mine, then, now);
+    });
   }
 }

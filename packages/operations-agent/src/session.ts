@@ -115,7 +115,7 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
-import type { AiMay } from './run-rights.js';
+import { deedAmount, type AiDeed, type AiMay } from './run-rights.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 
 // Tenant-defined scalar lookups are release-specific. Only the active
@@ -182,6 +182,8 @@ export interface PlanForApproval {
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
   readonly recordTypeIds: readonly string[];
+  /** What it moves, where the operation declares an amount; else `null`. */
+  readonly amount: AiDeed['amount'];
 }
 
 /** One step of a plan, as it is written down before the gateway is called. */
@@ -406,6 +408,8 @@ interface PlanStep {
    * release's declared labels (X16); null when it has no business word.
    */
   readonly noun?: string | null;
+  /** AI-BASE-1: the amount that the operation goes by, as the record has it. */
+  readonly amount?: { readonly currency: string; readonly total: string };
   /** A role this plan adds to a record it also makes: its step. */
   readonly partOf?: number;
 }
@@ -1384,13 +1388,49 @@ export class OperationsAgentSession {
   }
 
   #factsOf(step: PlanStep): DeedFacts {
+    const money = step.issue?.review.money ?? step.amount;
     return {
+      amount: deedAmount(money?.currency, money?.total),
       kind: confirmationClassOf(step.operation, step.risk),
       recordTypeIds: [
         step.entity,
         ...(step.opening ? [step.opening.entityId] : []),
       ],
     };
+  }
+
+  /**
+   * The amount that the operation declares for its approval (`amount` of
+   * `approval`), read as the person reads it. Nothing where it declares none,
+   * or they may not read it, or the record is not there yet: then nobody
+   * knows it, and a limit above an amount asks.
+   */
+  async #declaredAmount(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation, recordId }: PlanStep,
+  ): Promise<Pick<PlanStep, 'amount'>> {
+    const { effect } = operation;
+    const declared =
+      effect.kind === 'transitionStateEffect'
+        ? effect.approval?.amount
+        : undefined;
+    if (!declared || typeof recordId !== 'string') return {};
+    const record = await readRecord(
+      this.#options.runtime,
+      view,
+      catalog,
+      declared.queryId,
+      recordId,
+      this.#options.companyId,
+    ).catch(() => null);
+    const total = record?.values[declared.fieldId];
+    const currency = declared.currencyFieldId
+      ? record?.values[declared.currencyFieldId]
+      : declared.currencyCode;
+    return typeof total === 'string' && typeof currency === 'string'
+      ? { amount: { currency, total } }
+      : {};
   }
 
   /**
@@ -2460,6 +2500,11 @@ export class OperationsAgentSession {
         for (const [index, step] of steps.entries())
           if (step.issue)
             steps[index] = { ...step, issue: { review: step.issue.review } };
+          else
+            steps[index] = {
+              ...step,
+              ...(await this.#declaredAmount(view, catalog, step)),
+            };
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.

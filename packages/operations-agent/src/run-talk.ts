@@ -81,6 +81,27 @@ export interface TalkWords {
   readonly deedEnd: { readonly planId: string; readonly result: string };
   readonly planEnd: { readonly planId: string; readonly verified: boolean };
   readonly news: SessionNews;
+  /** What the chat is called; the newest one counts. */
+  readonly title: string;
+  /** By the worker: written to another chat, which reads these same words. */
+  readonly told: {
+    readonly text: string;
+    /** What the sender was called then, and what the other was called. */
+    readonly from: string;
+    readonly to: string;
+    readonly toRunId: string;
+    /** `opened`: the first words to a chat it opened. `answer`: of such a chat. */
+    readonly as?: 'opened' | 'answer';
+    /** With `opened`: the name of the company, for the cards. */
+    readonly company?: string;
+  };
+  /** A tool call that is answered when a wait for another chat is over. */
+  readonly waiting: {
+    readonly callId: string;
+    readonly waitId: string;
+    readonly runId: string;
+    readonly name: string;
+  };
 }
 export type TalkWordOf<K extends keyof TalkWords = keyof TalkWords> = {
   [W in K]: { readonly what: W; readonly body: TalkWords[W] };
@@ -92,6 +113,8 @@ export interface Heard {
   readonly kind: 'said' | 'told' | 'undo';
   readonly text: string;
   readonly said: TalkWords['said'] | null;
+  /** The other chat, for `told`. */
+  readonly from: { readonly runId: string; readonly name: string } | null;
 }
 
 export interface TalkPlan {
@@ -190,6 +213,14 @@ export class RunTalk {
   readonly since = new Set<string>();
   /** Undone by the person since then; the model is told. */
   readonly undone: string[] = [];
+  /** What the chat is called. */
+  title = '';
+  /** Tool calls that wait for another chat, by their id. */
+  readonly waiting = new Map<string, TalkWords['waiting']>();
+  /** What the chat that opened this one was called. */
+  openedBy = '';
+  /** The chat that opened this one has its answer. */
+  reported = false;
   /**
    * The person has their answer to what was given last, or read why there is
    * none; nothing is left to say until something new is given.
@@ -200,8 +231,16 @@ export class RunTalk {
     for (const word of words) {
       this.seq = Math.max(this.seq, word.seq);
       if (word.fromRunId) {
-        const { text } = (word.body ?? {}) as { text?: unknown };
-        this.#hear(word.seq, 'told', typeof text === 'string' ? text : '');
+        const { text, from, as, company } = (word.body ?? {}) as Partial<
+          TalkWords['told']
+        >;
+        if (as === 'opened') {
+          this.openedBy = from ?? '';
+          this.company = company ?? '';
+        }
+        const card = { runId: word.fromRunId, name: from ?? '' };
+        this.shown.push({ type: 'heard', ...card, text: text ?? '' });
+        this.#hear(word.seq, 'told', text ?? '', null, card);
       } else if (word.body !== null)
         this.#take(word.seq, word as unknown as TalkWordOf);
     }
@@ -212,8 +251,9 @@ export class RunTalk {
     kind: Heard['kind'],
     text: string,
     said: Heard['said'] = null,
+    from: Heard['from'] = null,
   ) {
-    this.#heard.push({ seq, kind, text, said });
+    this.#heard.push({ seq, kind, text, said, from });
   }
 
   #take(seq: number, word: TalkWordOf): void {
@@ -249,6 +289,7 @@ export class RunTalk {
         this.spentBefore = word.body.spent;
         this.calls = 0;
         this.answered = false;
+        this.reported = false;
         this.since.clear();
         this.undone.length = 0;
         break;
@@ -300,6 +341,20 @@ export class RunTalk {
       }
       case 'news':
         this.#news.push(word.body);
+        break;
+      case 'title':
+        this.title = String(word.body);
+        break;
+      case 'told': {
+        const { text, to, toRunId, as } = word.body;
+        if (as === 'answer') this.reported = true;
+        // The person has just read it as this chat's own answer.
+        else
+          this.shown.push({ type: 'told', runId: toRunId, name: to, text, as });
+        break;
+      }
+      case 'waiting':
+        this.waiting.set(word.body.callId, word.body);
         break;
     }
   }
@@ -386,6 +441,12 @@ export class RunTalk {
       });
     }
     session.noteRequest(this.request);
+  }
+
+  /** What it said last, for the chat that opened it. */
+  lastAnswer(): string {
+    const card = this.shown.findLast(({ type }) => type === 'answer');
+    return typeof card?.text === 'string' ? card.text : '';
   }
 
   /** The last change, if the person may still take it back. */
