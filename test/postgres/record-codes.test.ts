@@ -356,29 +356,62 @@ test('a code names one record, for whoever may open it', async (t) => {
     });
 
     await t.test(
-      'an own record and a shared one at the same moment: one of them gets it',
+      'a shared record and an own one at the same moment: the later waits, and is refused',
       async () => {
         const kettle = await make('kettle', 'Kettle at once');
         const rack = await make('shelf', 'Shelf at once');
-        for (const code of ['KT-601', 'KT-602', 'KT-603', 'KT-604']) {
-          const both = await Promise.allSettled([
-            add(kettle, code),
-            add(rack, code),
-          ]);
-          assert.deepEqual(both.map(({ status }) => status).sort(), [
-            'fulfilled',
-            'rejected',
-          ]);
-          const lost = both.find(({ status }) => status === 'rejected');
-          assert.ok(
-            refused('taken')((lost as PromiseRejectedResult).reason),
-            code,
-          );
-        }
-        const { rows } = await pool.query<{ live: string }>(
-          "SELECT count(*)::text AS live FROM platform.record_codes WHERE code_key LIKE 'KT-60_' AND removed_at IS NULL",
+        /** A press that is open until it is let go. */
+        const press = async (record: CodedRecord, permission: string) => {
+          const client = await pool.connect();
+          await client.query('BEGIN');
+          for (const [name, value] of [
+            ['north_star.tenant_id', app.runtime.identity.tenantId],
+            ['north_star.environment_id', app.runtime.identity.environmentId],
+            ['north_star.principal_id', w.principals.manager],
+          ])
+            await client.query('SELECT set_config($1,$2,true)', [name, value]);
+          return {
+            add: () =>
+              client
+                .query(
+                  'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
+                  [
+                    permission,
+                    record.entityId,
+                    record.entityId === SHELF ? null : scope,
+                    record.recordId,
+                    'KT-600',
+                  ],
+                )
+                .then(
+                  () => 'added',
+                  (error: Error) => error.message,
+                ),
+            end: async (how: 'COMMIT' | 'ROLLBACK') => {
+              await client.query(how);
+              client.release();
+            },
+          };
+        };
+        const shared = await press(rack, EDIT_SHELF);
+        const own = await press(kettle, EDIT_KETTLE);
+        assert.equal(await shared.add(), 'added');
+        let answer: string | null = null;
+        const later = own.add().then((said) => (answer = said));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(answer, null, 'the later press did not wait');
+        await shared.end('COMMIT');
+        assert.equal(await later, 'recordCode.taken');
+        await own.end('ROLLBACK');
+        assert.equal(await find('KT-600'), rack.recordId);
+        // The other way round no shared record is told what a company has:
+        // both keep it, and a scan in that company asks which.
+        await add(kettle, 'KT-601');
+        await add(rack, 'KT-601');
+        const both = await w.as('manager', (view) =>
+          codes.find(view, scope, 'KT-601'),
         );
-        assert.equal(rows[0]!.live, '4');
+        assert.equal(both.length, 2);
       },
     );
 
