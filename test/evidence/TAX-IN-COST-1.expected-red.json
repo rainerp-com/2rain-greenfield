@@ -128,7 +128,7 @@
     },
     {
       "name": "tic-void-locks-the-goods",
-      "claim": "So does its void.",
+      "claim": "The void of a bill that only added tax waits for whoever takes the same goods.",
       "file": "db/migrations/0402_tax_in_cost.sql",
       "original": "AND s.price_variance_minor::numeric+s.tax_variance_minor<>0));",
       "replacement": "AND s.price_variance_minor<>0));",
