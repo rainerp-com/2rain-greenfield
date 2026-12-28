@@ -118,6 +118,7 @@ import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
+import { OUTSIDE_VIEW_SURFACE_READER } from './outside-view.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -496,6 +497,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   ORDERED_PARTS_SURFACE_READER,
   MADE_PLAN_SURFACE_READER,
   FIRST_PAGE_SURFACE_READER,
+  OUTSIDE_VIEW_SURFACE_READER,
   STEP_DEADLINE_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,
   BOOKING_LIVE_SURFACE_READER,

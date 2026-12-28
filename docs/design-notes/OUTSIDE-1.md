@@ -1,7 +1,8 @@
 # OUTSIDE-1 · One design for the webstore and the customer portal
 
 Status: DESIGN, 28 December 2026. Written on `origin/main` 8cbfe2c74a. Slice 1 is being built; nothing
-here is open to anybody outside. Owner, 28 December: "design both as one"; Stripe takes cards, later;
+here is open to anybody outside. An independent read the same day found fourteen gaps; they are worked in
+below and listed in section 10. Owner, 28 December: "design both as one"; Stripe takes cards, later;
 email goes through Outlook, Gmail or Titan. Tier: **Critical** from slice 5 on (outside access, money).
 
 It takes over the portal half of [PORTAL-KIOSK](PORTAL-KIOSK.md). The kiosk half stays there.
@@ -24,21 +25,22 @@ parts. Only who is looking differs.**
 | Needed | Today |
 |---|---|
 | An outsider signs in | A contact with a passkey, for ONE sent record, at most 90 days (`0366`). No standing sign-in |
-| The right to share | The owner's seat has it since `0233`. A role has it only for sent papers (`0379`) |
+| The right to share | The owner's seat has it since `0233`, but only for fields that already stand on a customer link. A role has it only for sent papers (`0379`). Slice 5 needs a grant of its own |
 | A stranger reads something | No way in. Every outside read runs under the person who sent the link, and a stranger has none |
-| Is it free on these days? | Yes, for units and for kinds, without a saved order (`0352`), for a signed-in reader |
+| Is it free on these days? | Yes, for units and for kinds, without a saved order (`0352`), for a signed-in reader. Not where a rule asks who may have it: that needs the saved work, so the site says "ask us" |
+| Is a sold thing in stock? | No answer for a stranger yet. Until there is one the site says "ask us" |
 | What does this basket cost? | No. A price-list answer has no read of its own; a rental price needs a saved record |
-| An order with its lines at once | No. One create for each line; no block takes a basket |
+| An order with its lines at once | From a saved record, yes: `documentGenerations` with `create` copies header and lines. From a basket somebody sends, no |
 | Pictures | Kept, checked and shown to staff only. No small size, no public address |
 | Card payment | One saved invoice, prepared by staff, against a stand-in |
-| Email | An outbox and a yes; the sender is a stand-in |
+| Email | An outbox and a yes; the sender is a stand-in, and every email must carry a file, so a confirmation or an invitation cannot be sent yet |
 | An assistant for outsiders | None. The assistant works for signed-in staff who may change the application |
 
 ## 3. The five rules
 
 1. **Nothing is outside until a person opens it.** Approving a design shows nobody anything. A named
    person, who may share those fields, opens the site with their passkey. It closes when they or the owner
-   close it, or when they lose the right.
+   close it, or when they lose the right. That is asked at every read, not only when a copy is written.
 2. **A stranger never reads the company's records.** They read a **window**: a copy holding only the chosen
    fields of the chosen records. The login of the public site can read that copy and nothing else. A
    mistake in a page then cannot show a cost, a note or another customer.
@@ -55,10 +57,22 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 
 | Block | What a company says | New? |
 |---|---|---|
-| **Show outside** `declareOutsideView` | This record type, to everyone or to the customer it belongs to: these fields, these stages | new, **slice 1** |
+| **Show outside** `declareOutsideView` | This record type, to everyone or to the customer it belongs to: these parts, these stages, only records that say yes in this field | new, **slice 1** |
 | **Outside page** `declareOutsidePage` | A page: its address, title and parts, in order | new |
 | **Ask outside** `declareOutsideForm` | What an outsider fills in, and which record a person makes from it | new |
 | **Look** `declareCompanyLook` | Colours, corners, light or dark, also for the site | widened, after PR 379 |
+
+**Which records.** What everyone sees is always narrowed to chosen records: by stages, by a yes-or-no field
+of the record ("Show on the site"), or both. A catalogue has no stages, so without this every internal and
+discontinued part would go out. A type may be shown in several ways, each a view with an identity of its own.
+
+**What of them.** A view holds a list of tagged parts. Slice 1 knows `field`. `lines` (what was ordered),
+`figure` (what is unpaid, from an engine) and `picture` come beside it without changing what is saved.
+
+**Who is the customer.** The person who signs in is a contact; the record usually names a customer company.
+In slice 1 every view "for the customer" must point at one and the same kind of record. Slice 7 declares
+once how a contact belongs to it, asks that at each read, and says what happens to somebody who moves to
+another firm. A record two links away is not shown.
 
 **The parts of a page.** One closed list, each drawn by the platform:
 `words` · `picture` · `records` (cards or a table of a Show-outside view) · `record` (one of them) ·
@@ -73,7 +87,12 @@ Each is a change in Customize, by hand or by the assistant, on any record type.
 
 **No fifth catalogue.** `record-fact`, `step-catalog`, `engine-facts` and `engine-sources` stay the only
 ones. Requests are an engine source, so a company lists them with the ordinary list block. "Make the
-order" is an entry of the step catalogue, so it is an ordinary button.
+order" is an entry of the step catalogue, so it is an ordinary button; it widens `documentGenerations`,
+which already makes header and lines. **Open, and to be answered before slice 4:** "is it free" and "what
+does this come to" are about nothing that is saved, and none of the four catalogues holds such a question.
+Wired straight from a page to booking they would be a private wire. One of the four is widened by a question
+with declared inputs, answer and rights, and staff pages use the same entry. `declareOutsidePage` is
+likewise measured against today's pages first: widen those if they can carry it.
 
 ## 5. The engines
 
@@ -83,7 +102,10 @@ store has an address of its own, apart from the one where passkeys live, so a fa
 touch a sign-in. A basket goes over to the sign-in by a code that works once.
 
 **The window.** Tables that hold copies only. When a shown record changes, a worker writes the copy anew
-with the opener's rights of that moment. A field they may no longer share leaves the window. Each copy has
+with the opener's rights of that moment. Each read asks again whether the opener still may share it, and
+whether the copy was made under today's design and rights; if not, nothing is shown. A price with a date and
+a value taken from a linked record make the copy old too. When the opener leaves, the site needs a new
+person; the owner is told before it goes dark. Each copy has
 an identity of its own; the record's never goes out. If the worker stops, the window keeps its age, and
 past a limit the page says "ask us" in place of a price.
 
@@ -91,6 +113,8 @@ past a limit the page says "ask us" in place of a price.
 answers these three and nothing else:
 
 1. *Is it free?* The answer is yes or no, or how many if the company chose to say so. Never who has it.
+   Asking for 1, 2, 3 would still tell the size of a fleet, so how many may be asked is capped and repeats
+   are limited.
 2. *What does this basket come to?* New: lines of item, how many, from, until; back come the price of each,
    the total and the currency. It is the calculation that bills real time, so a quote and an invoice cannot
    differ. Tax is said as "worked out on the order" until the accountant's rates answer it. **Staff use the
@@ -99,7 +123,8 @@ answers these three and nothing else:
 
 **Requests.** A row keeps what was asked, the price shown and when, and how to reach the person. "Make the
 order" makes the record and all its lines in one go or not at all, checks price and dates anew, and shows
-the difference first. This also closes the "order with its lines" gap for staff.
+the difference first. One request makes one record, under a lock, also when two people press. The office is
+told of a new request, and the customer gets a confirmation. This also closes the "order with its lines" gap for staff.
 
 **Payment.** The hosted card part keeps its shape; Stripe becomes a second provider behind it. Card
 numbers never reach us. New is that a customer starts it, with their own passkey over company, record and
@@ -107,7 +132,7 @@ amount. A stranger pays only for a request the company accepted.
 
 **Email.** Three senders behind `MailSender`: Outlook, Gmail, Titan. The first two by signing in at
 Microsoft or Google, Titan as a mail server with a password kept in the vault. A piece of its own
-(MAIL-CONNECT-1), because invoices and reminders need it too.
+(MAIL-CONNECT-1), because invoices and reminders need it too. An email without a file belongs to it.
 
 **The assistant.** It has the tools a page has: look in the window, ask the three questions, fill the
 basket, take a message. It has no staff tool, reads no record, and knows a customer's orders only once they
@@ -119,12 +144,14 @@ never proof of who they are: on the phone it sends a link.
 
 | Danger | What stops it |
 |---|---|
-| A cost or a note is shown | Refused in the design; only chosen fields are copied; the login has no other table |
-| A hidden field comes out by another way | A field kept from a role cannot be put in a view: `role-reads.ts` refuses a place it does not know |
+| A cost or a note is shown | An item's standard cost and what tells it are never offered. **A field the company made is not known to be a cost or a note**: the approver reads the name of every field. Only chosen fields are copied; the login has no other table |
+| Somebody opens what they may not see themselves | Asked of the opener at opening and at each read. What another role does not see is not the question: a mechanic without prices does not stop a customer seeing their own |
+| Every record goes out by a wide choice | What everyone sees needs stages or a yes-or-no field; the design is refused without |
 | Customer A sees B's order | The link to the customer is asked in the database at each read, never sent by the page |
 | A new stage shows by itself | Stages are chosen one by one; a new one is not shown |
 | A merged, archived or moved record stays | The copy leaves in the same commit that queues the change; a read asks it again |
 | The price shown is not the price billed | One calculation; the difference is shown before the order is made |
+| Two people make two orders of one request | One record for each request, kept by a key and a lock |
 | Two people take the last one | A request holds nothing. The order's own booking decides, under its lock |
 | Somebody floods it | Limits for each address, company and day; the staff process has a small queue of its own |
 | Words of an outsider act as a command | Shown as plain text; the staff assistant treats them as told by an outsider |
@@ -139,14 +166,15 @@ Each line about money, bookings, permissions or company separation gets a contro
 | **1** | In Customize: "Show outside", on any record type, checked and undone like every change. Nothing opens | no |
 | 2 | "See it as an outsider": staff see their own records as the site would show them | no |
 | 3 | Pages made of parts, by hand or by the assistant, seen inside the application | no |
-| 4 | The price of a basket on given days, first for staff | no |
+| 4 | The price of a basket on given days, first for staff. Critical (money); the catalogue question first | no, unless it needs a new grant |
 | 5 | The window, the two logins, opening and closing | **yes: new access** |
 | 6 | The public site: pages, pictures, requests, "Make the order" | **yes: strangers** |
 | 7 | The portal: standing sign-in, own records, waiting for you | **yes: standing sign-in** |
 | 8 | Paying with Stripe | **yes: provider, customer's own press** |
 | 9 | Chat, then calls | **yes: provider, cost** |
 
-2 to 4 are built side by side and change nothing for outsiders. 7 needs only 5, so the portal does not wait
+For a company that signs in, a new kind of change stays shut until its own review opens it, so 1 to 3 show
+in the demo only until then. 2 and 3 are built side by side and change nothing for outsiders. 7 needs only 5, so the portal does not wait
 for the store. Migrations start at 4 or 5; a number is taken at the join.
 
 ## 8. Questions for the owner, with what I advise
@@ -163,5 +191,16 @@ Slices 1 to 4 need none of these answers.
 
 ## 9. Not decided here
 
+Several contacts of one customer with different rights, deposits, the terms a buyer accepts and the privacy
+notice (all before slice 6).
+
 Web addresses of a company's own (a hosting step), several languages, search engines, delivery costs,
 discount codes, returns by the customer, selling several companies on one site.
+
+## 10. What the independent read changed
+
+Before slice 1: which records are shown; tagged parts and an identity for each view; one kind of customer;
+the claim that a cost or a note is refused, which was not true, is gone; hiding a field from a role no
+longer blocks a customer's view. Before slice 4: the catalogue question. Before slice 5: the opener is asked
+at every read, a grant of its own, "ask us" where a rule needs saved work, the cap on how many. Before slice
+6: one record for each request, `documentGenerations` widened, email without a file.

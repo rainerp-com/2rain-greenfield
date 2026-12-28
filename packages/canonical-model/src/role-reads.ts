@@ -79,6 +79,10 @@ const WITHHELD: readonly RegExp[] = [
   /^lineFills\[\]\.amounts\[\]\.(?:from|to)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
+  // OUTSIDE-1: what a role of the company does not see says nothing of what a
+  // customer is shown. No person of a role reads by it; the page that shows
+  // staff what outsiders see has to read as that person, through the gateway.
+  /^outsideViews\[\]\.(?:parts\[\]|only)\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -105,6 +109,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'formulaRules',
   'logicalFields',
   'operations',
+  // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideViews',
   'permissions',
   'queries',
   'relations',

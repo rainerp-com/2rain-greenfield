@@ -4008,6 +4008,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed parts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // OUTSIDE-1: scored offline by a scripted model through the same member
+    // the Customize form saves (outside-view-customize.test.ts).
+    declareOutsideView: {
+      since: '2026-12-28',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed fields, stages and links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // RECORD-FOLLOWS-1: scored offline by a scripted model through the same
     // member the Customize form saves (declare-follower-customize.test.ts).
     declareFollower: {

@@ -94,6 +94,7 @@ import {
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
 import { firstPageSchemas } from './first-page.js';
+import { outsideViewSchemas } from './outside-view.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -3794,6 +3795,8 @@ const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
+// OUTSIDE-1: what somebody outside the company may be shown of a record type.
+const outsideViews = outsideViewSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
@@ -4342,6 +4345,7 @@ const v6NormalizedShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
@@ -4543,6 +4547,7 @@ const v6AuthoredShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,

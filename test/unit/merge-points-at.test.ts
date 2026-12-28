@@ -410,6 +410,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'ownCompanyBills',
+      'outsideViews',
       'package',
       'permissions',
       'postingRules',

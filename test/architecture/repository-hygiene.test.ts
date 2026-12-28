@@ -376,6 +376,7 @@ const suiteDefinitions = [
       'test/unit/opened-fills.test.ts',
       'test/unit/opened-stages.test.ts',
       'test/unit/opening-bills-customize.test.ts',
+      'test/unit/outside-view-customize.test.ts',
       'test/unit/own-company-bills.test.ts',
       'test/unit/own-credit-read.test.ts',
       'test/unit/own-result-customize.test.ts',

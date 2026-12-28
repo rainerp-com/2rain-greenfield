@@ -93,9 +93,12 @@ export interface ChangeKindBuilderField {
   readonly options?: (
     offer: unknown,
   ) => readonly { readonly value: string; readonly label: string }[];
-  /** For ordered: how many places, and what stands in them now. */
+  /** For ordered: how many places. */
   readonly places?: number;
+  /** What stands there now: in the places, ticked, or chosen (the first). */
   readonly chosen?: (offer: unknown) => readonly string[];
+  /** For text: what stands there now. */
+  readonly value?: (offer: unknown) => string;
 }
 
 /** A target key and the offers of exactly that key's type. */

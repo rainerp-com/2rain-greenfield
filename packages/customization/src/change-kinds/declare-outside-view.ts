@@ -1,0 +1,207 @@
+import { z } from 'zod';
+import {
+  MAX_OUTSIDE_PARTS,
+  MAX_OUTSIDE_STAGES,
+  OUTSIDE_AUDIENCES,
+  outsideTypes,
+  outsideViewsOf,
+  type OutsideAudience,
+  type OutsideType,
+} from '../../../canonical-model/src/outside-view.js';
+import { applyOutsideView } from '../apply/declare-outside-view.js';
+import { defineChangeKind } from './descriptor.js';
+import { draftId } from './draft-ids.js';
+
+/** One record type for one audience: a new view, or one that stands. */
+export interface OutsideViewOffer {
+  readonly entity: string;
+  readonly label: string;
+  readonly audience: OutsideAudience;
+  readonly fields: OutsideType['fields'];
+  readonly owners: OutsideType['owners'];
+  readonly stages: OutsideType['stages'];
+  readonly yes: OutsideType['yes'];
+  readonly now?: {
+    readonly view: string;
+    readonly title: string;
+    readonly fields: readonly string[];
+    readonly stages: readonly string[];
+    readonly ownBy?: string;
+    readonly onlyWhen?: string;
+  };
+}
+
+/**
+ * OUTSIDE-1. The persisted member, and the drafter's input as it is. It states
+ * all of one view; `view` names one that stands, and no fields takes it off.
+ */
+export const OutsideViewPatch = z.strictObject({
+  kind: z.literal('declareOutsideView'),
+  entity: draftId,
+  audience: z.enum(OUTSIDE_AUDIENCES),
+  /** The view that is changed or taken off; left out for a new one. */
+  view: draftId.optional(),
+  /** What outsiders read over it; else the name of the record type. */
+  title: z.string().trim().min(1).max(80).optional(),
+  /** The link that says which customer a record belongs to. */
+  ownBy: draftId.optional(),
+  /** A yes-or-no field: only records that say yes are shown. */
+  onlyWhen: draftId.optional(),
+  fields: z.array(draftId).max(MAX_OUTSIDE_PARTS),
+  stages: z.array(draftId).max(MAX_OUTSIDE_STAGES).optional(),
+});
+
+export function outsideViewOffers(
+  definition: Readonly<Record<string, unknown>>,
+): OutsideViewOffer[] {
+  const views = outsideViewsOf(definition);
+  return outsideTypes(definition)
+    .flatMap((type) =>
+      OUTSIDE_AUDIENCES.filter(
+        (audience) => audience === 'everyone' || type.owners.length > 0,
+      ).flatMap((audience): OutsideViewOffer[] => {
+        const offer = {
+          entity: type.entityId,
+          label: type.label,
+          audience,
+          fields: type.fields,
+          owners: audience === 'customer' ? type.owners : [],
+          stages: type.stages,
+          yes: type.yes,
+        };
+        return [
+          offer,
+          ...views
+            .filter(
+              (one) =>
+                one.entityId === type.entityId &&
+                one.audience.kind === audience,
+            )
+            .map((one) => ({
+              ...offer,
+              now: {
+                view: one.viewId,
+                title: one.title,
+                fields: one.parts.map(({ fieldId }) => fieldId),
+                stages: one.stateIds ?? [],
+                ...(one.audience.kind === 'customer' && {
+                  ownBy: one.audience.relationId,
+                }),
+                ...(one.only && { onlyWhen: one.only.fieldId }),
+              },
+            })),
+        ];
+      }),
+    )
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) ||
+        b.audience.localeCompare(a.audience) ||
+        (a.now?.title ?? '').localeCompare(b.now?.title ?? ''),
+    );
+}
+
+const offered =
+  (key: 'fields' | 'owners' | 'stages' | 'yes') => (offer: unknown) =>
+    (offer as OutsideViewOffer)[key].map(({ id, label }) => ({
+      value: id,
+      label,
+    }));
+const now = (offer: unknown) => (offer as OutsideViewOffer).now;
+const one = (value: string | undefined) => (value ? [value] : []);
+
+export const outsideViewKind = defineChangeKind({
+  kind: 'declareOutsideView',
+  upgrade: true,
+  replayEntity: (patch) => patch.entity,
+  refusal: {
+    code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
+    repairable: true,
+    rules: [
+      'declareOutsideView names a listed record type, an audience, and listed fields, each once, at most sixteen, in the order they are shown. It states the whole view: view names one that stands, left out it is a new one, and view with no fields takes it off. A type with stages needs the stages in which it is shown. Audience everyone needs stages or onlyWhen, a listed yes-or-no field, so that never every record is shown; when the type has neither, add a yes-or-no field first in the same change. Audience customer needs ownBy, the listed link that says whose record it is, and all such views belong to the same kind of record; audience everyone takes no ownBy. A file, an item’s standard cost and what tells it are not offered. It is refused when it changes nothing. A field, a stage or a link that is shown outside cannot be taken away: take it off here first.',
+    ],
+  },
+  targets: { key: 'outsideViewOffers', offers: outsideViewOffers },
+  apply: applyOutsideView,
+  drafter: {
+    input: OutsideViewPatch,
+    guidance:
+      'Use declareOutsideView when the owner says what people outside the company may see of a record type: on a web shop ("show our machines with name and day price to everyone") or in a customer portal ("customers can see their own orders, number, date and status"). audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
+    examples: [
+      {
+        kind: 'declareOutsideView',
+        entity: 'northstar.app:entity.custom_example',
+        audience: 'everyone',
+        title: 'What we rent',
+        onlyWhen: 'northstar.app:field.custom_example_show_on_the_site',
+        fields: ['northstar.app:field.custom_example_name'],
+      },
+      {
+        kind: 'declareOutsideView',
+        entity: 'northstar.app:entity.custom_example',
+        audience: 'customer',
+        ownBy: 'northstar.app:relation.custom_example_customer',
+        title: 'Your orders',
+        fields: ['northstar.app:field.custom_example_name'],
+        stages: ['northstar.app:state.custom_example_open'],
+      },
+    ],
+  },
+  builder: {
+    reviewLabel: (label) =>
+      label ? `Show outside: “${label}”` : 'Show outside the company',
+    fields: [
+      {
+        name: 'title',
+        label: 'Name outsiders read (empty: the name of the record type)',
+        control: 'text',
+        maxLength: 80,
+        value: (offer) => now(offer)?.title ?? '',
+      },
+      {
+        name: 'ownBy',
+        label: 'The link that says whose record it is',
+        control: 'select',
+        options: offered('owners'),
+        chosen: (offer) => one(now(offer)?.ownBy),
+      },
+      {
+        name: 'fields',
+        label: 'Shown, in this order',
+        control: 'ordered',
+        places: MAX_OUTSIDE_PARTS,
+        options: offered('fields'),
+        chosen: (offer) => now(offer)?.fields ?? [],
+      },
+      {
+        name: 'stages',
+        label: 'Only in these stages',
+        control: 'checkboxes',
+        options: offered('stages'),
+        chosen: (offer) => now(offer)?.stages ?? [],
+      },
+      {
+        name: 'onlyWhen',
+        label: 'Only records that say yes in',
+        control: 'select',
+        options: offered('yes'),
+        chosen: (offer) => one(now(offer)?.onlyWhen),
+      },
+    ],
+    offerInput: (offer) => {
+      const { entity, audience } = offer as OutsideViewOffer;
+      const view = now(offer)?.view;
+      return { entity, audience, ...(view && { view }) };
+    },
+    offerLabel: (offer) => {
+      const { label, audience } = offer as OutsideViewOffer;
+      const who =
+        audience === 'everyone' ? 'to everyone' : 'to the customer it is of';
+      const title = now(offer)?.title;
+      return title
+        ? `${label}, ${who}: change “${title}”`
+        : `${label}, ${who}: new`;
+    },
+    listed: true,
+  },
+});

@@ -53,6 +53,7 @@
   "declareMadePlan",
   "declareMonthlyBooks",
   "declareOrderedCost",
+  "declareOutsideView",
   "declareOwnCompanyBills",
   "declarePermissionByName",
   "declarePreparedBills",

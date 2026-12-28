@@ -218,6 +218,8 @@ export const BLOCKS = {
       'saveStaffRole',
       'declareRoleReads',
       'declareFirstPage',
+      // OUTSIDE-1: who may see what of a type, for people without a role.
+      'declareOutsideView',
     ],
     engines: [],
   },

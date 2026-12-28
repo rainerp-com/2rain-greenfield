@@ -2339,6 +2339,21 @@ part(
   },
 );
 part(
+  'role.outside',
+  'The customer of a job may be shown its name once it is done',
+  'declareOutsideView',
+  {
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'customer',
+    ownBy: `${NS}:relation.${JOB}_customer`,
+    title: 'Your jobs',
+    fields: [`${NS}:field.${JOB}_name`],
+    stages: [`${NS}:state.${JOB}_finished`],
+  },
+  { needs: ['stages'] },
+);
+part(
   'stage.late',
   'A job under way is late after two working days',
   'declareStepDeadline',

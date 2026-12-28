@@ -766,6 +766,17 @@ function normalizeParsed(
           compareCodeUnits(left.roleKey, right.roleKey),
         ),
       }),
+    // OUTSIDE-1: emitted only when declared; the fields keep the order they are
+    // shown in, the stages have none.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideViews && {
+        outsideViews: authored.outsideViews
+          .map((view) => ({
+            ...view,
+            ...(view.stateIds && { stateIds: sortedStrings(view.stateIds) }),
+          }))
+          .sort((left, right) => compareCodeUnits(left.viewId, right.viewId)),
+      }),
     ...(authored.languageVersion === 'v6' &&
       authored.stepDeadlines && {
         stepDeadlines: [...authored.stepDeadlines].sort(

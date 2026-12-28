@@ -2051,6 +2051,20 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: countsForAssemblies.entity,
   },
+  // OUTSIDE-1: the record type that is shown outside identifies it.
+  declareOutsideView: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideView',
+      entity: id('entity.custom_repair_order'),
+      audience: 'everyone',
+      fields: [id('field.custom_repair_order_name')],
+      stages: [id('state.custom_repair_order_done')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
     source: repairOrders,

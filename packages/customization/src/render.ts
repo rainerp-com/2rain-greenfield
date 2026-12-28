@@ -229,6 +229,7 @@ import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
+import { outsideViewSentences } from './outside-view-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
 import { readySentence } from './ready-to-bill-draft.js';
@@ -1047,6 +1048,8 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   lines.push(...firstPageSentences(from, to));
+  // OUTSIDE-1: what people outside the company may be shown.
+  lines.push(...outsideViewSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
     from as unknown as Json,

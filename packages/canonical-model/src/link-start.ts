@@ -187,6 +187,7 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'formulaRules',
   'logicalFields',
   'mapPlacements',
+  'outsideViews',
   'permissions',
   'queries',
   'resolvedValues',

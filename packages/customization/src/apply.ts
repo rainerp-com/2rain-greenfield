@@ -5,6 +5,7 @@ import {
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
@@ -482,6 +483,16 @@ export function applyCustomizationPatches(
           ? ('CUSTOMIZE_STEP_DEADLINE_INVALID' as const)
           : ('CUSTOMIZE_FIRST_PAGE_INVALID' as const),
         message: deadline?.message ?? page!.rule,
+        patchIndex: patches.length - 1,
+      });
+    // OUTSIDE-1: a field, stage or link taken away, or a field that now tells
+    // a cost, while it is shown outside; whichever came last.
+    const outside = recorded ? null : outsideViewProblem(authored);
+    if (outside)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID' as const,
+        message: outside.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
