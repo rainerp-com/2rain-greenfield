@@ -39,13 +39,17 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
 import { AddMeasureRevisionSchema } from './measure-revision.js';
-import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js';
+import {
+  EngineButtonSchema,
+  PopupRevisionSchema,
+} from '../../canonical-model/src/popup-actions.js';
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -984,6 +988,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DueTermsPatch,
   FollowerPatch,
   ClockStartPatch,
+  OwnCompanyBillsPatch,
   ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1235,6 +1240,9 @@ export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,
+  // BUTTON-ACTS-1: several buttons of engines' acts are added in one press. A
+  // button of a Task stays a change of its own.
+  EngineButtonSchema.extend({ kind: z.literal('addPopupActionRevision') }),
 ]);
 const changeSet = z
   .strictObject({

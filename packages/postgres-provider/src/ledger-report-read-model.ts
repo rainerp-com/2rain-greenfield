@@ -158,6 +158,34 @@ export function formatJournalAmount(value: string, exponent: number): string {
   );
 }
 
+/** One row of "Journal lines", on the page and in its file (LEDGER-FILE-1). */
+export function journalLineCells(
+  r: Omit<
+    z.infer<typeof line>,
+    'has_source' | 'source_type_id' | 'record_id' | 'source_header_revision'
+  >,
+  source: string,
+): string[] {
+  const money = (v: string) => formatJournalAmount(v, r.minor_unit);
+  return [
+    r.currency_code,
+    r.day,
+    r.entry_number,
+    String(r.line_number),
+    r.code,
+    r.label,
+    r.role_id,
+    r.qualifier ?? '—',
+    r.entry_kind,
+    source,
+    money(r.dr),
+    money(r.cr),
+    money(r.running),
+    r.entry_id,
+    r.account_id,
+  ];
+}
+
 type Read = Parameters<SemanticQueryReadModelExecutor>[0];
 
 function periodBoundaryLabel(
@@ -1007,26 +1035,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
                 }
               : r,
           );
-          const money = (v: string) => formatJournalAmount(v, r.minor_unit);
-          body.push({
-            cells: [
-              r.currency_code,
-              r.day,
-              r.entry_number,
-              String(r.line_number),
-              r.code,
-              r.label,
-              r.role_id,
-              r.qualifier ?? '—',
-              r.entry_kind,
-              source,
-              money(r.dr),
-              money(r.cr),
-              money(r.running),
-              r.entry_id,
-              r.account_id,
-            ],
-          });
+          body.push({ cells: journalLineCells(r, source) });
         }
         facts = { coverage, rows: visibleLines, totals: periods.data };
         output.tables.push(
@@ -1059,6 +1068,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           },
           {
             label: 'Journal lines',
+            paged: true,
             columns: [
               'Currency',
               'Accounting date',
@@ -1106,6 +1116,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         output.tables.push(
           {
             label: 'Account balances',
+            paged: true,
             columns: [
               'Currency',
               'Account code',

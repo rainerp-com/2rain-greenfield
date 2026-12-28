@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "packet": "INTERCO-REPORT-1",
+  "entries": [
+    {
+      "name": "ir1-every-company-asked",
+      "claim": "Every chosen company is asked; one that may not be read refuses the whole.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": "IF platform.ledger_together_companies(companies,released,pinned_fence,epoch) IS DISTINCT FROM companies THEN RETURN NULL; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "a company they may not read is not offered, not named, and refuses the whole",
+          "expected": "the database gave figures of a company this person may not read"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "the engine right alone, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "steps between companies alone, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "\"Read posted books\" without the engine right, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "an older release or policy is refused by the database",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-reports-right",
+      "claim": "The engine right alone, which comes with other work, opens no statement here.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": "\n      AND north_star_internal.tax_report_may_read(c.company,queries)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "the engine right alone, in one of the two, opens nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "steps between companies alone, in one of the two, opens nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-right-ended",
+      "claim": "A right that ended during the read shows nothing.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "if (still.length !== companies.length)",
+      "replacement": "if (still.length > companies.length)",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "a right that ends while it is read shows nothing",
+          "expected": "figures were shown to who had lost the right meanwhile"
+        }
+      ]
+    },
+    {
+      "name": "ir1-one-currency",
+      "claim": "Amounts of two currencies are never added.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": "jsonb_array_elements_text(u->'currencies') k) > 1 THEN",
+      "replacement": "jsonb_array_elements_text(u->'currencies') k) > 99 THEN",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "another currency, or books not started: refused by name, without a figure",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-owed-taken-out",
+      "claim": "What two chosen companies owe each other is taken out.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "held.line.between -= held.amount;",
+      "replacement": "held.line.between -= 0n;",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "rent 5,000.00 and repairs 3,000.00: together 8,000.00, 2,600.00, 5,400.00, and nothing owed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "one side is made to differ: the difference stands there with its direction, in no other line",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-difference-named",
+      "claim": "What the two sides do not agree on is said.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "signed ? money(signed < 0n ? -signed : signed) : null",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "one side is made to differ: the difference stands there with its direction, in no other line",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-fee-taken-out",
+      "claim": "An income of one that is a cost of the other does not count twice.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "line.between -= BigInt(taken.amount);",
+      "replacement": "line.between -= 0n;",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a management fee of 300.00 by the step: the result stays 5,400.00, and the 300.00 are listed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-undone-put-back",
+      "claim": "A step that was undone is put back.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": "AND v.entry_id IS NOT NULL",
+      "replacement": "AND v.entry_id IS NOT NULL AND NOT v.undone",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a cost passed on as a cost counts once already: nothing is taken out",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-step-in-its-period",
+      "claim": "A step is taken out in the period of its entry only.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": " AND x.accounting_date BETWEEN since_day AND through_day",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a management fee of 300.00 by the step: the result stays 5,400.00, and the 300.00 are listed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ir1-cost-passed-on",
+      "claim": "A step between two costs is left alone.",
+      "file": "db/migrations/0380_companies_together.sql",
+      "original": " AND f.role_class <> g.role_class",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a cost passed on as a cost counts once already: nothing is taken out",
+          "expected": "\"kind\":\"failed\""
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "\"kind\":\"failed\""
+        }
+      ]
+    },
+    {
+      "name": "ir1-same-account",
+      "claim": "Accounts of another kind never share a line.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "JSON.stringify([row.class, row.group, row.code, row.label])",
+      "replacement": "JSON.stringify([row.class, row.code, row.label])",
+      "test": {
+        "files": ["test/unit/companies-together-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-sums.test.ts",
+          "name": "the same code with another name, or of another kind, is another line",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

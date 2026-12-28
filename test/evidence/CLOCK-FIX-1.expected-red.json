@@ -148,10 +148,10 @@
     },
     {
       "name": "clock-fix-page-asks-the-right",
-      "claim": "The page to correct an entry answers only somebody who holds the right now.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "      [operation.operationId],\n      company,\n    )) !== 'eligible'\n  )\n    return gone();",
-      "replacement": "      [operation.operationId],\n      company,\n    )) === undefined\n  )\n    return gone();",
+      "claim": "A time entry is corrected only by somebody who holds the right now: the engine asks it by itself, also without a page.",
+      "file": "packages/postgres-provider/src/time-correction-action.ts",
+      "original": "        )) === 'eligible'",
+      "replacement": "        )) !== null",
       "test": {
         "files": ["test/postgres/clock-corrections.test.ts"],
         "namePattern": "^the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed$"
@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed",
-          "expected": "whoever clocks in reads the page that corrects"
+          "expected": "the engine does not ask the right by itself"
         }
       ]
     },

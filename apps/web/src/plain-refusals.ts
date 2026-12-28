@@ -370,6 +370,8 @@ export function blockingLinks(error: unknown): readonly BlockingLink[] {
     : (JSON.parse(dependents) as readonly BlockingLink[]);
 }
 
+const { compare: byName } = new Intl.Collator('en', { numeric: true });
+
 /**
  * CLOSED-WORDS-1: the kinds of record that stand in the way of an archive, and
  * the first three of each. `found` is null for a kind the person may not read:
@@ -402,7 +404,8 @@ export function blockedBySentence(
     };
     const fresh = found!.names.filter((name) => !kind.names.includes(name));
     kinds.set(label, {
-      names: [...kind.names, ...fresh].slice(0, 3),
+      // The read gives them in no order; the same record says the same twice.
+      names: [...kind.names, ...fresh].sort(byName).slice(0, 3),
       more: kind.more || found!.more || kind.names.length + fresh.length > 3,
       unnamed: kind.unnamed || found!.unnamed,
     });

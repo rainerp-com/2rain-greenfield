@@ -18,6 +18,10 @@ import {
   stockCostSentence,
 } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import {
+  companyMoveSentence,
+  NO_NAMES,
+} from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -32,7 +36,8 @@ const LOOK_AGAIN = 'Open it again to see how it stands, then try once more.';
 const BANK_AGAIN = 'Open the bank account again to see how it stands.';
 const CREDIT = 'Correct the credit note, then issue it again.';
 
-type Kind = 'changed' | 'right' | 'busy' | 'input' | 'design' | 'check';
+type Kind =
+  'changed' | 'right' | 'busy' | 'unknown' | 'input' | 'design' | 'check';
 
 /** What each kind says. `certain`: the refusal alone proves that this step
  * wrote nothing; the others may also come from the read after it. */
@@ -53,6 +58,12 @@ const KIND_WORDS: Readonly<
     certain: true,
     say: () =>
       'Somebody else is working on the same records right now. Try it again in a moment.',
+  },
+  // Never `certain`: the step may have been done.
+  unknown: {
+    certain: false,
+    say: () =>
+      'It is not known yet whether this was done. Open the page again and look before you press once more.',
   },
   input: {
     certain: true,
@@ -80,6 +91,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    companyMove: 'changed',
+    intercompany: 'billDiffers changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
     communication: 'recordChanged staleRelease',
@@ -155,6 +168,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     codes:
       'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_WRITE_RETRYABLE',
   },
+  unknown: { step: 'notKnown' },
   input: {
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
@@ -198,6 +212,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   check: {
     ai_employee: 'historyImmutable',
+    companyMove: 'half tried',
+    intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
@@ -1591,6 +1607,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'booking.ownerStateNotAllowed':
     'Nothing can be booked while the record is at the stage it is in now.',
 
+  // ---- INTERCO-BILL-1: a bill in another of your own companies ---------------
+  'intercompany.billStands':
+    'This invoice has its bill in the other company already. It is made once.',
+  'intercompany.noLines': 'This invoice has no lines to copy.',
+  'intercompany.notIssued':
+    'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+  'intercompany.otherCurrency':
+    'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+  'intercompany.partyTaken':
+    'This record stands for another company in these books already. Choose another record, or take that away first.',
+  'intercompany.partyUnavailable':
+    'This customer or supplier was removed, or you may not open it. Choose another one.',
+  'intercompany.supplierMissing':
+    'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+  'intercompany.taxed':
+    'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+  'intercompany.unavailable':
+    'This cannot be done between these two companies here, or you may not do it in both of them. Nothing was changed.',
   'stockCost.beforeCost':
     'A cost was added to these goods on a later day. Date this that day or later, or undo that cost first.',
   'stockCost.closed':
@@ -1673,6 +1707,13 @@ function elsewhere(error: Error): string | null {
         timeClockSentence(message, { name: null }),
         timeClockSentence('timeClock.', { name: null }),
       );
+    case 'companyMove': {
+      const said = known(
+        companyMoveSentence(message, NO_NAMES) ?? '',
+        companyMoveSentence('companyMove.unlisted', NO_NAMES)!,
+      );
+      return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    }
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

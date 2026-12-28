@@ -2,7 +2,13 @@
  * Customize patch application, popup (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import type { PopupRevision } from '../../../canonical-model/src/popup-actions.js';
+import {
+  boundPopupOption,
+  checkButtonShape,
+  checkEngineButton,
+  type PopupOption,
+  type PopupRevision,
+} from '../../../canonical-model/src/popup-actions.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -54,12 +60,21 @@ export function addPopupActionRevision(
     }) !== canonicalize(revision)
   )
     return fail('Retire the current version of the button.');
-  surface.popupActions = [
-    ...revisions.filter((r) => r.actionId !== patch.actionId),
-    revision,
-  ];
+  // A changed button of an engine's act keeps its place in the design. The
+  // buttons of Tasks went to the end when changed, and stored designs hold that.
+  surface.popupActions =
+    prior && revision.target.kind === 'engineAction'
+      ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
+      : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {
     normalizeApplicationPackage(authored);
+    // A release holds what the company said of a button of an engine's act and
+    // compiles nothing from its entry. Here only its shape is asked: what the
+    // entry or a field says is asked while it is drafted
+    // (`engineButtonsProblem`), so a changed entry, or one that went, leaves the
+    // button idle and stops no later change and no upgrade.
+    if (revision.target.kind === 'engineAction')
+      checkButtonShape(surface, revision);
   } catch (error) {
     return fail(
       error instanceof CanonicalModelError
@@ -68,4 +83,24 @@ export function addPopupActionRevision(
     );
   }
   return null;
+}
+
+/** Why a button of a catalogue's entry cannot be drafted as it is, or null. */
+export function engineButtonProblem(
+  options: readonly PopupOption[],
+  revision: PopupRevision,
+): string | null {
+  const option = boundPopupOption(options, revision);
+  if (
+    !option ||
+    option.idle ||
+    option.target.contractVersion !== revision.target.contractVersion
+  )
+    return 'What this button does is not there for this page, or changed since. Open the button and choose again.';
+  try {
+    checkEngineButton(options, revision);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }

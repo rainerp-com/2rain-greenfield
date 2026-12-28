@@ -724,6 +724,20 @@ function normalizeParsed(
           ),
         ),
       }),
+    // INTERCO-BILL-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.ownCompanyBills && {
+        ownCompanyBills: authored.ownCompanyBills
+          .map((one) => ({
+            ...one,
+            copies: [...one.copies].sort((left, right) =>
+              compareCodeUnits(left.to, right.to),
+            ),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.invoiceEntityId, right.invoiceEntityId),
+          ),
+      }),
     // SMALL-GAPS-271: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.orderedCosts && {
