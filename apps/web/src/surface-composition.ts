@@ -4093,6 +4093,29 @@ export function renderCompositionFields(
   const rest = header ? loud.slice(8) : [];
   return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${showAllFields(quiet.length)}${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
 }
+/**
+ * SMALL-CURES-1 (G): what a yes is about, where the engine draws no review of
+ * its own: the lines that belong to the record, as its page shows them. Empty
+ * for a record without lines, and where a line or a name could not be read.
+ */
+export function renderLinesUnderYes(data: CompositionData): string {
+  return ordered(data.children.map((child) => child.definition))
+    .flatMap((definition) => {
+      const child = data.children.find((one) => one.definition === definition)!;
+      if (!isLineTable(definition) || child.status !== 'ready') return [];
+      const columns = ordered(definition.columns);
+      return [
+        `<h2>${h(definition.label)}</h2>${reviewPairs(
+          columns.map(({ label }) => label),
+          child.rows.map(({ cells }) =>
+            columns.map(({ columnId }) => cells[columnId] ?? '—'),
+          ),
+        )}`,
+      ];
+    })
+    .join('');
+}
+
 export function renderCompositionChildren(
   data: CompositionData,
   surface?: CompiledSurfaceDefinition,
@@ -9256,10 +9279,15 @@ const referenceNames = (
   choices: readonly SemanticRecordDto[],
   labelField: string,
 ) =>
-  choiceNames(view, choices, (record) => {
-    const value = recordValue(record, labelField);
-    return value === null ? null : text(value);
-  });
+  choiceNames(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    choices,
+    (record) => {
+      const value = recordValue(record, labelField);
+      return value === null ? null : text(value);
+    },
+  );
 
 function referenceOptions(
   view: RequestRuntimeView,
@@ -9395,6 +9423,7 @@ async function referenceChoices(
   let cursor: string | null = null;
   const relationLabels = await lineNameJoins(
     view,
+    readCompiledSurfaceManifest(view).surfaces,
     gateways.queryGateway,
     input.query.targetId,
     scope,

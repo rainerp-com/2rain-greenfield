@@ -15,7 +15,11 @@ import {
   stockAccounting,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  lineCalled,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   assertOwnApprovals,
   openBuilder,
@@ -187,7 +191,11 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.fill('Line 1 unit', 'EA');
         await o.choose('Line 1 product', 'Seal', 'Seal kit');
         await o.choose('Line 1 stock location', 'North', 'North depot');
-        await o.choose('Line 1 origin', 'Ten', 'Ten kits');
+        await o.choose(
+          'Line 1 origin',
+          'Ten',
+          lineCalled(1, 'Seal kit', 'Ten kits'),
+        );
         await o.press('Save draft');
         const receipt = o.record();
         await o.press('Mark ready');

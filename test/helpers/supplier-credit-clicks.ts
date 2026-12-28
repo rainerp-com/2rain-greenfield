@@ -18,7 +18,7 @@ import {
   stockAccounting,
 } from './owner-clicks-journey.js';
 import { ownList } from './owner-clicks-starter.js';
-import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
+import { lineCalled, ownerClicks, type OwnerClicks } from './owner-clicks.js';
 import {
   withStaffBrowser,
   type BrowserStaffFixture,
@@ -192,7 +192,7 @@ export async function buy(o: OwnerClicks, lot: Lot) {
   await o.fill('Line 1 unit', 'EA');
   await o.choose('Line 1 product', search, lot.item);
   await o.choose('Line 1 stock location', 'North', 'North depot');
-  await o.choose('Line 1 origin', 'Goods', line);
+  await o.choose('Line 1 origin', 'Goods', lineCalled(1, lot.item, line));
   await o.press('Save draft');
   const receipt = o.address();
   await move(o, 'Mark ready');

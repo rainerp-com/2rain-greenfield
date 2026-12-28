@@ -52,6 +52,15 @@ export interface ShownPreview {
   readonly rows: readonly (readonly string[])[];
 }
 
+/** SMALL-CURES-1: what a choice calls a line: its number, its item, and its own
+ * words where they say more. */
+export const lineCalled = (number: number, item: string, words = item) =>
+  [
+    `Line ${String(number)}`,
+    item,
+    ...(item.endsWith(words) ? [] : [words]),
+  ].join(' · ');
+
 const escaped = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 /** LINE-HOST-1: "Open line" alone in its cell. */

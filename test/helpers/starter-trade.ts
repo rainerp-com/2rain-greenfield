@@ -14,7 +14,7 @@ import {
   companyToday,
   STARTER_CHART,
 } from './owner-clicks-journey.js';
-import type { OwnerClicks } from './owner-clicks.js';
+import { lineCalled, type OwnerClicks } from './owner-clicks.js';
 import {
   operatorDesignatesCostOfSales,
   operatorDesignatesStockAccounts,
@@ -248,7 +248,11 @@ export async function receive(
   await o.fill('Line 1 unit', 'EA');
   await o.choose('Line 1 product', 'Seal', 'Seal kit');
   await o.choose('Line 1 stock location', 'North', 'North depot');
-  await o.choose('Line 1 origin', word(purchase), purchase + ' kits');
+  await o.choose(
+    'Line 1 origin',
+    word(purchase),
+    lineCalled(1, 'Seal kit', purchase + ' kits'),
+  );
   await o.press('Save draft');
   await o.press('Mark ready');
   await o.press('Confirm Mark ready');

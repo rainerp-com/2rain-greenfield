@@ -43,6 +43,46 @@ export function presentedField(
   return fields.get(fieldId);
 }
 
+const chosenWords = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, ReadonlyMap<string, string>>
+>();
+/**
+ * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
+ * everywhere as the words of that choice, never as the value it is kept by.
+ */
+function choiceWords(
+  view: RequestRuntimeView,
+  fieldId: string,
+  value: ImmutableJsonValue,
+): string | undefined {
+  let words = chosenWords.get(view);
+  if (!words) {
+    words = new Map(
+      readCompiledSurfaceManifest(view).surfaces.flatMap(
+        ({ documentEditor: editor }) =>
+          [...(editor?.headerFields ?? []), ...(editor?.lineFields ?? [])]
+            .filter(({ presentation }) => presentation?.kind === 'choice')
+            .map(
+              ({ fieldId: id, presentation }) =>
+                [
+                  id,
+                  new Map(
+                    presentation?.kind === 'choice'
+                      ? presentation.options.map(
+                          (one) => [one.value, one.label] as const,
+                        )
+                      : [],
+                  ),
+                ] as const,
+            ),
+      ),
+    );
+    chosenWords.set(view, words);
+  }
+  return typeof value === 'string' ? words.get(fieldId)?.get(value) : undefined;
+}
+
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
 /**
  * UI-POLISH-1: a date-time field some document editor declares `dateOnly`
@@ -299,6 +339,8 @@ export function displayFieldValue(
       billedCustomer(view.projections.surface.payload, rule, record),
     );
   const field = presentedField(view, fieldId);
+  const chosen = choiceWords(view, fieldId, value);
+  if (chosen !== undefined) return chosen;
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';
   if (field?.kind === 'enumFieldType')

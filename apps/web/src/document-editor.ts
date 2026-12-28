@@ -2160,7 +2160,7 @@ async function editorResponse(
     field: SurfaceDocumentEditor['headerFields'][number],
     records: readonly SemanticRecordDto[],
   ) =>
-    choiceNames(view, records, (record) =>
+    choiceNames(view, surfaces, records, (record) =>
       field
         .reference!.labelFieldIds.map((id) => record.values[id])
         .filter((part) => typeof part === 'string' && part.trim())
@@ -2193,6 +2193,7 @@ async function editorResponse(
     const parent = withinParent(field, draft);
     const joins = await lineNameJoins(
       view,
+      surfaces,
       gateways.queryGateway,
       field.reference.queryId,
       scope,
@@ -3000,6 +3001,7 @@ async function editorResponse(
       read = (async () => {
         const joins = await lineNameJoins(
           view,
+          surfaces,
           gateways.queryGateway,
           getQueryId,
           scope,
@@ -4424,6 +4426,7 @@ async function editorResponse(
         [],
         await lineNameJoins(
           view,
+          surfaces,
           gateways.queryGateway,
           field.reference!.queryId,
           scope,

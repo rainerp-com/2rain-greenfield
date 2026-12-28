@@ -72,7 +72,7 @@ export function lineKindsMissing(
   const which = lines.length ? lines.slice(0, 5).join(', ') : 'A line';
   const more =
     lines.length > 5 ? ` and ${String(lines.length - 5)} more lines` : '';
-  const text = `${which}${more} ${one ? 'does' : 'do'} not say what it is booked as. Choose ${roleIds.map(kindOf).join(' or ')} in ${KIND_FIELD} on ${one ? 'that line' : 'each of them'}${says ? `, or its account in ${FIELD}` : ''}; until then it is not issued.`;
+  const text = `${which}${more} ${one ? 'does not say what it is' : 'do not say what they are'} booked as. Choose ${roleIds.map(kindOf).join(' or ')} in ${KIND_FIELD} on ${one ? 'that line' : 'each of them'}${says ? `, or its account in ${FIELD}` : ''}; until then it is not issued.`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

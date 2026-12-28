@@ -101,7 +101,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     import: 'reviewChanged',
     inbox: 'occurrenceConflict recipientsChanged',
     ledger:
-      'closePriorChanged documentChanged previewChanged priorChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
+      'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
     openItem:
@@ -306,6 +306,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
+  'ledger.closePriorChanged':
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+  'ledger.priorChanged':
+    'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
   'ledger.booksNotStarted':
     'The books of this company have not started yet. Set the day they start on the company page first.',

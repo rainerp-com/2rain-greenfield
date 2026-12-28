@@ -454,6 +454,7 @@ import {
 import {
   compositionRelationTargets,
   loadSurfaceComposition,
+  renderLinesUnderYes,
   readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
@@ -4954,7 +4955,11 @@ function lineWrites(
   view: RuntimeViewContract.RequestRuntimeView,
   { selected, surfaces }: SelectedSurface,
 ): readonly string[] {
-  const form = selected.documentEditor?.lineFormSurfaceId;
+  const form = surfaces.find(
+    ({ documentEditor, lifecycle }) =>
+      lifecycle === 'active' &&
+      documentEditor?.recordSurfaceId === selected.surfaceId,
+  )?.documentEditor?.lineFormSurfaceId;
   const surface = surfaces.find(({ surfaceId }) => surfaceId === form);
   return surface
     ? readCompiledSurfaceDataBinding(view, surface).operations.flatMap(
@@ -9544,13 +9549,56 @@ async function submitSurfaceRuntimeIntentInContext(
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
       const filled = [...fill.map, ...(fill.amounts ?? [])];
+      // SMALL-CURES-1: a record is named, once for all lines; an amount reads
+      // as on every page.
+      const [company] = legalEntitySelectionForSurface(binding, url);
+      const names = new Map<string, Promise<string | null>>();
+      const nameOf = (relationId: string, linked: string) => {
+        const type = registeredSemanticQueryFromPinnedView(
+          view,
+          editor?.lineRelations?.find(({ fieldId }) => fieldId === relationId)
+            ?.reference.queryId ?? '',
+        )?.sourceEntityId;
+        if (!type) return null;
+        if (!names.has(linked))
+          names.set(
+            linked,
+            recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              type,
+              linked,
+              company ?? '',
+            ),
+          );
+        return names.get(linked)!;
+      };
+      const cells = [];
+      for (const row of preview.rows) {
+        const record: SemanticRecordDto = {
+          archived: false,
+          entityId: fill.targetEntity,
+          recordId: '',
+          revision: 0,
+          values: row.values,
+        };
+        const said = [];
+        for (const { to } of filled) {
+          const linked = row.relations[to];
+          said.push(
+            linked
+              ? ((await nameOf(to, linked)) ?? NAME_NOT_SHOWN)
+              : row.values[to] === undefined || row.values[to] === null
+                ? ''
+                : displayFieldValue(view, record, to, row.values[to]),
+          );
+        }
+        cells.push(said);
+      }
       const table = reviewPairs(
         filled.map((p) => ('label' in p ? p.label : label(p.to))),
-        preview.rows.map((row) =>
-          filled.map((p) =>
-            String(row.values[p.to] ?? row.relations[p.to] ?? ''),
-          ),
-        ),
+        cells,
       );
       const hidden = Object.entries({
         lineFill: fill.id,
@@ -10035,6 +10083,33 @@ async function submitSurfaceRuntimeIntentInContext(
           ),
         }
       : null;
+  };
+  /** SMALL-CURES-1: the lines of the very revision that is confirmed. */
+  const linesUnderYes = async (): Promise<string> => {
+    const { composition } = selection.selected;
+    if (!operation.capabilityId || !composition || !submission.recordId)
+      return '';
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    const record = await readShownRecord(
+      view,
+      selection.surfaces,
+      gateways,
+      binding.query.sourceEntityId,
+      submission.recordId,
+      company ?? '',
+    );
+    if (record?.revision !== Number(input.expectedRevision)) return '';
+    return loadSurfaceComposition(
+      view,
+      selection.selected,
+      record,
+      requestUrl,
+      company ?? null,
+      gateways,
+    ).then(renderLinesUnderYes, () => '');
   };
   /** LOST-SAYS-1: the records a press moved, by name, that this person may
    * open. */
@@ -11631,6 +11706,7 @@ async function submitSurfaceRuntimeIntentInContext(
           ? await stillToComeFields(operation.operationId)
           : await arrivalFields()) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
+        voidReview ? '' : await linesUnderYes(),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12033,6 +12109,31 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : null;
     if (meanwhile) return meanwhile;
+    // SMALL-CURES-1: nobody changed it: its stage does not allow this.
+    const stage =
+      ref.code === 'OPERATION_RECORD_CHANGED' &&
+      ref.subject === 'MODULE_OPERATION_PRECONDITION_REFUSED' &&
+      submission.recordId
+        ? await stageStop(
+            view,
+            gateways,
+            selection.surfaces,
+            operation,
+            binding.query.sourceEntityId,
+            submission.recordId,
+            company ?? null,
+          )
+        : null;
+    if (stage)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          stage,
+          backHere(requestUrl),
+          ref.subject,
+        ),
+      };
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -13489,19 +13590,24 @@ function namedChoice(
   records: readonly SemanticRecordDto[],
   labelFieldId: string | null | undefined,
 ) {
-  const names = choiceNames(view, records, (record) => {
-    const label = labelFieldId
-      ? labelOrName(
-          view.projections.query.payload,
-          record,
-          labelFieldId,
-          record.displayValues?.[labelFieldId] ??
-            record.values[labelFieldId] ??
-            null,
-        )
-      : null;
-    return typeof label === 'string' ? label : null;
-  });
+  const names = choiceNames(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    records,
+    (record) => {
+      const label = labelFieldId
+        ? labelOrName(
+            view.projections.query.payload,
+            record,
+            labelFieldId,
+            record.displayValues?.[labelFieldId] ??
+              record.values[labelFieldId] ??
+              null,
+          )
+        : null;
+      return typeof label === 'string' ? label : null;
+    },
+  );
   return ({ recordId }: SemanticRecordDto) =>
     Object.freeze({ label: names.get(recordId)!, recordId });
 }
@@ -13548,6 +13654,7 @@ async function recordNames(
             relationLabels: (
               await lineNameJoins(
                 view,
+                readCompiledSurfaceManifest(view).surfaces,
                 queryGateway,
                 query.queryId,
                 legalEntitySelection.length === 1
@@ -17663,6 +17770,8 @@ function renderConfirmationTransition(
   drafts = '',
   /** DELIVER-UNIT-1: what is asked before the yes, sent along with it. */
   fields = '',
+  /** SMALL-CURES-1: the record's own lines, already rendered. */
+  lines = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -17687,7 +17796,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-under-yes>${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -17888,6 +17997,47 @@ function printDocumentPage(
 }
 
 /** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
+/** SMALL-CURES-1: a press that the stage of its record does not allow, in
+ * words: the stage by its name for who may read it. */
+async function stageStop(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  entityId: string,
+  recordId: string,
+  company: string | null,
+): Promise<string> {
+  const record = await readShownRecord(
+    view,
+    surfaces,
+    gateways,
+    entityId,
+    recordId,
+    company ?? '',
+  );
+  const names = new Map(
+    surfaces.flatMap(({ fields }) =>
+      (fields ?? []).map((field) => [field.fieldId, field] as const),
+    ),
+  );
+  const compared = [
+    ...JSON.stringify(operation.precondition).matchAll(
+      /"targetId":"([^"]+)"/gu,
+    ),
+  ].map(([, id]) => id!);
+  const stage = [...new Set(compared)]
+    .map((id) => {
+      const field = names.get(id);
+      return field?.kind === 'enumFieldType'
+        ? field.options.find(({ optionId }) => optionId === record?.values[id])
+            ?.label
+        : undefined;
+    })
+    .find(Boolean);
+  return `“${operation.label}” cannot be done while this is ${stage ? `“${stage}”` : 'at the stage it is in now'}. Nothing was changed.`;
+}
+
 function plainRefusalPage(
   title: string,
   sentence: string,

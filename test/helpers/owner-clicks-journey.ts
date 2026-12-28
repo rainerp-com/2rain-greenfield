@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import type { OwnerClicks } from './owner-clicks.js';
+import { lineCalled, type OwnerClicks } from './owner-clicks.js';
 
 // OWNER-JOURNEYS-4. Reads only: what the clicked steps stored, and the ERP
 // listener's record of who sent each request.
@@ -297,7 +297,11 @@ export async function clickSupply(
   await o.fill('Line 1 unit', 'EA');
   await o.choose('Line 1 product', words(product), product);
   await o.choose('Line 1 stock location', words(place), place);
-  await o.choose('Line 1 origin', spec.line.split(' ')[0]!, spec.line);
+  await o.choose(
+    'Line 1 origin',
+    spec.line.split(' ')[0]!,
+    lineCalled(1, product, spec.line),
+  );
   await o.press('Save draft');
   assert.equal(await o.heading(), spec.arrival);
   const arrival = o.record();

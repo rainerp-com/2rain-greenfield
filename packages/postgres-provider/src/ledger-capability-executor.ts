@@ -5,6 +5,11 @@ import {
   resultMarkNames,
   type ResultMark,
 } from './result-marks.js';
+import {
+  PRIOR_REFUSED,
+  priorSentence,
+  type StandsNow,
+} from '../../canonical-model/src/prior-words.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
 import { readRecordLabels } from './record-labels.js';
@@ -1212,6 +1217,45 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       : refused('ledger.unavailable');
   }
 
+  /** SMALL-CURES-1: a value the person wrote as it stands, and does not. The
+   * day is told to who may read the books of this company. */
+  async #priorRefused(
+    error: unknown,
+    request: Execution,
+    company: string,
+  ): Promise<never> {
+    const args = object(request.input) ? request.input.arguments : undefined;
+    if (
+      !(error instanceof Error) ||
+      !PRIOR_REFUSED.test(error.message) ||
+      !object(args)
+    )
+      throw error;
+    const now =
+      'expectedPrior' in args
+        ? await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            async (client) =>
+              (
+                await client.query<{ now: StandsNow | null }>(
+                  // A day before all books: nothing is checked through it.
+                  "SELECT platform.ledger_close_review($1,$2,$3,$4,'1900-01-01') AS now",
+                  [
+                    company,
+                    request.view.release.releaseId,
+                    request.view.pointer.fence,
+                    request.policyVersion,
+                  ],
+                )
+              ).rows[0]?.now ?? null,
+          ).catch(() => null)
+        : null;
+    const sentence = priorSentence(args, now);
+    if (sentence) return refused(sentence);
+    throw error;
+  }
+
   async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {
     const prepared = this.#prepared.get(request.authorization);
     const scopedCompany = this.#companies.get(request.authorization);
@@ -1283,119 +1327,119 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         request.channel,
       ],
     );
-    const trust = await new PostgresTrustService(
-      this.service.pool,
-    ).executeIdempotentAcceptedMutation<{
-      readonly recordId: string;
-      readonly applied: AppliedFacts;
-    }>(
-      request.context,
-      actor,
-      {
-        actionId: request.definition.operationId,
-        idempotencyKey: request.idempotencyKey,
-        inputDigest: request.inputDigest,
-        releaseContentHash: request.view.release.contentHash,
-        releaseId: request.view.release.releaseId,
-        pointerId: request.view.pointer.pointerId,
-        fence: request.view.pointer.fence,
-      },
-      async (client) => {
-        await this.action.review?.(client, request, company);
-        const applied = appliedFacts(
-          (
-            await client
-              .query<{ result: unknown }>(
-                `SELECT ${apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
-                [
-                  grant,
-                  request.view.release.releaseId,
-                  request.view.pointer.fence,
-                  request.definition.operationId,
-                  request.idempotencyKey,
-                  request.channel,
-                  request.policyVersion,
-                  JSON.stringify(ledgerInput),
-                ],
-              )
-              .catch((error: unknown) =>
-                apply === APPLY_REVERSAL
-                  ? reversalPressRefused(error)
-                  : bankedTwice(error),
-              )
-              .catch(stockCostRefused)
-              .catch((error: unknown) => {
-                const asset = assetSourceRefusal(error);
-                if (asset) refused(asset);
-                throw error;
-              })
-          ).rows[0]?.result,
-        );
-        const invocationId = applied.invocationId;
-        const metadata = {
-          legalEntityId: {
-            classification: 'INTERNAL' as const,
-            value: company,
-          },
-          operationId: {
-            classification: 'INTERNAL' as const,
-            value: request.definition.operationId,
-          },
-        };
-        return {
-          mutationResult: { recordId: record, applied },
-          command: {
-            actionId: request.definition.operationId,
-            causationId: null,
-            channel: request.channel,
-            correlationId: randomUUID(),
-            // Minted by the ledger's apply, which verifies it at commit.
-            invocationId,
-            metadata,
-            releaseContentHash: request.view.release.contentHash,
-            releaseId: request.view.release.releaseId,
-            policy: {
-              decision: 'ALLOW' as const,
-              evaluatorVersion: request.policyEvaluatorVersion,
-              // The epoch the apply held locked; it refused unless the
-              // gateway decided under the same one.
-              policyVersion: applied.policyVersion,
-              relevantInputs: metadata,
-              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+    const trust = await new PostgresTrustService(this.service.pool)
+      .executeIdempotentAcceptedMutation<{
+        readonly recordId: string;
+        readonly applied: AppliedFacts;
+      }>(
+        request.context,
+        actor,
+        {
+          actionId: request.definition.operationId,
+          idempotencyKey: request.idempotencyKey,
+          inputDigest: request.inputDigest,
+          releaseContentHash: request.view.release.contentHash,
+          releaseId: request.view.release.releaseId,
+          pointerId: request.view.pointer.pointerId,
+          fence: request.view.pointer.fence,
+        },
+        async (client) => {
+          await this.action.review?.(client, request, company);
+          const applied = appliedFacts(
+            (
+              await client
+                .query<{ result: unknown }>(
+                  `SELECT ${apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                  [
+                    grant,
+                    request.view.release.releaseId,
+                    request.view.pointer.fence,
+                    request.definition.operationId,
+                    request.idempotencyKey,
+                    request.channel,
+                    request.policyVersion,
+                    JSON.stringify(ledgerInput),
+                  ],
+                )
+                .catch((error: unknown) =>
+                  apply === APPLY_REVERSAL
+                    ? reversalPressRefused(error)
+                    : bankedTwice(error),
+                )
+                .catch(stockCostRefused)
+                .catch((error: unknown) => {
+                  const asset = assetSourceRefusal(error);
+                  if (asset) refused(asset);
+                  throw error;
+                })
+            ).rows[0]?.result,
+          );
+          const invocationId = applied.invocationId;
+          const metadata = {
+            legalEntityId: {
+              classification: 'INTERNAL' as const,
+              value: company,
             },
-            change: {
-              changeDocumentId: randomUUID(),
-              // The receipt check binds this to the grant's input.recordId.
-              recordId: record,
-              recordType: request.readBackDefinition.sourceEntityId,
-              // A company operation: the company record's revision as the
-              // apply read it under its lock, equal to the one confirmed. A
-              // document post: the draft's revision after its state flip.
-              revision: applied.revision,
-              changes: applied.changes.map((change) => ({
-                classification: 'INTERNAL' as const,
-                fieldId: `northstar.ledger.fact.${change.fact}`,
-                oldState: factState(change.old),
-                newState: factState(change.new),
-              })),
+            operationId: {
+              classification: 'INTERNAL' as const,
+              value: request.definition.operationId,
             },
-            event: {
-              eventId: randomUUID(),
-              eventSchemaVersion: 'northstar.ledger.operation/v1',
-              eventType: request.definition.operationId.replace(
-                ':operation.',
-                ':event.',
-              ),
-              payload: metadata,
+          };
+          return {
+            mutationResult: { recordId: record, applied },
+            command: {
+              actionId: request.definition.operationId,
+              causationId: null,
+              channel: request.channel,
+              correlationId: randomUUID(),
+              // Minted by the ledger's apply, which verifies it at commit.
+              invocationId,
+              metadata,
+              releaseContentHash: request.view.release.contentHash,
+              releaseId: request.view.release.releaseId,
+              policy: {
+                decision: 'ALLOW' as const,
+                evaluatorVersion: request.policyEvaluatorVersion,
+                // The epoch the apply held locked; it refused unless the
+                // gateway decided under the same one.
+                policyVersion: applied.policyVersion,
+                relevantInputs: metadata,
+                schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+              },
+              change: {
+                changeDocumentId: randomUUID(),
+                // The receipt check binds this to the grant's input.recordId.
+                recordId: record,
+                recordType: request.readBackDefinition.sourceEntityId,
+                // A company operation: the company record's revision as the
+                // apply read it under its lock, equal to the one confirmed. A
+                // document post: the draft's revision after its state flip.
+                revision: applied.revision,
+                changes: applied.changes.map((change) => ({
+                  classification: 'INTERNAL' as const,
+                  fieldId: `northstar.ledger.fact.${change.fact}`,
+                  oldState: factState(change.old),
+                  newState: factState(change.new),
+                })),
+              },
+              event: {
+                eventId: randomUUID(),
+                eventSchemaVersion: 'northstar.ledger.operation/v1',
+                eventType: request.definition.operationId.replace(
+                  ':operation.',
+                  ':event.',
+                ),
+                payload: metadata,
+              },
+              outbox: {
+                outboxId: randomUUID(),
+                deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
+              },
             },
-            outbox: {
-              outboxId: randomUUID(),
-              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
-            },
-          },
-        };
-      },
-    );
+          };
+        },
+      )
+      .catch((error: unknown) => this.#priorRefused(error, request, company));
     // A confirmed run (not a reversal) posts its lines now, one per
     // transaction; on a replay only what is still unposted.
     const change = trust.mutationResult.applied.changes[0];
