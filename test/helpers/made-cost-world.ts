@@ -11,9 +11,16 @@ import type { Pool, PoolConfig } from 'pg';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { engineGateway, placedButton } from './engine-press.js';
+import { nameStockSetupForDemoManager } from './stock-setup-fixture.js';
 import { finishWorld } from './finish-world.js';
 import { LINES, madeCostDesign, WORK } from './made-cost-designs.js';
-import { companyDay, entity, JOB, ns } from './part-for-record-designs.js';
+import {
+  companyDay,
+  entity,
+  field,
+  JOB,
+  ns,
+} from './part-for-record-designs.js';
 
 export const WORK_OF = (name: string) =>
   `${ns}option.${JOB}_work_${name}` as const;
@@ -44,17 +51,23 @@ export async function madeCostWorld(
     );
     accounts.set(code, id);
   };
+  // Bills that name no account keep going to the one they went to.
+  await pool.query(
+    `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
+       SELECT tenant_id,environment_id,company_id,kind_role_id,account_id FROM platform.ledger_accounts
+        WHERE tenant_id=$1 AND account_code='6000'`,
+    [tenant],
+  );
   await account('1410', 'other_current_asset', 'Being built');
   await account('6100', 'expense', 'Wages');
   await account('6190', 'expense', 'Overhead charged');
   await account('6195', 'other_expense', 'Setup charged');
-  // Who sets up the stock accounts holds this right by name.
-  await pool.query(
-    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-       SELECT m.tenant_id,m.environment_id,m.role_id,'northstar.ledger:permission.stock_setup','northstar.ledger:capability.books'
-         FROM platform.current_policy_memberships m JOIN platform.staff_accounts a USING (tenant_id,environment_id,principal_id)
-        WHERE m.tenant_id=$1 AND m.revoked_at IS NULL ON CONFLICT DO NOTHING`,
-    [tenant],
+  await nameStockSetupForDemoManager(
+    pool,
+    { tenantId: tenant, environmentId: environment },
+    await w.runtime.entry.run(w.manager, (view) =>
+      Promise.resolve(view.principalId),
+    ),
   );
   const quietly = async (sql: string, values: readonly unknown[]) => {
     const db = await pool.connect();
@@ -220,6 +233,15 @@ export async function madeCostWorld(
           )
         ).rows[0]!.told,
     );
+  /** The job says another number of pieces to make. */
+  const planned = async (job: string, count: string) => {
+    const t = w.table(entity(JOB));
+    const changed = await pool.query(
+      `UPDATE ${t.name} SET ${t.column(field(`${JOB}_how_many`))}=$2 WHERE record_id=$1`,
+      [job, count],
+    );
+    assert.equal(changed.rowCount, 1);
+  };
   const nothingApart = async () =>
     assert.deepEqual(await w.reconciled(), [{ difference: '0', first: null }]);
   return {
@@ -235,6 +257,7 @@ export async function madeCostWorld(
     books,
     labour,
     nothingApart,
+    planned,
     put: (job: string, day = companyDay()) => agreed('costsWait', job, { day }),
     back: (job: string, much = '', day = companyDay()) =>
       agreed('costsBack', job, { day, ...(much && { much }) }),

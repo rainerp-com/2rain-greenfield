@@ -14,6 +14,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  applyWipStep,
+  openWipPool,
+  wipLockKey,
+  type WipStep,
+} from '../../packages/domain/src/inventory/costing/wip.js';
+import {
   companyDay,
   LINES,
   madeCostWorld,
@@ -165,9 +171,7 @@ test(
                 companyDay(-200),
               );
               await w.rate('19', { work: 'helping' });
-              await w.rate('22.1667', { work: 'helping' });
               // 12 hours: 1 h at 38.00 and 11 h at 19.00 are 247.00.
-              await w.rate('19', { work: 'helping' });
               await w.clocked(job, 60, { work: 'welding' });
               await w.clocked(job, 660, { work: 'helping' });
               const start = await w.books(...CODES);
@@ -271,6 +275,109 @@ test(
               assert.match(early.text, /Name that day or a later one/u);
               await w.back(job);
               assert.equal((await w.books('1410'))[0], '0.00');
+              await w.nothingApart();
+            },
+          );
+          await t.test(
+            'drawn: each line gives what the model of work in progress gives, to the cent',
+            async () => {
+              const { recordId: any } = await w.making('Any', cart, '1', []);
+              await w.choose(
+                any,
+                [
+                  { line: 'parts', waits: true },
+                  { line: LINES.hours, account: '6100', waits: true },
+                ],
+                companyDay(-50),
+              );
+              let seed = 286;
+              const drawn = (from: number, to: number) => {
+                seed = (seed * 48271) % 2147483647;
+                return from + (seed % (to - from + 1));
+              };
+              for (let turn = 1; turn <= 4; turn += 1) {
+                const count = drawn(3, 7);
+                const item = await w.item(`DRAWN${String(turn)}`);
+                const { recordId: job } = await w.making(
+                  `Drawn ${String(turn)}`,
+                  item,
+                  String(count),
+                  [],
+                );
+                const pools = {
+                  parts: openWipPool('c', 'parts', String(count)),
+                  hours: openWipPool('c', 'hours', String(count)),
+                };
+                const step = (line: keyof typeof pools, one: WipStep) => {
+                  const done = applyWipStep(pools[line], one, {
+                    tenant: 't',
+                    environment: 'e',
+                    locks: new Set([wipLockKey('t', 'e', 'c', line)]),
+                  });
+                  assert.ok(done.ok, `the model refuses ${one.kind}`);
+                  pools[line] = done.pool;
+                  return done;
+                };
+                let left = count;
+                let goods = 0n;
+                for (let k = 0; left > 0; k += 1) {
+                  const id = `${String(turn)}.${String(k)}`;
+                  const minor = drawn(1, 99999);
+                  await w.outside(job, (minor / 100).toFixed(2));
+                  step('parts', {
+                    kind: 'inflow',
+                    id,
+                    currency: 'CAD',
+                    minor: BigInt(minor),
+                    complete: true,
+                  });
+                  // Six minutes at 40.00 are 4.00.
+                  const tenths = drawn(1, 60);
+                  await w.clocked(job, tenths * 6, { work: 'welding' });
+                  step('hours', {
+                    kind: 'inflow',
+                    id,
+                    currency: 'CAD',
+                    minor: BigInt(tenths * 400),
+                    complete: true,
+                  });
+                  if (drawn(0, 1)) await w.put(job);
+                  const now = drawn(1, left);
+                  await w.finish(job, item, String(now));
+                  for (const line of ['parts', 'hours'] as const)
+                    goods +=
+                      step(line, {
+                        kind: 'completion',
+                        id: `${id}.out`,
+                        quantity: String(now),
+                      }).finished?.minor ?? 0n;
+                  left -= now;
+                  assert.deepEqual(
+                    await w.held(item),
+                    [String(count - left), (Number(goods) / 100).toFixed(2)],
+                    `turn ${id}`,
+                  );
+                  // The plan is lowered: what is left goes back, as the model's close.
+                  if (left > 0 && k === 1) {
+                    await w.put(job);
+                    const waits = Math.round(
+                      Number((await w.books('1410'))[0]) * 100,
+                    );
+                    await w.planned(job, String(count - left));
+                    await w.put(job);
+                    const rest = (['parts', 'hours'] as const).reduce(
+                      (sum, line) =>
+                        sum +
+                        (step(line, { kind: 'close', id: `${id}.close` })
+                          .variance?.minor ?? 0n),
+                      0n,
+                    );
+                    assert.equal(BigInt(waits), rest);
+                    left = 0;
+                  }
+                }
+                assert.equal((await w.books('1410'))[0], '0.00');
+              }
               await w.nothingApart();
             },
           );

@@ -466,6 +466,15 @@ export function gatheredCostEngines(options: {
         } catch (error) {
           return whyNot(error);
         }
+        // What goods carry too much is named here too: nothing takes it back.
+        if (!plan.rows.length)
+          return refused(
+            'nothing',
+            [
+              'There is nothing new to put on its account.',
+              ...costTold(plan.told, plan),
+            ].join(' '),
+          );
         const money = (minor: string) => finishMoney(minor, plan);
         const back = plan.total.startsWith('-');
         const sum = money(plan.total.replace('-', ''));

@@ -454,7 +454,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND w->>'currency'=s.currency AND w->'members'=s.members),0) AS held FROM stands s)
   SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('account',k.account_id,'role',k.role_id,'code',k.code,'label',k.label,'members',k.members,'currency',k.currency,'waits',k.held,'open',k.net+k.held)
         ORDER BY k.code COLLATE "C",k.members::text COLLATE "C") FROM kept k WHERE k.net<>0 OR k.held<>0),'[]'),
-      coalesce((SELECT jsonb_agg(jsonb_build_object('day',x.day,'currency',x.currency,'amount',x.amount) ORDER BY x.day,x.currency) FROM (SELECT n.day,n.currency,sum(n.counted) AS amount
+      coalesce((SELECT jsonb_agg(jsonb_build_object('day',x.day,'currency',x.currency,'amount',x.amount::text) ORDER BY x.day,x.currency) FROM (SELECT n.day,n.currency,sum(n.counted) AS amount
         FROM named n WHERE n.day>until_day GROUP BY 1,2 HAVING sum(n.counted)<>0) x),'[]') INTO parts,later;
   SELECT array_agg(DISTINCT x ORDER BY x) INTO currencies FROM (SELECT p->>'currency' AS x FROM jsonb_array_elements(parts||waiting||taken) p) y;
   IF cardinality(currencies)>1 THEN RAISE EXCEPTION 'stockFinish.currencies: %',array_to_string(currencies,', '); END IF;
@@ -866,7 +866,7 @@ DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(north_star_internal
   today:=north_star_internal.ledger_business_day(c,clock_timestamp());
   IF north_star_internal.cost_by_choice(c,entity,record,today) THEN
     -- A record whose cost cannot be told says why, and its page opens all the same.
-    BEGIN now_is:=north_star_internal.cost_now(released,route->>'operationId',c,entity,record,kinds,today);
+    <<told>> BEGIN now_is:=north_star_internal.cost_now(released,route->>'operationId',c,entity,record,kinds,today);
     EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'stockFinish.%' THEN RAISE; END IF; problem:=SQLERRM; END;
     RETURN jsonb_strip_nulls(jsonb_build_object('status','available','planned',trim_scale(ord.planned)::text,'finished',trim_scale(north_star_internal.stock_finished(c,entity,record))::text,
       'held',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',now_is->'currency','scale',now_is->'scale','amount',x.amount::text)),'[]') FROM (SELECT sum((p->>'open')::numeric) AS amount
@@ -925,7 +925,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF act='back' THEN
     SELECT coalesce(sum((x->>'amount')::numeric),0) INTO total FROM jsonb_array_elements(now_is->'waiting') x;
     IF total=0 THEN RAISE EXCEPTION 'stockFinish.nothingWaits'; END IF;
-    IF much<=0 THEN RAISE EXCEPTION 'stockFinish.amountInvalid'; END IF;
+    -- Typed in the currency; the books count its smallest part.
+    much:=trim_scale(much*power(10::numeric,(now_is->>'scale')::int));
+    IF much<=0 OR much<>trunc(much) THEN RAISE EXCEPTION 'stockFinish.amountInvalid'; END IF;
     IF much>total THEN RAISE EXCEPTION 'stockFinish.onlyWaits: % % %',total,now_is->>'currency',now_is->>'scale'; END IF;
     move:=coalesce(much,total);
     FOR w IN SELECT x FROM jsonb_array_elements(now_is->'waiting') WITH ORDINALITY y(x,n) ORDER BY n DESC LOOP
@@ -952,8 +954,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         FOR w IN SELECT x FROM jsonb_array_elements(now_is->'waiting') WITH ORDINALITY y(x,n) WHERE x->>'line'=one->>'line'
             AND (one->>'line'<>'parts' OR (x->>'account'=one->>'account' AND x->'members'=one->'members')) ORDER BY n DESC LOOP
           piece:=least(move,(w->>'amount')::numeric); CONTINUE WHEN piece<=0; move:=move-piece;
-          moves:=moves||jsonb_build_array(w||jsonb_build_object('move',-piece)); END LOOP; END IF; END LOOP;
-    IF moves='[]' THEN RAISE EXCEPTION 'stockFinish.nothingNew'; END IF; END IF;
+          moves:=moves||jsonb_build_array(w||jsonb_build_object('move',-piece)); END LOOP; END IF; END LOOP; END IF;
   -- One leg on each waiting account, one for every account a cost left or goes back to.
   SELECT jsonb_agg(leg ORDER BY k,at) INTO legs FROM (
     SELECT 0 AS k,min(n) AS at,jsonb_build_object('accountId',x->'waiting','roleId','northstar.ledger:role.other_current_asset','side',CASE WHEN sum((x->>'move')::numeric)>0 THEN 'D' ELSE 'C' END,
@@ -961,9 +962,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     UNION ALL SELECT 1,min(n),jsonb_build_object('accountId',x->'account','roleId',x->'role','side',CASE WHEN sum((x->>'move')::numeric)>0 THEN 'C' ELSE 'D' END,'amount',abs(sum((x->>'move')::numeric))::bigint)
         ||CASE WHEN nullif(x->'members','null') IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(x->'members') END
       FROM jsonb_array_elements(moves) WITH ORDINALITY y(x,n) GROUP BY x->'account',x->'role',x->'members' HAVING sum((x->>'move')::numeric)<>0) z;
-  IF legs IS NULL THEN RAISE EXCEPTION 'stockFinish.nothingNew'; END IF;
-  plan:=jsonb_build_object('act',act,'company',c,'entity',entity,'record',record,'day',day,'currency',now_is->'currency','scale',now_is->'scale','moves',moves,'legs',legs,
-    'total',(SELECT sum((x->>'move')::numeric)::text FROM jsonb_array_elements(moves) x),'told',north_star_internal.cost_told(now_is,north_star_internal.cost_lines_of(released,finish)),
+  plan:=jsonb_build_object('act',act,'company',c,'entity',entity,'record',record,'day',day,'currency',now_is->'currency','scale',now_is->'scale','moves',moves,'legs',coalesce(legs,'[]'),
+    'total',(SELECT coalesce(sum((x->>'move')::numeric),0)::text FROM jsonb_array_elements(moves) x),'told',north_star_internal.cost_told(now_is,north_star_internal.cost_lines_of(released,finish)),
     'nothingLeft',coalesce(left_to,1)<=0,'counted',jsonb_build_object('line',now_is->'hourLine','entries',now_is#>'{hours,entries}'));
   RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
 
@@ -974,8 +974,8 @@ DECLARE at record; plan jsonb; BEGIN
   IF at.act<>'wait' THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
   plan:=north_star_internal.cost_wait_plan(released,at.finish,at.company,at.entity,record,act,day,much::numeric);
   -- The legs in words; a mark is named as this person may see it, beside what the digest covers.
-  RETURN (plan-'moves'-'legs'-'counted'-'company'-'record'-'entity')||jsonb_build_object('revision',at.revision,'rows',(SELECT jsonb_agg(jsonb_build_object('code',a.account_code,'label',a.label,
-      'side',l->'side','amount',l->>'amount')||CASE WHEN l ? 'dimensions' THEN jsonb_build_object('for',north_star_internal.stock_mark_names(at.company,released,l->'dimensions')) ELSE '{}' END ORDER BY n)
+  RETURN (plan-'moves'-'legs'-'counted'-'company'-'record'-'entity')||jsonb_build_object('revision',at.revision,'rows',(SELECT coalesce(jsonb_agg(jsonb_build_object('code',a.account_code,'label',a.label,
+      'side',l->'side','amount',l->>'amount')||CASE WHEN l ? 'dimensions' THEN jsonb_build_object('for',north_star_internal.stock_mark_names(at.company,released,l->'dimensions')) ELSE '{}' END ORDER BY n),'[]')
     FROM jsonb_array_elements(plan->'legs') WITH ORDINALITY x(l,n) JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id::text)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),at.company,l->>'accountId'))); END $$;
 
@@ -1010,6 +1010,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   plan:=north_star_internal.cost_wait_plan(released,h.finish,h.company,h.entity,h.record,input#>>'{arguments,act}',north_star_internal.ledger_civil_date(input#>>'{arguments,day}'),
     (input#>>'{arguments,much}')::numeric);
   IF plan->>'digest' IS DISTINCT FROM input#>>'{arguments,digest}' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;
+  IF plan->'legs'='[]' THEN RAISE EXCEPTION 'stockFinish.nothingNew'; END IF;
   entry:=north_star_internal.stock_cost_journal(released,h.company,press,plan->>'currency',(plan->>'day')::date,plan->'legs',NULL,
     CASE WHEN (plan->>'total')::numeric>=0 THEN 'stock.costWaits' ELSE 'stock.costWaitsBack' END,
     jsonb_build_object('gathered',jsonb_build_object('dimensionId','costObject','entityId',h.entity,'recordId',h.record),

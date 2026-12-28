@@ -1,0 +1,322 @@
+// postgres-suite: postgres-851 (estimate 200 s)
+/**
+ * MADE-COST-1, example E: hours put right, a finish undone, a bill after the
+ * finish, three of five finished. What waits goes back to where it came from;
+ * what goods took is named and never booked. "Goods" is what this job's goods
+ * hold, worked out by hand:
+ *
+ * | case | cost            | made      | then              | back  | waits | goods  |
+ * | 1a   | 100.00          | 3 of 5    | the plan says 3   | 40.00 |  0.00 |  60.00 |
+ * | 1b   | 2.50 h at 40.00 | 5 of 5    | 2.00 h            |  0.00 |  0.00 | 100.00 |
+ * | 1b2  | 2.50 h at 40.00 | 3 of 5    | 1.25 h            | 40.00 |  0.00 |  60.00 |
+ * | 1c   | 200.00 + 40.00  | 3 of 5    | the 40.00 is void | 40.00 | 56.00 | 144.00 |
+ * | 1d   | 100.00          | 2 of 2    | a bill of 30.00   |  0.00 |  0.00 | 100.00 |
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { rolesOf } from '../helpers/item-cost-people.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import {
+  companyDay,
+  LINES,
+  madeCostWorld,
+} from '../helpers/made-cost-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+test(
+  'MADE-COST-1: every figure follows a correction, to the cent',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'made-cost-corrections',
+      async ({ connection, pool }) => {
+        const w = await madeCostWorld('made-cost', connection, pool);
+        try {
+          let n = 0;
+          /** A job for so many of an item of its own. */
+          const job = async (count: string) => {
+            const item = await w.item(`MADE${String(++n)}`);
+            const { recordId } = await w.making(
+              `Job ${String(n)}`,
+              item,
+              count,
+              [],
+            );
+            return { id: recordId, item };
+          };
+          const cents = async (code: string) =>
+            Math.round(Number((await w.books(code))[0]) * 100);
+          const waits = async () => (await w.books('1410'))[0];
+          await w.rate('40', { work: 'welding' });
+          await w.choose((await job('1')).id, [
+            { line: 'parts', waits: true },
+            { line: LINES.hours, account: '6100', waits: true },
+          ]);
+          const stillWaits = (
+            id: string,
+            item: string,
+            count: string,
+            words: RegExp,
+          ) => assert.rejects(w.finish(id, item, count), words);
+
+          await t.test(
+            '1a: the plan is lowered, and 40.00 goes back to where it came from',
+            async () => {
+              const { id, item } = await job('5');
+              await w.outside(id, '100');
+              await w.put(id);
+              const { summary } = await w.finish(id, item, '3');
+              assert.match(summary, /at CAD 60\.00/u);
+              assert.equal(await waits(), '40.00');
+              await w.planned(id, '3');
+              const before = await cents('6000');
+              await w.back(id);
+              assert.equal(await waits(), '0.00', 'what waits has no way back');
+              assert.equal((await cents('6000')) - before, 4000);
+              assert.deepEqual(await w.held(item), ['3', '60.00']);
+              assert.match(
+                (await w.read('costsBack', id, { day: companyDay() })).text,
+                /Nothing of this record waits/u,
+              );
+              await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            '1b: hours put right after every piece is finished: named, never booked',
+            async () => {
+              const { id, item } = await job('5');
+              const hours = await w.clocked(id, 150, { work: 'welding' });
+              await w.put(id);
+              await w.finish(id, item, '5');
+              await w.corrected(hours, 120);
+              const wages = await w.books('6100');
+              const { text } = await w.read('costsWait', id, {
+                day: companyDay(),
+              });
+              assert.match(text, /carry CAD 20\.00 more/u);
+              assert.deepEqual(await w.books('6100'), wages);
+              assert.deepEqual(await w.held(item), ['5', '100.00']);
+              await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            '1b2: a finish takes no more than the line may give, so 40.00 goes back first',
+            async () => {
+              const { id, item } = await job('5');
+              const hours = await w.clocked(id, 150, { work: 'welding' });
+              await w.put(id);
+              await w.finish(id, item, '3');
+              await w.corrected(hours, 75);
+              await stillWaits(id, item, '2', /CAD 40\.00 more waits/u);
+              const wages = await cents('6100');
+              await w.back(id);
+              assert.equal((await cents('6100')) - wages, 4000);
+              assert.equal(await waits(), '0.00');
+              await w.nothingApart();
+            },
+          );
+
+          for (const first of ['the void', 'the way back'] as const)
+            await t.test(
+              `1c: a wrong bill, ${first} first: 56.00 waits and nothing is left in the cost`,
+              async () => {
+                const { id, item } = await job('5');
+                const cost = (await w.books('6000'))[0];
+                await w.outside(id, '200');
+                const wrong = await w.outsideBill(id, '40');
+                await w.put(id);
+                await w.finish(id, item, '3');
+                assert.deepEqual(await w.held(item), ['3', '144.00']);
+                if (first === 'the void') {
+                  await w.voidBill(wrong);
+                  await stillWaits(id, item, '2', /CAD 40\.00 more waits/u);
+                  await w.put(id);
+                } else {
+                  await w.back(id, '40');
+                  await w.voidBill(wrong);
+                }
+                assert.equal(await waits(), '56.00');
+                assert.deepEqual((await w.books('6000'))[0], cost);
+                await w.finish(id, item, '2');
+                assert.equal(await waits(), '0.00');
+                assert.deepEqual(await w.held(item), ['5', '200.00']);
+                await w.nothingApart();
+              },
+            );
+
+          await t.test(
+            '1d: a bill after the last piece stays in the cost and is never added',
+            async () => {
+              const { id, item } = await job('2');
+              await w.outside(id, '100');
+              await w.put(id);
+              await w.finish(id, item, '2');
+              const cost = await cents('6000');
+              await w.outside(id, '30');
+              assert.match(
+                (await w.read('costsWait', id, { day: companyDay() })).text,
+                /"kind":"refused"/u,
+              );
+              assert.equal((await cents('6000')) - cost, 3000);
+              assert.equal(await waits(), '0.00');
+              assert.deepEqual(await w.held(item), ['2', '100.00']);
+            },
+          );
+
+          await t.test(
+            'a bill whose cost waited and is in goods cannot be voided under them',
+            async () => {
+              const { id, item } = await job('2');
+              const bill = await w.outsideBill(id, '653');
+              await w.put(id);
+              await w.finish(id, item, '2');
+              await assert.rejects(
+                w.voidBill(bill),
+                /stockFinish\.costInStock/u,
+              );
+              await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            'a finish undone puts back what waited where it waited, and what did not where it was',
+            async () => {
+              const { id, item } = await job('5');
+              const start = await w.books('6100', '1410');
+              await w.clocked(id, 60, { work: 'welding' });
+              await w.put(id);
+              await w.clocked(id, 90, { work: 'welding' });
+              const { id: finish } = await w.finish(id, item, '3');
+              // 100.00 over five: 60.00; 40.00 of it waited, 20.00 came straight.
+              assert.deepEqual(await w.held(item), ['3', '60.00']);
+              assert.equal(await waits(), start[1]);
+              assert.equal(
+                (await cents('6100')) - Math.round(Number(start[0]) * 100),
+                -6000,
+              );
+              await w.takeOut(await w.undone(finish, '3'));
+              assert.deepEqual(await w.held(item), ['0', '0.00']);
+              assert.equal(await waits(), '40.00');
+              assert.equal(
+                (await cents('6100')) - Math.round(Number(start[0]) * 100),
+                -4000,
+              );
+              await w.nothingApart();
+              await w.finish(id, item, '5');
+              assert.deepEqual(await w.held(item), ['5', '100.00']);
+              assert.equal(await waits(), '0.00');
+              await w.nothingApart();
+            },
+          );
+
+          await t.test('thirds: 33.33, 33.34 and 33.33', async () => {
+            const { id, item } = await job('3');
+            await w.clocked(id, 150, { work: 'welding' });
+            const each: string[] = [];
+            for (const at of [1, 2, 3]) {
+              await w.finish(id, item, '1');
+              each.push((await w.held(item))[1]);
+              assert.equal((await w.held(item))[0], String(at));
+            }
+            assert.deepEqual(each, ['33.33', '66.67', '100.00']);
+            await w.nothingApart();
+          });
+
+          await t.test(
+            'the job’s figure keeps two fifths of the hours when three of five are finished',
+            async () => {
+              const { id, item } = await job('5');
+              await w.clocked(id, 150, { work: 'welding' });
+              await w.put(id);
+              assert.deepEqual(await w.labour(id), {
+                status: 'shown',
+                entries: 1,
+                missing: 0,
+                running: 0,
+                totals: [],
+                booked: { waiting: 9000, goods: 0 },
+              });
+              await w.finish(id, item, '3');
+              assert.deepEqual(
+                ((await w.labour(id)) as { booked: unknown }).booked,
+                {
+                  waiting: 3600,
+                  goods: 5400,
+                },
+              );
+              await w.back(id);
+              const { totals } = await w.labour(id);
+              assert.deepEqual(totals, [
+                { currency: 'CAD', amount: '40.00', entries: 1 },
+              ]);
+            },
+          );
+
+          await t.test(
+            'nothing goes into a closed month, and who may not see cost reads no amount',
+            async () => {
+              const { id } = await job('2');
+              await w.outside(id, '77');
+              const day = companyDay(-1);
+              await setClosedThroughAsOwner(
+                pool,
+                'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+                [w.scope[2], day],
+              );
+              const closed = await w.read('costsWait', id, { day });
+              assert.match(
+                closed.text,
+                new RegExp(`closed through ${day}`, 'u'),
+              );
+              const company = w.scope[2]!;
+              const roles = await rolesOf(
+                pool,
+                w.runtime.identity,
+                await w.runtime.entry.run(w.manager, (view) =>
+                  Promise.resolve(view.principalId),
+                ),
+              );
+              const refused = async (
+                acts: readonly ('costsWait' | 'costsBack' | 'chooseCosts')[],
+                why: string,
+              ) => {
+                for (const act of acts) {
+                  const { text } = await w.read(act, id, { day: companyDay() });
+                  assert.match(text, /"kind":"refused"/u, `${why}: ${act}`);
+                  assert.match(text, /You need the right/u, `${why}: ${act}`);
+                  assert.doesNotMatch(text, /77\.00|\b40\b/u, act);
+                }
+              };
+              for (const right of [
+                'custom_outside_bill_stock_cost_add',
+                'custom_finished_goods_action_receive_stock',
+                'purchase_order_read',
+              ]) {
+                await roles({ company, without: [right] });
+                await refused(['costsWait', 'costsBack'], right);
+              }
+              await roles({ company });
+              await pool.query(
+                "UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id='northstar.ledger:permission.stock_setup' AND revoked_at IS NULL",
+              );
+              await refused(['chooseCosts'], 'stock_setup');
+              const { text } = await w.read('costsWait', id, {
+                day: companyDay(),
+              });
+              assert.match(text, /CAD 77\.00/u);
+            },
+          );
+        } finally {
+          await w.runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
