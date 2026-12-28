@@ -56,3 +56,5 @@ THE DESIGN REVIEW: REVISE at 7c293e97e (28 Dec; git show origin/claude/review-CA
 - The goods choice missing in a saved report: the report is idle and says which choice is missing.
 - Filed points: do them where they are a few lines, else one line each in the record. Speed is measured: 10,000 payments a year, three years behind them.
 Functions for the owner's yes, as reviewed: north_star_internal.ledger_cash_lines and ledger_cash_steps, SECURITY DEFINER, the gate asked inside, EXECUTE to north_star_module_runtime only. No other. The same reader reads the code at CODE FINAL.
+
+NUMBERS (28 Dec, 19:58Z): batch 284 lands before 285 and keeps migration 0394. After the join your migration will be 0403 and your readers one higher. Do not renumber now: whoever joins you into the batch does it by the scripts.
