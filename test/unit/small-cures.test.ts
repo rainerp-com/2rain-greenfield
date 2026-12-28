@@ -176,6 +176,9 @@ test('no refusal of these blames somebody who was not there', () => {
   for (const code of [
     'ledger.closePriorChanged',
     'ledger.priorChanged',
+    'ledger.closeExceptionsChanged',
+    'bank.depositTotalChanged',
+    'bank.outstandingChanged',
     'openItemPost.lineRoleInvalid',
     'openItemPost.lineAccountRole',
     'MODULE_OPERATION_PRECONDITION_REFUSED',

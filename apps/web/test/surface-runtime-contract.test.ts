@@ -8200,3 +8200,53 @@ test('saved charge amounts show exact differences from quantity times unit price
     'the local amount depends on receipt terms',
   );
 });
+
+test('SMALL-CURES-1: a record page offers only what its reader has the right to', async () => {
+  const id = (name: string) => `northstar.fixture:operation.kettle_${name}`;
+  const binding = (
+    intent: CompiledSurfaceOperationBinding['intent'],
+    name: string,
+  ) =>
+    ({
+      intent,
+      operationId: id(name),
+      label: name,
+    }) as unknown as CompiledSurfaceOperationBinding;
+  const operations = [
+    binding('create', 'create'),
+    binding('update', 'update'),
+    binding('archive', 'archive'),
+    binding('command', 'void'),
+  ];
+  const page = { surfaceRole: 'record' } as CompiledSurfaceDefinition;
+  const offered = async (
+    may: readonly string[],
+    asked?: { readonly lines: readonly string[] },
+  ) =>
+    (
+      await offeredSurfaceOperations(
+        {} as never,
+        operations,
+        page,
+        {
+          previewTaskEligibility: async (_view, [one]) =>
+            may.includes(one!) ? 'eligible' : 'ineligible',
+        },
+        ['company'],
+        false,
+        asked,
+      )
+    ).map(({ label }) => label);
+  assert.deepEqual(await offered([], { lines: [] }), ['create']);
+  assert.deepEqual(await offered([id('void')], { lines: [] }), [
+    'create',
+    'void',
+  ]);
+  // Who writes a line of it keeps the form that writes both.
+  assert.deepEqual(
+    await offered([id('line')], { lines: [id('other'), id('line')] }),
+    ['create', 'update'],
+  );
+  // Where the company is not known the press answers, as before.
+  assert.equal((await offered([])).length, operations.length);
+});

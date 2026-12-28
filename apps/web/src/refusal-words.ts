@@ -87,7 +87,7 @@ const KIND_WORDS: Readonly<
 const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     analysis: 'imageMismatch',
-    bank: 'depositTotalChanged outstandingChanged reconciliationChanged reviewChanged',
+    bank: 'reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -297,7 +297,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.closeCoverageUnknown':
     'It cannot be told whether everything of that time is in the books, so nothing was closed. Look at what still waits for the books, then close again.',
   'ledger.closeExceptionsChanged':
-    'What is still open in that time changed after you looked. Read the list again and confirm it, then close.',
+    'Some documents of that time are not in the books, and the list of them was not confirmed as it stands now. Read the list and confirm it, then close.',
   'ledger.closeExceptionsTooMany':
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
@@ -682,6 +682,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is nothing booked month by month that could be taken back here.',
 
   // ---- The bank -------------------------------------------------------------
+  'bank.depositTotalChanged':
+    'The receipts that were chosen do not come to the total that was typed. Check the receipts and the total, then do it again.',
+  'bank.outstandingChanged':
+    'The number or the total of the outstanding items is not what stands there now. Leave both empty, read what the review shows, then confirm that.',
   'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
   // ---- The account a line says (BILL-ACCOUNT-1), without the line at hand ----
   'openItemPost.lineAccountGoods': lineAccountSentence(
