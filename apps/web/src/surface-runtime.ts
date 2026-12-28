@@ -4993,6 +4993,13 @@ export async function offeredSurfaceOperations(
   const decisions = await Promise.all(
     operations.map(async (operation) => {
       if (!needsPreview(operation)) return operation;
+      // ROLE-SHARED-2: this form was asked for a tick already, and an action
+      // that is kept from some role is not kept from this one.
+      if (
+        surface.tickPress &&
+        (operation.intent === 'create' || operation.intent === 'update')
+      )
+        return operation;
       try {
         return (await gateway.previewTaskEligibility(
           view,

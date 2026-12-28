@@ -3167,7 +3167,8 @@ async function editorResponse(
               ({ recordId }) => !known.has(recordId) && !minted.has(recordId),
             )
           : [];
-      if (!matches.length && !alike.length) return null;
+      const unchecked = same?.status === 'notMade';
+      if (!matches.length && !alike.length && !unchecked) return null;
       const records = [
         ...alike.map(({ label }) => ({
           label,
@@ -3183,6 +3184,7 @@ async function editorResponse(
         term,
         records: records.slice(0, 5),
         more: records.length > 5 || all.hasMore,
+        ...(unchecked && { unchecked }),
       };
     } catch {
       return null;

@@ -101,6 +101,42 @@
           "expected": "found"
         }
       ]
+    },
+    {
+      "name": "role-shared-restriction-holds-gateway",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A tick lifts no restriction of the role: an action that is kept from it stays closed.",
+      "original": "                (!excluded ||\n                  (row.role_key !== null && !excluded.includes(row.role_key))),\n",
+      "replacement": "                true,\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "an action that is kept from her role stays closed beside the tick",
+          "expected": "403"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-restriction-holds-database",
+      "file": "db/migrations/0393_role_shared_wall.sql",
+      "claim": "The database holds the same restriction, without the gateway.",
+      "original": "          WHERE x->>'roleKey'=r.role_key AND NOT x ? 'own'",
+      "replacement": "          WHERE false AND x->>'roleKey'=r.role_key AND NOT x ? 'own'",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "an action that is kept from her role stays closed beside the tick",
+          "expected": "true"
+        }
+      ]
     }
   ]
 }

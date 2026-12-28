@@ -781,7 +781,12 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       const pressRows =
         !allowed && asked !== null && !this.grantCeiling
           ? result.rows.filter(
-              (row) => row.press_mark === true && row.grant_role_id !== null,
+              (row) =>
+                row.press_mark === true &&
+                row.grant_role_id !== null &&
+                // A tick adds to a role and lifts no restriction of it.
+                (!excluded ||
+                  (row.role_key !== null && !excluded.includes(row.role_key))),
             )
           : [];
       const pressed =

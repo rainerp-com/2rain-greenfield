@@ -529,6 +529,8 @@ export interface PossibleDuplicates {
   }[];
   /** More existing records match than are listed. */
   readonly more: boolean;
+  /** ROLE-SHARED-2: records spelled another way could not be looked for. */
+  readonly unchecked?: boolean;
 }
 
 /**
@@ -541,14 +543,18 @@ export interface PossibleDuplicates {
 function renderPossibleDuplicates(
   duplicates: PossibleDuplicates | null,
 ): string {
-  if (!duplicates || !duplicates.records.length) return '';
+  if (!duplicates) return '';
+  const unchecked = duplicates.unchecked
+    ? '<p class="muted" data-same-name="notMade">Whether a record is there already whose name is only spelled another way could not be checked.</p>'
+    : '';
+  if (!duplicates.records.length) return unchecked;
   const items = duplicates.records
     .map(
       (record) =>
         `<li><strong>${h(record.label)}</strong>${record.detail ? ` <span class="muted">${h(record.detail)}</span>` : ''} — ${record.offered ? 'already offered in this field; cancel and choose it instead' : 'exists, but is not offered in this field'}</li>`,
     )
     .join('');
-  return `<section class="editor-create__duplicates" data-editor-create-duplicates aria-labelledby="editor-create-duplicates-heading"><p id="editor-create-duplicates-heading"><strong>Existing records match “${h(duplicates.term)}”</strong></p><ul>${items}</ul>${duplicates.more ? '<p class="muted">More records match; refine the name to see them.</p>' : ''}<p class="muted">Create and use makes a new, separate record.</p></section>`;
+  return `<section class="editor-create__duplicates" data-editor-create-duplicates aria-labelledby="editor-create-duplicates-heading"><p id="editor-create-duplicates-heading"><strong>Existing records match “${h(duplicates.term)}”</strong></p><ul>${items}</ul>${duplicates.more ? '<p class="muted">More records match; refine the name to see them.</p>' : ''}${unchecked}<p class="muted">Create and use makes a new, separate record.</p></section>`;
 }
 
 /** A text area's maxlength: its field's declared maximum length, if any. */

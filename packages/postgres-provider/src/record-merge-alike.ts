@@ -47,7 +47,7 @@ function comparedKeys(entity: MergeEntity, fields: AlikeFields): string[] {
   ];
 }
 /** Records read, so that those a person cannot open do not hide others. */
-const SAME_READ = 20;
+export const SAME_READ = 20;
 
 /**
  * ROLE-SHARED-2: the live records whose code or name is the same, by the rule

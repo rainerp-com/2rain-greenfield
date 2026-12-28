@@ -53,7 +53,9 @@ import {
 import {
   taskCompanyOf,
   taskForCompany,
+  tasksOfNamed,
   tickedTask,
+  type OpenedTask,
   type TickedTask,
   type TickOffers,
 } from './tick-press.js';
@@ -1779,7 +1781,7 @@ export async function loadSurfaceComposition(
   const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
   if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
-  const ticked = new Map<string, TickedTask>();
+  const byTick = new Map<string, OpenedTask>();
   const tickOffers: TickOffers = new Map();
   if (gateways.stockDifferences && scope && postsStock(record.entityId))
     data.stockBooked = await gateways
@@ -1800,7 +1802,7 @@ export async function loadSurfaceComposition(
       scope,
       tickOffers,
     );
-    if (task) ticked.set(action.actionId, task);
+    if (task) byTick.set(action.actionId, task);
     return task !== null;
   };
   await Promise.all(
@@ -1850,7 +1852,11 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
-  if (ticked.size) data.ticked = ticked;
+  if (byTick.size) {
+    data.ticked = await tasksOfNamed(view, gateways.queryGateway, byTick);
+    for (const actionId of byTick.keys())
+      if (!data.ticked.has(actionId)) offeredActionIds.delete(actionId);
+  }
   const offers = (operationId: string) =>
     composition.actions.some(
       (action) =>
@@ -6169,8 +6175,7 @@ async function submitTaskStage(
       gateways,
     );
     const ticked = data.ticked?.get(declared.actionId);
-    const forCompany =
-      ticked && (await taskForCompany(view, gateways.queryGateway, ticked));
+    const forCompany = ticked && taskForCompany(ticked);
     const action = forCompany?.action ?? declared;
     const popup = surface.popupActions?.find(
       (p) => p.revision.actionId === action.actionId,

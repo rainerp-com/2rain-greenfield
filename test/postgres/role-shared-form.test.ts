@@ -15,6 +15,7 @@ import {
 } from '../../packages/postgres-provider/src/request-work-meter.js';
 import { formWith, wholeFormWith } from '../helpers/page-form.js';
 import {
+  HELD_BACK,
   sharedDesign,
   sharedDesignList,
 } from '../helpers/role-shared-design.js';
@@ -300,6 +301,22 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
         // North did not add it: only South is left to say.
         const edit = await w.page(PRIYA, at('party_form', said.id));
         assert.match(pageText(edit.html), /For South Yard/u);
+        // Who does not see what the companies are called cannot say for which:
+        // the form says so, and no Task is there.
+        await w.giveRole(north, ['sales_order_read'], TICKS);
+        await w.giveRole(south, ['sales_order_read'], TICKS, true);
+        const blind = await w.page(PRIYA, at('party_form'));
+        assert.match(
+          pageText(blind.html),
+          /does not see what they are called/u,
+        );
+        assert.doesNotMatch(blind.html, SAVES);
+        assert.doesNotMatch(
+          (await w.page(PRIYA, at('party_detail', said.id))).html,
+          /action\.party_add_role"/u,
+        );
+        await w.giveRole(north, RIGHTS, TICKS);
+        await w.giveRole(south, RIGHTS, TICKS, true);
         // A Task asks the same, as a choice of its own.
         const kind = {
           [`${NS}input.party_role_kind`]: `${NS}option.supplier`,
@@ -498,6 +515,120 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
           );
         }
       });
+
+      await t.test(
+        'an action that is kept from her role stays closed beside the tick',
+        async () => {
+          await w.giveRole(
+            north,
+            RIGHTS,
+            [...TICKS, 'prepareMonth'],
+            false,
+            HELD_BACK,
+          );
+          // Adding is not kept from it.
+          const added = await save('party_form', {
+            [value('party_number')]: 'C-505',
+            [value('party_name')]: 'Held Back',
+          });
+          assert.equal(added.statusCode, 200, added.text.slice(-600));
+          // There is no form for a correction, and one sent all the same is refused.
+          const edit = await w.page(PRIYA, at('party_form', added.id));
+          assert.doesNotMatch(edit.html, SAVES);
+          const forged = await w.page(PRIYA, at('party_form'), {
+            operationId: `${NS}operation.party_update`,
+            idempotencyKey: randomUUID(),
+            recordId: added.id,
+            expectedRevision: '1',
+            [value('party_name')]: 'Changed',
+            [`empty:${field('party_name')}`]: 'nothing',
+            [`empty:${field('party_contact_summary')}`]: 'nothing',
+            [value('party_contact_summary')]: '',
+            pressCompany: north,
+          });
+          assert.equal(forged.statusCode, 403);
+          const page = (await w.page(PRIYA, at('party_detail', added.id))).html;
+          assert.ok(!page.includes('action.party_add_role"'));
+          assert.ok(page.includes('action.party_add_address"'));
+          assert.equal(
+            (
+              await task('party_detail', added.id, 'party_add_role', {
+                [`${NS}input.party_role_kind`]: `${NS}option.customer`,
+              })
+            ).done,
+            null,
+          );
+          // The gateway without a page, and the database without the gateway.
+          assert.equal(
+            await w.said(
+              w.press(
+                PRIYA,
+                'party_update',
+                {
+                  recordId: added.id,
+                  expectedRevision: 1,
+                  patch: { [field('party_name')]: 'Changed' },
+                },
+                { tick: north },
+              ),
+            ),
+            'SEMANTIC_OPERATION_POLICY_DENIED',
+          );
+          const { rows } = await w.trusted(
+            (client) =>
+              client.query<{ operation: string; held: boolean }>(
+                `SELECT x.operation, north_star_internal.role_press_held(x.tick,$1,x.operation,NULL) AS held
+                   FROM (VALUES ('addParties','northstar.app:operation.party_create'),('addParties','northstar.app:operation.party_update'),
+                     ('prepareMonth','bookkeeping_bank_match'),('prepareMonth','bookkeeping_recognition_run')) x(tick,operation) ORDER BY 1`,
+                [north],
+              ),
+            w.priyaId,
+          );
+          assert.deepEqual(
+            rows.map(({ operation, held }) => [operation, held]),
+            [
+              ['bookkeeping_bank_match', false],
+              ['bookkeeping_recognition_run', true],
+              ['northstar.app:operation.party_create', true],
+              ['northstar.app:operation.party_update', false],
+            ],
+          );
+          await assert.rejects(
+            w.trusted(
+              (client) =>
+                client.query(
+                  "SELECT platform.role_shared_press($1,$2,$3,$4,'{}')",
+                  [
+                    north,
+                    `${NS}operation.party_update`,
+                    added.id,
+                    JSON.stringify({ [field('party_name')]: 'Changed' }),
+                  ],
+                ),
+              w.priyaId,
+            ),
+            /rolePress\.denied/u,
+          );
+          const monthOf = (operation: string) =>
+            w.app.entry.run(PRIYA, (view) =>
+              w.app.operationGateway.previewTickEligibility(
+                view,
+                `${NS}operation.${operation}`,
+                north,
+              ),
+            );
+          assert.equal(await monthOf('bookkeeping_bank_match'), 'ineligible');
+          assert.equal(
+            await monthOf('bookkeeping_recognition_run'),
+            'eligible',
+          );
+          assert.equal(
+            (await stored('party', added.id)).values[field('party_name')],
+            'Held Back',
+          );
+          role = await w.giveRole(north, RIGHTS, TICKS);
+        },
+      );
 
       await t.test('taken off while the form is open', async () => {
         const opened = await w.page(PRIYA, at('party_form'));

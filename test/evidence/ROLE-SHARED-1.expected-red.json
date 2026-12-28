@@ -114,7 +114,7 @@
       "name": "role-shared-database-asks-the-tick",
       "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "The database asks the tick again in the transaction that writes a contact.",
-      "original": "  IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;\n",
+      "original": "  IF NOT north_star_internal.role_press_held('addParties',company,operation,design) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
@@ -268,7 +268,7 @@
     },
     {
       "name": "role-shared-bank-two-steps",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0393_role_shared_wall.sql",
       "claim": "The head every bank step shares lets the tick through for a statement and a match alone.",
       "original": "     AND NOT (capability IN ('northstar.ledger:capability.bank_statement', 'northstar.ledger:capability.bank_match')\n       AND north_star_internal",
       "replacement": "     AND NOT (capability LIKE '%bank%'\n       AND north_star_internal",

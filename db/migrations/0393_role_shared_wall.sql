@@ -126,6 +126,68 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
         jsonb_each(d||coalesce(d->'rules','{}')) y(k,x) WHERE jsonb_typeof(x)='string' AND x#>>'{}' LIKE '%:field.%'
     UNION ALL SELECT m->>'addressFieldId' FROM jsonb_array_elements(coalesce(design->'documentEmails','[]')) m WHERE NOT adds) never WHERE id IS NOT NULL $$;
 
+-- The same tick for one operation: in a role that the release does not keep from
+-- it ("Restrict an action for a role"). A tick adds to a role and lifts nothing
+-- it was refused. `operation`: its id, or its own name; `design`: the live
+-- release, where the caller has it already.
+CREATE FUNCTION north_star_internal.role_press_held(tick text,company uuid,operation text,design jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.role_press_held(tick,company) AND EXISTS (SELECT FROM platform.current_policy_memberships m
+      JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+         nullif(current_setting('north_star.principal_id',true),'')::uuid) AND m.legal_entity_id=company
+       AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+       AND g.permission_id='northstar.roles:permission.'||CASE tick WHEN 'addParties' THEN 'adds_parties' WHEN 'prepareMonth' THEN 'prepares_month' END
+       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(coalesce(design,platform.document_app(m.tenant_id,m.environment_id))->'operationRoleNarrowings','[]')) x
+          WHERE x->>'roleKey'=r.role_key AND NOT x ? 'own' AND operation IN (x->>'operationId',split_part(x->>'operationId',':operation.',2)))) $$;
+
+-- The two doors of the other tick that write, from 0378, asked by operation too.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_apply_head(grant_key uuid, capability text, permission text, released uuid,
+  expected_fence bigint, operation text, request_key uuid, channel text, policy_version text, input jsonb, keys text[],
+  OUT company uuid, OUT invocation uuid, OUT locked text)
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE stored bigint; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
+     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR jsonb_typeof(input->'arguments') IS DISTINCT FROM 'object'
+     OR (input->'arguments') - keys <> '{}' THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  company := (input->>'recordId')::uuid;
+  invocation := north_star_internal.ledger_consume_grant(grant_key, capability, released, expected_fence, operation,
+    request_key, input, channel);
+  PERFORM FROM platform.active_release_pointers p
+    WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (north_star_internal.trusted_tenant_id(),
+      north_star_internal.trusted_environment_id(), released, expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  locked := platform.lock_current_policy_epoch(north_star_internal.trusted_tenant_id(),
+    north_star_internal.trusted_environment_id());
+  IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.bank')
+     -- ROLE-SHARED-1: the tick opens these two steps and no other.
+     AND NOT (capability IN ('northstar.ledger:capability.bank_statement', 'northstar.ledger:capability.bank_match')
+       AND north_star_internal.role_press_held('prepareMonth', company, operation, NULL))
+    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  stored := north_star_internal.ledger_company_live(company, true);
+  IF stored IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN
+    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN
+    RAISE EXCEPTION 'ledger.staleRevision'; END IF; END $$;
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_month_access(company uuid,released uuid,expected_fence bigint,OUT policy_epoch text,OUT revision bigint)
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tenant uuid:=north_star_internal.trusted_tenant_id(); environment uuid:=north_star_internal.trusted_environment_id(); BEGIN
+  PERFORM FROM platform.active_release_pointers p
+    WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(tenant,environment,released,expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  policy_epoch:=platform.lock_current_policy_epoch(tenant,environment);
+  IF NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.recognition_run','northstar.ledger:capability.books')
+     AND NOT north_star_internal.role_press_held('prepareMonth',company,'bookkeeping_recognition_run',NULL) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  revision:=north_star_internal.ledger_company_live(company,true);
+  IF revision IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF; END $$;
+
 -- The door itself: one write of a shared record under the tick, in the
 -- transaction that writes it, handed over whole. The type and what is done to
 -- it are the release's to say, not the caller's. The gateway refuses the same
@@ -135,8 +197,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   design jsonb; storage jsonb; listed jsonb; may jsonb; type text; adds boolean; owner uuid; root text; link text; tab text; ids uuid[]; never text[]; BEGIN
   PERFORM platform.lock_current_policy_epoch(t,e);
-  IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   design:=platform.document_app(t,e);
+  IF NOT north_star_internal.role_press_held('addParties',company,operation,design) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   SELECT o#>>'{effect,entity,targetId}',o#>>'{effect,kind}'='createRecordEffect' INTO type,adds FROM jsonb_array_elements(design->'operations') o
    WHERE o->>'operationId'=operation AND o#>>'{effect,kind}' IN ('createRecordEffect','updateRecordEffect');
   listed:=north_star_internal.role_press_list()->split_part(type,':entity.',2);
@@ -195,7 +257,7 @@ DECLARE design jsonb:=platform.document_app(north_star_internal.trusted_tenant_i
    WHERE o->>'operationId'=operation AND o#>>'{effect,kind}' IN ('createRecordEffect','updateRecordEffect');
   listed:=north_star_internal.role_press_list()->split_part(type,':entity.',2);
   IF type IS NULL OR NOT coalesce(listed ? (ARRAY['update','create'])[1+adds::integer],false) THEN RETURN; END IF;
-  SELECT coalesce(array_agg(c ORDER BY c),'{}') INTO offered FROM unnest(companies) c WHERE north_star_internal.role_press_held('addParties',c);
+  SELECT coalesce(array_agg(c ORDER BY c),'{}') INTO offered FROM unnest(companies) c WHERE north_star_internal.role_press_held('addParties',c,operation,design);
   IF cardinality(offered)=0 THEN RETURN; END IF;
   never:=north_star_internal.role_press_never(design,adds); root:=type;
   IF adds OR record IS NULL THEN RETURN; END IF;
@@ -206,6 +268,7 @@ DECLARE design jsonb:=platform.document_app(north_star_internal.trusted_tenant_i
 
 REVOKE ALL ON FUNCTION north_star_internal.role_press_list(),north_star_internal.shared_family(text,uuid),
   north_star_internal.shared_of_one_company(text,uuid,uuid),north_star_internal.shared_parent(text,text,uuid),
-  north_star_internal.role_press_never(jsonb,boolean),platform.role_shared_press(uuid,text,uuid,jsonb,jsonb),
+  north_star_internal.role_press_never(jsonb,boolean),north_star_internal.role_press_held(text,uuid,text,jsonb),
+  platform.role_shared_press(uuid,text,uuid,jsonb,jsonb),
   platform.role_shared_offer(uuid[],text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.role_shared_press(uuid,text,uuid,jsonb,jsonb),platform.role_shared_offer(uuid[],text,uuid) TO north_star_runtime;

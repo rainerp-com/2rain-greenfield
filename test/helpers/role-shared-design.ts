@@ -32,6 +32,14 @@ const link = (of: string, label: string, to: string) => ({
   target: entity(to),
 });
 
+/** A role this company keeps from three actions, whatever it ticks. */
+export const HELD_BACK = 'held-back';
+const heldBackFrom = (operation: string) => ({
+  kind: 'narrowPermission',
+  roleKey: HELD_BACK,
+  target: { kind: 'operation', id: `${NS}operation.${operation}` },
+});
+
 export const sharedDesign: readonly object[] = [
   type('Insurer', 'tenantShared', [text('Phone'), text('Region')]),
   link('custom_insurer', 'Price list', 'custom_account'),
@@ -58,6 +66,9 @@ export const sharedDesign: readonly object[] = [
     field: text('Region'),
   },
   link('party', 'Price list', 'custom_account'),
+  heldBackFrom('party_update'),
+  heldBackFrom('party_role_create'),
+  heldBackFrom('bookkeeping_bank_match'),
   // Asks for a field the role does not fill in, and only in some cases.
   {
     kind: 'addValidation',

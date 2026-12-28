@@ -19,6 +19,8 @@ import {
   layoutOf,
   NOTE_FORM,
 } from '../helpers/fill-form-fixture.js';
+import { openItemAuthored } from '../helpers/open-item-fixture.js';
+import { sharedDesign } from '../helpers/role-shared-design.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 
@@ -50,6 +52,21 @@ test('asking and not asking round-trips to the same form', () => {
         { action: 'askSameName' },
       ),
     /Only a form/u,
+  );
+});
+
+test('it is offered only where a name can be asked about', () => {
+  const { authored } = openItemAuthored({ extraPatches: sharedDesign });
+  const formOf = (type: string) =>
+    layoutOf(authored, `northstar.app:surface.${type}_form`, 'create');
+  assert.equal(formOf('custom_insurer').asksName, true);
+  assert.equal(formOf('party').asksName, true);
+  // Saved step by step with its lines: that form is not asked when it is saved.
+  const withLines = formOf('custom_underwriter');
+  assert.equal(withLines.asksName, undefined);
+  assert.throws(
+    () => layoutCommand(withLines, { action: 'askSameName' }),
+    /nothing to ask/u,
   );
 });
 

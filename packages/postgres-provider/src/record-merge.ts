@@ -47,6 +47,7 @@ import {
   ALIKE_GROUPS,
   readAlikeGroups,
   readSameName,
+  SAME_READ,
 } from './record-merge-alike.js';
 import { billableTime, receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
@@ -1265,7 +1266,8 @@ export function createRecordMergeGateway(options: {
               records: records.slice(0, SHOWN),
               more: records.length > SHOWN,
             }
-          : { status: 'none' };
+          : // What was read may have kept others back that could be shown.
+            { status: found.length === SAME_READ ? 'notMade' : 'none' };
       } catch {
         return { status: 'notMade' };
       }

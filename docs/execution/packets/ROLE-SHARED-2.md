@@ -36,21 +36,27 @@ Branch `packet/ROLE-SHARED-2` from `packet/ROLE-SHARED-1` a55b89103 (its wall, a
 - A made-up shared type the code never names ("Insurer" with a child "Branch"), its list supplied by the test: added, corrected, refused once the other company uses it. Contacts called "Clients" in the real sign-in. Ruben Oak added, made a customer, given an address and chosen on an order, by clicking; none of the five Tasks above on her page. A required "Region"; a link "Price list" she may not read; both unchanged by a correction. The queries of the owner's list, form and record counted: as before. Taken off on an open form; two companies; two connections.
 - 1 the wall made general, its controls following. 2 form, company part, Tasks (on the joined tip of 283). 3 duplicates. 4 the tick offered, sign-in name `rolePartiesAdd`, menu asks `adds_parties`, one test with ROLE-SEND-1. Nothing is offered before 4.
 
-## Slice 1, built: the wall is general
-- `CONTACT_PRESS_LIST` (`role-choices.ts`) and `role_press_list()` (migration 0393, provisional) hold the same list by type, effect, field and option; a test compares them. `pressOfOperation` reads type and effect from the release; policy, gateway and the role form use it. The gateway asks for no tick by name, `askRolePress` knows no field.
-- `role_shared_press` takes the press whole, reads type and effect itself, and asks `shared_of_one_company` under 0378's locks, for a record with all its parts. Four tables more are asked than in 0378 (spread costs, supplied lines, custody, labour rates). `role-shared-tables` reads the schema and fails when a table that names a record is neither asked nor explained.
-- Second lock, `role_press_never`: credit limit of any design, the contact's credit, currency, terms, tax and salesperson, standard costs, the email address on a record that stands; and no record a sign-in could be linked to. The design names more by meaning than this lock knows (tax on documents, numbers given out): they are off the list, and slice 2 widens the lock before any other list exists.
-- The made-up type of the test is the fixture's `custom_account`, listed only inside the test's transaction: refused unlisted, added, refused while nobody uses it, corrected when only this company does, refused when the other does. "Insurer" with "Branch" through Customize comes with slice 2.
-- **Nothing is offered:** `addParties` is in no list, no name opens it.
-- **Gates of slice 1** at 26cb7f4f2: in the history of this file.
+## What was built
+1. **The wall is general** (0393, provisional): one list by type, effect, field and option, the same for gateway and database (`CONTACT_PRESS_LIST`, `role_press_list()`, compared by a test). `role_shared_press` reads type and effect itself and asks `shared_of_one_company` under 0378's locks. A second lock by meaning: credit, terms, tax, salesperson, costs, a number the system gives out, the email address of a record that stands, whom a sign-in could be linked to. `role-shared-tables` fails when a table that names a record is neither asked nor explained; 283 brought one, `intercompany_parties`, and it is asked.
+2. **The form and the Tasks.** `previewTickPress` (gateway) answers a page from the rights it has read; `role_shared_offer` (0393, reads only, EXECUTE for the runtime) is asked for who holds a tick and nobody else. `tick-press.ts` knows no record type: fields, links, options and sections off the list are out before a lookup; "For which company?"; the stop said before anybody types; after saving, the page of the record. A Task is offered when everything its steps write is on the list.
+3. **"This name is there already"** (`same-name.ts`, `sameName` of the merge gateway): one rule for a tick's form, the "+ new" of an order and Merge. It stops nothing: the second Save goes on. For everybody else it is a part of a form in Customize, "Ask for the same name" (`sameName` of a layout, surface reader 277), also for the drafter. Not made is said as not made.
+4. **The tick is offered**, last, `rolePartiesAdd` where people sign in, operation reader 278. Beside it Customize names a field the company's own form needs and the role does not write.
 
-## Where this stands (28 December)
-- d11d42a25 merged; the wall's migration is 0393. The last texts of `staff_choice_grants` and `staff_part_waits` (0379) hold the rows of this packet, and `closed-parts-kept.test.ts` now asks both for every earlier row. 283 brought one table more that names a contact: `intercompany_parties` is asked.
-- **Controls, all 24 again** on the merged wall: red and restored. Two name the text as it stands now.
-- Slice 2 is built, slice 3 is next.
+## Decisions, one line each
+- "Has any role of the release such a tick" is not asked: one decision out of the rights the page has read answers owner and role alike. The owner's list, form and record cost not one statement more, by a test.
+- A Task takes the company of its page; where the page has none, it asks as the form does. A Task that would give a name is not offered by a tick: only the form asks about names.
+- A form with lines (`documentEditor`) is none a tick presses: no "New" there. Contacts cannot have lines.
+- The menu needs nothing: adding needs the tick to see contacts, and that one opens the list.
+- "Ask for the same name" is no closed part where people sign in, as "Fill from file" is none: it is no right and stops nothing.
+- The last texts of `staff_choice_grants` and `staff_part_waits` (0379) and of the closed parts (0392) are not stated again; `closed-parts-kept.test.ts` asks all three for every earlier row.
+- `role-shared-adding-not-offered` ended with slice 4; `role-shared-adding-by-its-own-name` took its place.
+- "Clients": Customize has no way to rename a list of the platform, so the real sign-in says "Customers and suppliers"; no word of contacts stands in the page files.
 
-## Slice 2, built: the form and the Tasks
-- `previewTickPress` (gateway) answers a page with one decision out of the rights it has read: nobody's tick, or the companies. The database is asked (`role_shared_offer`, new in 0393, reads only) for who holds a tick and nobody else, so the question to the release ("does any role have it") was not needed: the owner's list, form and record cost not one statement more, by a test.
-- `tick-press.ts` knows no record type. Fields, links, options and sections the tick may not write are out of the form before a lookup; "For which company?"; the stop said before anybody types; after saving, the page of the record. A Task is offered when all its steps write is on the list; for several companies it asks the same as a choice of its own.
-- The second lock knows two meanings more: a number the system gives out, and what a paper is taxed by.
-- A form with lines (`documentEditor`) is none a tick presses: no "New" there. Contacts have none.
+## Test it yourself (ten minutes)
+1. Customize, Staff role: tick "Sees customers and suppliers" and "May add customers and suppliers" (opened first by `staff open-kinds rolePartiesAdd`), send, approve, give the role to a person in one company.
+2. As that person: Customers and suppliers, New. The form has number, name and contact text, and says for which company. Save, then Add role (Customer or Supplier only) and Add ship-to address. No credit or tax button is there.
+3. New again with the same name: the page shows the one that is there. Save again to add it all the same.
+4. Use the contact in another company; as that person press Edit: the page says why it cannot be changed.
+
+## Where this stands
+@@GATES@@

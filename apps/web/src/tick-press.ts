@@ -47,7 +47,7 @@ async function named(
   const readable =
     companyIds.length > 0 &&
     (await gateway
-      .previewEligibility(view as never, queryId, companyIds[0]!)
+      .previewEligibility(view as never, queryId, null)
       .catch(() => 'ineligible')) === 'eligible';
   const found = readable
     ? await workspaceList(view, gateway, queryId, null).catch(() => [])
@@ -172,7 +172,9 @@ export async function tickedForm(
   const stop = missing.length
     ? `This form needs ${missing.map((one) => `“${one}”`).join(' and ')}, which your role does not fill in. Ask the owner to add this one.`
     : offer.companyIds.length === 0
-      ? refusalWords(new Error('rolePress.usedElsewhere'))!.sentence
+      ? recordId === null
+        ? 'The company of your role is closed, so nothing can be added for it. Ask the owner.'
+        : refusalWords(new Error('rolePress.usedElsewhere'))!.sentence
       : companies.length === 0
         ? 'Your role has this in more than one company and does not see what they are called, so it cannot be said here for which one this is. Ask the owner.'
         : null;
@@ -246,7 +248,7 @@ export function absentNamed(
 /** A Task as a tick opens it: the companies it can be pressed for, and its
  * choices only those the tick may write. */
 export interface TickedTask {
-  readonly companyIds: readonly string[];
+  readonly companies: TickedForm['companies'];
   readonly action: Action;
 }
 
@@ -267,6 +269,30 @@ function namesARecord(
   );
 }
 
+/** The same before it is known what those companies are called. */
+export interface OpenedTask {
+  readonly companyIds: readonly string[];
+  readonly action: Action;
+}
+
+/** Only a company whose name the person may see can be said, so a Task that can
+ * be pressed for none of those is not there. */
+export async function tasksOfNamed(
+  view: RequestRuntimeView,
+  gateway: Reads,
+  opened: ReadonlyMap<string, OpenedTask>,
+): Promise<ReadonlyMap<string, TickedTask>> {
+  const names = new Map<string, TickedForm['companies']>();
+  const tasks = new Map<string, TickedTask>();
+  for (const [actionId, { action, companyIds }] of opened) {
+    const key = companyIds.join();
+    if (!names.has(key)) names.set(key, await named(view, gateway, companyIds));
+    const companies = names.get(key)!;
+    if (companies.length) tasks.set(actionId, { action, companies });
+  }
+  return tasks;
+}
+
 /** What one page has asked already, by operation. */
 export type TickOffers = Map<string, Promise<TickPressOffer | null>>;
 
@@ -282,7 +308,7 @@ export async function tickedTask(
   /** The company the page is in; null: a page that has none. */
   pageCompany: string | null,
   offers: TickOffers,
-): Promise<TickedTask | null> {
+): Promise<OpenedTask | null> {
   if (!action.steps.length) return null;
   const byStep: (readonly string[])[] = [];
   const choices = new Map<string, readonly string[]>();
@@ -373,12 +399,10 @@ export async function tickedTask(
  * companies, "For which company?" is a choice of its own like every other one,
  * asked first and read again before the yes. The one company is written out.
  */
-export async function taskForCompany(
-  view: RequestRuntimeView,
-  gateway: Reads,
-  { action, companyIds }: TickedTask,
-): Promise<{ readonly action: Action; readonly companyLine?: string }> {
-  const companies = await named(view, gateway, companyIds);
+export function taskForCompany({ action, companies }: TickedTask): {
+  readonly action: Action;
+  readonly companyLine?: string;
+} {
   const [only, ...more] = companies;
   if (only && !more.length)
     return {
@@ -414,6 +438,7 @@ export const taskCompanyOf = (
   ticked: TickedTask | undefined,
   inputs: Readonly<Record<string, string>>,
 ): string | null =>
-  ticked?.companyIds.find(
-    (id, _, all) => all.length === 1 || id === inputs[PRESS_COMPANY],
-  ) ?? null;
+  ticked?.companies.find(
+    ({ companyId }, _, all) =>
+      all.length === 1 || companyId === inputs[PRESS_COMPANY],
+  )?.companyId ?? null;

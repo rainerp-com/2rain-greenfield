@@ -193,6 +193,8 @@ async function open(
     choices: readonly RoleChoice[],
     /** Beside what she holds in another company. */
     beside = false,
+    /** Its own key, where the design says something of that role. */
+    roleKey?: string,
   ) => {
     if (!beside)
       await pool.query(
@@ -203,7 +205,7 @@ async function open(
     const roleId = randomUUID();
     await pool.query(
       `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
-      [...scope, roleId, `role-${roleId}`],
+      [...scope, roleId, roleKey ?? `role-${roleId}`],
     );
     await pool.query(
       `WITH app AS (SELECT platform.document_app($1,$2,release_id) AS d FROM platform.active_release_pointers

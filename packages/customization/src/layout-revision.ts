@@ -14,6 +14,7 @@ import {
   RecordPartSchema,
   sourcesOf,
   layoutProblem,
+  isCompanyEntity,
   type LayoutBody,
   type LayoutDefinition,
   type LayoutMode,
@@ -150,6 +151,9 @@ export interface LayoutTarget {
   closed?: true;
   /** The page has lists or actions, not fields alone. */
   composed?: boolean;
+  /** ROLE-SHARED-2: a form of a type that is called by a name, saved as one
+   * record: only such a one can ask whether the name is there already. */
+  asksName?: true;
 }
 export interface KnownForPage {
   readonly sources: readonly {
@@ -185,7 +189,52 @@ export function currentLayout(
     predecessor: current?.revisionId ?? null,
     body: current?.body ?? page.body,
     ...(page.closed && { closed: true as const }),
+    ...(mode !== 'detail' &&
+      asksForItsName(def, surface) && { asksName: true as const }),
   };
+}
+/** What the check goes by: a live record that is archived and edited by its own
+ * operations and called by a code or a title; not a part of another record, not
+ * a company, and not a form with lines, which is saved step by step. */
+function asksForItsName(
+  def: LayoutDefinition,
+  surface: Record<string, unknown>,
+): boolean {
+  if (surface.documentEditor) return false;
+  const of = (value: unknown) =>
+    String((value as { targetId?: unknown } | undefined)?.targetId ?? '');
+  const rows = (key: string) =>
+    (
+      ((def as unknown as Record<string, unknown>)[key] ?? []) as Record<
+        string,
+        unknown
+      >[]
+    ).filter(({ lifecycle }) => lifecycle !== 'retired');
+  const queries = rows('queries');
+  const source = of(surface.dataSource);
+  const entityId = of(
+    queries.find(({ queryId }) => queryId === source)?.sourceEntity,
+  );
+  const effects = rows('operations').flatMap(({ effect }) => {
+    const { kind, entity } = (effect ?? {}) as Record<string, unknown>;
+    return of(entity) === entityId ? [kind] : [];
+  });
+  return (
+    !isCompanyEntity(entityId) &&
+    effects.includes('archiveRecordEffect') &&
+    effects.includes('updateRecordEffect') &&
+    queries.some(
+      (query) =>
+        query.queryType === 'resolve' &&
+        of(query.sourceEntity) === entityId &&
+        ((query.resolveMatchKeys ?? []) as unknown[]).length > 0,
+    ) &&
+    !rows('relations').some(
+      (link) =>
+        link.ownership === 'parentScopedChild' &&
+        of(link.sourceEntity) === entityId,
+    )
+  );
 }
 /** The document editor declares at least one header input. Ordinary forms bind their own fields. */
 export function arrangeableLayoutFields(
@@ -1020,6 +1069,12 @@ export function layoutCommand(
         shown: command.action === 'showFill',
       },
     ]);
+  if (command.action === 'askSameName' && !target.asksName)
+    throw new Error(
+      b.mode === 'detail'
+        ? 'Only a form asks whether a name is there already.'
+        : 'This form saves no record that is called by a name of its own, so there is nothing to ask.',
+    );
   if (command.action === 'askSameName' || command.action === 'skipSameName')
     return draftLayoutRevision(target, [
       {
