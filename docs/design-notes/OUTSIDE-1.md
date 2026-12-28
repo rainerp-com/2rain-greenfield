@@ -77,6 +77,9 @@ away, beside the fields or among those of the lines. It uses what papers already
 (`linkedChoices`: no amount, no number of another record) and the same reader (`linkedRecordReads`: the
 person's own rights, a hundred records at once). The approver reads the link and the field. A record that is
 not this person's to see is "Not shown to you", an empty link is empty, and a failed read is told as one.
+On a page for the customer a link may lead to a record of another one. So where the linked type itself has links to
+that customer type, all that are filled must name the customer of the page, and one must be; a link to the customer
+type shows that customer alone. A type without such a link (an item, a place) is shown. Asked in the same read.
 **Costs.** An item's standard cost is followed through formulas, starting values and copies: a fill of lines, a
 button that makes a record, a step that opens one, an exchange that is written down, a bill to an own company, as
 often as it is passed on. Staff who read an invoice may see a copied cost there; that exception is not made for
@@ -85,9 +88,14 @@ what the customer pays, so it stays offered; the table and the words "comes from
 price" of a purchase line stays offered too, though its form fills it with the standard cost: it is what the
 company agrees with that supplier, who may see their own order. A company can make no such filling of a form for
 an amount: only the currency of its own priced documents starts that way.
-**No list of copies is ever complete**: a rule that was taken off leaves its costs stored, a company's own code
-writes them, somebody types them. So the approver and the form name every amount that goes out, by the type of
-the field (money, a number with decimals, a value worked out of such), and ask to check that none is a cost.
+**What once held a cost** stays so: a rule, button, step, fill, exchange or bill that was taken off leaves its costs
+stored. Every release that was live is walked in the order it went live (`formerCostsOf`, beside the walk for agreed
+prices): what held a cost goes along, and each release adds what it makes of that. Such a field is not offered, and
+a change that shows it is refused with what put the cost there. A view that stands already is named in its form and
+in the preview. The compiler cannot refuse it: it sees one design, and an upgrade or a replay must compile as before.
+**No list of copies is ever complete**: a company's own code writes costs, somebody types them. So the approver
+and the form name every amount that goes out, by the type of the field (money, a number with decimals, a value
+worked out of such), and ask to check that none is a cost.
 A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
 so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 
@@ -181,10 +189,10 @@ never proof of who they are: on the phone it sends a link.
 
 | Danger | What stops it |
 |---|---|
-| A cost or a note is shown | An item's standard cost and what tells it are never offered. **A field the company made is not known to be a cost or a note**: the approver reads the name of every field. Only chosen fields are copied; the login has no other table |
+| A cost or a note is shown | An item's standard cost, what tells it and what once held it are never offered. **A field the company made is not known to be a cost or a note**: the approver reads the name of every field. Only chosen fields are copied; the login has no other table |
 | Somebody opens what they may not see themselves | Asked of the opener at opening and at each read. What another role does not see is not the question: a mechanic without prices does not stop a customer seeing their own |
 | Every record goes out by a wide choice | What everyone sees needs stages or a yes-or-no field; the design is refused without |
-| Customer A sees B's order | The link to the customer is asked in the database at each read, never sent by the page |
+| Customer A sees B's order | The link to the customer is asked in the database at each read, never sent by the page; a linked record of B is not shown |
 | A new stage shows by itself | Stages are chosen one by one; a new one is not shown |
 | A merged, archived or moved record stays | The copy leaves in the same commit that queues the change; a read asks it again |
 | The price shown is not the price billed | One calculation; the difference is shown before the order is made |
@@ -196,9 +204,8 @@ never proof of who they are: on the phone it sends a link.
 
 Each line about money, bookings, permissions or company separation gets a control in its slice.
 
-**Before slice 5 opens anything:** a field that held a cost under a rule that was taken off is offered again, and
-only the sentence about amounts guards it. The runtime remembers such rules (`formerStarts`); slice 5 must refuse
-a view that shows a field one of them filled with a cost.
+**Before slice 5 opens anything:** what once held a cost is refused when a view is saved, but a rollback can bring
+back a view that shows it, and going live does not ask again. Slice 5 must ask at each plan and leave it out.
 
 ## 7. Slices
 
