@@ -31,6 +31,7 @@ import {
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
   type PressTick,
+  type SharedPressList,
 } from '@north-star/canonical-model';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
@@ -207,7 +208,12 @@ const recordMarkOf = (
 function tickAsked(
   input: ImmutableJsonValue,
   binding: CurrentPolicyPermissionBinding | undefined,
-): { readonly tick: PressTick; readonly companyId: string } | null {
+  pressList: SharedPressList | undefined,
+): {
+  readonly tick: PressTick;
+  /** Null: a page asks in which companies, before it draws a form. */
+  readonly companyId: string | null;
+} | null {
   if (!binding || binding.scopeMode === 'membershipOnly' || !isRecord(input))
     return null;
   // The company's own page is about the company it opens.
@@ -228,11 +234,20 @@ function tickAsked(
   )
     return null;
   // Named by the press itself, never read out of what was posted.
-  const tick = pressTickOf({
-    operationId: input.operationId,
-    entityId: binding.resourceId,
-    verb: binding.action,
-  });
+  const tick = pressTickOf(
+    {
+      operationId: input.operationId,
+      entityId: binding.resourceId,
+      verb: binding.action,
+    },
+    pressList,
+  );
+  if (
+    tick &&
+    input.kind === 'semanticOperationEligibilityPolicyInput' &&
+    input.pressCompanies === true
+  )
+    return { tick, companyId: null };
   const named = input.pressCompanyId;
   return tick && typeof named === 'string' && uuid(named)
     ? { tick, companyId: named.toLowerCase() }
@@ -266,6 +281,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       roleId: string,
       companyId: string | null,
     ) => boolean,
+    /** ROLE-SHARED-2: what a tick may write; without it the contacts' list. */
+    private readonly pressList?: SharedPressList,
   ) {
     const byId = new Map<string, CurrentPolicyPermissionBinding>();
     for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...bindings]) {
@@ -336,7 +353,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       binding?.scopeMode === 'membershipOnly' ? null : request.decisionInput,
     );
     const input = request.decisionInput;
-    const asked = tickAsked(input, binding);
+    const asked = tickAsked(input, binding, this.pressList);
     const operation =
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
@@ -761,22 +778,46 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       // ROLE-SHARED-1: still a refusal, for a press that names a company where
       // a live role of this person holds the tick of exactly this press. Never
       // under a ceiling: what a person approved for a workflow is no press.
+      const pressRows =
+        !allowed && asked !== null && !this.grantCeiling
+          ? result.rows.filter(
+              (row) => row.press_mark === true && row.grant_role_id !== null,
+            )
+          : [];
       const pressed =
-        !allowed &&
         asked !== null &&
-        !this.grantCeiling &&
-        result.rows.some(
-          (row) =>
-            row.press_mark === true &&
-            row.grant_role_id !== null &&
-            row.legal_entity_id?.toLowerCase() === asked.companyId,
+        asked.companyId !== null &&
+        pressRows.some(
+          (row) => row.legal_entity_id?.toLowerCase() === asked.companyId,
         );
       const ownPage = pressed && binding.action === 'read';
       return Object.freeze({
         decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
-        ...(pressed && !ownPage ? { rolePress: Object.freeze(asked) } : {}),
+        ...(pressed && !ownPage
+          ? {
+              rolePress: Object.freeze({
+                tick: asked!.tick,
+                companyId: asked!.companyId!,
+              }),
+            }
+          : {}),
+        ...(!allowed && asked?.companyId === null
+          ? {
+              pressCompanyIds: Object.freeze(
+                [
+                  ...new Set(
+                    pressRows.flatMap((row) =>
+                      row.legal_entity_id === null
+                        ? []
+                        : [row.legal_entity_id.toLowerCase()],
+                    ),
+                  ),
+                ].sort(),
+              ),
+            }
+          : {}),
         ...(namesOnly ? { namesOnly: true as const } : {}),
         ...(sharedRecord || ownPage ? { sharedRecord: true as const } : {}),
         ...(allowed ? {} : heldIn(memberships)),

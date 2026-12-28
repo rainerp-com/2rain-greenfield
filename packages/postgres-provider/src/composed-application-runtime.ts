@@ -74,6 +74,7 @@ import {
   canonicalize,
   canonicalizeAndHash,
   parseNormalizedApplicationPackageJson,
+  type SharedPressList,
 } from '@north-star/canonical-model';
 
 type ParsedApplicationOperations = ReturnType<
@@ -291,6 +292,10 @@ export type ComposedApplicationRuntimeOptions = (
    * closed); `'none'` only when the deployment configures no narrowing.
    */
   readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
+  /** ROLE-SHARED-2: what a role's tick may write of records every company
+   * shares. A test names a type of its own with it, in the database as well;
+   * production never passes it and has the contacts' list, and nothing else. */
+  readonly sharedPressList?: SharedPressList;
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */

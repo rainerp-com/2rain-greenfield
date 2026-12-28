@@ -259,6 +259,36 @@ const listedPress = (press: TickedPress, list: SharedPressList) => {
   return found && fields ? { within: found.within, fields } : null;
 };
 
+/** What a tick may write by one press, by the ids of this release. */
+export interface TickedFields {
+  /** Each field; of a choice only these options. */
+  readonly fields: ReadonlyMap<string, true | readonly string[]>;
+  /** The link to the record this one is a part of. */
+  readonly relationId: string | null;
+}
+/** ROLE-SHARED-2: what a page may ask for in such a press; null: a press of a
+ * shared record that no tick opens. */
+export function tickedFieldsOf(
+  press: TickedPress,
+  list: SharedPressList = CONTACT_PRESS_LIST,
+): TickedFields | null {
+  const listed = listedPress(press, list);
+  if (!listed) return null;
+  const { namespace } = split(press.entityId!)!;
+  return {
+    fields: new Map(
+      Object.entries(listed.fields).map(([local, may]) => [
+        `${namespace}:field.${local}`,
+        may === true ? may : may.map((one) => `${namespace}:option.${one}`),
+      ]),
+    ),
+    relationId:
+      listed.within !== undefined && press.verb === 'create'
+        ? `${namespace}:relation.${listed.within}`
+        : null,
+  };
+}
+
 /** The tick that opens this very press; null: none does. */
 export function pressTickOf(
   press: TickedPress,

@@ -2660,6 +2660,30 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /** ROLE-SHARED-2: what the page of a press by a tick asks before anybody
+   * types. The press asks the same again where it writes. */
+  async offerTickPress({
+    context,
+    operationId,
+    recordId,
+    companyIds,
+  }: Parameters<NonNullable<SemanticOperationExecutor['offerTickPress']>>[0]) {
+    return withTrustedRequestRead(this.pool, context, async (client) => {
+      const { rows } = await client.query<{
+        offered: string[];
+        never: string[];
+      }>('SELECT offered,never FROM platform.role_shared_offer($1,$2,$3)', [
+        companyIds,
+        operationId,
+        recordId !== null && uuidPattern.test(recordId) ? recordId : null,
+      ]);
+      return {
+        companyIds: rows[0]!.offered,
+        neverFieldIds: rows[0]!.never,
+      };
+    });
+  }
+
   /** LINK-START-1: read in the places the owner named, by this person's own
    * right, in the company of the new record. Nothing is written. */
   async suggestLinks({

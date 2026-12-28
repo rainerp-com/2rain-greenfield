@@ -2,7 +2,8 @@
 -- all companies share, what a tick may write of it read from one list, the type
 -- and what is done to it read from the release by the operation itself. For
 -- contacts the list is 0378's, unchanged; nothing opens a door it kept shut, and
--- the tick is still offered nowhere. No table; EXECUTE on one function changes hands.
+-- the tick is still offered nowhere. No table; EXECUTE on one function changes
+-- hands, and one that only reads joins it (what the form asks before it is drawn).
 DROP FUNCTION platform.role_party_press(uuid,text,uuid,uuid,text[],text);
 DROP FUNCTION north_star_internal.party_of_one_company(uuid,uuid);
 DROP FUNCTION north_star_internal.party_email_fields();
@@ -94,6 +95,19 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND i.policy_inputs#>>'{legalEntityId,representation}'='VALUE';
   RETURN NOT elsewhere AND (ours OR here); END $$;
 
+-- The record that one of a listed type is a part of, by the link the list names:
+-- its type, that link, and of a part that stands there the record itself.
+CREATE FUNCTION north_star_internal.shared_parent(type text,within text,part uuid,OUT root text,OUT link text,OUT owner uuid)
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE storage jsonb:=north_star_internal.ledger_release_storage(); r jsonb; tab text; BEGIN
+  SELECT x INTO r FROM jsonb_array_elements(storage->'relations') x WHERE x->>'sourceEntityId'=type AND x->>'ownership'='parentScopedChild'
+    AND split_part(x->>'relationId',':relation.',2)=within;
+  root:=r->>'targetEntityId'; link:=r->>'relationId';
+  IF part IS NULL OR root IS NULL THEN RETURN; END IF;
+  SELECT n->>'physicalTableName' INTO STRICT tab FROM jsonb_array_elements(storage->'entities') n WHERE n->>'entityId'=type;
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',r#>>'{relationColumn,physicalName}',tab)
+    INTO owner USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),part; END $$;
+
 -- The second lock, over the list: what a design means by a field is refused
 -- even where somebody lists the field. How much a customer may owe, terms, tax
 -- and who earns by it; a cost; and on a record that stands there, the address
@@ -106,6 +120,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     UNION ALL SELECT f->>'fieldId' FROM jsonb_array_elements(coalesce(design->'fields','[]')) f
       WHERE split_part(f->>'fieldId',':field.',2) IN ('party_credit_limit','party_credit_hold','party_default_currency','party_payment_terms',
         'party_default_tax_code_id','party_default_salesperson_party_id') OR f->>'fieldId' LIKE '%:field.item\_standard\_cost\_%'
+    -- A number the system gives out, and what a paper is taxed by.
+    UNION ALL SELECT f->>'fieldId' FROM jsonb_array_elements(coalesce(design->'fields','[]')) f WHERE f ? 'numbering'
+    UNION ALL SELECT x#>>'{}' FROM jsonb_array_elements(coalesce(design->'documentTaxes','[]')) d,
+        jsonb_each(d||coalesce(d->'rules','{}')) y(k,x) WHERE jsonb_typeof(x)='string' AND x#>>'{}' LIKE '%:field.%'
     UNION ALL SELECT m->>'addressFieldId' FROM jsonb_array_elements(coalesce(design->'documentEmails','[]')) m WHERE NOT adds) never WHERE id IS NOT NULL $$;
 
 -- The door itself: one write of a shared record under the tick, in the
@@ -115,7 +133,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 CREATE FUNCTION platform.role_shared_press(company uuid,operation text,record uuid,vals jsonb,links jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  design jsonb; storage jsonb; listed jsonb; may jsonb; type text; adds boolean; owner uuid; root text; link jsonb; tab text; ids uuid[]; never text[]; BEGIN
+  design jsonb; storage jsonb; listed jsonb; may jsonb; type text; adds boolean; owner uuid; root text; link text; tab text; ids uuid[]; never text[]; BEGIN
   PERFORM platform.lock_current_policy_epoch(t,e);
   IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   design:=platform.document_app(t,e);
@@ -147,13 +165,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   root:=type; owner:=record;
   -- Up to the record it is a part of.
   IF listed ? 'within' THEN
-    SELECT r INTO link FROM jsonb_array_elements(storage->'relations') r WHERE r->>'sourceEntityId'=type AND r->>'ownership'='parentScopedChild'
-      AND split_part(r->>'relationId',':relation.',2)=listed->>'within';
-    root:=link->>'targetEntityId';
-    IF adds THEN owner:=(links->>(link->>'relationId'))::uuid; ELSE
-      SELECT n->>'physicalTableName' INTO STRICT tab FROM jsonb_array_elements(storage->'entities') n WHERE n->>'entityId'=type;
-      EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',link#>>'{relationColumn,physicalName}',tab)
-        INTO owner USING t,e,record; END IF;
+    SELECT p.root,p.link,p.owner INTO root,link,owner FROM north_star_internal.shared_parent(type,listed->>'within',CASE WHEN NOT adds THEN record END) p;
+    IF adds THEN owner:=(links->>link)::uuid; END IF;
     IF owner IS NULL OR NOT north_star_internal.role_press_list() ? split_part(root,':entity.',2) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   ELSIF adds THEN RETURN; END IF;
   -- The lock on which a merge meets every writer that stores an id as text
@@ -169,7 +182,30 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF owner IS NULL THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   IF NOT north_star_internal.shared_of_one_company(root,owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;
 
+-- What a page asks before anybody types, for the same press: in which of these
+-- companies this person may press it by the tick, and which fields the second
+-- lock takes off the list. With a record: only where it is that company's
+-- alone. It reads, allows nothing, and the press above asks all of it again.
+CREATE FUNCTION platform.role_shared_offer(companies uuid[],operation text,record uuid,OUT offered uuid[],OUT never text[])
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE design jsonb:=platform.document_app(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id());
+  type text; adds boolean; listed jsonb; root text; owner uuid:=record; BEGIN
+  offered:='{}'; never:='{}';
+  SELECT o#>>'{effect,entity,targetId}',o#>>'{effect,kind}'='createRecordEffect' INTO type,adds FROM jsonb_array_elements(design->'operations') o
+   WHERE o->>'operationId'=operation AND o#>>'{effect,kind}' IN ('createRecordEffect','updateRecordEffect');
+  listed:=north_star_internal.role_press_list()->split_part(type,':entity.',2);
+  IF type IS NULL OR NOT coalesce(listed ? (ARRAY['update','create'])[1+adds::integer],false) THEN RETURN; END IF;
+  SELECT coalesce(array_agg(c ORDER BY c),'{}') INTO offered FROM unnest(companies) c WHERE north_star_internal.role_press_held('addParties',c);
+  IF cardinality(offered)=0 THEN RETURN; END IF;
+  never:=north_star_internal.role_press_never(design,adds); root:=type;
+  IF adds OR record IS NULL THEN RETURN; END IF;
+  IF listed ? 'within' THEN
+    SELECT p.root,p.owner INTO root,owner FROM north_star_internal.shared_parent(type,listed->>'within',record) p; END IF;
+  SELECT coalesce(array_agg(c ORDER BY c),'{}') INTO offered FROM unnest(offered) c
+   WHERE owner IS NOT NULL AND north_star_internal.shared_of_one_company(root,owner,c); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.role_press_list(),north_star_internal.shared_family(text,uuid),
-  north_star_internal.shared_of_one_company(text,uuid,uuid),north_star_internal.role_press_never(jsonb,boolean),
-  platform.role_shared_press(uuid,text,uuid,jsonb,jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.role_shared_press(uuid,text,uuid,jsonb,jsonb) TO north_star_runtime;
+  north_star_internal.shared_of_one_company(text,uuid,uuid),north_star_internal.shared_parent(text,text,uuid),
+  north_star_internal.role_press_never(jsonb,boolean),platform.role_shared_press(uuid,text,uuid,jsonb,jsonb),
+  platform.role_shared_offer(uuid[],text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.role_shared_press(uuid,text,uuid,jsonb,jsonb),platform.role_shared_offer(uuid[],text,uuid) TO north_star_runtime;

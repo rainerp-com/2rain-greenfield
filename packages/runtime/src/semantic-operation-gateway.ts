@@ -40,6 +40,9 @@ import {
   pressOfOperation,
   pressTickAllows,
   pressTickOf,
+  tickedFieldsOf,
+  type SharedPressList,
+  type TickedFields,
   sharedRecordFieldIds,
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
@@ -869,7 +872,27 @@ export interface SuggestedLink {
   readonly recordId: string;
   readonly from: string;
 }
+/**
+ * ROLE-SHARED-2: a press that this person's tick opens, as a page draws it: the
+ * companies it can be made for, and what it may write. No company: the record
+ * is not one company's alone, or not one of theirs.
+ */
+export interface TickPressOffer extends TickedFields {
+  readonly companyIds: readonly string[];
+}
 export interface SemanticOperationExecutor {
+  /** ROLE-SHARED-2: in which of these companies the tick opens this press, of
+   * this record; and the fields the design keeps from it. Reads only. */
+  offerTickPress?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly operationId: string;
+      readonly recordId: string | null;
+      readonly companyIds: readonly string[];
+    },
+  ): Promise<{
+    readonly companyIds: readonly string[];
+    readonly neverFieldIds: readonly string[];
+  }>;
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
    * is followed by others. */
   readonly follows?: FollowHost<IssuedRequestRuntimeView> | undefined;
@@ -2784,6 +2807,8 @@ export class SemanticOperationGateway {
     private readonly observePredicateReceipt:
       ((receipt: PredicateKernelReceipt) => void) | undefined = undefined,
     capabilityExecutors: readonly RegisteredCapabilityOperationExecutor[] = [],
+    /** ROLE-SHARED-2: what a tick may write; without it the contacts' list. */
+    private readonly pressList?: SharedPressList,
   ) {
     const registrations = new Map<
       string,
@@ -3887,9 +3912,60 @@ export class SemanticOperationGateway {
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
     );
-    return !definition || pressTickOf(pressOfOperation(definition)) === null
+    return !definition ||
+      pressTickOf(pressOfOperation(definition), this.pressList) === null
       ? 'ineligible'
       : this.#previewEligibility(view, [operationId], null, true, companyId);
+  }
+
+  /**
+   * ROLE-SHARED-2: how a page offers a press of a record every company shares
+   * to a person whom only a tick opens it. Null: no tick has a say, or their
+   * own right is enough, and the page stays as it is. One decision answers
+   * both, from the rights the page has read; the database is asked only for
+   * somebody who holds the tick. Advisory: the press asks everything again.
+   */
+  async previewTickPress(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string | null,
+  ): Promise<TickPressOffer | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    const listed =
+      definition &&
+      tickedFieldsOf(pressOfOperation(definition), this.pressList);
+    if (!listed || !this.executor?.offerTickPress) return null;
+    const { pressCompanyIds = [] } = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      definition.permissionId,
+      Object.freeze({
+        input: Object.freeze({}),
+        kind: 'semanticOperationEligibilityPolicyInput',
+        operationId,
+        pressCompanies: true,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (!pressCompanyIds.length) return null;
+    const { companyIds, neverFieldIds } = await this.executor.offerTickPress({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      operationId,
+      recordId,
+      companyIds: pressCompanyIds,
+    });
+    return Object.freeze({
+      companyIds,
+      relationId: listed.relationId,
+      fields: new Map(
+        [...listed.fields].filter(([id]) => !neverFieldIds.includes(id)),
+      ),
+    });
   }
 
   /**
@@ -8562,7 +8638,7 @@ export class SemanticOperationGateway {
       // it, may go by a tick, for the company the invocation names. What is
       // pressed inside another press has an invocation of its own without one.
       const pressed = pressOfOperation(definition);
-      const tick = pressTickOf(pressed);
+      const tick = pressTickOf(pressed, this.pressList);
       const tickCompanyId =
         tick && invocation.channel === 'UI'
           ? invocation.tickCompanyId
@@ -8641,7 +8717,7 @@ export class SemanticOperationGateway {
               ? capabilityAuthorization.legalEntityReadScopeIds.every(
                   (id) => id === tickCompanyId,
                 )
-              : pressTickAllows(pressed, request.input)));
+              : pressTickAllows(pressed, request.input, this.pressList)));
       const authorizeRequired = async (
         permissionId: string,
         decisionInput: ImmutableJsonValue,

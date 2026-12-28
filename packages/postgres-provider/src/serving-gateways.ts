@@ -132,6 +132,7 @@ import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
 import { createHash } from 'node:crypto';
+import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
@@ -250,6 +251,10 @@ export function composeServingGateways(
      * Default `'accept'`: rendered grants stay process HMAC tokens.
      */
     readonly confirmationGrantRows?: 'accept' | 'issue';
+    /** ROLE-SHARED-2: what a role's tick may write of records every company
+     * shares. A test names a type of its own with it, in the database as well;
+     * production never passes it and has the contacts' list, and nothing else. */
+    readonly sharedPressList?: SharedPressList;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -422,6 +427,8 @@ export function composeServingGateways(
       parsePinnedOperationCatalog(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
       ),
+      undefined,
+      options.sharedPressList,
     );
   };
   const bootPolicy = policyFor(serving);
@@ -494,6 +501,7 @@ export function composeServingGateways(
         documentOptions
           ? [...capabilityExecutors, documentPublication]
           : capabilityExecutors,
+        options.sharedPressList,
       ),
       policy,
       queryGateway,
@@ -1638,6 +1646,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
     return (await this.#gateway(args[0])).previewTickEligibility(...args);
+  }
+
+  override async previewTickPress(
+    ...args: Parameters<SemanticOperationGateway['previewTickPress']>
+  ): ReturnType<SemanticOperationGateway['previewTickPress']> {
+    return (await this.#gateway(args[0])).previewTickPress(...args);
   }
 
   /**
