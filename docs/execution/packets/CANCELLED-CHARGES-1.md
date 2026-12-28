@@ -1,4 +1,55 @@
 # CANCELLED-CHARGES-1 — A cancelled record charges for no time after it was cancelled
 
-Status: BUILDING
+Status: BUILDING (gates running)
 CI tier: pull request
+Branch `packet/CANCELLED-CHARGES-1` from `d11d42a25` (packet/BATCH-283). Critical: money. No migration, permission, grant, role, account, tax rule, setting or reader number.
+
+**Rule zero:** which blocks make this, and can a company build the same without us? The engine's own calculation, for every charge plan; it is shown by the block "charge so far" that exists. A company makes the record type, its stages, the mark "this action cancels the record" and the plan in Customize. Proof: Moorings, Kilns, Lofts, Vaults and Racks, whose cancelled stage is called "Struck off"; no name of them is in the program.
+
+## What existed
+- "Cancelled" is one rule already (`isCalledOff`, `cancelledStagesIn`), by the owner's mark, never by a name.
+- Every accepted change of a stage is stored with its moment (`trust_business_change_documents`).
+- One review (`reviewArrearsCharges`) is behind Generate, its preview, the daily run, the charge so far, "Ready to bill" and a stage that prepares the bill. A loss ends a service there.
+- A cancelling move is refused while a booking is open, and while an issued bill stands (BILLED-STANDS-1).
+## What was missing
+- The review never asked whether the record was cancelled, so time and repeating amounts went on.
+- Nothing left out the time between a cancelling and an opening again.
+## What was built
+- `called-off-times.ts`: when the billed record, or the one it is a line of, was cancelled and opened again. One read for a page. A type without a cancelled stage is not asked.
+- `calledOff` in the evidence of a review; `domain/billing/called-off.ts` cuts that time out before any price, fee or allowance is counted. Without it the evidence has the same bytes.
+- One sentence at the charge so far: "Cancelled on 16 May 2026, 09:00, and its charges stopped then: CAD 1,300.00 for the time before is still to bill." A record with lines says it once.
+- The words beside "this action cancels the record" in Customize say what it does to charges. ADR-0083, one paragraph.
+
+## Claims, with amounts
+1. 100.00 a day and 50.00 for every ten days on one record: cancelled on day 12 at 09:00, 1,200.00 and 100.00; at 23:30, 1,300.00 and 100.00; 200 days later nothing more.
+2. 120 / 480 / 1,200 for 28 days, a fee of 30.00 once: cancelled on day 30, 1,200.00, 240.00 and 30.00. 1,000.00 a month from 4 May, cancelled 10 June 09:00: 903.23 and 300.00.
+3. Cancelled before the first day: nothing, also no fee and no least time.
+4. Billed 28 days ahead, then cancelled: that 1,000.00 stands, no new period, no word of a credit.
+5. Opened again: 5 days, 17 days cancelled, 6 days: 500.00 and 600.00. A period billed ahead that opened meanwhile begins at the opening.
+6. The action that cancels prepares the bill itself: the page names 1,200.00, 240.00 and 30.00 before the yes, and those are drafted once. The way back takes the draft off.
+7. Two people at one moment: once. A bill seen before the cancelling is not made after it.
+8. A cancelled record with three lines: 400.00, 1,200.00 and nothing.
+
+## Decisions
+- What the plan itself says of an early end still counts: a least time, a least amount, "billed to the agreed end", a period paid ahead that is kept. That is the "existing choice" of the brief; the page then says until when it charges.
+- A stage limit on Generate stays as it is: where Cancelled is not among its stages, nothing is generated there, also not for the days before.
+- A meter read once a period: its last period ends at the full minute of the cancelling, so its reading can be entered for that minute.
+
+## Question for the owner
+**An issued bill stands: cancelling is refused until it is void or credited in full** (BILLED-STANDS-1, unchanged here). So a hire with its first month invoiced cannot simply be cancelled; void, cancel, and the days before are billed once more. May a bill of a charge plan stand while its record is cancelled, now that its charges stop there?
+
+## Controls (`test/evidence/CANCELLED-CHARGES-1.expected-red.json`, 7)
+`cc-goes-on`, `cc-time-between`, `cc-before-its-start`, `cc-ahead-meanwhile`, `cc-least-time-kept`, `cc-its-own-bill`, `cc-lines-too`. Re-pointed, same meaning: `credit-ahead-down-time-once`, `pr1-correction-lost-between-bills`, `pr1-costless-period-hides-the-next`.
+
+## Where this stands
+GATES_HERE
+
+## Filed
+- The bill a cancelling prepares ends at the start of that press, the stored moment is milliseconds later: a price counted by the millisecond could ask a cent more.
+- Several cumulative meter readings on a record that was opened again wait for readings at both edges, or are billed by hand.
+- "Cancelled" is read by today's design: an action marked as cancelling later also counts for records it moved before.
+
+## Test it yourself
+1. A record type with a day price of 100.00 and an action marked "this action cancels the record", with a way back. Start it five days ago, press the action: the page says when it stopped and "CAD 500.00 ... still to bill".
+2. Generate charges: 500.00. Tomorrow: nothing more.
+3. Press the way back: from then on it counts again, and the page names the time that is not charged.
