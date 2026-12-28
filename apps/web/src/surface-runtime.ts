@@ -18405,8 +18405,9 @@ export function renderWorkflowApprovals(
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   // SOURCES-MORE-1: what the company's own list tells is answered there. Here
-  // stay a plan of no single company or on records without a list, and the runs
-  // that need a hand.
+  // stay a plan that no list tells this person of (of no single company, on
+  // records without a list, on one they may not open), and the runs that need
+  // a hand.
   const list = listOver(selection.surfaces, AUTOMATIONS_SOURCE);
   const told = new Set(
     list
@@ -18423,8 +18424,10 @@ export function renderWorkflowApprovals(
       ],
     ),
   );
-  const onList = ({ companyId, operationId }: ApprovalPlan) =>
-    companyId !== null && told.has(effects.get(operationId) ?? '');
+  const onList = ({ companyId, operationId, valuesHidden }: ApprovalPlan) =>
+    !valuesHidden &&
+    companyId !== null &&
+    told.has(effects.get(operationId) ?? '');
   const plans = worklist.approvals
     .filter((plan) => !onList(plan))
     .map(renderApprovalPlan)
