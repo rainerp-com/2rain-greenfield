@@ -425,8 +425,8 @@
       "name": "ci-speed-3-queue-red",
       "claim": "Condition 4: a red or cancelled merge queue run of this pull request on this base is not outvoted.",
       "file": ".github/scripts/pr-records-reuse.mjs",
-      "original": "if (run?.head_branch !== queueBranch || run.conclusion !== 'success')",
-      "replacement": "if (run?.head_branch !== queueBranch)",
+      "original": "      run?.head_branch !== queueBranch ||\n      run.conclusion !== 'success' ||\n",
+      "replacement": "      run?.head_branch !== queueBranch ||\n",
       "test": {
         "files": ["test/architecture/pr-records-reuse.test.ts"],
         "namePattern": "a cancelled, failed, quick, reused or partly skipped source never reuses"
