@@ -1248,12 +1248,16 @@ export function createRecordMergeGateway(options: {
           );
           if (
             !(kinds.includes('code') && shown.code) &&
-            !(kinds.includes('name') && (shown.title ?? shown.name))
+            !(
+              kinds.includes('name') &&
+              (declared.title ? shown.title : shown.name)
+            )
           )
             continue;
-          const label = (await labels(view, entityId, [id], company)).get(id)!;
-          if (label !== UNOPENABLE_RECORD)
-            records.push({ recordId: id, label });
+          records.push({
+            recordId: id,
+            label: (await labels(view, entityId, [id], company)).get(id)!,
+          });
         }
         return records.length
           ? {

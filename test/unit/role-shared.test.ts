@@ -4,7 +4,7 @@
  * one company, and the wait where people sign in.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
@@ -327,4 +327,23 @@ test('each of the two waits for a name of its own where people sign in', () => {
     false,
   );
   assert.equal(waits(['customers'], ['roleChoices']), false);
+});
+
+test('no deployed process says what else a tick may write', () => {
+  // The list is the contacts' alone. A test gives a type of its own by an
+  // option of the runtime; what serves people never names that option.
+  const naming = globSync(
+    ['apps/**/*.ts', 'packages/**/*.ts', 'scripts/**/*'],
+    {
+      exclude: (path) => path.includes('node_modules'),
+    },
+  ).filter(
+    (path) =>
+      /\.(?:ts|mjs|js)$/u.test(path) &&
+      readFileSync(path, 'utf8').includes('sharedPressList'),
+  );
+  assert.deepEqual(naming.sort(), [
+    'packages/postgres-provider/src/composed-application-runtime.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
 });

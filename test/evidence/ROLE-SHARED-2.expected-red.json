@@ -47,6 +47,60 @@
           "expected": "query returned no rows"
         }
       ]
+    },
+    {
+      "name": "role-shared-form-company-she-says",
+      "file": "apps/web/src/tick-press.ts",
+      "claim": "A person who holds the tick in two companies presses for the one they said, never for another.",
+      "original": "    ? { companyId: chosen }\n",
+      "replacement": "    ? { companyId: companies.find((one) => one.companyId !== chosen)?.companyId ?? chosen }\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "with two companies she says for which",
+          "expected": "deepEqual|deep-equal|strictly"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-tasks-only-listed",
+      "file": "apps/web/src/tick-press.ts",
+      "claim": "A Task that writes anything off the list (a credit hold, a limit, a tax code) is not offered to a tick, and its lookups are not read.",
+      "original": "      if ((part !== 'values' && part !== 'patch') || may === undefined)\n        return null;\n",
+      "replacement": "      if ((part !== 'values' && part !== 'patch') || may === undefined)\n        continue;\n",
+      "test": {
+        "files": ["test/postgres/role-shared-form.test.ts"],
+        "namePattern": "a tick presses the ordinary form of a shared record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-form.test.ts",
+          "name": "of the Tasks only what the tick may write",
+          "expected": "party_set_credit_limit"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-same-name-not-told",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "claim": "That a record this person may not see is called the same is not told to them.",
+      "original": "              kinds.includes('name') &&\n              (declared.title ? shown.title : shown.name)\n",
+      "replacement": "              kinds.includes('name')\n",
+      "test": {
+        "files": ["test/postgres/role-shared-same-name.test.ts"],
+        "namePattern": "a record that is called the same is said before a second one is saved"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-same-name.test.ts",
+          "name": "what she may not open is not told",
+          "expected": "found"
+        }
+      ]
     }
   ]
 }
