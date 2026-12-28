@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/books-gaps-write-off.test.ts",
           "name": "sales tax on it: refused in words, by every door",
-          "expected": "Missing expected rejection"
+          "expected": "for your accountant to decide"
         }
       ]
     },
