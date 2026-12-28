@@ -34,3 +34,4 @@ On 26 December 30 passed; not yet: 4, 12, 15, 16, 17, 33, 34, 37, 38 and 40. The
 3. A table in the record, all forty: PASS, PASS WITH ANOTHER SET-UP (say which), WRONG (figures: is and should be), MISSING (which GENERAL block, never a page), WAITS FOR THE ACCOUNTANT (35). Never call something a pass that was not run; never bend a task to make it pass.
 4. The start of the proof month: one company in ONE database that does the first ten tasks in a row by clicking, its books adding up at the end. Say what is slow or clumsy for the person.
 A finding is a line with the figures and the smallest general cure; you do not build it.
+NOTE (28 Dec, 03:30Z): the full run of batch 283 on d11d42a25 is red in 17 jobs; the cures come on packet/BATCH-283 (every red by name: lane-briefs/BATCH-283-NOTES.md, point 74). Start on d11d42a25 all the same. A red named there is not yours: do not cure it, do not count it as yours. Merge packet/BATCH-283 once more when its record says BUILT.
