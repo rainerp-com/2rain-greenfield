@@ -4,6 +4,7 @@
  * mark wherever they stand, and a query reads only what stands in one snapshot.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { drawnRows } from '../../apps/web/src/drawings.js';
@@ -25,6 +26,7 @@ import {
   fieldsThere,
   roleReadsProblem,
 } from '../../packages/canonical-model/src/role-reads.js';
+import { flowTypes } from '../../packages/canonical-model/src/workflow-sources.js';
 import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
@@ -442,4 +444,23 @@ test('a field, a total, a link or a stage that is gone counts as not there, so w
   });
   assert.ok(!fieldsThere(retired('fields', 'fieldId', hours)).has(hours));
   assert.ok(!fieldsThere(retired('relations', 'relationId', link)).has(link));
+});
+
+test('a workflow that starts by the one bare word of old still stands on the page of its own type', () => {
+  const design = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const receipt = ['northstar.app:entity.goods_receipt'];
+  assert.deepEqual(
+    flowTypes({
+      ...design,
+      workflows: [
+        {
+          trigger: 'goodsReceiptPosted',
+          grants: { operations: ['northstar.app:operation.any'] },
+        },
+      ],
+    }),
+    { acted: receipt, started: receipt },
+  );
 });
