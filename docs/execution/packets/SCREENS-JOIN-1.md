@@ -2,12 +2,12 @@
 
 Status: BUILT (gates green in lane; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`), b3fdd18bc (`ca247a1a5`) and 3f1957ef6 (`516eac5b4`) merged. No new feature, no migration, no new right.
+Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`), b3fdd18bc (`ca247a1a5`), 3f1957ef6 (`516eac5b4`) and 229fb6a5a (tests only) merged. No new feature, no migration, no new right.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `3f1957ef6`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
+Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `229fb6a5a`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -77,4 +77,4 @@ Reports name the company, not its code. Figures of charts and report tables have
 ## Times of the long jobs (GitHub, run 52304295097, batch 283 without this branch)
 - Unit parts 1 to 9: 1045, 1150, 1134, 941, 909, 584, 927, 793, 1047 of 1500 s; the scripts pack them now at about 2,075 s of file time each, 68 files at most. Unit walkthroughs 1173 of 1500. Long architecture tests 1184 of 2100. Shard 610: 1499 of 1800 (83 percent), the longest.
 - One job was over 85 percent: "Browser runner", 1066 of 1200 s (89). `stage-total.spec.ts` (210 s of file time) moved to "Surfaces browser runner" (685 of 1200): by its share about 930 and 825 s, 78 and 69 percent. Every spec is in one job still (`test-reachability` asks it).
-- That run has one red, shard 593, by chance: `result-report` looks for the digits 333 in a page, and the page was read at 14:01:54.300333. No amount of another company is in it. Not cured here: it is an older test, for whoever queues batch 283 again.
+- That run has one red, shard 593, by chance: `result-report` looks for the digits 333 in a page, and the page was read at 14:01:54.300333. No amount of another company is in it. Batch 283 cured it (`d941fb5b0`).
