@@ -660,6 +660,7 @@ export const reachabilityProducers = [
     'test/unit/starting-values.test.ts',
     'test/unit/line-fill-member.test.ts',
     'test/unit/declare-far-dates-customize.test.ts',
+    'test/unit/bills-paid-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
