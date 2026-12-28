@@ -10,12 +10,12 @@ import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
-  documentPaperPermission,
   outsidePagesOf,
   outsideViewsOf,
   sharedRecordPermissionId,
 } from '../../packages/canonical-model/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
+import { documentPaperPermission } from '../../packages/canonical-model/src/documents.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
