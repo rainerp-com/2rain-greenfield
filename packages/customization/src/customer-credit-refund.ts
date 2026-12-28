@@ -3,8 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
+  PAID_AHEAD_ROLES,
   HELD_MONEY_ROLE,
   heldForRelationId,
+  isMoneyReceived,
   normalizeApplicationPackage,
   type OpenItemOperationBinding,
   type V6AuthoredApplicationPackage,
@@ -66,6 +68,10 @@ import {
  * refund's own. Held money is therefore owed back on the books, never
  * income. It returns to the customer's credit by unapply and void, and only
  * then can it be refunded or applied to an invoice.
+ * BILL-CONTROL-1: the same change for a payment to a supplier. Its money stands
+ * as paid before the bill on the one asset account that was named (`standsOn`),
+ * Dr that account / Cr payable, or comes back, Dr cash / Cr payable. It is used
+ * on a bill by release and void, as held money is.
  * Remaining connection: register this draft in the Customize form, the AI
  * drafter and staged-change approval (`matchesLinkedDocument`), and keep
  * the refund out of `staffSettlementTargets`, which would otherwise offer
@@ -75,6 +81,10 @@ import {
 const CASH = 'northstar.ledger:role.cash';
 const HELD = HELD_MONEY_ROLE;
 const HELD_FOR = 'Held for';
+/** BILL-CONTROL-1: the accounts money paid before a bill may be put on. */
+export type PaidAheadRole = (typeof PAID_AHEAD_ROLES)[number];
+const paidAheadRole = (value: unknown): value is PaidAheadRole =>
+  (PAID_AHEAD_ROLES as readonly unknown[]).includes(value);
 const PREFIX = /^[A-Z][A-Z0-9]{0,7}$/u;
 
 type ItemBinding = Extract<
@@ -97,6 +107,9 @@ export interface CustomerCreditChoice {
   /** The record type both the credit and the refund name as customer. */
   readonly customer: string;
   readonly customerLabel: string;
+  /** BILL-CONTROL-1: a credit of a supplier. `paid`: money paid to them, which
+   * may stand as paid before the bill; a credit note may only come back. */
+  readonly supplier?: 'paid' | 'credit';
 }
 
 export interface CustomerCreditRefundChoice {
@@ -115,6 +128,11 @@ export interface CustomerCreditRefundChoice {
   /** DEPOSIT-HOLD-1: hold the credit for a record of this type instead of
    * paying it out. Absent is a cash refund. */
   readonly heldFor?: string;
+  /** BILL-CONTROL-1: a supplier's payment stands on this account as paid before
+   * the bill. Absent: the supplier pays it back. */
+  readonly standsOn?: PaidAheadRole;
+  /** BILL-CONTROL-1: said aloud, the supplier pays it back. */
+  readonly supplierPaysBack?: true;
 }
 
 export type CustomerCreditRefundDraft =
@@ -149,6 +167,9 @@ export type CustomerCreditRefundCheck =
       readonly targetIssueCredit?: string;
       /** DEPOSIT-HOLD-1: held for a record of this type, not paid out. */
       readonly heldFor?: string;
+      /** BILL-CONTROL-1: a supplier's, and where money paid ahead stands. */
+      readonly supplier?: true;
+      readonly standsOn?: PaidAheadRole;
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -183,7 +204,10 @@ function refundSources(authored: unknown) {
   const found = bound(authored);
   if (!found) return [];
   const { model, binding } = found;
-  const sources: { credit: string; customer: string }[] = [];
+  const sources: Pick<
+    CustomerCreditChoice,
+    'credit' | 'customer' | 'supplier'
+  >[] = [];
   for (const op of binding.operations.values()) {
     if (
       op.bindingVersion !== 'openItem.issue/v1' &&
@@ -191,12 +215,20 @@ function refundSources(authored: unknown) {
     )
       continue;
     const item = op.item;
-    if (item.direction !== 'receivable') continue;
     if (item.side !== 'credit') continue;
     if (!item.posting) continue;
     if (!isTenantId(item.entityId) || item.scale !== 2) continue;
     const customer = counterpartyEntity(model, item);
-    if (customer) sources.push({ credit: item.entityId, customer });
+    if (customer)
+      sources.push({
+        credit: item.entityId,
+        customer,
+        ...(item.direction === 'payable' && {
+          supplier: isMoneyReceived(item)
+            ? ('paid' as const)
+            : ('credit' as const),
+        }),
+      });
   }
   return sources;
 }
@@ -218,7 +250,7 @@ export function refundReferenceTargets(authored: unknown) {
 /** DEPOSIT-HOLD-1: the pickers to check before offering records to hold
  * money for; none while no credit can be held. */
 export function heldReferenceTargets(authored: unknown) {
-  if (!refundSources(authored).length) return [];
+  if (!refundSources(authored).some((one) => !one.supplier)) return [];
   const targets = staffLineReferenceTargets(authored);
   const held = new Set(
     heldRecordTargets(authored, targets).map(({ target }) => target),
@@ -231,12 +263,12 @@ export function heldReferenceTargets(authored: unknown) {
  * you built that post (their issue already credited the receivable control),
  * at money scale, whose record type and customer type the author can read.
  */
-export function customerCreditRefundTargets(
+function moneyBackTargets(
   authored: unknown,
   readable: readonly StaffLineReference[],
 ): CustomerCreditChoice[] {
   const choices: CustomerCreditChoice[] = [];
-  for (const { credit: id, customer } of refundSources(authored)) {
+  for (const { credit: id, customer, supplier } of refundSources(authored)) {
     const credit = readable.find((r) => r.target === id);
     const party = readable.find((r) => r.target === customer);
     if (!credit || !party) continue;
@@ -245,6 +277,7 @@ export function customerCreditRefundTargets(
       label: credit.label,
       customer: party.target,
       customerLabel: party.label,
+      ...(supplier && { supplier }),
     });
   }
   const key = (label: string) =>
@@ -253,6 +286,18 @@ export function customerCreditRefundTargets(
     (c) => choices.filter((o) => key(o.label) === key(c.label)).length === 1,
   );
 }
+
+/** The customers' part of them. */
+export const customerCreditRefundTargets = (
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) => moneyBackTargets(authored, readable).filter(({ supplier }) => !supplier);
+
+/** BILL-CONTROL-1: the suppliers' part: money paid to them, and their credits. */
+export const supplierMoneyTargets = (
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) => moneyBackTargets(authored, readable).filter(({ supplier }) => supplier);
 
 /**
  * DEPOSIT-HOLD-1: the record types money can be held for: a record type the
@@ -307,14 +352,17 @@ export function heldRecordTargets(
 }
 
 /** A line-less receivable debit for one customer, posting Dr receivable / Cr
- * cash, or Cr held money for one linked record (`heldFor`). */
+ * cash, or Cr held money for one linked record (`heldFor`). For a supplier the
+ * same document is a payable debit (BILL-CONTROL-1). */
 function refundDocument(
   entity: string,
   label: string,
   customer: string,
   prefix: string,
   heldFor?: string,
+  supplier = false,
 ) {
+  const party = supplier ? 'Supplier' : 'Customer';
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
   const field = (local: string) => id('field', local);
@@ -353,7 +401,7 @@ function refundDocument(
     {
       kind: 'addLink',
       entity,
-      label: 'Customer',
+      label: party,
       target: customer,
       required: true,
     },
@@ -371,9 +419,9 @@ function refundDocument(
     {
       kind: 'declareOpenItem',
       entity,
-      direction: 'receivable',
+      direction: supplier ? 'payable' : 'receivable',
       side: 'debit',
-      counterparty: id('relation', slug('Customer')),
+      counterparty: id('relation', slug(party)),
       currencyField: field('currency'),
       numberField: field('number'),
       documentDateField: field('document_date'),
@@ -417,7 +465,7 @@ export function customerCreditRefundPatches(
     )
   )
     return null;
-  const target = customerCreditRefundTargets(
+  const target = moneyBackTargets(
     authored,
     staffLineReferenceTargets(authored),
   ).find((t) => t.credit === choice.credit);
@@ -441,7 +489,22 @@ export function customerCreditRefundPatches(
   )
     return null;
   const targetIssue = choice.targetIssue !== false;
-  const { heldFor } = choice;
+  const { heldFor, standsOn } = choice;
+  // BILL-CONTROL-1: only money paid to a supplier stands as paid ahead, and a
+  // supplier's document never issues without its payment.
+  if (
+    target.supplier
+      ? heldFor !== undefined ||
+        !targetIssue ||
+        (standsOn !== undefined) === (choice.supplierPaysBack === true)
+      : standsOn !== undefined || choice.supplierPaysBack !== undefined
+  )
+    return null;
+  if (
+    standsOn !== undefined &&
+    (target.supplier !== 'paid' || !paidAheadRole(standsOn))
+  )
+    return null;
   // A hold always issues with its credit applied: money is held only once
   // it was received.
   if (
@@ -452,7 +515,7 @@ export function customerCreditRefundPatches(
       ))
   )
     return null;
-  const counter = heldFor === undefined ? CASH : HELD;
+  const counter = standsOn ?? (heldFor === undefined ? CASH : HELD);
   return {
     refund,
     application,
@@ -463,14 +526,19 @@ export function customerCreditRefundPatches(
         target.customer,
         choice.prefix,
         heldFor,
+        target.supplier !== undefined,
       ),
       ...applicationDocument(
         application,
         choice.applicationLabel.trim(),
         target.credit,
         refund,
-        'Credit',
-        heldFor === undefined ? 'Refund' : 'Hold',
+        target.supplier === 'paid' ? 'Payment' : 'Credit',
+        standsOn !== undefined
+          ? 'Paid in advance'
+          : heldFor === undefined
+            ? 'Refund'
+            : 'Hold',
       ).map((member) =>
         // Persisted explicitly: the refund's issue applies the credit.
         targetIssue && member.kind === 'declareOpenItemApplication'
@@ -484,6 +552,10 @@ export function customerCreditRefundPatches(
         entity: refund,
         defaultRoleId: counter,
         allowedRoleIds: [counter],
+        ...(target.supplier && {
+          supplierMoney:
+            standsOn === undefined ? ('back' as const) : ('ahead' as const),
+        }),
       },
     ],
   };
@@ -542,24 +614,31 @@ export function checkCustomerCreditRefund(
   )
     return refuse('The refund’s issue applies no credit of its own.');
   const item = issue.item;
-  if (item.direction !== 'receivable' || item.side !== 'debit')
+  const supplier = item.direction === 'payable';
+  if (item.side !== 'debit')
     return refuse('A refund is a receivable debit: it pays the customer.');
   if (item.lines || !item.amountFieldId)
     return refuse('A refund carries one entered amount, not invoice lines.');
   const role = item.posting?.counterRole;
   if (!role) return refuse('A refund must post: its issue pays cash out.');
-  const held = role.defaultRoleId === HELD;
+  const held = !supplier && role.defaultRoleId === HELD;
+  const standsOn =
+    supplier && paidAheadRole(role.defaultRoleId)
+      ? role.defaultRoleId
+      : undefined;
   // The binder keeps the default among the allowed roles, so these two
   // together admit exactly [cash].
-  if (role.defaultRoleId !== CASH && !held)
+  if (role.defaultRoleId !== CASH && !held && !standsOn)
     return refuse(
       'A refund credits cash; any other counter makes it a charge.',
     );
   if (role.allowedRoleIds.length !== 1)
     return refuse(
-      held
-        ? 'Held money offers no counter but its liability.'
-        : 'A refund offers no counter but cash.',
+      standsOn
+        ? 'Money paid before the bill stands on one account.'
+        : held
+          ? 'Held money offers no counter but its liability.'
+          : 'A refund offers no counter but cash.',
     );
   if (role.lineRoleFieldId || role.stockLineFieldId || role.stockLines)
     return refuse('A refund has no line roles or stock lines.');
@@ -578,6 +657,10 @@ export function checkCustomerCreditRefund(
     return refuse(
       'Held money names the record it is held for and is funded by its own issue.',
     );
+  if (supplier && !targetIssue)
+    return refuse(
+      'Money of a supplier is moved only by a document issued with one posted payment used on it.',
+    );
   const applies = ops.filter(
     (op): op is ApplyBinding =>
       op.bindingVersion === 'openItem.apply/v1' &&
@@ -587,8 +670,14 @@ export function checkCustomerCreditRefund(
     return refuse('No application moves a customer credit into the refund.');
   for (const apply of applies) {
     const source = apply.source;
-    if (source.direction !== 'receivable' || source.side !== 'credit')
-      return refuse('Only a receivable credit can be refunded.');
+    if (source.direction !== item.direction || source.side !== 'credit')
+      return refuse(
+        supplier
+          ? 'Only money of the same supplier can be used.'
+          : 'Only a receivable credit can be refunded.',
+      );
+    if (standsOn && !isMoneyReceived(source))
+      return refuse('Only money that was paid stands as paid in advance.');
     if (!source.posting)
       return refuse('The credit never posted, so there is nothing to refund.');
     if (counterpartyEntity(model, source) !== customer)
@@ -606,6 +695,8 @@ export function checkCustomerCreditRefund(
       ? { targetIssueCredit: targetIssue.apply.source.entityId }
       : {}),
     ...(heldFor ? { heldFor } : {}),
+    ...(supplier ? { supplier: true as const } : {}),
+    ...(standsOn ? { standsOn } : {}),
   };
 }
 
@@ -621,22 +712,25 @@ export function draftCustomerCreditRefund(
 ): CustomerCreditRefundDraft {
   if (
     typeof choice?.credit !== 'string' ||
-    !customerCreditRefundTargets(
-      authored,
-      staffLineReferenceTargets(authored),
-    ).some((t) => t.credit === choice.credit)
+    !(
+      choice.standsOn !== undefined || choice.supplierPaysBack
+        ? supplierMoneyTargets
+        : customerCreditRefundTargets
+    )(authored, staffLineReferenceTargets(authored)).some(
+      (t) => t.credit === choice.credit,
+    )
   )
     return {
       status: 'creditNotEligible',
       reason:
-        'Choose a posted customer credit (receivable, credit side) whose customer you can read.',
+        'Choose a posted credit of a customer, or money paid to a supplier, whose customer or supplier you can read.',
     };
   const drafted = customerCreditRefundPatches(authored, label, choice);
   if (!drafted)
     return {
       status: 'invalidChoice',
       reason:
-        'Name a new refund type and a new application type, and a number prefix of capital letters and digits.',
+        'Name a new refund type and a new application type, and a number prefix of capital letters and digits. A customer’s credit is paid back or held for a record; money paid to a supplier comes back, or stands as paid in advance on the account you choose.',
     };
   const change = { kind: 'changeSet' as const, patches: drafted.patches };
   const parsed = parseCustomizationPatch(change);
@@ -669,7 +763,8 @@ export function draftCustomerCreditRefund(
     !check.credits.includes(choice.credit) ||
     check.targetIssue !== targetIssue ||
     (targetIssue && check.targetIssueCredit !== choice.credit) ||
-    check.heldFor !== choice.heldFor
+    check.heldFor !== choice.heldFor ||
+    check.standsOn !== choice.standsOn
   )
     return {
       status: 'refused',
@@ -729,6 +824,13 @@ export function savedCustomerCreditRefund(
   const holdLink = holds ? all[3] : undefined;
   if (holds && holdLink?.kind !== 'addLink') return undefined;
   const members = holds ? all.filter((member) => member !== holdLink) : all;
+  const posts = members.at(-1);
+  const standsOn =
+    posts?.kind === 'declareOpenItemPosting' &&
+    posts.supplierMoney === 'ahead' &&
+    paidAheadRole(posts.defaultRoleId)
+      ? posts.defaultRoleId
+      : undefined;
   if (
     members.length !== REFUND_SHAPE.length ||
     members.some((member, index) => member.kind !== REFUND_SHAPE[index])
@@ -753,8 +855,11 @@ export function savedCustomerCreditRefund(
     prefix: item.numbering.prefix,
     ...(targetIssue ? { targetIssue: true as const } : {}),
     ...(holdLink?.kind === 'addLink' ? { heldFor: holdLink.target } : {}),
+    ...(standsOn ? { standsOn } : {}),
   };
-  return replayMatches(authored, patch, choices, targetIssue)
+  const paysBack =
+    posts?.kind === 'declareOpenItemPosting' && posts.supplierMoney === 'back';
+  return replayMatches(authored, patch, choices, targetIssue, paysBack)
     ? choices
     : undefined;
 }
@@ -768,8 +873,10 @@ function replayMatches(
     applicationLabel,
     prefix,
     heldFor,
+    standsOn,
   }: CustomerCreditRefundRequest,
   targetIssue: boolean,
+  paysBack: boolean,
 ): boolean {
   const drafted = draftCustomerCreditRefund(authored, label, {
     credit,
@@ -777,6 +884,8 @@ function replayMatches(
     prefix,
     targetIssue,
     ...(heldFor === undefined ? {} : { heldFor }),
+    ...(standsOn === undefined ? {} : { standsOn }),
+    ...(paysBack ? { supplierPaysBack: true as const } : {}),
   });
   if (drafted.status !== 'drafted') return false;
   const expected = parseCustomizationPatch(drafted.change);
@@ -810,6 +919,9 @@ export interface CustomerCreditRefundRequest {
   /** DEPOSIT-HOLD-1: the record type the money is held for; absent pays the
    * customer back in cash. */
   readonly heldFor?: string;
+  /** BILL-CONTROL-1: the account a supplier's payment stands on as paid before
+   * the bill; absent brings the money back. */
+  readonly standsOn?: PaidAheadRole;
 }
 
 export type CustomerCreditRefundPreview =
@@ -849,9 +961,11 @@ export type CustomerCreditRefundPreview =
         readonly customerLabel: string;
         /** Issuing the refund books Dr receivable / Cr cash: cash leaves. */
         readonly issue: {
-          readonly debitRoleId: 'northstar.ledger:role.receivable';
-          readonly creditRoleId: typeof CASH | typeof HELD;
+          readonly debitRoleId: string;
+          readonly creditRoleId: string;
         };
+        readonly supplier?: true;
+        readonly standsOn?: PaidAheadRole;
         readonly heldFor?: string;
         readonly heldForLabel?: string;
         /**
@@ -878,19 +992,23 @@ export function customerCreditRefundPreview(
   authored: unknown,
   readable: readonly StaffLineReference[],
   request?: unknown,
+  /** BILL-CONTROL-1: also money paid to a supplier, where that is open. */
+  supplierMoney = false,
 ): CustomerCreditRefundPreview {
-  const choices = customerCreditRefundTargets(authored, readable);
-  const heldTargets = choices.length
+  const choices = moneyBackTargets(authored, readable).filter(
+    (choice) => supplierMoney || !choice.supplier,
+  );
+  const heldTargets = choices.some((choice) => !choice.supplier)
     ? heldRecordTargets(authored, readable)
     : [];
   if (request === undefined) return { status: 'ready', choices, heldTargets };
   const invalid = (reason: string) =>
     ({ status: 'invalid', choices, heldTargets, reason }) as const;
   // The one optional choice is read first; the others keep their exact set.
-  const { heldFor, ...rest } =
+  const { heldFor, standsOn, ...rest } =
     request && typeof request === 'object' && !Array.isArray(request)
       ? (request as Record<string, unknown>)
-      : { heldFor: undefined };
+      : { heldFor: undefined, standsOn: undefined };
   const input: Record<string, unknown> | null =
     request && typeof request === 'object' && !Array.isArray(request)
       ? rest
@@ -910,12 +1028,25 @@ export function customerCreditRefundPreview(
   const record = heldTargets.find((t) => t.target === heldFor);
   if (Object.hasOwn(request as object, 'heldFor') && !record)
     return invalid('Choose a record type money can be held for.');
+  if (Object.hasOwn(request as object, 'standsOn') && !paidAheadRole(standsOn))
+    return invalid('Choose the account money paid in advance stands on.');
+  const ahead = paidAheadRole(standsOn) ? standsOn : undefined;
+  if (chosen.supplier && record)
+    return invalid(
+      'Money paid to a supplier is not held for a customer’s record. Say that it is paid in advance and choose the account it stands on, or that it comes back.',
+    );
+  if (ahead && chosen.supplier !== 'paid')
+    return invalid(
+      'Only money paid to a supplier stands as paid in advance. Choose a payment to a supplier.',
+    );
   const drafted = draftCustomerCreditRefund(authored, label, {
     credit,
     applicationLabel,
     prefix,
     targetIssue: true,
     ...(record ? { heldFor: record.target } : {}),
+    ...(ahead ? { standsOn: ahead } : {}),
+    ...(chosen.supplier && !ahead ? { supplierPaysBack: true as const } : {}),
   });
   if (drafted.status !== 'drafted') return invalid(drafted.reason);
   const parsed = parseCustomizationPatch(drafted.change);
@@ -941,6 +1072,7 @@ export function customerCreditRefundPreview(
     !check.targetIssue ||
     check.targetIssueCredit !== credit ||
     check.heldFor !== record?.target ||
+    check.standsOn !== ahead ||
     !matchesCustomerCreditRefund(authored, reviewed)
   )
     return invalid('The refund would not pass review.');
@@ -959,10 +1091,17 @@ export function customerCreditRefundPreview(
       creditLabel: chosen.label,
       customer: chosen.customer,
       customerLabel: chosen.customerLabel,
-      issue: {
-        debitRoleId: 'northstar.ledger:role.receivable',
-        creditRoleId: record ? HELD : CASH,
-      },
+      issue: chosen.supplier
+        ? {
+            debitRoleId: ahead ?? CASH,
+            creditRoleId: 'northstar.ledger:role.payable',
+          }
+        : {
+            debitRoleId: 'northstar.ledger:role.receivable',
+            creditRoleId: record ? HELD : CASH,
+          },
+      ...(chosen.supplier ? { supplier: true as const } : {}),
+      ...(ahead ? { standsOn: ahead } : {}),
       ...(record ? { heldFor: record.target, heldForLabel: record.label } : {}),
       targetIssue: true,
     },

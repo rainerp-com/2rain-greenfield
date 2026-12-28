@@ -139,7 +139,7 @@
     {
       "name": "prepaid-open-in-sql",
       "claim": "Rights: the same in the database, which asks for itself.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0395_approval_by_lines.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").spreadCosts')\n",
       "replacement": "",
       "test": {

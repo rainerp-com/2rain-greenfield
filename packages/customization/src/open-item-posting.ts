@@ -33,6 +33,9 @@ const roles = z.enum([
   ...receipt,
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
+  // BILL-CONTROL-1: only for money paid to a supplier before the bill.
+  role('other_current_asset'),
+  role('supplier_prepayments'),
 ]);
 export const postingShape = z.strictObject({
   direction: z.enum(['receivable', 'payable']),
@@ -59,6 +62,9 @@ export function postingRoleLabel(id: string): string {
   const words = id.split('.').at(-1)!.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+/** BILL-CONTROL-1: said wherever the account of money paid ahead is chosen. */
+export const PAID_AHEAD_ACCOUNT =
+  'Which account is right is your accountant’s decision. The company’s account list says which of its accounts this is.';
 /** BILL-ACCOUNT-1: the field added to the lines, found again by this label. */
 export const LINE_ACCOUNT_LABEL = 'Account number';
 export function postingChoiceSchema(entity: z.ZodString) {
@@ -102,6 +108,12 @@ export function postingChoiceSchema(entity: z.ZodString) {
      * the roles that stand, it adds this alone.
      */
     lineAccounts: z.literal(true).optional(),
+    /**
+     * BILL-CONTROL-1: a supplier's document that is issued only with one posted
+     * payment used on it. 'ahead': money paid before the bill, on the asset
+     * account named here. 'back': money the supplier paid back.
+     */
+    supplierMoney: z.enum(['ahead', 'back']).optional(),
   });
 }
 

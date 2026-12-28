@@ -7,7 +7,7 @@ Branch `packet/BATCH-285` from `packet/BATCH-283` 3f1957ef6. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
 ## Where this stands
-LAST-RULES-1, FIND-AND-NOTICE-1, SMALL-CURES-1, CANCELLED-CHARGES-1 and FORTY-AGAIN-1 are joined; 283's head `045e0d878` is merged. Their database files run now. Next: each piece the notes call READY.
+LAST-RULES-1, FIND-AND-NOTICE-1, SMALL-CURES-1, CANCELLED-CHARGES-1, FORTY-AGAIN-1 and BILL-CONTROL-1 are joined; 283's head `045e0d878` is merged. Their database files run now. Next: each piece the notes call READY.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
@@ -17,12 +17,17 @@ LAST-RULES-1, FIND-AND-NOTICE-1, SMALL-CURES-1, CANCELLED-CHARGES-1 and FORTY-AG
 | SMALL-CURES-1 | `144ff6c09` | 0394 | A choice says which line it is, a button that would be refused is not shown, and a refusal says the true reason. A bill line with an account needs no kind typed. |
 | CANCELLED-CHARGES-1 | `43cbb4b14` | none | A cancelled record is charged for no time after it was cancelled. Taken up again, it counts from then, and the page says so before the yes. |
 | FORTY-AGAIN-1 | `1d6304bd7` | none | Thirty-nine of the forty everyday tasks pass; one waits for the accountant. A report asked in January for a day of the old year is shown, and says from when it counts. |
+| BILL-CONTROL-1 | `c767acbd0` | 0395, page 279, operation 277 | A supplier's bill whose line is above what was agreed waits for a yes with a reason before it can be issued or paid. Money paid ahead stands beside what is owed, and the payments leave as the file a bank reads. |
 
 ## The join
 - **Product files whose text is neither side's:** `reader-rungs.ts`, `projections.ts`, `customize-screen.ts` (both sides' lines, no line changed by both), `notice-source.ts` (its reader is 278; both pieces had 277); `billed-stands.ts`, `render.ts`, `source-report-run.ts` (both sides' lines); `engine-list.ts` (`mayOpenList` asks both: whether the source opens, FIND-AND-NOTICE-1, and whether the figures may be read, SMALL-CURES-1), `surface-runtime.ts`, `component-registry.ts`, `module-runtime-interpreter.ts`, `open-item-capability-executor.ts`, `serving-gateways.ts`, `semantic-query-gateway.ts` (both sides' lines, no line changed by both).
 - `company-rule-pins.json`: `targets` and `prompt` are FIND-AND-NOTICE-1's own values; `schema` and `words` were changed by both pieces and are taken from the joined tree.
+- **One saved view, two pieces** (FIND-AND-NOTICE-1's `tells`, BILL-CONTROL-1's `file`): each has both keys beside each other in `schemas.ts`, `patch.ts`, `apply/list-view.ts`, `targets.ts`, `source-list-targets.ts`, `render.ts`, `ai-draft-kinds.ts`, `list-declaration.ts` and the form in `customize-screen.ts`. A file for another program ends with what is missing in words too, as it did for rows a person may not see.
 - `golden-renders.json`: SMALL-CURES-1's pages with FIND-AND-NOTICE-1's address of the stylesheet; `surface-data-binding` holds them byte for byte.
 - `forty-again-making.ts`, `forty-again-repair.ts`: the journeys read the names SMALL-CURES-1 gives a line; the two “TODAY WRONG” turned round: “Stock by item” is not in Omar's menu, and five frames are offered by their numbers.
+
+## Migrations
+0394 `line_kind_from_account` (SMALL-CURES-1: `open_item_line_accounts`, `open_item_credited_roles`), 0395 `approval_by_lines` (BILL-CONTROL-1: `staff_reviewable_without_storage`, `staff_part_waits`, `staff_approvals_kept`, and one line more in `ledger_write_entry` and `open_item_post_account_plan`). No function is stated by two pieces.
 
 ## The notes
 - **5, what is billed of a stopped record:** compared by meaning, nothing to change. `reviewArrearsCharges` cuts time at the moment of the cancelling; the supplier's difference is a line of the bill button (`docgen-bill.ts`, `unbilled-lines-read.ts`), and that button bills nothing on a cancelled record. Both ask the one rule `isCalledOff`, and they write different lines (`billing_charge_lines`, the lines of a relation), so nothing is billed by both.

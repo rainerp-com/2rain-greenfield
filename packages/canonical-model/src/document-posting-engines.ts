@@ -2,6 +2,10 @@ import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
+import {
+  APPROVED_ISSUE_OPERATION_READER,
+  declaresApprovedIssue,
+} from './move-approval.js';
 import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
 import {
@@ -591,6 +595,9 @@ export function postingOperationReaderFloors(
   if (declaresLinkedMove(design))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
+  // BILL-CONTROL-1: a lower runtime would issue a bill without its approval.
+  if (declaresApprovedIssue(design))
+    declared.push(APPROVED_ISSUE_OPERATION_READER);
   if (declaresApprovedLinkedStep(design))
     declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
   // BOOKING-EDGES-1: a runtime below rung 187 would let go of a kept record.

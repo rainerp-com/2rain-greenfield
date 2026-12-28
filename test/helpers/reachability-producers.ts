@@ -113,6 +113,7 @@ export const reachabilityProducers = [
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/supplier-money.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -596,6 +597,7 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/approval-by-lines.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -665,6 +667,7 @@ export const reachabilityProducers = [
     'test/unit/task-sections.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/list-file.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

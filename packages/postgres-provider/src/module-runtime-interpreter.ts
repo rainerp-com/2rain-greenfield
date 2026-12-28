@@ -524,7 +524,12 @@ import {
   CHANGE_APPROVAL_STALE,
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
-import type { ApprovalAmountNow } from '../../canonical-model/src/approval-amount.js';
+import type {
+  ApprovalAmountNow,
+  CompiledApprovalAmount,
+} from '../../canonical-model/src/approval-amount.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
+import { readLinesOver } from './approval-lines-read.js';
 import {
   formatCents,
   frozenRate,
@@ -11087,15 +11092,30 @@ export async function readApprovalAmount(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  definition: RegisteredTransitionOperationDefinition,
+  definition: RegisteredOperationDefinition,
   recordId: string,
   company: string | null,
+  /** BILL-CONTROL-1: the move is made now, so lines that count together with
+   * those of other records wait for their turn. */
+  hold = false,
 ): Promise<ApprovalAmountNow> {
-  const { effect } = definition;
-  const declared = effect.approval?.amount;
-  const nothing: ApprovalAmountNow = { amount: null, currency: null };
+  const move = approvedMoveOf(definition);
+  const declared = move?.approval.amount;
+  const over = move?.approval.lines
+    ? {
+        over: await readLinesOver(
+          client,
+          storage,
+          move.approval.lines,
+          recordId,
+          company,
+          hold,
+        ),
+      }
+    : {};
+  const nothing: ApprovalAmountNow = { amount: null, currency: null, ...over };
   if (!declared) return nothing;
-  const entity = requiredEntity(storage, effect.entity.targetId);
+  const entity = requiredEntity(storage, move!.entityId);
   const record = await loadRawRecord(
     client,
     entity,
@@ -11112,7 +11132,13 @@ export async function readApprovalAmount(
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
   if (declared.kind === 'field')
-    return { amount: text(record.values[declared.fieldId]), currency };
+    return { amount: text(record.values[declared.fieldId]), currency, ...over };
+  if (declared.kind === 'lines' && declared.of)
+    return {
+      amount: await sumOfLines(client, storage, declared.of, recordId, company),
+      currency,
+      ...over,
+    };
   if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
       client,
@@ -11122,7 +11148,11 @@ export async function readApprovalAmount(
       recordId,
       company,
     );
-    return { amount: cents === null ? null : formatCents(cents), currency };
+    return {
+      amount: cents === null ? null : formatCents(cents),
+      currency,
+      ...over,
+    };
   }
   const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
   if (query?.queryType !== 'get') return nothing;
@@ -11148,7 +11178,38 @@ export async function readApprovalAmount(
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
-  return { amount: text(values[declared.fieldId]), currency };
+  return { amount: text(values[declared.fieldId]), currency, ...over };
+}
+
+/** What the live lines of a record add up to; null while one has no amount, or
+ * there is none: nothing is a small amount because it is not filled in. */
+async function sumOfLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  of: NonNullable<CompiledApprovalAmount['of']>,
+  recordId: string,
+  company: string | null,
+): Promise<string | null> {
+  const lines = requiredEntity(storage, of.entityId);
+  const parent = storage.relations.find(
+    (one) => one.relationId === of.relationId,
+  );
+  const amount = lines.columns.find(
+    (one) => one.canonicalFieldId === of.fieldId,
+  );
+  if (!parent || !amount) return null;
+  const values: unknown[] = [recordId];
+  const column = `l.${quoted(amount.physicalName)}`;
+  const { rows } = await client.query<{ sum: string | null }>(
+    `SELECT CASE WHEN count(*) = count(${column}) THEN trim_scale(sum(${column}))::text END AS sum
+       FROM north_star_module.${quoted(lines.physicalTableName)} AS l
+      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+        AND l.environment_id = north_star_internal.trusted_environment_id()
+        AND l.${quoted(parent.relationColumn.physicalName)} = $1
+        AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(lines, company, values, 'l.')}`,
+    values,
+  );
+  return rows[0]?.sum ?? null;
 }
 
 /** An order's total from its live lines, taxes and charges, in cents. */
@@ -14211,6 +14272,7 @@ async function prepareMutationBody(
             request.definition as RegisteredTransitionOperationDefinition,
             input.recordId,
             input.editCompany ?? null,
+            true,
           ),
         asksEverybody: verifying,
       },

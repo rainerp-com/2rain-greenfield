@@ -25,6 +25,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import { getOf } from './line-stock-position-read.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -266,6 +267,17 @@ export function carryInEngine(
         kind: 'follows' as const,
         sentences: [
           `Each is one entry on ${now.day!}, the day before the books start on ${now.start}. No sale, cost or tax is counted again.`,
+          // BILL-CONTROL-1: only where the ordinary way asks somebody.
+          ...(parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          ).some((op) => {
+            const move = approvedMoveOf(op);
+            return move?.byEngine && move.entityId === thing.entityId;
+          })
+            ? [
+                `These come in without the approval that Issue asks for, as long as ${now.day!} is open: close the books through that day once the old ones are in.`,
+              ]
+            : []),
           'If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.',
           'Tax inside an open one is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.',
         ],
