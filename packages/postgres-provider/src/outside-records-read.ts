@@ -12,6 +12,7 @@ import type { Pool } from 'pg';
 
 import {
   boundOutsideViews,
+  type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../canonical-model/src/outside-binding.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
@@ -24,9 +25,21 @@ import {
   type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { ownRecordsFor } from '../../runtime/src/role-reads.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  ownRecordsFor,
+  readsOthersRecords,
+} from '../../runtime/src/role-reads.js';
+import {
+  registeredQueryFromPinnedView,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { currentPolicyVersionOf } from './current-policy.js';
+import {
+  linkAskedBy,
+  linkedRecordId,
+  linkedRecordReads,
+} from './document-linked-names.js';
 import { activeReportCompany } from './grouped-report.js';
 import { dueStorage } from './meter-readings.js';
 import {
@@ -50,6 +63,10 @@ export type OutsideRecords =
       readonly kind: 'records';
       readonly recordIds: readonly string[];
       readonly more: boolean;
+      /** Of one record alone: the person sees only their own of its kind of
+       * lines, and the record by another right. Part of its lines would look
+       * like all of them, so none is read. */
+      readonly linesKept?: true;
     }
   /** The view is for a customer and none is chosen: whose records there are. */
   | {
@@ -59,7 +76,26 @@ export type OutsideRecords =
     }
   | { readonly kind: 'unavailable' | 'failed' };
 
+/** By link, then by the record it stands on: the record that is named, null
+ * where the link is empty, `kept` where it is not this person's to see. */
+export type OutsideLinked = ReadonlyMap<
+  string,
+  ReadonlyMap<string, SemanticRecordDto | 'kept' | null>
+>;
+
 export interface OutsideRecordsGateway {
+  /** The records that the links of these records name, read as for a paper: by
+   * the person's own rights and a hundred at once. Whatever goes wrong, or
+   * takes longer than `withinMs`, is thrown. */
+  linked(
+    view: RequestRuntimeView,
+    request: {
+      readonly company: string;
+      readonly links: BoundOutsideLinks;
+      readonly recordIds: readonly string[];
+      readonly withinMs: number;
+    },
+  ): Promise<OutsideLinked>;
   read(
     view: RequestRuntimeView,
     request: {
@@ -124,6 +160,89 @@ export function createOutsideRecordsGateway(options: {
       legalEntityIdsFromIssuedReadScope(allowed.scope, view)[0] === company
       ? allowed.own
       : null;
+  };
+
+  /** Whether the lines beside a record are not all the person's to see. */
+  const cutLines = async (
+    view: RequestRuntimeView,
+    one: BoundOutsideView,
+    company: string,
+  ): Promise<boolean> => {
+    const lines =
+      one.lines && registeredQueryFromPinnedView(view, one.lines.queryId);
+    return (
+      lines !== undefined &&
+      readsOthersRecords(
+        await ownRecordsFor(await options.policy(view), view, [company]),
+        one.entityId,
+        lines.sourceEntityId,
+      )
+    );
+  };
+
+  const linked: OutsideRecordsGateway['linked'] = async (
+    view,
+    { company, links, recordIds, withinMs },
+  ) => {
+    const scoped = registeredQueryFromPinnedView(
+      view,
+      links.queryId,
+    )?.legalEntityScope;
+    const reads = linkedRecordReads(
+      view,
+      { companyId: scoped ? company : null },
+      queryGateway,
+      AbortSignal.timeout(Math.max(1, Math.floor(withinMs))),
+    );
+    const own = await reads.access(links.queryId);
+    const seen = [];
+    for (const [relationId, queryId] of Object.entries(links.lists)) {
+      const list = own?.link(relationId) ? await reads.access(queryId) : null;
+      const fieldId = list ? linkAskedBy(list) : undefined;
+      if (list && fieldId)
+        seen.push({ list, link: { relationId, queryId, fieldId } });
+    }
+    const rows =
+      own && seen.length > 0
+        ? await reads.records(
+            own,
+            recordIds,
+            seen.map(({ link }) => link),
+          )
+        : new Map<string, SemanticRecordDto>();
+    const answer = new Map<
+      string,
+      ReadonlyMap<string, SemanticRecordDto | 'kept' | null>
+    >();
+    for (const relationId of Object.keys(links.lists)) {
+      const list = seen.find((one) => one.link.relationId === relationId)?.list;
+      // A record that is not in its own list says nothing of its links.
+      const named = new Map(
+        recordIds.map((id) => [
+          id,
+          list && rows.has(id)
+            ? linkedRecordId(rows.get(id), relationId)
+            : 'hidden',
+        ]),
+      );
+      const ids = [...new Set(named.values())].filter(
+        (id): id is string => id !== null && id !== 'hidden',
+      );
+      const found =
+        list && ids.length > 0
+          ? await reads.records(list, ids)
+          : new Map<string, SemanticRecordDto>();
+      answer.set(
+        relationId,
+        new Map(
+          [...named].map(([id, to]) => [
+            id,
+            to === null ? null : (found.get(to) ?? 'kept'),
+          ]),
+        ),
+      );
+    }
+    return answer;
   };
 
   const read: OutsideRecordsGateway['read'] = async (
@@ -237,9 +356,15 @@ export function createOutsideRecordsGateway(options: {
       ).catch(() => {
         throw new Withheld('Not authorized');
       });
-    return answer;
+    return answer.kind === 'records' &&
+      answer.recordIds.length > 0 &&
+      record !== null &&
+      (await cutLines(view, one, company))
+      ? { ...answer, linesKept: true }
+      : answer;
   };
   return {
+    linked,
     // The page gives its own connection back first, as Late does.
     read: (view, request) =>
       withoutReadSnapshot(async (): Promise<OutsideRecords> => {

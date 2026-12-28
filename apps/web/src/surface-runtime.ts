@@ -189,10 +189,16 @@ import {
 import { lateHref, type LatePageGateway } from './step-late.js';
 import {
   boundOutsideViews,
+  type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
-import { outsideFieldParts } from '../../../packages/canonical-model/src/outside-view.js';
+import {
+  outsideRecordParts,
+  placeOf,
+  type OutsideRecordPart,
+} from '../../../packages/canonical-model/src/outside-view.js';
+import type { OutsideLinked } from '../../../packages/postgres-provider/src/outside-records-read.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -21969,8 +21975,9 @@ async function outsidePicture(
 }
 
 /** The lines of one record by the ordinary list of them, with this person's
- * own rights and in the order of their numbers; null when that list is not
- * theirs to open. Whatever goes wrong is thrown, never answered as no lines. */
+ * own rights and in the order of their numbers, but for a number that is hidden
+ * from them (`unordered`): to order by it would tell it. Null when that list is
+ * not theirs to open. Whatever goes wrong is thrown, never answered as no lines. */
 async function outsideLines(
   view: RuntimeViewContract.RequestRuntimeView,
   {
@@ -21984,6 +21991,7 @@ async function outsideLines(
 ): Promise<{
   readonly records: readonly SemanticRecordDto[];
   readonly more: boolean;
+  readonly unordered: boolean;
 } | null> {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
   if (definition?.queryType !== 'list')
@@ -21998,6 +22006,11 @@ async function outsideLines(
     )) !== 'eligible'
   )
     return null;
+  const unordered =
+    numberFieldId !== undefined &&
+    (await queryGateway.previewWithheldFields(view, queryId, [company])).has(
+      numberFieldId,
+    );
   const parentScope = { relationId, recordId };
   try {
     const { records, listCoverage } = requireSharedListResult(
@@ -22013,9 +22026,10 @@ async function outsideLines(
             matchMode: 'substring',
             pageSize: OUTSIDE_LINES,
             search: '',
-            sort: numberFieldId
-              ? [{ fieldId: numberFieldId, direction: 'ascending' }]
-              : [],
+            sort:
+              numberFieldId && !unordered
+                ? [{ fieldId: numberFieldId, direction: 'ascending' }]
+                : [],
             relationLabels: [],
             parentScope,
           },
@@ -22028,7 +22042,7 @@ async function outsideLines(
       listCoverage.parentScope.recordId !== recordId
     )
       throw new Error('The lines were not narrowed to their record');
-    return { records, more: listCoverage.hasMore };
+    return { records, more: listCoverage.hasMore, unordered };
   } catch (error) {
     if (error instanceof SemanticQueryPolicyDeniedError) return null;
     throw error;
@@ -22115,17 +22129,40 @@ export async function renderOutsidePreview(
   let kept = false;
   const end = performance.now() + OUTSIDE_READ_MS;
   const late = () => performance.now() > end;
-  /** A value as people read it; of a line, with the record it is a line of. */
+  /** The records that the links of these records name; asked for once. */
+  const linkedOf = async (
+    links: BoundOutsideLinks | undefined,
+    records: readonly SemanticRecordDto[],
+  ): Promise<OutsideLinked> =>
+    links && records.length > 0
+      ? outsideRecords.linked(view as never, {
+          company: company.recordId,
+          links,
+          recordIds: records.map(({ recordId }) => recordId),
+          withinMs: end - performance.now(),
+        })
+      : new Map();
+  /** A part as people read it, of the record itself or of one it names; of a
+   * line, with the record it is a line of. */
   const valueOf = (
     one: BoundOutsideView,
     record: SemanticRecordDto,
-    fieldId: string,
+    part: OutsideRecordPart,
+    linked: OutsideLinked,
     header?: SemanticRecordDto,
   ): OutsideValue => {
-    const label = one.labels[fieldId] ?? fieldId;
-    const value = record.values[fieldId];
+    const { fieldId } = part;
+    const label = one.labels[placeOf(part)] ?? fieldId;
+    const from =
+      part.kind === 'linked'
+        ? linked.get(part.relationId)?.get(record.recordId)
+        : record;
+    // An empty link names nothing.
+    if (from === null) return { label, text: null };
+    const value =
+      from === undefined || from === 'kept' ? undefined : from.values[fieldId];
     // Absent is not empty: it is kept from this person.
-    if (value === undefined) {
+    if (value === undefined || from === undefined || from === 'kept') {
       kept = true;
       return { label, text: 'Not shown to you' };
     }
@@ -22134,7 +22171,7 @@ export async function renderOutsidePreview(
       text:
         value === null || value === ''
           ? null
-          : displayFieldValue(view, record, fieldId, value, header),
+          : displayFieldValue(view, from, fieldId, value, header),
     };
   };
   /** What a view shows; `unread` when it failed or took too long. Of `only`
@@ -22146,6 +22183,7 @@ export async function renderOutsidePreview(
     rows: OutsideValue[][] | 'unread' | 'whose';
     more: boolean;
     first?: SemanticRecordDto;
+    linesKept?: true;
   }> => {
     const unread = { rows: 'unread' as const, more: false };
     if (late()) return unread;
@@ -22173,9 +22211,14 @@ export async function renderOutsidePreview(
         ? { rows: [], more: false }
         : unread;
     }
-    const fields = outsideFieldParts(one);
-    const rows: OutsideValue[][] = [];
-    let first: SemanticRecordDto | undefined;
+    const fields = outsideRecordParts(one);
+    const read: {
+      readonly record: SemanticRecordDto;
+      readonly pictures: ReadonlyMap<
+        string,
+        Awaited<ReturnType<typeof outsidePicture>>
+      >;
+    }[] = [];
     for (const recordId of answer.recordIds) {
       if (late()) return unread;
       const record = await outsideRecord(
@@ -22192,7 +22235,6 @@ export async function renderOutsidePreview(
         kept = true;
         continue;
       }
-      first ??= record;
       const pictures = new Map<
         string,
         Awaited<ReturnType<typeof outsidePicture>>
@@ -22212,46 +22254,60 @@ export async function renderOutsidePreview(
           ),
         );
       }
-      const name = fields.find(({ kind }) => kind === 'field');
-      rows.push(
-        fields.map((part) => {
-          const { kind, fieldId } = part;
-          const label = one.labels[fieldId] ?? fieldId;
-          if (kind === 'picture') {
-            const picture = pictures.get(fieldId)!;
-            kept ||= picture === 'kept';
-            if (picture === 'kept')
-              return { label, text: 'Not shown to you', picture: null };
-            if (picture === 'several')
-              return {
-                label,
-                text: 'More than one is kept. Take one off.',
-                picture: null,
-              };
-            return { label, text: null, picture };
-          }
-          return {
-            ...valueOf(one, record, fieldId),
-            // Its lines are read there, and never for a list.
-            ...(one.lines &&
-              only === null &&
-              part === name && {
-                href: href(one.viewId, { record: recordId }),
-              }),
-          };
-        }),
-      );
+      read.push({ record, pictures });
     }
-    return { rows, more: answer.more, ...(first && { first }) };
+    if (late()) return unread;
+    const linked = await linkedOf(
+      one.links,
+      read.map(({ record }) => record),
+    );
+    const name = fields.find(({ kind }) => kind === 'field');
+    const rows = read.map(({ record, pictures }) =>
+      fields.map((part): OutsideValue => {
+        const { kind, fieldId } = part;
+        if (kind === 'picture') {
+          const label = one.labels[fieldId] ?? fieldId;
+          const picture = pictures.get(fieldId)!;
+          kept ||= picture === 'kept';
+          if (picture === 'kept')
+            return { label, text: 'Not shown to you', picture: null };
+          if (picture === 'several')
+            return {
+              label,
+              text: 'More than one is kept. Take one off.',
+              picture: null,
+            };
+          return { label, text: null, picture };
+        }
+        return {
+          ...valueOf(one, record, part, linked),
+          // Its lines are read there, and never for a list.
+          ...(one.lines &&
+            only === null &&
+            part === name && {
+              href: href(one.viewId, { record: record.recordId }),
+            }),
+        };
+      }),
+    );
+    return {
+      rows,
+      more: answer.more,
+      ...(read[0] && { first: read[0].record }),
+      ...(answer.linesKept && { linesKept: true }),
+    };
   };
   const read = new Map<string, Awaited<ReturnType<typeof recordsOf>>>();
   const shown: OutsideShown[] = [];
   let { title } = page;
   if (alone && only !== null) {
-    const { rows, first } = await recordsOf(alone, only).catch(() => ({
-      rows: 'unread' as const,
-      first: undefined,
-    }));
+    const { rows, first, linesKept } = await recordsOf(alone, only).catch(
+      () => ({
+        rows: 'unread' as const,
+        first: undefined,
+        linesKept: undefined,
+      }),
+    );
     if (typeof rows === 'string')
       shown.push({
         kind: 'records',
@@ -22267,22 +22323,35 @@ export async function renderOutsidePreview(
       shown.push({ kind: 'record', values });
       const { lines } = alone;
       if (lines) {
+        const linesOf = async () => {
+          if (linesKept) return null;
+          const read = await outsideLines(
+            view,
+            lines,
+            only,
+            company.recordId,
+            queryGateway,
+          );
+          if (read && late()) return undefined;
+          return (
+            read && {
+              ...read,
+              linked: await linkedOf(lines.links, read.records),
+            }
+          );
+        };
         const read = late()
           ? undefined
-          : await outsideLines(
-              view,
-              lines,
-              only,
-              company.recordId,
-              queryGateway,
-            ).catch(() => undefined);
-        kept ||= read === null;
+          : await linesOf().catch(() => undefined);
+        kept ||= read === null || read?.unordered === true;
         shown.push({
           kind: 'lines',
           title: lines.label,
           lines:
             read?.records.map((line) =>
-              lines.fieldIds.map((id) => valueOf(alone, line, id, first)),
+              lines.parts.map((part) =>
+                valueOf(alone, line, part, read.linked, first),
+              ),
             ) ?? 'unread',
           more: read?.more ?? false,
         });

@@ -36,6 +36,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { hasAddress } from './address-storage.js';
@@ -112,9 +113,23 @@ interface Access {
   readonly link: (relationId: string) => boolean;
 }
 
+/** A field of a linked list that says nothing hidden, to ask a link by. */
+export const linkAskedBy = (seen: Access): string | undefined =>
+  seen.query.selections.find(({ fieldId }) => seen.field(fieldId))?.fieldId;
+
+/** The record a link names; `hidden` where there is one but not for them. */
+export const linkedRecordId = (
+  row: SemanticRecordDto | undefined,
+  relationId: string,
+): string | null => {
+  const link = row?.relationLabels?.[relationId];
+  if (!link) throw unavailableBinding();
+  return link.recordId ?? (link.label === null ? null : 'hidden');
+};
+
 const companyOf = (
   query: RegisteredQueryDefinition,
-  target: DocumentTarget,
+  target: Pick<DocumentTarget, 'companyId'>,
 ): string | null => {
   if (!query.legalEntityScope) return null;
   // A record of every company never prints one company's record.
@@ -138,7 +153,9 @@ const scopeArguments = (
 /** The reads of linked records one person's request makes, each once. */
 export function linkedRecordReads(
   view: RequestRuntimeView,
-  target: DocumentTarget,
+  /** The record itself only for its own links (`headerLinks`). */
+  target: Pick<DocumentTarget, 'companyId'> &
+    Partial<Pick<DocumentTarget, 'recordId'>>,
   gateway: SemanticQueryGateway,
   signal: AbortSignal,
 ) {
@@ -267,26 +284,27 @@ export function linkedRecordReads(
     queryId: string,
     relationIds: readonly string[],
   ): Promise<SemanticRecordDto> => {
+    const { recordId } = target;
     const query = registeredQueryFromPinnedView(view, queryId);
-    if (!query) throw unavailableBinding();
+    if (!query || !recordId) throw unavailableBinding();
     let record: SemanticRecordDto | undefined;
     for (const relationTargets of batches(
       relationIds,
       MAXIMUM_RELATION_TARGETS,
     )) {
-      const result = await gateway
+      const result: SemanticQueryResultEnvelope = await gateway
         .invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
           queryId,
           arguments: {
-            recordId: target.recordId,
+            recordId,
             relationTargets,
             ...scopeArguments(query, companyOf(query, target)),
           },
         })
         .catch(failed);
       const row = result.records[0];
-      if (row?.recordId !== target.recordId) throw unavailableBinding();
+      if (row?.recordId !== recordId) throw unavailableBinding();
       record = {
         ...row,
         relationLabels: { ...record?.relationLabels, ...row.relationLabels },
@@ -546,13 +564,10 @@ export function linkedNamesReader({
       byNear.set(key, [...(byNear.get(key) ?? []), column]);
       groups.set(near!.relationId, byNear);
     }
-    /** A field of the linked list that says nothing hidden, to ask a link by. */
-    const labelOf = (seen: Access) =>
-      seen.query.selections.find(({ fieldId }) => seen.field(fieldId))?.fieldId;
     const asked = [];
     for (const [relationId, inner] of groups) {
       const link = [...inner.values()][0]![0]!.via[0]!;
-      const fieldId = labelOf((await reads.access(link.queryId))!);
+      const fieldId = linkAskedBy((await reads.access(link.queryId))!);
       if (fieldId) {
         asked.push({ relationId, queryId: link.queryId, fieldId });
         continue;
@@ -576,13 +591,6 @@ export function linkedNamesReader({
           linksOf.set(id, row);
     if (asked.length && rowIds.some((id) => !linksOf.has(id)))
       throw unavailableBinding();
-    /** The record a link names; `hidden` where there is one but not for them. */
-    const named = (row: SemanticRecordDto | undefined, relationId: string) => {
-      const link = row?.relationLabels?.[relationId];
-      if (!link) throw unavailableBinding();
-      return link.recordId ?? (link.label === null ? null : 'hidden');
-    };
-
     const keep = (
       path: readonly string[],
       { query }: Access,
@@ -637,7 +645,8 @@ export function linkedNamesReader({
       )?.(seen.query.sourceEntityId, [...rows.keys()], links);
       return (id: string, relationId: string): string | null => {
         const old = before?.get(id);
-        if (!old?.has(relationId)) return named(rows.get(id), relationId);
+        if (!old?.has(relationId))
+          return linkedRecordId(rows.get(id), relationId);
         const value = old.get(relationId);
         return typeof value === 'string' ? value : null;
       };
@@ -691,7 +700,7 @@ export function linkedNamesReader({
       for (const [farId, places] of inner) {
         if (farId === null) continue;
         const link = places[0]!.via[1]!;
-        const fieldId = labelOf((await reads.access(link.queryId))!);
+        const fieldId = linkAskedBy((await reads.access(link.queryId))!);
         if (fieldId)
           farLinks.push({ relationId: farId, queryId: link.queryId, fieldId });
         else for (const place of places) unseen.add(placeToken(place));

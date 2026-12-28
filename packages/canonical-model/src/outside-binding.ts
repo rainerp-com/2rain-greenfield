@@ -1,8 +1,12 @@
 import {
-  outsideFieldParts,
   outsideLinesPart,
+  outsideRecordParts,
   outsideTypes,
   outsideViewsOf,
+  placeOf,
+  type OutsideLinesPart,
+  type OutsideLinkedChoice,
+  type OutsideRecordPart,
   type OutsideView,
 } from './outside-view.js';
 import { recordReadQuery } from './record-read-query.js';
@@ -15,6 +19,13 @@ const rows = (def: unknown, key: string): readonly Row[] => {
 };
 const ref = (value: unknown) => String((value as Row | undefined)?.targetId);
 const active = (row: Row) => row.lifecycle !== 'retired';
+
+/** How the records that links name are read: whom each names by `queryId`, the
+ * list of the records the links stand on, and those by the list beside each. */
+export interface BoundOutsideLinks {
+  readonly queryId: string;
+  readonly lists: Readonly<Record<string, string>>;
+}
 
 /** A view with what a reader needs to answer it, resolved once. */
 export interface BoundOutsideView extends OutsideView {
@@ -38,10 +49,34 @@ export interface BoundOutsideView extends OutsideView {
     readonly relationId: string;
     readonly queryId: string;
     readonly numberFieldId?: string;
-    readonly fieldIds: readonly string[];
+    readonly parts: OutsideLinesPart['parts'];
+    readonly links?: BoundOutsideLinks;
   };
+  /** Only for a view that shows a field of a linked record. */
+  readonly links?: BoundOutsideLinks;
+  /** What each part is called, by its place (`placeOf`). */
   readonly labels: Readonly<Record<string, string>>;
 }
+
+const linksOf = (
+  parts: readonly OutsideRecordPart[],
+  linked: readonly OutsideLinkedChoice[],
+  queryId: string | undefined,
+): { readonly links?: BoundOutsideLinks } => {
+  const shown = linked.filter(({ id }) =>
+    parts.some((part) => placeOf(part) === id),
+  );
+  return queryId && shown.length > 0
+    ? {
+        links: {
+          queryId,
+          lists: Object.fromEntries(
+            shown.map((one) => [one.relationId, one.queryId]),
+          ),
+        },
+      }
+    : {};
+};
 
 /** Only for a design `outsideViewProblem` has nothing against. */
 export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
@@ -87,19 +122,23 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
           relationId: lines.relationId,
           queryId: lines.queryId,
           ...(lines.numberFieldId && { numberFieldId: lines.numberFieldId }),
-          fieldIds: part.fieldIds,
+          parts: part.parts,
+          ...linksOf(part.parts, lines.linked, lines.queryId),
         },
       }),
+      ...linksOf(outsideRecordParts(one), type.linked, type.linkQueryId),
       labels: Object.fromEntries(
-        [
-          ...outsideFieldParts(one).map(({ fieldId }) => fieldId),
-          ...(part?.fieldIds ?? []),
-        ].map((fieldId) => [
-          fieldId,
-          [...type.fields, ...type.pictures, ...(lines?.fields ?? [])].find(
-            (f) => f.id === fieldId,
-          )?.label ?? fieldId,
-        ]),
+        [...outsideRecordParts(one), ...(part?.parts ?? [])]
+          .map(placeOf)
+          .map((place) => [
+            place,
+            [
+              ...type.fields,
+              ...type.pictures,
+              ...type.linked,
+              ...(lines ? [...lines.fields, ...lines.linked] : []),
+            ].find((f) => f.id === place)?.label ?? place,
+          ]),
       ),
     };
   });

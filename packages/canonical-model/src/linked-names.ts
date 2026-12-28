@@ -38,7 +38,15 @@ export const isOwnPlace = (place: Place): boolean => place.via === undefined;
  * One place by its links and its field: what a form, the drafter and the list
  * of parts left out call it. No ID holds the sign between them.
  */
-export const placeToken = ({ via, fieldId }: Place): string =>
+export const placeToken = ({
+  via,
+  fieldId,
+}: {
+  readonly fieldId: string;
+  readonly via?:
+    | readonly { readonly relationId: string; readonly queryId?: string }[]
+    | undefined;
+}): string =>
   [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');
 
 export const printsLinkedNames = (
@@ -233,6 +241,8 @@ export function linkedChoices(
   entityId: string,
   company: boolean,
   linkLabel: (relationId: string) => string,
+  /** How many links away. */
+  hops: 1 | 2 = 2,
 ): readonly LinkedChoice[] {
   // The type's own list, else the one that shows most of its records.
   const listFor = (target: string) => {
@@ -272,7 +282,7 @@ export function linkedChoices(
               ]
             : [];
         }),
-        ...(here.length < 2 ? from(target, here, said) : []),
+        ...(here.length < hops ? from(target, here, said) : []),
       ];
     });
   return from(entityId, [], []);

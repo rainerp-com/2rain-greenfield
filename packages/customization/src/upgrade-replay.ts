@@ -129,6 +129,12 @@ function referencedIds(
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
     const { kind } = value as { kind?: unknown };
+    // OUTSIDE-1: a field of a linked record is one word too, `link>field`.
+    if (kind === 'declareOutsideView') {
+      const { fields, lines = [] } = value as Record<string, string[]>;
+      for (const place of [...fields!, ...lines])
+        referencedIds(place.split('>'), out, skipped);
+    }
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.
     if (kind === 'engineAction') return out;

@@ -1,10 +1,23 @@
 import {
-  outsideFieldParts,
   outsideLinesPart,
+  outsideRecordParts,
   outsideTypes,
   outsideViewsOf,
+  placeOf,
+  type OutsideLinkedChoice,
+  type OutsideRecordPart,
   type OutsideView,
 } from '../../canonical-model/src/outside-view.js';
+
+/** A field of a linked record is told by its link: whose it is, and that it
+ * goes out with this one. */
+const linkedWords = (
+  part: OutsideRecordPart,
+  linked: readonly OutsideLinkedChoice[] | undefined,
+): string => {
+  const one = linked?.find(({ id }) => id === placeOf(part));
+  return `“${one?.field ?? part.fieldId}” of the record its link “${one?.link ?? placeOf(part)}” names`;
+};
 
 /** OUTSIDE-1: what the approver reads about it. Every field is named. */
 export function outsideViewSentences(from: unknown, to: unknown): string[] {
@@ -23,15 +36,17 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
         : `the customer it belongs to, by its link “${name('owners', audience.relationId)}”`;
     return [
       `“${one.title}” may show ${type?.label ?? one.entityId} outside the company to ${who}`,
-      `: ${outsideFieldParts(one)
-        .map(({ kind, fieldId }) =>
-          kind === 'picture'
-            ? `the picture “${name('pictures', fieldId)}”`
-            : name('fields', fieldId),
+      `: ${outsideRecordParts(one)
+        .map((part) =>
+          part.kind === 'linked'
+            ? linkedWords(part, type?.linked)
+            : part.kind === 'picture'
+              ? `the picture “${name('pictures', part.fieldId)}”`
+              : name('fields', part.fieldId),
         )
         .join(', ')}`,
       lines
-        ? `; of its lines “${table?.label ?? lines.relationId}”: ${lines.fieldIds.map((id) => table?.fields.find((f) => f.id === id)?.label ?? id).join(', ')}`
+        ? `; of its lines “${table?.label ?? lines.relationId}”: ${lines.parts.map((part) => (part.kind === 'linked' ? linkedWords(part, table?.linked) : (table?.fields.find((f) => f.id === part.fieldId)?.label ?? part.fieldId))).join(', ')}`
         : '',
       stateIds
         ? `; only in the stages ${stateIds.map((id) => name('stages', id)).join(', ')}`

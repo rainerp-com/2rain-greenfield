@@ -2901,8 +2901,38 @@ test('upgrade replay of a view shown outside carries its lines and finds a line 
   assert.deepEqual(view!.parts.at(-1), {
     kind: 'lines',
     relationId: id('relation.custom_repair_order_lines_parent'),
-    fieldIds: [QTY],
+    parts: [{ kind: 'field', fieldId: QTY }],
   });
+});
+
+// A field of a linked record is one word in the change, and both of its IDs
+// are found: the link, and the field at its end.
+test('upgrade replay of a view shown outside finds a link or a linked field that went', () => {
+  const [LINK, NAME] = [
+    id('relation.custom_repair_order_lines_item'),
+    id('field.item_name'),
+  ];
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(
+    patch({ ...change, lines: [`${LINK}>${NAME}`] }),
+  );
+  const same = inspectReplay(repairOrders, [recorded], repairOrders);
+  assert.notEqual(same.status, 'replayConflict', JSON.stringify(same));
+  for (const [section, key, subject] of [
+    ['relations', 'relationId', LINK],
+    ['fields', 'fieldId', NAME],
+  ] as const) {
+    const gone = structuredClone(repairOrders);
+    declaration(gone, section, key, subject).lifecycle = 'retired';
+    const conflict = inspectReplay(gone, [recorded], repairOrders);
+    assert.equal(conflict.status, 'replayConflict');
+    assert.ok(
+      conflict.findings.some(
+        (f) => f.code === 'RETIRED_TARGET' && f.subject === subject,
+      ),
+      JSON.stringify(conflict),
+    );
+  }
 });
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession

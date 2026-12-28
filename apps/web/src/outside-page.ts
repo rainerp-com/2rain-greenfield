@@ -2,7 +2,11 @@ import type {
   OutsidePage,
   OutsidePagePart,
 } from '../../../packages/canonical-model/src/outside-page.js';
-import type { OutsideRecords } from '../../../packages/postgres-provider/src/outside-records-read.js';
+import type { BoundOutsideLinks } from '../../../packages/canonical-model/src/outside-binding.js';
+import type {
+  OutsideLinked,
+  OutsideRecords,
+} from '../../../packages/postgres-provider/src/outside-records-read.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 
 /**
@@ -26,6 +30,15 @@ export interface OutsideRecordsPageGateway {
       readonly record?: string | null;
     },
   ): Promise<OutsideRecords>;
+  linked(
+    view: never,
+    request: {
+      readonly company: string;
+      readonly links: BoundOutsideLinks;
+      readonly recordIds: readonly string[];
+      readonly withinMs: number;
+    },
+  ): Promise<OutsideLinked>;
 }
 
 /** One value of a record, as people read it; null: there is none. */

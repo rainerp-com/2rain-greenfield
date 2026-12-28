@@ -25,6 +25,7 @@ import {
   ESTIMATE,
   JOB,
   MACHINE,
+  PRICE,
   SHOP,
   TASK,
   entity,
@@ -440,7 +441,10 @@ test('the lines of a record are chosen by their fields, and stand last', () => {
     {
       kind: 'lines',
       relationId: relation(`${TASK}_parent`),
-      fieldIds: [HOURS, WHAT],
+      parts: [
+        { kind: 'field', fieldId: HOURS },
+        { kind: 'field', fieldId: WHAT },
+      ],
     },
   ]);
   const { outsideViews: _, ...rest } = design;
@@ -718,8 +722,352 @@ test('a release tells a reader of the lines all it needs, and nothing without th
     relationId: relation(`${TASK}_parent`),
     queryId: `northstar.app:query.${TASK}_list`,
     numberFieldId: field(`${TASK}_line_number`),
-    fieldIds: [HOURS, WHAT],
+    parts: [
+      { kind: 'field', fieldId: HOURS },
+      { kind: 'field', fieldId: WHAT },
+    ],
   });
   assert.deepEqual((view(withLines).labels as Json)[HOURS], 'Hours');
   assert.equal('lines' in view(jobs), false);
+});
+
+/** The place of a field of the record that a link names, as one word. */
+const through = (link: string, fieldId: string) =>
+  `${relation(link)}>${fieldId}`;
+const REMARK = field(`${MACHINE}_remark`);
+const MACHINE_OF_JOB = `${JOB}_machine`;
+const MACHINE_OF_TASK = `${TASK}_used_machine`;
+const usedMachine = {
+  kind: 'addLink',
+  entity: entity(TASK),
+  label: 'Used machine',
+  target: entity(MACHINE),
+  required: false,
+};
+const withLinks = (now: Json) => ({
+  ...jobs(now),
+  fields: [
+    field(`${JOB}_name`),
+    through(MACHINE_OF_JOB, NAME),
+    VALUE,
+    through(MACHINE_OF_JOB, REMARK),
+  ],
+  lines: [WHAT, through(MACHINE_OF_TASK, NAME)],
+});
+const jobsOf = (design: Json) =>
+  outsideTypes(design).find((t) => t.entityId === entity(JOB))!;
+
+test('a cost that is copied on is offered nowhere, however often it is passed on', () => {
+  // A cost starts a value of a line; a step copies that onto a record, a button
+  // from there into a line, and a fill once more. They stand in the order that
+  // needs asking again after each.
+  const WORTH = field(`${TASK}_worth`);
+  const { authored, said } = shopOf(
+    SHOP,
+    (now: Json) => technicianRole(now, [permission('item_read')]),
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addLink',
+          entity: entity(TASK),
+          label: 'Item',
+          target: ITEM,
+          required: false,
+        },
+        {
+          kind: 'addField',
+          entity: entity(TASK),
+          field: {
+            label: 'Worth',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        },
+      ],
+    },
+    costs,
+    {
+      kind: 'addField',
+      entity: entity(`${JOB}_costs`),
+      field: { label: 'Spent', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(TASK),
+      fieldId: WORTH,
+      from: `${relation(`${TASK}_item`)} ${field('item_standard_cost_cad')}`,
+    },
+  );
+  assert.equal(said, null);
+  const SPENT = field(`${JOB}_costs_spent`);
+  const passed = (from: string, to: string) => [{ from, to }];
+  const copies = {
+    lineFills: [{ map: [], amounts: passed(SELL, RATE) }],
+    documentGenerations: [
+      { target: { header: [], lines: { map: passed(SPENT, SELL) } } },
+      { target: { ownLine: { map: passed(ESTIMATE, SPENT) } } },
+    ],
+    operations: [
+      ...(authored.operations as Json[]),
+      { opens: { header: passed(WORTH, ESTIMATE) } },
+    ],
+  };
+  const offered = (design: Json) =>
+    outsideTypes(design).flatMap((t) =>
+      [...t.fields, ...t.lines.flatMap((l) => l.fields)].map(({ id }) => id),
+    );
+  const told = [ESTIMATE, SPENT, SELL, RATE];
+  const before = offered(authored as Json);
+  assert.deepEqual(
+    told.filter((id) => !before.includes(id)),
+    [],
+  );
+  const after = offered({ ...authored, ...copies });
+  assert.deepEqual(
+    told.filter((id) => after.includes(id)),
+    [],
+  );
+  // Nothing else went with them, but for what is worked out of the sell price.
+  assert.deepEqual(
+    before.filter((id) => !told.includes(id) && !after.includes(id)),
+    [field(`${MACHINE}_margin`)],
+  );
+  // A button that went copies nothing any more.
+  assert.ok(
+    offered({
+      ...authored,
+      ...copies,
+      documentGenerations: copies.documentGenerations.map((one) => ({
+        ...one,
+        lifecycle: 'retired',
+      })),
+    }).includes(SPENT),
+  );
+});
+
+test('a field that holds the number of another record is offered nowhere', () => {
+  const design = made(usedMachine);
+  const says = (id: string) =>
+    outsideTypes(design).some(
+      (t) =>
+        [...t.fields, ...t.linked].some((f) => f.id.endsWith(id)) ||
+        t.lines.some((l) =>
+          [...l.fields, ...l.linked].some((f) => f.id.endsWith(id)),
+        ),
+    );
+  // As a page says it of a text field: read the name of it from that list.
+  for (const id of [WHAT, REMARK]) assert.ok(says(id));
+  (design.surfaces as Json[]).push({
+    columns: [WHAT, REMARK].map((one) => ({ field: one, reference: {} })),
+  });
+  for (const id of [WHAT, REMARK]) assert.ok(!says(id), id);
+  // Those of the shipped types, and what a price rule writes beside a price.
+  const all = outsideTypes(made()).flatMap((t) => [
+    ...t.fields,
+    ...t.lines.flatMap((l) => l.fields),
+  ]);
+  assert.deepEqual(
+    all.filter(
+      ({ id }) =>
+        /(?<!unit)_id$/u.test(id) || /source_row|override_actor/u.test(id),
+    ),
+    [],
+  );
+  // The unit of a line is a word, and the list price is an amount as others.
+  assert.ok(all.some(({ id }) => id.endsWith('sales_order_line_unit_id')));
+  assert.ok(all.some(({ label }) => label === 'List price'));
+});
+
+test('a field of a linked record is a part of its own, beside the fields and on a line', () => {
+  const design = made(usedMachine, withLinks);
+  assert.deepEqual(outsideViewsOf(design)[0]!.parts, [
+    { kind: 'field', fieldId: field(`${JOB}_name`) },
+    { kind: 'linked', relationId: relation(MACHINE_OF_JOB), fieldId: NAME },
+    { kind: 'field', fieldId: VALUE },
+    { kind: 'linked', relationId: relation(MACHINE_OF_JOB), fieldId: REMARK },
+    {
+      kind: 'lines',
+      relationId: relation(`${TASK}_parent`),
+      parts: [
+        { kind: 'field', fieldId: WHAT },
+        {
+          kind: 'linked',
+          relationId: relation(MACHINE_OF_TASK),
+          fieldId: NAME,
+        },
+      ],
+    },
+  ]);
+  // Taken off again, the design has the same bytes as without ever.
+  assert.equal(
+    JSON.stringify(
+      made(usedMachine, withLinks, (now: Json) => ({
+        ...jobs(now),
+        view: viewId(now, 'Your jobs'),
+      })),
+    ),
+    JSON.stringify(made(usedMachine, jobs)),
+  );
+  assert.match(
+    refused(usedMachine, withLinks, (now: Json) => ({
+      ...withLinks(now),
+      view: viewId(now, 'Your jobs'),
+    })),
+    /is exactly this already/u,
+  );
+  const lone = (now: Json) => ({
+    ...jobs(now),
+    fields: [through(MACHINE_OF_JOB, NAME)],
+  });
+  assert.match(refused(lone), /Choose a field too/u);
+  const twice = (now: Json) => ({
+    ...withLinks(now),
+    lines: [through(MACHINE_OF_TASK, NAME), through(MACHINE_OF_TASK, NAME)],
+  });
+  assert.match(refused(usedMachine, twice), /Choose each line field once/u);
+  // What a release tells a reader, and nothing of it without such a part.
+  const bound = (...changes: readonly unknown[]) =>
+    (pageManifest(...changes).payload.outsideViews as Json[])[0]!;
+  const list = `northstar.app:query.${MACHINE}_list`;
+  const view = bound(usedMachine, withLinks);
+  assert.deepEqual(view.links, {
+    queryId: `northstar.app:query.${JOB}_list`,
+    lists: { [relation(MACHINE_OF_JOB)]: list },
+  });
+  assert.deepEqual((view.lines as Json).links, {
+    queryId: `northstar.app:query.${TASK}_list`,
+    lists: { [relation(MACHINE_OF_TASK)]: list },
+  });
+  assert.equal(
+    (view.labels as Json)[through(MACHINE_OF_TASK, NAME)],
+    'Used machine · Name',
+  );
+  const plain = bound(usedMachine, withLines);
+  assert.ok(!('links' in plain) && !('links' in (plain.lines as Json)));
+});
+
+test('of a linked record no amount, no cost and nothing further away is offered', () => {
+  const design = made(usedMachine);
+  const { linked, lines } = jobsOf(design);
+  const labels = (all: readonly { readonly label: string }[]) =>
+    all.map(({ label }) => label);
+  // Purchase price, sell price and margin of the machine are left out.
+  assert.deepEqual(
+    labels(linked).filter((label) => label.startsWith('Machine')),
+    ['Machine · Name', 'Machine · Remark'],
+  );
+  assert.deepEqual(labels(lines[0]!.linked), [
+    'Used machine · Name',
+    'Used machine · Remark',
+  ]);
+  assert.ok(linked.every(({ id }) => id.split('>').length === 2));
+  const lineWith = (place: string) => (now: Json) => ({
+    ...jobs(now),
+    lines: [place],
+  });
+  assert.match(
+    refused(usedMachine, lineWith(through(MACHINE_OF_TASK, PRICE))),
+    /Choose a listed line field/u,
+  );
+  // What tells a cost is none of its fields either, though it is a text.
+  const told = {
+    ...design,
+    fields: (design.fields as Json[]).map((one) =>
+      one.fieldId === REMARK
+        ? { ...one, tellsFieldId: field('item_standard_cost_cad') }
+        : one,
+    ),
+  };
+  assert.deepEqual(labels(jobsOf(told).lines[0]!.linked), [
+    'Used machine · Name',
+  ]);
+});
+
+test('the approver reads which link, and which field of what it names', () => {
+  const plain = made(usedMachine);
+  const told = outsideViewSentences(plain, made(usedMachine, withLinks)).join(
+    ' ',
+  );
+  assert.ok(
+    told.includes(
+      ': Name, “Name” of the record its link “Machine” names, Value, “Remark” of the record its link “Machine” names; of its lines “Tasks”: What, “Name” of the record its link “Used machine” names;',
+    ),
+    told,
+  );
+});
+
+test('a link, a field or a record type that is shown through a link cannot go first', () => {
+  const design = made(usedMachine, withLinks);
+  assert.equal(outsideViewProblem(design), null);
+  const without = (section: string, key: string, id: string) => {
+    const copy = structuredClone(design);
+    (copy[section] as Json[]).find((row) => row[key] === id)!.lifecycle =
+      'retired';
+    return outsideViewProblem(copy);
+  };
+  for (const [section, key, id, says] of [
+    [
+      'fields',
+      'fieldId',
+      NAME,
+      /“Name” of the record that the link “Machine”/u,
+    ],
+    [
+      'relations',
+      'relationId',
+      relation(MACHINE_OF_JOB),
+      /link “Machine” of “Jobs”/u,
+    ],
+    ['entities', 'entityId', entity(MACHINE), /link “Machine” of “Jobs”/u],
+    [
+      'relations',
+      'relationId',
+      relation(MACHINE_OF_TASK),
+      /link “Used machine” of the lines “Tasks”/u,
+    ],
+  ] as const) {
+    const problem = without(section, key, id);
+    assert.match(problem!.rule, says);
+    assert.match(problem!.rule, /Take it off there first/u);
+  }
+  // A role that does not see the name of a machine changes nothing outside.
+  made(usedMachine, withLinks, hide(MACHINE, REMARK));
+  made(usedMachine, hide(MACHINE, REMARK), withLinks);
+});
+
+test('the form offers a field of a linked record, and proposes what the assistant does', () => {
+  const design = made(usedMachine, withLinks);
+  const targets = targetsOf(design);
+  const offers = customization.changeKindOffers(
+    outsideViewKind,
+    targets,
+  ) as readonly OutsideViewOffer[];
+  const at = offers.findIndex((one) => one.now?.title === 'Your jobs');
+  const now = offers[at]!.now!;
+  const spoken = withLinks(design);
+  assert.deepEqual(now.fields, spoken.fields);
+  assert.deepEqual(now.lines, spoken.lines);
+  const page = renderChangeKindForm(outsideViewKind, targets as never, at);
+  assert.match(page, / selected[^>]*>Machine · Name</u);
+  assert.match(page, / selected[^>]*>Tasks: Used machine · Name</u);
+  const input = customization.changeKindFormInput(
+    outsideViewKind,
+    offers[at],
+    Object.fromEntries([
+      ['title', 'Your jobs'],
+      ['ownBy', CUSTOMER],
+      ...spoken.fields.map((id, n) => [`fields:${String(n + 1)}`, id]),
+      ...spoken.lines.map((id, n) => [`lines:${String(n + 1)}`, id]),
+      [`stages:${stage(design, 'Done')}`, 'yes'],
+    ]) as Record<string, string>,
+  );
+  assert.deepEqual(
+    customization.changeKindMembers(outsideViewKind, input, targets),
+    customization.changeKindMembers(
+      outsideViewKind,
+      { ...spoken, view: now.view },
+      targets,
+    ),
+  );
 });

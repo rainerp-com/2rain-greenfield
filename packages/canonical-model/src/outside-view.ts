@@ -1,7 +1,20 @@
 import { z } from 'zod';
 import { standardCostFieldIds } from './item-costs.js';
+import { relationLinkLabel } from './link-label.js';
+import {
+  linkedChoices,
+  placeToken,
+  recordNumberFieldIds,
+} from './linked-names.js';
+import type { PaperDefinition } from './linked-paper.js';
+import { opensOf } from './opened-record.js';
 import { recordReadQuery } from './record-read-query.js';
-import { fieldLabels, hiddenWith, markedUpPrices } from './role-reads.js';
+import {
+  fieldLabels,
+  hiddenWith,
+  markedUpPrices,
+  markUpFields,
+} from './role-reads.js';
 
 /**
  * OUTSIDE-1: what of a record type somebody outside the company may be shown:
@@ -24,15 +37,24 @@ export const MAX_OUTSIDE_LINE_FIELDS = 8;
 export const MAX_OUTSIDE_STAGES = 64;
 export const MAX_OUTSIDE_VIEWS = 64;
 
-/** What a view can show of a record by one of its fields; `lines` stand
- * beside them. */
+/** What a view can show of a record by one of its own fields; a field of a
+ * record it names by a link (`linked`) and its `lines` stand beside them. */
 export const OUTSIDE_PARTS = ['field', 'picture'] as const;
 export type OutsidePart = (typeof OUTSIDE_PARTS)[number];
 export const OUTSIDE_AUDIENCES = ['everyone', 'customer'] as const;
 export type OutsideAudience = (typeof OUTSIDE_AUDIENCES)[number];
 
 const once = (all: readonly string[]) => new Set(all).size === all.length;
+const placesOnce = (all: readonly OutsideRecordPart[]) =>
+  once(all.map(placeOf));
 
+/** A field of the record a link names, one link away. */
+const linkedPart = (id: z.ZodType<string>) =>
+  z.strictObject({
+    kind: z.literal('linked'),
+    relationId: id,
+    fieldId: id,
+  });
 export const outsideViewSchemas = (id: z.ZodType<string>) => ({
   outsideViews: z
     .array(
@@ -57,28 +79,31 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
           .array(
             z.discriminatedUnion('kind', [
               z.strictObject({ kind: z.enum(OUTSIDE_PARTS), fieldId: id }),
+              linkedPart(id),
               z.strictObject({
                 kind: z.literal('lines'),
                 relationId: id,
-                fieldIds: z
-                  .array(id)
+                parts: z
+                  .array(
+                    z.discriminatedUnion('kind', [
+                      z.strictObject({ kind: z.literal('field'), fieldId: id }),
+                      linkedPart(id),
+                    ]),
+                  )
                   .min(1)
                   .max(MAX_OUTSIDE_LINE_FIELDS)
-                  .refine(once, 'A field is shown once'),
+                  .refine(placesOnce, 'A field is shown once'),
               }),
             ]),
           )
           .min(1)
           .refine(
             (all) =>
-              outsideFieldParts({ parts: all }).length <= MAX_OUTSIDE_PARTS,
+              outsideRecordParts({ parts: all }).length <= MAX_OUTSIDE_PARTS,
             `At most ${String(MAX_OUTSIDE_PARTS)} fields are shown`,
           )
           .refine(
-            (all) =>
-              once(
-                outsideFieldParts({ parts: all }).map(({ fieldId }) => fieldId),
-              ),
+            (all) => placesOnce(outsideRecordParts({ parts: all })),
             'A field is shown once',
           )
           .refine(
@@ -112,13 +137,29 @@ export interface OutsideFieldPart {
   readonly kind: OutsidePart;
   readonly fieldId: string;
 }
+/** A field of the record that a link names, read by the list of its type. */
+export interface OutsideLinkedPart {
+  readonly kind: 'linked';
+  readonly relationId: string;
+  readonly fieldId: string;
+}
+export type OutsideRecordPart = OutsideFieldPart | OutsideLinkedPart;
 export interface OutsideLinesPart {
   readonly kind: 'lines';
   /** The link that makes them lines of the record. */
   readonly relationId: string;
-  readonly fieldIds: readonly string[];
+  readonly parts: readonly (
+    { readonly kind: 'field'; readonly fieldId: string } | OutsideLinkedPart
+  )[];
 }
-export type OutsideViewPart = OutsideFieldPart | OutsideLinesPart;
+export type OutsideViewPart = OutsideRecordPart | OutsideLinesPart;
+
+/** One part in one word: the field, or `link>field`, as papers say it. */
+export const placeOf = (part: OutsideRecordPart): string =>
+  placeToken({
+    fieldId: part.fieldId,
+    via: part.kind === 'linked' ? [{ relationId: part.relationId }] : undefined,
+  });
 
 export interface OutsideView {
   readonly schemaVersion: 'v6';
@@ -135,9 +176,9 @@ export interface OutsideView {
 }
 
 type Parts = { readonly parts: readonly OutsideViewPart[] };
-export const outsideFieldParts = ({
+export const outsideRecordParts = ({
   parts,
-}: Parts): readonly OutsideFieldPart[] =>
+}: Parts): readonly OutsideRecordPart[] =>
   parts.flatMap((part) => (part.kind === 'lines' ? [] : [part]));
 export const outsideLinesPart = ({
   parts,
@@ -161,12 +202,23 @@ export interface OutsideChoice {
   readonly id: string;
   readonly label: string;
 }
+/** A field of a linked record: `id` is its place (`placeOf`). */
+export interface OutsideLinkedChoice extends OutsideChoice {
+  readonly relationId: string;
+  readonly fieldId: string;
+  /** What the link and the field are called, apart. */
+  readonly link: string;
+  readonly field: string;
+  /** The list the linked records are read by. */
+  readonly queryId: string;
+}
 /** One kind of lines of a record type, and what may be chosen of them. */
 export interface OutsideLines {
   /** The link that makes them lines of the record. */
   readonly relationId: string;
   readonly label: string;
   readonly fields: readonly OutsideChoice[];
+  readonly linked: readonly OutsideLinkedChoice[];
   /** The list that gives every line of a record, by the right to the lines. */
   readonly queryId: string;
   /** The number they are ordered by, when they have one. */
@@ -174,6 +226,11 @@ export interface OutsideLines {
 }
 /** One record type, and all that may be chosen of it. */
 export interface OutsideType {
+  /** The list that says whom the links of its records name; there is one
+   * whenever something is `linked`. */
+  readonly linkQueryId?: string;
+  /** Fields of the records that its links name, one link away. */
+  readonly linked: readonly OutsideLinkedChoice[];
   readonly entityId: string;
   readonly label: string;
   readonly fields: readonly OutsideChoice[];
@@ -196,24 +253,76 @@ const WORKED_OUT = [
 ] as const;
 
 /**
- * What an item costs to buy, and every value that tells it. A price made of a
- * cost and a mark-up is what a customer pays, so it may be shown; the mark-up
- * beside it may not, for the two together tell the cost.
+ * What a button that makes a record, a step that opens one, or a fill of lines
+ * writes from one field into another: every pair of `from` and `to` in them,
+ * of the record, its lines and its own line. The runtime leaves out copies on
+ * invoices and on built-in records, for whoever reads those reads their
+ * prices. That holds for staff and not for people outside, so none is left out
+ * here. What a bill button charges is no copy: it is what the customer pays.
+ */
+function copiesOf(
+  def: unknown,
+): readonly { readonly from: string; readonly to: string }[] {
+  const found: { from: string; to: string }[] = [];
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(walk);
+    if (typeof value !== 'object' || value === null) return;
+    const { from, to } = value as Row;
+    if (typeof from === 'string' && typeof to === 'string')
+      found.push({ from, to });
+    Object.values(value).forEach(walk);
+  };
+  walk([
+    rows(def, 'documentGenerations')
+      .filter(active)
+      .map((g) => g.target),
+    rows(def, 'operations').filter(active).map(opensOf),
+    rows(def, 'lineFills')
+      .filter(active)
+      .map((fill) => [fill.map, fill.amounts]),
+  ]);
+  return found;
+}
+
+/**
+ * What an item costs to buy, and every value that tells it: worked out from it,
+ * started from it or copied from it, as often as it is passed on. A price made
+ * of a cost and a mark-up is what a customer pays, so it may be shown; the
+ * mark-up beside it may not, for the two together tell the cost.
  */
 function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
   const types = rows(def, 'entities').map(({ entityId }) => String(entityId));
   const made = types.flatMap((entityId) => markedUpPrices(def, entityId));
   const prices = made.map(({ fieldId }) => String(fieldId));
-  const told = new Set(
-    hiddenWith(def, types.flatMap(standardCostFieldIds), prices),
-  );
-  for (const { bands } of made)
-    if (bands) {
-      told.add(bands.upToFieldId);
-      told.add(bands.percentFieldId);
-    }
+  const copies = copiesOf(def);
+  let told: ReadonlySet<string> = new Set([
+    ...types.flatMap(standardCostFieldIds),
+    ...made.flatMap(markUpFields),
+  ]);
+  for (let before = -1; before !== told.size;) {
+    before = told.size;
+    const known = hiddenWith(def, [...told], prices);
+    told = new Set([
+      ...known,
+      ...copies.filter(({ from }) => known.has(from)).map(({ to }) => to),
+    ]);
+  }
   return told;
 }
+
+/** What a rule writes beside a value it found: by what, from which row, by
+ * whom. It is evidence for staff and holds IDs. The amount it found first (the
+ * list price) is no such thing, and is judged as every other amount. */
+const evidenceOf = (def: unknown): readonly string[] =>
+  rows(def, 'resolvedValues').flatMap((rule) =>
+    [
+      rule.basisFieldId,
+      rule.actorFieldId,
+      rule.sourceRowFieldId,
+      rule.tableFieldId,
+      (rule.selectionPolicy as Row | undefined)?.sourceRevisionFieldId,
+    ].filter((id) => typeof id === 'string'),
+  );
 
 /** The files fields of a type for one picture. Of a field that keeps several
  * nobody has said which is meant for outsiders, so it is not offered. */
@@ -248,9 +357,9 @@ const unfiltered = (filter: unknown) =>
   ((filter as Row | null)?.kind === 'booleanPredicate' &&
     (filter as Row).value === true);
 
-/** The one list of a kind of lines that gives them all: it narrows nothing by
+/** The one list that gives every record of a type: it narrows nothing by
  * itself, and asks for a company at most. */
-function linesList(def: unknown, entityId: string): Row | undefined {
+function wholeList(def: unknown, entityId: string): Row | undefined {
   const lists = rows(def, 'queries').filter(
     (q) =>
       active(q) &&
@@ -267,9 +376,32 @@ function linesList(def: unknown, entityId: string): Row | undefined {
   return lists.find((q) => q.queryId === own) ?? lists[0];
 }
 
+/** The design as the rules of linked names read it: what a draft leaves out
+ * stands there as in a release. */
+function asReleased(def: unknown): PaperDefinition {
+  const active = { lifecycle: 'active' };
+  const whole = { kind: 'booleanPredicate', schemaVersion: 'v6', value: true };
+  const with_ = (key: string, usual: Row) =>
+    rows(def, key).map((row) => ({ ...usual, ...row }));
+  return {
+    ...(def as Row),
+    fields: with_('fields', active),
+    queries: with_('queries', { ...active, filter: whole, parameters: [] }),
+    relations: with_('relations', active),
+    surfaces: rows(def, 'surfaces'),
+  } as unknown as PaperDefinition;
+}
+
 /** Every record type that can be shown outside, and what may be chosen of it. */
 export function outsideTypes(def: unknown): readonly OutsideType[] {
-  const kept = costsAndWhatTellsThem(def);
+  const released = asReleased(def);
+  // Files are pictures or nothing, and another record's number says nothing.
+  const kept = new Set([
+    ...costsAndWhatTellsThem(def),
+    ...evidenceOf(def),
+    ...recordNumberFieldIds(released),
+    ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
+  ]);
   const names = fieldLabels(def);
   const relations = rows(def, 'relations').filter(active);
   const lines = new Set(
@@ -282,14 +414,16 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
       .filter(active)
       .map((e) => [String(e.entityId), String(e.label)]),
   );
-  const files = new Set(
-    rows(def, 'documentFields').map((f) => String(f.fieldId)),
+  const owned = new Set(
+    rows(def, 'entities')
+      .filter((e) => e.companyOwnership === 'entityOwned')
+      .map((e) => String(e.entityId)),
   );
   const given = (query: Row) =>
     new Set(
       rows(query, 'selections').map((s) => String(s.fieldId ?? ref(s.field))),
     );
-  /** The fields of a type that its read gives, but for files and costs. */
+  /** The fields of a type that its read gives, but for what is kept. */
   const fieldsOf = (
     entityId: string,
     read: ReadonlySet<string>,
@@ -306,12 +440,39 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
       .map((f) => String(f.fieldId))
       .filter(
         (id, at, all) =>
-          read.has(id) &&
-          !kept.has(id) &&
-          !files.has(id) &&
-          all.indexOf(id) === at,
+          read.has(id) && !kept.has(id) && all.indexOf(id) === at,
       )
       .map((id) => ({ id, label: names.get(id) ?? id }));
+  /** The same rules as for a paper: no amount, no record's number, and lists
+   * that show a linked record whole. */
+  const linkedOf = (entityId: string, list: Row | undefined) => {
+    const company = owned.has(entityId);
+    // A record of all companies is not read by the list of one.
+    if (!list || (list.legalEntityScope !== undefined) !== company) return [];
+    return linkedChoices(
+      released,
+      entityId,
+      company,
+      (id) => relationLinkLabel(def as Row, id),
+      1,
+    ).flatMap(({ via: [link], fieldId, label }): OutsideLinkedChoice[] => {
+      const { relationId, queryId } = link!;
+      const to = relations.find((r) => r.relationId === relationId);
+      return kept.has(fieldId) || !types.has(ref(to?.targetEntity))
+        ? []
+        : [
+            {
+              id: placeToken({ via: [link!], fieldId }),
+              label,
+              relationId,
+              fieldId,
+              link: relationLinkLabel(def as Row, relationId),
+              field: names.get(fieldId) ?? fieldId,
+              queryId,
+            },
+          ];
+    });
+  };
   const linesOf = (entityId: string): OutsideLines[] =>
     relations
       .filter(
@@ -322,7 +483,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
       .flatMap((r) => {
         const line = ref(r.sourceEntity);
         const label = types.get(line);
-        const list = linesList(def, line);
+        const list = wholeList(def, line);
         if (label === undefined || !list) return [];
         const read = given(list);
         const fields = fieldsOf(line, read);
@@ -342,6 +503,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
                 relationId: String(r.relationId),
                 label,
                 fields,
+                linked: linkedOf(line, list),
                 queryId: String(list.queryId),
                 ...(number && { numberFieldId: String(number.fieldId) }),
               },
@@ -358,11 +520,15 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
     const read = given(get);
     const fields = fieldsOf(entityId, read);
     if (fields.length === 0) return [];
+    const list = wholeList(def, entityId);
+    const linked = linkedOf(entityId, list);
     return [
       {
         entityId,
         label,
         fields,
+        linked,
+        ...(linked.length > 0 && { linkQueryId: String(list!.queryId) }),
         pictures: pictureFields(def, entityId),
         lines: linesOf(entityId),
         owners: relations
@@ -426,8 +592,28 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         subject: one.entityId,
         rule: `${said} shows “${label}”, which cannot be shown any more: it is gone, or is only a line of another record. Take that view off first.`,
       };
-    const lost = outsideFieldParts(one).find(
+    /** A field of a linked record that cannot be shown, of the record or line. */
+    const unlinked = (
+      parts: readonly OutsideRecordPart[],
+      linked: readonly OutsideLinkedChoice[],
+      of: string,
+    ): OutsideViewProblem | undefined =>
+      parts.flatMap((part) =>
+        part.kind !== 'linked' || linked.some((c) => c.id === placeOf(part))
+          ? []
+          : [
+              {
+                subject: part.fieldId,
+                rule: `${said} shows “${names.get(part.fieldId) ?? part.fieldId}” of the record that the link “${relationLinkLabel(def as Row, part.relationId)}” of ${of} names. The link, that field or its record type would not be there any more, or the field is an amount, tells what an item costs or holds the number of another record. Take it off there first.`,
+              },
+            ],
+      )[0];
+    const own = outsideRecordParts(one);
+    const away = unlinked(own, type.linked, `“${label}”`);
+    if (away) return away;
+    const lost = own.find(
       ({ kind, fieldId }) =>
+        kind !== 'linked' &&
         !type[kind === 'picture' ? 'pictures' : 'fields'].some(
           (f) => f.id === fieldId,
         ),
@@ -435,12 +621,12 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
     if (lost !== undefined)
       return {
         subject: lost,
-        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, or is not on the record any more. Take it off there first.`,
+        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, holds the number of another record, or is not on the record any more. Take it off there first.`,
       };
     if (!one.parts.some(({ kind }) => kind === 'field'))
       return {
         subject: one.entityId,
-        rule: `${said} shows only ${outsideLinesPart(one) ? 'pictures or lines' : 'pictures'}. Choose a field too, so that people read what “${label}” they look at.`,
+        rule: `${said} shows only ${one.parts.every(({ kind }) => kind === 'picture') ? 'pictures' : 'pictures, lines or linked records'}. Choose a field too, so that people read what “${label}” they look at.`,
       };
     const lines = outsideLinesPart(one);
     if (lines) {
@@ -450,13 +636,20 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
           subject: lines.relationId,
           rule: `${said} shows lines of “${label}” that would not be there any more. Take the lines off that view first.`,
         };
-      const gone = lines.fieldIds.find(
-        (id) => !table.fields.some((f) => f.id === id),
+      const away = unlinked(
+        lines.parts,
+        table.linked,
+        `the lines “${table.label}”`,
       );
+      if (away) return away;
+      const gone = lines.parts.find(
+        ({ kind, fieldId }) =>
+          kind === 'field' && !table.fields.some((f) => f.id === fieldId),
+      )?.fieldId;
       if (gone !== undefined)
         return {
           subject: gone,
-          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, or is not on the lines any more. Take it off there first.`,
+          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, holds the number of another record, or is not on the lines any more. Take it off there first.`,
         };
     }
     const { audience } = one;
