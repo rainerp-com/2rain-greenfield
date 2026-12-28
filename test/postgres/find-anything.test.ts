@@ -1,4 +1,4 @@
-// postgres-suite: postgres-840 (estimate 220 s)
+// postgres-suite: postgres-840 (estimate 320 s)
 /**
  * FIND-AND-NOTICE-1: one search over everything, made in Customize with one
  * press, on record types nobody named. What a person may not read is not found,
@@ -12,6 +12,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   field,
   hide,
@@ -452,6 +453,19 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       assert.match(JSON.stringify(by.content), /Brass/u);
       assert.doesNotMatch(JSON.stringify(by.content), /ZQ-?771/iu);
     });
+    await t.test(
+      'without one list, each in turn, no other answer',
+      async () => {
+        const { asked } = await oneListAway({
+          admin: w.admin,
+          gateway: w.world.runtime.queryGateway,
+          run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+          company: COMPANY,
+          typed: 'kestrel',
+        });
+        assert.deepEqual(asked, ['northstar.find:source.records']);
+      },
+    );
     await t.test(
       'a type that cannot be read takes nothing from the others',
       async () => {

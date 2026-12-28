@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 220 s)
+// postgres-suite: postgres-842 (estimate 300 s)
 /**
  * FIND-AND-NOTICE-1: a person is told what the company's own views say, on record
  * types nobody named: in a stage, given to them, past a day. It tells only what
@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/notice-source.js';
 import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   entity,
   field,
@@ -394,6 +395,37 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       assert.deepEqual(await found('odl prses'), [], 'two slips');
       assert.deepEqual(await found('old prsse x'), []);
     });
+    await t.test(
+      'without one list, each in turn, no other notice',
+      async () => {
+        const mine = [
+          [
+            JOB,
+            await w.made(
+              JOB,
+              { name: 'Regild', value: '2000' },
+              { technician: w.ana.worker },
+            ),
+          ],
+          [
+            MACHINE,
+            await w.made(
+              MACHINE,
+              { name: 'Gilt press', check_by: '2020-01-01' },
+              { keeper: w.ana.worker },
+            ),
+          ],
+        ] as const;
+        const { asked } = await oneListAway({
+          admin: w.admin,
+          gateway: w.world.runtime.queryGateway,
+          run: (work) => w.run(ana, (view) => work(view as never)),
+          company: COMPANY,
+        });
+        assert.deepEqual(asked, ['northstar.notices:source.mine']);
+        for (const [type, id] of mine) await w.act(w.ana, type, 'archive', id);
+      },
+    );
     await t.test('500 notices: all counted, a page shown', async () => {
       for (let at = 0; at < 500; at += 10)
         await Promise.all(

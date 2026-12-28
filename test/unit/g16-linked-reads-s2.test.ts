@@ -1084,6 +1084,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/line-maker.ts',
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    // FIND-AND-NOTICE-1: when what a view goes by last changed; see below.
+    'packages/postgres-provider/src/notice-read.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
     // by their operation, key and time only.
@@ -1180,6 +1182,31 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     late,
     /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
+  );
+  // FIND-AND-NOTICE-1: it asks whether a field the view goes by was changed, of
+  // records this person's own read has just listed, and answers with a record's
+  // ID and an instant. A view that goes by a field kept from them lists none.
+  const notice = source('notice-read');
+  assert.deepEqual(
+    [notice.match(/\bd\.changes\b[^\n]*/gu), notice.match(/\bc->[^\n]*/gu)],
+    [
+      ['d.changes) c'],
+      [
+        "c->>'fieldId' = ANY($5::text[])",
+        "c->'newState' IS DISTINCT FROM c->'oldState'))",
+      ],
+    ],
+    'a notice reads a change document’s values elsewhere',
+  );
+  assert.match(
+    notice,
+    /`SELECT d\.record_id AS id, max\(d\.recorded_at\) AS at\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'a notice returns something of a change document but a time',
+  );
+  assert.ok(
+    notice.indexOf('await recordsOf(at, queryId, telling)') <
+      notice.indexOf('await lastChanged(at, told)'),
+    'a notice asks when a record changed before reading it as the person',
   );
   // MONEY-ASKS-1: it finds the action that issued a hold and takes the
   // sentence that action wrote, no value of the document; the figures in it
