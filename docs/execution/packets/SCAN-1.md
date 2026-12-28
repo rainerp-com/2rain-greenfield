@@ -58,21 +58,23 @@ A small window of its own, `/scan-camera`, that a page opens; it hands on the co
 ## Decisions
 - Codes are compared without case, spaces and invisible signs; a 12-digit UPC is its 13-digit form.
 - On a page nobody arranged the part "Codes" stands by itself once its type has codes, as "Changes" does; an arranged page gets it when the company places it.
-- The page has one script, whose hash it pins; the reader is a part of it, and a page without a script gets that one.
 
-## Controls (`test/evidence/SCAN-1.expected-red.json`, 14)
-`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`. All 14 red and restored in the sandbox. Three older ones follow text that moved, claims unchanged, red again: `contract-number-only-optional-there`, `documents-renderer-page-bound`, `role-papers-never-in-part`.
+## Controls (`test/evidence/SCAN-1.expected-red.json`, 17)
+`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`; new: `-part-told`, `-part-listed`, `-part-company`. All 17 red and restored in the sandbox. Of other packets, claims unchanged: `ta1-open-in-sign-in` follows its text (red again); 21 controls of `staff_member_closed_part` name 0394, which states that function now (validated, not run here).
 
 ## Gates
-In the sandbox: types 0 errors; eslint and prettier clean; `regen-shared --check` current; both schema snapshots as committed.
-- PostgreSQL: `scan-lines-kept-clicks` 8 (all red on the code before), `scan-forms-clicks` 10, `record-codes-clicks` 13, `record-codes` 9, `record-codes-merged` 1, `label-paper-clicks` 4, `staff-open-kinds` 1; neighbours `role-papers`, `linked-paper`, `document-templates`, `paper-names`.
-- Contracts 93, saved pages (they differ by the reader's script alone), the units and lists touched.
-- Red by the machine (no Docker, root): four tests of the matrix guard and its lock. The browser sets ran before the cures of slice 2, not again.
+In the sandbox: types 0 errors, eslint and prettier clean, `regen-shared --check` current, both schema snapshots taken again (the one of a fresh tenant did not change).
+- PostgreSQL, own: `record-codes` 10, `-clicks` 13, `-merged` 1, `-import` 1, `scan-forms-clicks` 10, `scan-lines-kept-clicks` 8, `label-paper-clicks` 6, `arrived-labels-clicks` 5, `scan-starts-clicks` 6, `scan-camera-clicks` 2.
+- PostgreSQL, neighbours: 22 files green (ticked rows, step buttons, imports, sources and their rights, papers, record parts, staff kinds and sets, blocks together, migrations).
+- Units and integration: every file once, a red one again after its cure; architecture and contracts (93) too. Cured on the way: the limit of the drafter's first stage, two pins, the closed parts, the coverage decisions.
+- Red by the machine (no Docker, root): the tests of the matrix guard and its lock.
 
-NOT VERIFIED: the full CI; a real scanner or phone, also on a printed label (our own reader in the tests reads each QR code and bar back); `staff-signin` in the browser; what a search costs on a full design. `message-catalog` "the slot renderer resolves the same catalog" was red here on d11d42a25 too.
+NOT VERIFIED: the full CI; a real phone, camera, scanner or printed label (in the tests the browser's reader is a stand-in, and our own reader reads each QR code and bar back); `staff-signin` in the browser; what a search costs on a full design.
 
 ## Test it yourself
-1. Customize, "Codes to scan": a type of your own, "also ones made here", publish. Open one of its records: "Add a code", hold a label before the scanner, Review, yes.
-2. Open any other page and scan the label: the record opens. "Move to another record" beside the code; scan again.
-3. Open a form whose lines link to that type. Scan it three times: one line, 3. Put the cursor in the quantity and scan: the number stays. Press Undo.
-4. Customize, Document templates, your type, "New label with its code", publish. Open a record that has a code, Files, "Print label": print it, then scan it.
+1. Customize, "Codes to scan": a type of your own, "also ones made here", publish. Open one of its records: "Add a code", hold a label before the scanner, Review, yes. On any other page scan it: the record opens.
+2. Open a form whose lines link to that type. Scan it three times: one line, 3. Press Undo.
+3. Customize, Document templates, your type, "New label with its code", publish. Then "Add a button", your list over the ticked rows, "Print labels". Tick three records, press it: one paper, with no yes.
+4. Customize, Saved views, "New list: What came in, by lot or number". Receive goods in a batch, tick them there: "Make their codes", then "Print labels".
+5. "Add a button" on a record page, "Go to a linked record"; under "A scan starts this button" choose any page. Scan that record's code: the linked record opens.
+6. "Codes to scan", your type, "the camera of a phone may read codes". On an Android phone press "Scan with the camera". Then import a file with a column "Code" on your type, with the step "Put its code on it".
