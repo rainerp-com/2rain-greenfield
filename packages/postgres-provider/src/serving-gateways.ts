@@ -105,6 +105,7 @@ import {
 } from './step-engines.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
@@ -1067,6 +1068,7 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,

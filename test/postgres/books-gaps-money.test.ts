@@ -192,7 +192,11 @@ test(
               const matched = await w.world.invoke('bookkeeping_bank_match', {
                 recordId: COMPANY,
                 expectedRevision: 1,
-                arguments: { bankAccountId: code, pairs: '1=2', unmatch: '' },
+                arguments: {
+                  bankAccountId: code,
+                  pairs: code === '1000' ? '1=2' : '1=2:2',
+                  unmatch: '',
+                },
               } as never);
               assert.equal(
                 matched.outcome,
@@ -204,10 +208,12 @@ test(
               booksReportUrl(w.app.baseUrl, REPORT, COMPANY, month),
             );
             const cad = cellsOf(report.html).map((cells) => cells.join(' '));
-            assert.ok(
-              !cad.some((line) => /400\.00/u.test(line)),
+            assert.deepEqual(
+              cad.filter((line) => /^(?:Movement|Together 1)/u.test(line))[0],
+              'Movement 0.00 0.00 0.00',
               `a transfer between own accounts is in the cash flow: ${cad.join(' | ')}`,
             );
+            assert.ok(cad.includes('Together 1,000.00 0.00 1,000.00'));
           },
         );
 

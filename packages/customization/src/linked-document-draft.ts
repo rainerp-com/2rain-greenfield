@@ -37,6 +37,7 @@ import {
   lineBillingTargets,
   takenBillingTargets,
 } from './document-generation-draft.js';
+import { writesOffRole } from '../../canonical-model/src/write-off.js';
 import { PLANNED_STAGE_LABELS, stageIdsOf } from './bill-stage-words.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
@@ -1612,6 +1613,12 @@ export function openDocument(
       entity,
       defaultRoleId: role,
       allowedRoleIds: [role],
+      // BOOKS-GAPS-1: a company has many cost accounts; a write-off names one.
+      ...(lined &&
+        side === 'credit' &&
+        writesOffRole(direction, creditRole) && {
+          lineAccounts: true as const,
+        }),
     },
   ];
 }
@@ -1646,6 +1653,10 @@ function lineCreditOf(
 /** PAIRS-FIX-1: why a credit of an invoice's own lines is not offered. */
 export const LINE_CREDIT_LEFT_OUT =
   'Line by line, a credit takes back chosen lines of one invoice or bill, never more than was billed, and each lowers the account its own line was billed to. It is not possible where lines name a job, bill goods that arrived or are spread over months. Credit such a document against one account instead, where it is offered.';
+
+/** BOOKS-GAPS-1: what an expense account means on a credit for a customer. */
+export const WRITE_OFF_WORDS =
+  'For an invoice to a customer, “Expense” or “Other expense” is for what will never be paid: each such credit says which of your accounts it goes to, and only somebody who may post journals issues it. An invoice with sales tax on it cannot be written off here.';
 
 /** CREDIT-LINE-ACCOUNT-1: said where one account is chosen for many. */
 export const ONE_ACCOUNT_LOWERED =

@@ -439,6 +439,7 @@ import {
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
+  WRITE_OFF_WORDS,
   ONE_ACCOUNT_FOR_ALL,
   ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
@@ -5180,6 +5181,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</select></label>' +
           uncreditable +
           `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>` +
+          (creditable.some((one) => one.direction !== 'payable')
+            ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
+            : '') +
           creditable
             .filter((choice) => choice.choosesAccount)
             .map(

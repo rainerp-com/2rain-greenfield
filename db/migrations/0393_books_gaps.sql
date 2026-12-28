@@ -211,3 +211,24 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND a.account_id IN (d.due_from_account_id, d.due_to_account_id)))); END $$;
 REVOKE ALL ON FUNCTION platform.ledger_own_money(uuid,text,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_own_money(uuid,text,uuid,text) TO north_star_runtime;
+
+-- Point 3. Why a credit note that writes off what a customer owes is not issued or used;
+-- NULL: it may be. 'right': it is a cost nobody billed, so it takes the ledger's journal
+-- post beside the credit note's own right. 'taxed': sales tax stands on the invoice, or it
+-- was carried in from another system by a type that has tax now, and nobody can say.
+CREATE FUNCTION platform.open_item_write_off_refusal(company uuid, entity text, records uuid[]) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN 'right'
+    WHEN EXISTS (SELECT FROM unnest(records) AS one(id)
+        WHERE EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id, a.environment_id, a.assessment_id) =
+              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+               north_star_internal.tax_live_assessment(company, entity, one.id)) AND a.tax_total <> 0)
+          OR (north_star_internal.tax_live_assessment(company, entity, one.id) IS NULL
+            AND EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id, a.environment_id, a.document_entity_id, a.company_id) =
+              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, company))
+            AND EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_kind, x.source_type_id, x.record_id) =
+              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, 'opening', entity, one.id)))) THEN 'taxed' END
+$$;
+REVOKE ALL ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_write_off_refusal(uuid,text,uuid[]) TO north_star_runtime;

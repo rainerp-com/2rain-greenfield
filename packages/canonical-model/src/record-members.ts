@@ -447,7 +447,8 @@ export type LinkMember = z.infer<typeof addLink>;
 /**
  * OWNER-PURCHASE-2: the accounts a credit note may go against, one named
  * choice per design. A payable credit lowers a cost, a receivable credit
- * lowers income; cash and stock accounts are never among them.
+ * lowers income or, for what is written off, is a cost; cash and stock accounts
+ * are never among them.
  */
 export const STAFF_CREDIT_ROLES = {
   payable: [
@@ -470,6 +471,9 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.ledger:role.discounts_given',
       label: 'Discounts given',
     },
+    // BOOKS-GAPS-1: a cost, for what a customer will never pay (`write-off.ts`).
+    { role: 'northstar.ledger:role.expense', label: 'Expense' },
+    { role: 'northstar.ledger:role.other_expense', label: 'Other expense' },
     // CREDIT-PART-1: not one account but the invoice's own, line by line.
     {
       role: 'northstar.openitem:credit.invoice_lines',

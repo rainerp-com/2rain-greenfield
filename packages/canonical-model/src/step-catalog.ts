@@ -33,6 +33,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
+import { writeOffOffers } from './write-off.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -67,7 +68,8 @@ export type StepEngineKind =
   | 'settle'
   | 'ledgerFile'
   | 'turnBack'
-  | 'moveMoney';
+  | 'moveMoney'
+  | 'writeOff';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -1527,6 +1529,67 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
+  // credit note its company made for that and the account it named.
+  writeOff: {
+    ...engine('writeOff', ['record', 'figures'], {
+      notAStep: 'a person reads what is left and gives the reason',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Write off what is left',
+        does: 'It makes one credit note for all that is left of an issued invoice, posts it to the account your company named for that, and uses it on the invoice. Nothing is owed on the invoice any more.',
+        asks: [
+          REASON,
+          {
+            id: 'day',
+            label: 'On which day',
+            type: 'day',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'account',
+            label: 'Account it goes to',
+            type: 'choice',
+            required: true,
+            starts: 'now',
+          },
+        ],
+        offered: { byDesign: writeOffOffers },
+        reads: [
+          'the invoice and what is left of it',
+          'whether it bears sales tax',
+          'the accounts of the kind your credit note goes to',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'You cannot write this off. You need the rights to make, issue and use such a credit note, and the right to post journals here. Nothing was written off.',
+          notOpen: 'Nothing is left to pay of this invoice.',
+          taxed:
+            'There is sales tax on this invoice. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here. Nothing was written off.',
+          account:
+            'Choose an account that is in use, of the kind your credit note goes to.',
+          closed: 'The books are closed for that day. Nothing was written off.',
+          day: 'Name a day from the day of the invoice up to today.',
+          changed:
+            'The invoice changed since you read this. Read it again. Nothing was written off.',
+        },
+        again: 'A second press finds nothing left to pay and does nothing.',
+        undo: 'Take the credit note off the invoice and void it: then the invoice is owed again, and a payment that came after all is used on it. What stays unpaid is written off once more.',
+        compared: 'underLocks',
+        keys: 'derived',
+      },
+    }),
+    onlyByYes: 'posts',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
+    },
+  },
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',
