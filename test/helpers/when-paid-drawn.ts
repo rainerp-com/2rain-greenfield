@@ -409,3 +409,51 @@ function journal(
   ]);
   said.set(b.entry(day, lines, more), { paid, sold: sold ?? paid });
 }
+
+/** Years of a busy company: each year 10,000 payments on 12,000 lines of bills
+ * and invoices, most of them paid in parts and over the end of a month. */
+export function busyBooks(
+  years: number,
+  first = 2024,
+  payments = 10_000,
+): Rows {
+  const b = booksOf();
+  const papers = (payments * 2) / 5;
+  for (let year = 0; year < years; year += 1)
+    for (let n = 0; n < papers; n += 1) {
+      const selling = n % 2 === 0;
+      const sign = selling ? 1 : -1;
+      const owed = selling ? '1100' : '2000';
+      const day = (add: number) =>
+        new Date(
+          Date.UTC(first + year, 0, 1 + Math.floor((n * 330) / papers) + add),
+        )
+          .toISOString()
+          .slice(0, 10);
+      const own = [10_000 + n, 3_333, 667].map((amount, i) => ({
+        account: (selling
+          ? ['4000', '4100', '2100']
+          : ['6000', CLEARING, '1300'])[i]!,
+        amount: sign * amount,
+      }));
+      const whole = own.reduce((sum, { amount }) => sum + amount, 0);
+      const paper = b.paper(selling ? INVOICE : SUPPLIED, day(0), [
+        ...own,
+        { account: owed, amount: -whole },
+      ]);
+      const parts = n % 2 === Math.floor(n / 2) % 2 ? 3 : 2;
+      let left = Math.abs(whole);
+      for (let part = 1; part <= parts; part += 1) {
+        const amount =
+          part === parts ? left : Math.floor(Math.abs(whole) / parts);
+        left -= amount;
+        const on = day(part * 11);
+        const money = b.paper(selling ? RECEIPT : PAYOUT, on, [
+          { account: owed, amount: sign * amount },
+          { account: '1010', amount: -sign * amount },
+        ]);
+        b.use(money, paper, amount, `${on}T12:0${String(part)}:00Z`);
+      }
+    }
+  return b;
+}

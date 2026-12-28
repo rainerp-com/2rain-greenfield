@@ -19,6 +19,7 @@ import { drawnBooks } from '../helpers/when-paid-drawn.js';
 import { model, MONEY, PROFIT } from '../helpers/when-paid-model.js';
 import {
   anotherCompany,
+  asked,
   booksOf,
   CLEARING,
   CREDIT,
@@ -532,6 +533,34 @@ export async function figures(
   });
 
   await t.test(
+    'a paper carried in with what was left of it: what was settled before is not told',
+    async () => {
+      const b = await fresh();
+      const record = '00000000-0000-4000-8000-0000000003e8';
+      // 1,000.00 of which 400.00 was settled before these books knew either paper.
+      const before = {
+        type: RECEIPT,
+        record: '00000000-0000-4000-8000-000000000190',
+      };
+      const adopted = b.paper(
+        INVOICE,
+        '2019-12-31',
+        lines(['1100', -600], ['3900', 600]),
+        {
+          kind: 'opening',
+          reason: 'openItem.carryIn',
+          record,
+          at: noon('2020-02-01'),
+        },
+      );
+      b.use(before, adopted, 40000, noon('2019-11-01'));
+      b.use(receipt(b, '2027-02-20', 600), adopted, 60000, noon('2027-02-20'));
+      await b.write();
+      assert.deepEqual((await b.month('2027-02')).rows, { 'before 3900': 600 });
+    },
+  );
+
+  await t.test(
     'sold or used: what a bill itself says goods cost is in the profit of its own day',
     async () => {
       const b = await fresh();
@@ -663,16 +692,10 @@ export async function figures(
         noon('2027-02-02'),
       );
       await writeBooks(company, b);
-      assert.deepEqual(
-        await whenPaid(company, 'paid', '2027-02-02', '2027-02-01'),
-        [],
+      assert.equal(
+        (await whenPaid(company, 'paid', '2027-02-01', '2027-02-28')).length,
+        1,
       );
-      await company.pool
-        .query(
-          `UPDATE platform.trust_domain_events SET payload=payload-'applications' WHERE payload#>'{applications,value}' ? $1`,
-          [use.id],
-        )
-        .catch(() => undefined);
       const hidden = await company.pool.connect();
       try {
         await hidden.query('SET session_replication_role = replica');
@@ -684,21 +707,22 @@ export async function figures(
         await hidden.query('RESET session_replication_role');
         hidden.release();
       }
-      await assert.rejects(
-        whenPaid(company, 'paid', '2027-02-01', '2027-02-28'),
-        /ledger\.settlementsUnknown/u,
-      );
-      assert.deepEqual(
-        (await whenPaid(company, 'paid', '2027-02-02', '2027-02-01')).map(
-          ({ what }) => what,
-        ),
-        ['unknown'],
-      );
+      // Also in a month in which nothing was settled.
+      for (const read of [whenPaid, steps])
+        for (const [since, through] of [
+          ['2027-02-01', '2027-02-28'],
+          ['2026-01-01', '2026-01-31'],
+        ] as const)
+          await assert.rejects(
+            read(company, 'paid', since, through),
+            /ledger\.settlementsUnknown/u,
+          );
       for (const goods of [null, 'both', ''])
-        await assert.rejects(
-          whenPaid(company, goods as never, '2027-02-01', '2027-02-28'),
-          /ledger\.goodsNotSaid/u,
-        );
+        for (const read of [whenPaid, steps])
+          await assert.rejects(
+            read(company, goods as never, '2027-02-01', '2027-02-28'),
+            /ledger\.goodsNotSaid/u,
+          );
     },
   );
 }
@@ -762,15 +786,28 @@ export async function drawn(
               one.lines.filter(({ account }) => MONEY.includes(account)),
             ),
           ),
-          total(inside(plain).filter((row) => !isWritten(row, rows, goods))),
+          total(inside(plain).filter((row) => !isWritten(row, goods))),
         );
         compared += found.length;
+        // The same movement as the report of the balances tells.
+        const [held] = await asked<{ moved: number }>(
+          company,
+          `SELECT coalesce(sum(b.net*way*100),0)::float8 AS moved FROM (
+             SELECT kind,net,1 AS way FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,$5::date)
+             UNION ALL SELECT kind,net,-1 FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,$6::date-1)) b
+            WHERE kind IN ('cash','undeposited_funds')`,
+          [through, since],
+        );
+        assert.equal(
+          held!.moved,
+          total(found.filter((row) => !isWritten(row, goods))),
+        );
       }
     }
     assert.ok(compared > 5000, `only ${String(compared)} rows were compared`);
   });
 }
 /** Rows without money: written by hand, and the cost of goods as in the books. */
-const isWritten = (row: { what: string }, _: unknown, goods: Goods) =>
+const isWritten = (row: { what: string }, goods: Goods) =>
   ['hand', 'by_hand', 'moved'].includes(row.what) ||
   (goods === 'sold' && row.what === 'goods');
