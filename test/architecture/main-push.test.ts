@@ -100,6 +100,7 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
     'unit-walkthroughs',
     'node-suites',
     'architecture',
+    'architecture-long',
   ]) {
     const block = ci.match(
       new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n    if: ([^\\n]+)`, 'u'),

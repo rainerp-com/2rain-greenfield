@@ -20,6 +20,7 @@ const expected = new Map([
   ['node-suites', 'success'],
   ['language-coverage', quick ? 'skipped' : 'success'],
   ['architecture', 'success'],
+  ['architecture-long', 'success'],
   ['security', 'success'],
   ['promote', 'skipped'],
 ]);
