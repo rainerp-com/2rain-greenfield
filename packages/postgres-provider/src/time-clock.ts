@@ -80,12 +80,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function refused(
   reason = 'timeClock.endpointUnavailable',
-  /** TIME-RULES-1: who approved the hours, and when. */
-  said?: unknown,
+  /** TIME-RULES-1: who approved the hours, and when; what is not answered. */
+  { said, missing }: Partial<Pick<WriterResult, 'said' | 'missing'>> = {},
 ): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
     ...(said !== undefined && { said }),
+    ...(missing !== undefined && { missing }),
   });
 }
 
@@ -106,6 +107,7 @@ export interface TimeClockDecision {
 type WriterResult = TimeClockDecision & {
   readonly refused?: string;
   readonly said?: unknown;
+  readonly missing?: readonly string[];
   readonly changeDocumentId: string;
   readonly domainEventId: string;
   readonly invocationId: string;
@@ -408,7 +410,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
         ).rows[0]!.result;
       },
     );
-    if (result.refused) return refused(result.refused, result.said);
+    if (result.refused) return refused(result.refused, result);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {
@@ -480,6 +482,10 @@ export interface TimeEntryRow {
   readonly breakSeconds?: number;
   readonly breaks?: readonly { readonly from: number; readonly to?: number }[];
   readonly onBreakSince?: string;
+  readonly breakRule?: {
+    readonly afterSeconds: number;
+    readonly offSeconds: number;
+  };
   readonly breakBack?: boolean;
   readonly said?: Readonly<Record<string, string>>;
   readonly owed?: readonly string[];
@@ -764,6 +770,8 @@ export interface TimeClockGateway {
       readonly note?: string | null;
       /** CLOCKS-1: ending the day, yes, the clock on a job ends with it. */
       readonly jobToo?: boolean;
+      /** TIME-RULES-1: only the break ends; the clock runs on. */
+      readonly breakOnly?: boolean;
       readonly idempotencyKey?: string;
     },
   ): Promise<TimeClockOwnClockOutResult>;
@@ -1151,6 +1159,7 @@ export function createTimeClockGateway(options: {
           ? { note: input.note }
           : {}),
         ...(input.jobToo && { jobToo: true }),
+        ...(input.breakOnly && { act: 'breakEnd' }),
       };
       // The platform boundary every operation passes; NOT the record type's
       // operation permission, and NOT the record's read permission (§6.4).

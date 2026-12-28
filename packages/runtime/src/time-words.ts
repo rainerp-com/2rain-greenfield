@@ -7,10 +7,10 @@
  * names the person the server resolved.
  */
 import { compiledStateField } from '../../canonical-model/src/cancel-effects.js';
-import type { ClockAsks } from '../../canonical-model/src/time-clock.js';
 import {
   breakSecondsOf,
   clockAsksOf,
+  type ClockBreakRule,
   LATE_ASK,
   OVER_ASK,
 } from '../../canonical-model/src/clock-asks.js';
@@ -69,6 +69,8 @@ export interface TimeEntryRowView {
   readonly breakSeconds?: number;
   readonly breaks?: readonly { readonly from: number; readonly to?: number }[];
   readonly onBreakSince?: string;
+  /** The break rule it was first ended under; a correction goes by it. */
+  readonly breakRule?: ClockBreakRule;
   /** Somebody who may correct time counted its break again. */
   readonly breakBack?: boolean;
   /** What was answered, and what is still to be filled in, by what was asked. */
@@ -176,6 +178,10 @@ export interface TimeClockSentenceContext {
         readonly at: string;
         readonly zone?: string | null;
       }
+    | undefined;
+  /** TIME-RULES-1: whose approved hours of which days are in the way. */
+  readonly inWay?:
+    | { readonly name: string; readonly from: string; readonly to: string }
     | undefined;
 }
 
@@ -290,7 +296,11 @@ export function timeClockSentence(
         ? `${context.approved.by} approved the hours of that period on ${wallDay(context.approved.at, context.approved.zone ?? null)} at ${wallTime(context.approved.at, context.approved.zone ?? null)}, so no hour in it is added, changed or removed. Whoever may correct time can take the approval back, with a reason.`
         : 'The hours of that period are approved, so no hour in it is added, changed or removed. Whoever may correct time can take the approval back, with a reason.';
     case 'timeClock.alreadyApproved':
-      return 'Hours of one of these people are approved for some of these days already. Take that approval back first.';
+      return context.inWay
+        ? `The hours of ${context.inWay.name} from ${context.inWay.from} to ${context.inWay.to} are approved already. Take that approval back first.`
+        : 'Hours of one of these people are approved for some of these days already. Take that approval back first.';
+    case 'timeClock.notYourHours':
+      return 'You see only your own records here, so you do not approve hours of others.';
     case 'timeClock.approvalGone':
       return 'That approval was taken back already.';
     case 'timeClock.clockRuns':
@@ -489,8 +499,9 @@ export function correctionWords(
   row: TimeEntryRowView,
   form: TimeCorrectionForm,
   about: CorrectedRecordWords,
-  /** TIME-RULES-1: the company's break is taken off the corrected time too. */
-  asks: ClockAsks | null = null,
+  /** TIME-RULES-1: the break rule of now, for a clock that still runs. A time
+   * that has ended goes by the rule it was first ended under. */
+  ruleNow: ClockBreakRule | null = null,
 ): {
   readonly was: string;
   readonly now: string;
@@ -503,6 +514,7 @@ export function correctionWords(
       ? recorded
       : instantOf(typed, row.zone)!.toISOString();
   let now = 'Removed: it counts nowhere any more';
+  const lost: string[] = [];
   if (form.act === 'correct') {
     const from = at(form.startedAt, row.startedAt);
     const to = at(form.endedAt, row.endedAt);
@@ -510,18 +522,32 @@ export function correctionWords(
       Math.round(Date.parse(at) / 1000),
     ) as [number, number];
     const seconds = ends - begins;
+    const pressed = (row.breaks ?? []).map((one) => ({
+      ...one,
+      to: one.to ?? null,
+    }));
     const off = row.breakBack
       ? 0
       : breakSecondsOf(
-          asks,
-          (row.breaks ?? []).map((one) => ({ ...one, to: one.to ?? null })),
+          row.state === 'open' ? ruleNow : row.breakRule,
+          pressed,
           begins,
           ends,
         );
+    // A break lies inside its time: what the new times leave out is gone.
+    const pressedLeft = breakSecondsOf(null, pressed, begins, ends);
+    const outside = pressed.reduce(
+      (sum, one) => sum + Math.max(0, (one.to ?? ends) - one.from),
+      -pressedLeft,
+    );
+    if (outside > 0 && !row.breakBack)
+      lost.push(
+        `The break this person took lies outside the new times, ${pressedLeft ? 'in part' : 'all of it'}: ${duration(outside)} of it is no longer taken off.${off ? '' : ' No break is left on this time.'}`,
+      );
     now = timeSpanWords(from, to, row.zone, seconds - off);
     if (off) now += `, without a break of ${duration(off)}`;
   }
-  return { was, now, notes: correctionNotes(about, form.act) };
+  return { was, now, notes: [...lost, ...correctionNotes(about, form.act)] };
 }
 /** CLOCK-FIX-1: the Correct time operation of a record type, or undefined. */
 export const correctTimeOperation = (

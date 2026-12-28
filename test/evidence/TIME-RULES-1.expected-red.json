@@ -24,8 +24,8 @@
       "name": "time-rules-one-break",
       "claim": "One stretch of work has one break: the longer one, never the pressed one and the one of the rule.",
       "file": "db/migrations/0393_time_rules.sql",
-      "original": "SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(asks#>>'{breaks,rule,afterSeconds}')::bigint\n    THEN (asks#>>'{breaks,rule,offSeconds}')::bigint ELSE 0 END))",
-      "replacement": "SELECT least(elapsed,pressed+CASE WHEN elapsed>(asks#>>'{breaks,rule,afterSeconds}')::bigint\n    THEN (asks#>>'{breaks,rule,offSeconds}')::bigint ELSE 0 END)",
+      "original": "SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END))",
+      "replacement": "SELECT least(elapsed,pressed+CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END)",
       "test": {
         "files": ["test/postgres/time-rules.test.ts"],
         "namePattern": "^a break is started and ended, or taken off by the rule, over midnight too; the longer one counts and never both$"

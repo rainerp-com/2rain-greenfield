@@ -166,7 +166,7 @@ export function timeCorrectionEngine(
         row,
         form,
         about,
-        clockAsksOf(designOf(view), thing.entityId!),
+        clockAsksOf(designOf(view), thing.entityId!)?.breaks?.rule ?? null,
       );
       return {
         kind: 'review',

@@ -3,7 +3,8 @@
 --
 -- 1. Breaks. `seconds` of a revision is the time without its break, so what bills, costs and totals it needs
 --    to know nothing of breaks. One trigger works it out for every writer: a pressed break and the
---    one the rule takes off are never added up, the longer counts. `breaks_back`: somebody who may
+--    one the rule takes off are never added up, the longer counts. `break_rule`: the rule the time was
+--    first ended under, which every later version of it goes by. `breaks_back`: somebody who may
 --    correct time counted it again, with a reason.
 -- 2. What is asked and what was said (time_entry_words) stands beside the entry, append-only: saying
 --    it later makes no new version of the time, so no bill has to be drafted again for it.
@@ -11,13 +12,14 @@
 --    day, whoever writes it. Taking the approval back is a row of its own, with a reason.
 --
 -- No right is new: approving, filling in for others and putting a break back ask the type's own
--- "Correct ... time" (0303). One function more may be called by the application's login: the hours of
--- a period, for whoever holds that right.
+-- "Correct ... time" (0303). One function more may be called by the application's login
+-- (north_star_runtime): platform.time_periods, the hours of a period, for whoever holds that right.
 ALTER TABLE platform.time_entry_revisions
   DROP CONSTRAINT time_entry_revisions_cause_check, DROP CONSTRAINT time_entry_revisions_stated_check,
   DROP CONSTRAINT time_entry_revisions_check2,
   ADD COLUMN breaks jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(breaks)='array'),
   ADD COLUMN break_seconds bigint NOT NULL DEFAULT 0 CHECK (break_seconds>=0),
+  ADD COLUMN break_rule jsonb CHECK (break_rule IS NULL OR (state<>'open' AND jsonb_typeof(break_rule)='object')),
   ADD COLUMN breaks_back boolean NOT NULL DEFAULT false;
 ALTER TABLE platform.time_entry_revisions
   ADD CONSTRAINT time_entry_revisions_cause_check CHECK (cause IN ('clockIn','clockOut','correct','add','void','breakStart','breakEnd')),
@@ -103,10 +105,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 
 -- The break of a time that ran `elapsed` seconds: the pressed one or the one the rule takes off,
 -- whichever is longer, never both. The same sum as breakSecondsOf in clock-asks.ts.
-CREATE FUNCTION north_star_internal.time_break_seconds(asks jsonb,pressed bigint,elapsed bigint) RETURNS bigint
+CREATE FUNCTION north_star_internal.time_break_seconds(rule jsonb,pressed bigint,elapsed bigint) RETURNS bigint
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(asks#>>'{breaks,rule,afterSeconds}')::bigint
-    THEN (asks#>>'{breaks,rule,offSeconds}')::bigint ELSE 0 END)) $$;
+  SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(rule->>'afterSeconds')::bigint
+    THEN (rule->>'offSeconds')::bigint ELSE 0 END)) $$;
 
 -- Every new version of an entry passes here, whoever writes it: behind the person's lock, which an
 -- approval of their hours takes too.
@@ -126,14 +128,17 @@ DECLARE was platform.time_entry_revisions; held record; s bigint; f bigint; BEGI
       AND NOT EXISTS (SELECT FROM platform.time_approvals_back b WHERE (b.tenant_id,b.environment_id,b.approval_id)=(a.tenant_id,a.environment_id,a.approval_id))
     ORDER BY a.approved_at LIMIT 1;
   IF FOUND THEN RAISE EXCEPTION 'timeClock.hoursApproved' USING DETAIL=jsonb_build_object('by',held.display_name,'at',held.approved_at)::text; END IF;
+  -- The rule a time was first ended under stays with it, or that there was none: a rule that is taken
+  -- off, new or stricter later changes no time that had ended, whatever is corrected on it.
+  NEW.break_rule := CASE WHEN was.state='closed' THEN was.break_rule WHEN NEW.state='closed' THEN
+    north_star_internal.time_asks(NEW.tenant_id,NEW.environment_id,NEW.release_id,NEW.block_id)#>'{breaks,rule}' END;
   IF NEW.state='closed' THEN
     s := extract(epoch FROM NEW.started_at)::bigint; f := extract(epoch FROM NEW.ended_at)::bigint;
     -- A break lies inside its time: one still running ends with it, and what a correction leaves outside is gone.
     SELECT coalesce(jsonb_agg(jsonb_build_object('from',x.a,'to',x.b) ORDER BY x.a),'[]') INTO NEW.breaks
       FROM (SELECT greatest((b->>'from')::bigint,s) AS a,least(coalesce((b->>'to')::bigint,f),f) AS b FROM jsonb_array_elements(NEW.breaks) b) x
       WHERE x.b>x.a;
-    NEW.break_seconds := CASE WHEN NEW.breaks_back THEN 0 ELSE north_star_internal.time_break_seconds(
-      north_star_internal.time_asks(NEW.tenant_id,NEW.environment_id,NEW.release_id,NEW.block_id),
+    NEW.break_seconds := CASE WHEN NEW.breaks_back THEN 0 ELSE north_star_internal.time_break_seconds(NEW.break_rule,
       north_star_internal.time_pressed_seconds(NEW.breaks,f),f-s) END;
     NEW.seconds := f-s-NEW.break_seconds; END IF;
   RETURN NEW; END $$;
@@ -270,7 +275,34 @@ DECLARE spec jsonb; there boolean; BEGIN
     spec->>'physicalTableName') INTO there USING t,e,head.record_id;
   RETURN coalesce(there,false)
     AND north_star_internal.time_holds(t,e,person,head.company_id,op->>'permissionId',head.entity_id,coalesce(op->'excludedRoleKeys','[]'))
-    AND north_star_internal.time_holds(t,e,person,head.company_id,op#>>'{timeClock,recordReadPermission}',head.entity_id); END $$;
+    AND north_star_internal.time_holds(t,e,person,head.company_id,op#>>'{timeClock,recordReadPermission}',head.entity_id)
+    AND NOT platform.record_kept_from_roles(coalesce(head.company_id::text,'shared'),head.entity_id,head.record_id); END $$;
+
+-- Whether who is signed in can add a picture to the record of their clock in one field now: what
+-- document_publish_stage and stage_document_upload (0370, 0136) ask of an upload, asked beforehand.
+-- They may add files there, the field takes a picture and has a place left, and the company's file
+-- space has room for one of the largest size a camera makes (10 MB) or the field takes.
+CREATE FUNCTION north_star_internal.time_picture_possible(t uuid,e uuid,head platform.time_entry_heads,field text) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE scope text := coalesce(head.company_id::text,'shared'); fields jsonb := platform.document_fields(scope,head.entity_id,'upload');
+  room bigint; BEGIN
+  IF fields IS NULL THEN RETURN false; END IF;
+  room := least(104857600-(SELECT coalesce(sum(b.byte_length),0) FROM platform.document_versions v
+        JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest) WHERE (v.tenant_id,v.environment_id)=(t,e))
+      -(SELECT coalesce(sum(b.byte_length),0) FROM platform.document_blobs b WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.unversioned_reserve),
+    41943040-(SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x
+      WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.retired_at IS NULL AND x.expires_at>clock_timestamp()));
+  RETURN EXISTS (SELECT FROM (SELECT NULL::text AS category,'image/png' AS mime,10485760::bigint AS largest
+      UNION ALL SELECT c->>'categoryId',m,least((c->>'maxBytes')::bigint,10485760)
+        FROM jsonb_array_elements(fields->'categories') c,jsonb_array_elements_text(c->'contentTypes') m
+        WHERE c->>'fieldId'=field AND m LIKE 'image/%') way
+    CROSS JOIN LATERAL platform.document_file_policy(fields,field,way.category,way.mime,1) allowed
+    WHERE allowed IS NOT NULL AND way.largest<=room
+      AND (SELECT count(*)<(allowed->>'fieldLimit')::integer
+          AND (way.category IS NULL OR count(*) FILTER (WHERE v.category_id=way.category)<(allowed->>'categoryLimit')::integer)
+        FROM platform.document_versions v
+        WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.field_id)=(t,e,scope,head.entity_id,head.record_id,field)
+          AND NOT platform.document_link_off(v.tenant_id,v.environment_id,v.link_id))); END $$;
 
 -- Whether one answer is one: a few words, a choice the field has, or a picture that one of `people`
 -- added to the record in that field since the clock began and that was not taken off.
@@ -289,11 +321,14 @@ CREATE FUNCTION north_star_internal.time_answered(
         AND NOT coalesce((SELECT o.taken_off FROM platform.document_link_events o
           WHERE (o.tenant_id,o.environment_id,o.link_id)=(d.tenant_id,d.environment_id,d.link_id) ORDER BY o.event_no DESC LIMIT 1),false)) END $$;
 
+-- What holds a clock: what is asked and was not said. A picture that who clocks out cannot add holds
+-- nobody; the time then says that it is to be filled in.
 CREATE FUNCTION north_star_internal.time_missing(
   t uuid,e uuid,asks jsonb,answers jsonb,head platform.time_entry_heads,people uuid[],storage jsonb
 ) RETURNS text[] LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(array_agg(f->>'fieldId'),'{}') FROM jsonb_array_elements(coalesce(asks->'atEnd','[]')) f
-    WHERE NOT north_star_internal.time_answered(t,e,f,answers->>(f->>'fieldId'),head,people,storage) $$;
+    WHERE CASE WHEN north_star_internal.time_answered(t,e,f,answers->>(f->>'fieldId'),head,people,storage) THEN false
+      WHEN f->>'kind'='photo' THEN north_star_internal.time_picture_possible(t,e,head,f->>'fieldId') ELSE true END $$;
 
 -- Keeps what was said. What was asked of an entry stays asked until there is an answer; nothing else is
 -- taken, and what was said once is not said over. The number of answers it kept.
@@ -381,6 +416,14 @@ RETURNS TABLE(person uuid,entries integer,seconds bigint,running integer) LANGUA
     WHERE (h.tenant_id,h.environment_id,h.block_id,h.company_id)=(t,e,block,company) AND h.state<>'void' AND v.work_day BETWEEN begins AND ends
     GROUP BY h.principal_id $$;
 
+-- Whether who is signed in sees only their own records of a type in a company (READ-SCOPE-1). The hours
+-- of a period are everybody's, so they neither read nor approve them, whatever way they come.
+CREATE FUNCTION north_star_internal.time_only_own(t uuid,e uuid,entity text,company uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN EXISTS (SELECT FROM jsonb_array_elements(reads) v WHERE v->>'entityId'=entity AND jsonb_typeof(v->'own')='object')
+      THEN platform.only_own_records(reads,platform.roles_that_read(platform.document_app(t,e),entity,company::text),entity) ELSE false END
+    FROM (SELECT platform.live_role_reads() AS reads) live $$;
+
 -- The acts of who may correct time that change no instant. Called by time_correct after it asked the
 -- release, the record, its company, the rights and the receipt.
 CREATE FUNCTION north_star_internal.time_rule_act(
@@ -389,7 +432,9 @@ CREATE FUNCTION north_star_internal.time_rule_act(
 DECLARE act text := input->>'act'; block text := binding->>'blockId'; asks jsonb := north_star_internal.time_asks(t,e,r,binding->>'blockId');
   at_now timestamptz := date_trunc('second',north_star_internal.time_now()); receipt uuid := gen_random_uuid(); head platform.time_entry_heads;
   was platform.time_entry_revisions; fact platform.time_entry_revisions; closed_day date; one platform.time_approvals; asked record; found_hours record;
-  begins date; ends date; today date; people uuid[]; ids uuid[] := '{}'; id uuid; BEGIN
+  begins date; ends date; today date; people uuid[]; ids uuid[] := '{}'; id uuid; there jsonb; BEGIN
+  IF act IN ('approve','takeBack') AND north_star_internal.time_only_own(t,e,binding->>'entityId',company)
+    THEN RAISE EXCEPTION 'timeClock.notYourHours'; END IF;
   IF act IN ('breakBack','fill') THEN
     SELECT * INTO head FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid)
       AND (block_id,entity_id,record_id)=(block,binding->>'entityId',record_key) AND company_id=company;
@@ -442,10 +487,13 @@ DECLARE act text := input->>'act'; block text := binding->>'blockId'; asks jsonb
     IF cardinality(people)<>jsonb_array_length(input->'people') THEN RAISE EXCEPTION 'timeClock.inputRefused'; END IF;
     -- One order for all: whoever writes an entry of one of them waits, or was there first and is counted.
     PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id)=(t,e) AND principal_id=ANY(people) ORDER BY principal_id FOR UPDATE;
-    IF EXISTS (SELECT FROM platform.time_approvals a WHERE (a.tenant_id,a.environment_id,a.block_id,a.company_id)=(t,e,block,company)
+    SELECT jsonb_build_object('name',w.display_name,'from',a.from_day,'to',a.to_day) INTO there FROM platform.time_approvals a
+      JOIN platform.staff_accounts w ON (w.tenant_id,w.environment_id,w.principal_id)=(a.tenant_id,a.environment_id,a.principal_id)
+      WHERE (a.tenant_id,a.environment_id,a.block_id,a.company_id)=(t,e,block,company)
         AND a.principal_id=ANY(people) AND a.from_day<=ends AND a.to_day>=begins
-        AND NOT EXISTS (SELECT FROM platform.time_approvals_back b WHERE (b.tenant_id,b.environment_id,b.approval_id)=(t,e,a.approval_id)))
-      THEN RAISE EXCEPTION 'timeClock.alreadyApproved'; END IF;
+        AND NOT EXISTS (SELECT FROM platform.time_approvals_back b WHERE (b.tenant_id,b.environment_id,b.approval_id)=(t,e,a.approval_id))
+      ORDER BY a.from_day,w.display_name LIMIT 1;
+    IF FOUND THEN RAISE EXCEPTION 'timeClock.alreadyApproved' USING DETAIL=there::text; END IF;
     FOR asked IN SELECT (p->>'principalId')::uuid AS person,(p->>'entries')::integer AS entries,(p->>'seconds')::bigint AS seconds
         FROM jsonb_array_elements(input->'people') p ORDER BY 1 LOOP
       SELECT * INTO found_hours FROM north_star_internal.time_hours_of(t,e,block,company,begins,ends) x WHERE x.person=asked.person;
@@ -459,8 +507,9 @@ DECLARE act text := input->>'act'; block text := binding->>'blockId'; asks jsonb
     jsonb_build_object('operation',act,'approvals',to_jsonb(ids)),jsonb_build_object('act',act,'approvals',to_jsonb(ids),'at',at_now),
     'northstar.time:entity.approved-period'); END $$;
 
--- The hours of each person in a period, what of it is approved, and each approval with what became of
--- it, for whoever may correct time there. No rate and no cost. The right is the release's own.
+-- For whoever may correct time there: the periods in which an approval stands, every one of them; and of
+-- the days that are asked for the hours of each person, every approval that stands, and those taken
+-- back, the last 200 and how many there are. No rate and no cost. The right is the release's own.
 CREATE FUNCTION platform.time_periods(r uuid,entity text,company uuid,begins date,ends date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -469,7 +518,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE o.value->>'lifecycle'='active' AND o.value->'timeClock'->>'operation'='correct' AND o.value->'timeClock'->>'entityId'=entity;
   IF p IS NULL OR op IS NULL OR company IS NULL
     OR NOT north_star_internal.time_holds(t,e,p,company,op->>'permissionId',entity,coalesce(op->'excludedRoleKeys','[]'))
-    OR NOT north_star_internal.time_holds(t,e,p,company,op#>>'{timeClock,timeReadPermission}',entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
+    OR NOT north_star_internal.time_holds(t,e,p,company,op#>>'{timeClock,timeReadPermission}',entity)
+    OR north_star_internal.time_only_own(t,e,entity,company) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
   block := op#>>'{timeClock,blockId}';
   RETURN jsonb_build_object(
     'today',(SELECT north_star_internal.business_day_of(c.time_zone,c.business_day_boundary,north_star_internal.time_now())
@@ -487,7 +537,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ORDER BY a.display_name,x.person)
       FROM north_star_internal.time_hours_of(t,e,block,company,begins,ends) x
       JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(t,e,x.person)),'[]'),
-    'approvals',coalesce((SELECT jsonb_agg(z.told ORDER BY z.at DESC,z.name) FROM (SELECT o.approved_at AS at,a.display_name AS name,
+    'standing',coalesce((SELECT jsonb_agg(jsonb_build_object('from',x.from_day,'to',x.to_day,'people',x.people) ORDER BY x.from_day DESC,x.to_day DESC)
+      FROM (SELECT o.from_day,o.to_day,count(*) AS people FROM platform.time_approvals o
+        WHERE (o.tenant_id,o.environment_id,o.block_id,o.company_id)=(t,e,block,company)
+          AND NOT EXISTS (SELECT FROM platform.time_approvals_back b WHERE (b.tenant_id,b.environment_id,b.approval_id)=(t,e,o.approval_id))
+        GROUP BY o.from_day,o.to_day) x),'[]'),
+    'takenBack',(SELECT count(*) FROM platform.time_approvals o JOIN platform.time_approvals_back b USING (tenant_id,environment_id,approval_id)
+      WHERE (o.tenant_id,o.environment_id,o.block_id,o.company_id)=(t,e,block,company) AND o.from_day<=ends AND o.to_day>=begins),
+    'approvals',coalesce((SELECT jsonb_agg(z.told ORDER BY z.back,z.at DESC,z.name) FROM (SELECT b.approval_id IS NOT NULL AS back,o.approved_at AS at,a.display_name AS name,
+        row_number() OVER (PARTITION BY b.approval_id IS NOT NULL ORDER BY o.approved_at DESC,o.approval_id) AS place,
         jsonb_build_object('approvalId',o.approval_id,'principalId',o.principal_id,'name',a.display_name,'from',o.from_day,'to',o.to_day,
           'entries',o.entries,'seconds',o.seconds,'by',w.display_name,'at',o.approved_at,
           'record',(SELECT h.record_id FROM platform.time_entry_heads h JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id,revision)
@@ -499,8 +557,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.staff_accounts w ON (w.tenant_id,w.environment_id,w.principal_id)=(o.tenant_id,o.environment_id,o.approved_by)
       LEFT JOIN platform.time_approvals_back b ON (b.tenant_id,b.environment_id,b.approval_id)=(o.tenant_id,o.environment_id,o.approval_id)
       LEFT JOIN platform.staff_accounts y ON (y.tenant_id,y.environment_id,y.principal_id)=(b.tenant_id,b.environment_id,b.taken_by)
-      WHERE (o.tenant_id,o.environment_id,o.block_id,o.company_id)=(t,e,block,company)
-        AND (begins IS NULL OR (o.from_day<=ends AND o.to_day>=begins)) ORDER BY o.approved_at DESC,o.approval_id LIMIT 200) z),'[]')); END $$;
+      WHERE (o.tenant_id,o.environment_id,o.block_id,o.company_id)=(t,e,block,company) AND o.from_day<=ends AND o.to_day>=begins) z
+      WHERE NOT z.back OR z.place<=200),'[]')); END $$;
 REVOKE ALL ON FUNCTION platform.time_periods(uuid,text,uuid,date,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.time_periods(uuid,text,uuid,date,date) TO north_star_runtime;
 
@@ -511,7 +569,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     'breakSeconds',nullif(CASE WHEN v.state='open' THEN north_star_internal.time_pressed_seconds(v.breaks,extract(epoch FROM at_now)::bigint) ELSE v.break_seconds END,0),
     'breaks',CASE WHEN v.breaks<>'[]' THEN (SELECT jsonb_agg(jsonb_build_object('from',(b->>'from')::bigint,'to',(b->>'to')::bigint)) FROM jsonb_array_elements(v.breaks) b) END,
     'onBreakSince',CASE WHEN v.state='open' AND v.breaks->-1->>'to' IS NULL THEN to_timestamp((v.breaks->-1->>'from')::bigint) END,
-    'breakBack',CASE WHEN v.breaks_back THEN true END,
+    'breakRule',v.break_rule,'breakBack',CASE WHEN v.breaks_back THEN true END,
     'said',(SELECT jsonb_object_agg(w.about,w.value) FROM (SELECT DISTINCT ON (x.about) x.about,x.value FROM platform.time_entry_words x
       WHERE (x.tenant_id,x.environment_id,x.entry_id)=(v.tenant_id,v.environment_id,v.entry_id) ORDER BY x.about,x.seq DESC) w WHERE w.value IS NOT NULL),
     'owed',(SELECT jsonb_agg(w.about ORDER BY w.about) FROM (SELECT x.about FROM platform.time_entry_words x
@@ -526,6 +584,8 @@ REVOKE ALL ON FUNCTION north_star_internal.time_asks(uuid,uuid,uuid,text),north_
   north_star_internal.time_can_answer(uuid,uuid,uuid,jsonb,platform.time_entry_heads,jsonb),
   north_star_internal.time_answered(uuid,uuid,jsonb,text,platform.time_entry_heads,uuid[],jsonb),
   north_star_internal.time_missing(uuid,uuid,jsonb,jsonb,platform.time_entry_heads,uuid[],jsonb),
+  north_star_internal.time_picture_possible(uuid,uuid,platform.time_entry_heads,text),
+  north_star_internal.time_only_own(uuid,uuid,text,uuid),
   north_star_internal.time_say(uuid,uuid,jsonb,jsonb,platform.time_entry_heads,uuid[],uuid,jsonb,uuid,uuid,timestamptz),
   north_star_internal.time_fill(uuid,uuid,uuid,uuid,jsonb,text,uuid,jsonb,jsonb,platform.time_entry_heads,jsonb),
   north_star_internal.time_break(uuid,uuid,uuid,uuid,jsonb,text,uuid,jsonb,jsonb,platform.time_entry_revisions,timestamptz),
@@ -747,6 +807,8 @@ DECLARE
     -- TIME-RULES-1: answers and breaks, only where the company asks for them.
     asks := north_star_internal.time_asks(t,e,r,binding->>'blockId'); act := input->>'act';
     IF asks IS NOT NULL AND command='clockOut' AND NOT own THEN allowed := allowed||ARRAY['answers','act']; END IF;
+    -- Who is on a break can always end it, also where breaks were taken off meanwhile.
+    IF command='clockOut' AND act='breakEnd' THEN allowed := allowed||'act'::text; END IF;
     IF (input ? 'answers' AND jsonb_typeof(input->'answers') IS DISTINCT FROM 'object')
       OR (input ? 'act' AND (act IS NULL OR act NOT IN ('breakStart','breakEnd','fill')))
       THEN RAISE EXCEPTION 'timeClock.inputRefused'; END IF;
@@ -924,9 +986,9 @@ DECLARE
     WHEN unique_violation THEN IF SQLERRM LIKE '%time_entry_open_here%' THEN RETURN jsonb_build_object('refused','timeClock.alreadyHere'); END IF; RAISE;
     WHEN raise_exception THEN IF SQLERRM LIKE 'timeClock.%' OR SQLERRM IN ('worker.notLinked','worker.notLinkedAt') THEN
       IF SQLERRM IN ('timeClock.evidenceMismatch','timeClock.historyImmutable') THEN RAISE; END IF;
-      -- TIME-RULES-1: who approved the hours, and when.
+      -- TIME-RULES-1: who approved the hours, and when; or whose hours of which period are in the way.
       GET STACKED DIAGNOSTICS said = PG_EXCEPTION_DETAIL;
-      RETURN jsonb_build_object('refused',SQLERRM)||CASE WHEN SQLERRM='timeClock.hoursApproved' THEN jsonb_build_object('said',said::jsonb) ELSE '{}' END; END IF;
+      RETURN jsonb_build_object('refused',SQLERRM)||CASE WHEN SQLERRM IN ('timeClock.hoursApproved','timeClock.alreadyApproved') THEN jsonb_build_object('said',said::jsonb) ELSE '{}' END; END IF;
       RAISE; END;
 EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END $$;
 

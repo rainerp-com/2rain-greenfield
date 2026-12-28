@@ -67,13 +67,7 @@ const pageOf = (design: Json) =>
   )!.composition as { actions: Json[] };
 
 test('a break is the longer of the two, never their sum, and never longer than the time', () => {
-  const asks = {
-    breaks: {
-      name: 'Tea',
-      pressed: true as const,
-      rule: { afterSeconds: 18_000, offSeconds: 1_800 },
-    },
-  };
+  const asks = { afterSeconds: 18_000, offSeconds: 1_800 };
   const pressed = (from: number, to: number | null) => [{ from, to }];
   assert.equal(breakSecondsOf(asks, [], 0, 18_000), 0, 'five hours sharp');
   assert.equal(breakSecondsOf(asks, [], 0, 18_001), 1_800);
@@ -166,8 +160,20 @@ test('Clock out asks in the words and with the choices the fields have now', () 
         ({ actionId }) => actionId === `${NS}:action.${FIRING}_clock_out`,
       )!.description,
     ),
-    /picture to this record under “Kiln picture”\. When it ran longer than 5\.00 hours, 0\.50 hours are taken off as “Tea”\.$/u,
+    /picture to this record under “Kiln picture”; where you cannot, the time says so\. When it ran longer than 5\.00 hours, 0\.50 hours are taken off as “Tea”\.$/u,
   );
+  // Names of fields may be long; the page takes 240 characters of it.
+  const long = structuredClone(after);
+  (long.documentFields as Json[]).find(
+    (one) => one.entityId === ENTITY,
+  )!.label = 'Kiln '.repeat(40).trim();
+  const told = String(
+    withClockAsks(long, pageOf(long)).actions.find(
+      ({ actionId }) => actionId === `${NS}:action.${FIRING}_clock_out`,
+    )!.description,
+  );
+  assert.ok(told.length <= 240, told);
+  assert.match(told, /the pictures this record asks for.*taken off as “Tea”/u);
   const renamed = structuredClone(after);
   const field = (renamed.fields as Json[]).find((f) => f.fieldId === RESULT)!;
   field.label = 'How the glaze came out';

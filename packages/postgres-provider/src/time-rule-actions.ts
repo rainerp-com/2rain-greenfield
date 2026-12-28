@@ -65,6 +65,7 @@ const MOVED = new Set([
   'timeClock.entryChanged',
   'timeClock.hoursChanged',
   'timeClock.nothingToFillIn',
+  'timeClock.alreadyApproved',
 ]);
 
 const clockOutOf = (view: RequestRuntimeView, entityId: string) =>
@@ -119,16 +120,22 @@ async function press(
     if (
       error instanceof Error &&
       /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(error.message)
-    )
+    ) {
+      const { said } = error as { said?: Readonly<Record<string, string>> };
       return {
         kind: 'refused' as const,
         reason: MOVED.has(error.message) ? 'changed' : 'refused',
         sentence: timeClockSentence(error.message, {
           name: null,
           typeLabel: entityWords(thing.entityId!),
-          approved: (error as { said?: { by: string; at: string } }).said,
+          ...(said?.by
+            ? { approved: { by: said.by, at: said.at! } }
+            : said?.name && {
+                inWay: { name: said.name, from: said.from!, to: said.to! },
+              }),
         }),
       };
+    }
     throw error;
   }
 }
@@ -400,6 +407,15 @@ interface Period {
     readonly toFillIn: number;
     readonly record: string;
   }[];
+  /** Every period in which an approval stands, the latest first. */
+  readonly standing: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly people: number;
+  }[];
+  /** How many of the asked days were taken back; `approvals` holds the last. */
+  readonly takenBack: number;
+  /** Of the asked days: every one that stands, then those taken back. */
   readonly approvals: readonly {
     readonly approvalId: string;
     readonly principalId: string;
@@ -421,6 +437,8 @@ const EVERYBODY = 'everybody';
 /** As many periods back as a person chooses from. */
 const PERIODS = 13;
 const periodWords = (from: string, to: string) => `${from} to ${to}`;
+const periodId = ({ from, to }: { readonly from: string; to: string }) =>
+  `${from}/${to}`;
 
 /** The hours of a period, as far as this person may correct time there. */
 async function periodOf(
@@ -470,26 +488,40 @@ async function approves(
 }
 
 /** The rows of what was approved in a period and taken back again. */
-const history = (told: Period) =>
-  told.approvals.length
-    ? [
-        {
-          kind: 'table' as const,
-          title: 'Approved before in this period',
-          columns: ['Who', 'Hours', 'Approved', 'Taken back'].map((label) => ({
-            label,
-          })),
-          rows: told.approvals.map((one) => [
-            one.name,
-            hours(one.seconds),
-            `${one.by}, ${when(one.at, told.zone)}`,
-            one.backAt
-              ? `${one.backBy!}, ${when(one.backAt, told.zone)}: ${one.reason!}`
-              : '',
-          ]),
-        },
-      ]
-    : [];
+const history = (told: Period) => {
+  const back = told.approvals.filter((one) => one.backAt).length;
+  return [
+    ...(told.approvals.length
+      ? [
+          {
+            kind: 'table' as const,
+            title: 'Approved before in this period',
+            columns: ['Who', 'Hours', 'Approved', 'Taken back'].map(
+              (label) => ({
+                label,
+              }),
+            ),
+            rows: told.approvals.map((one) => [
+              one.name,
+              hours(one.seconds),
+              `${one.by}, ${when(one.at, told.zone)}`,
+              one.backAt
+                ? `${one.backBy!}, ${when(one.backAt, told.zone)}: ${one.reason!}`
+                : '',
+            ]),
+          },
+        ]
+      : []),
+    ...(told.takenBack > back
+      ? [
+          {
+            kind: 'withheld' as const,
+            says: `Of the ${String(told.takenBack)} approvals of this period that were taken back, the last ${String(back)} are shown.`,
+          },
+        ]
+      : []),
+  ];
+};
 
 function approveHours(options: Options): StepEngine {
   return Object.freeze({
@@ -525,10 +557,15 @@ function approveHours(options: Options): StepEngine {
         chosen.from,
         chosen.to,
       ))!;
-      const standing = new Set(
+      // An approval of other days that lie in this period, from before the
+      // company changed how long a period is, is in the way of all of it.
+      const standing = new Map(
         told.approvals
           .filter((one) => !one.backAt)
-          .map((one) => one.principalId),
+          .map((one) => [one.principalId, one]),
+      );
+      const inWay = [...standing.values()].filter(
+        ({ from, to }) => from !== chosen.from || to !== chosen.to,
       );
       const open = told.people.filter(
         (one) =>
@@ -544,6 +581,12 @@ function approveHours(options: Options): StepEngine {
         : open;
       const running = asked.filter((one) => one.running > 0);
       const approving = asked.filter((one) => one.running === 0);
+      const stopped = inWay.filter(
+        (one) => everybody || picked.includes(one.principalId),
+      );
+      const inWayWords = stopped
+        .map((one) => `${one.name}, ${periodWords(one.from, one.to)}`)
+        .join('; ');
       const unknown =
         !picked.length ||
         picked.some(
@@ -555,10 +598,12 @@ function approveHours(options: Options): StepEngine {
         ? 'Choose whose hours, from the list of this period.'
         : new Set(picked).size !== picked.length
           ? 'Choose each person once.'
-          : !approving.length
-            ? running.length
-              ? `${running.map((one) => one.name).join(', ')}: a clock of this period is still running. It has to end first.`
-              : `There are no hours to approve from ${periodWords(chosen.from, chosen.to)}.`
+          : !approving.length || (stopped.length && !everybody)
+            ? stopped.length
+              ? `Some days of this period are approved already: ${inWayWords}. Take that approval back first; then all of ${periodWords(chosen.from, chosen.to)} can be approved.`
+              : running.length
+                ? `${running.map((one) => one.name).join(', ')}: a clock of this period is still running. It has to end first.`
+                : `There are no hours to approve from ${periodWords(chosen.from, chosen.to)}.`
             : null;
       const table = {
         kind: 'table' as const,
@@ -576,7 +621,9 @@ function approveHours(options: Options): StepEngine {
           hours(one.seconds),
           one.toFillIn ? String(one.toFillIn) : '',
           standing.has(one.principalId)
-            ? 'Approved'
+            ? inWay.some((each) => each.principalId === one.principalId)
+              ? `Approved for ${periodWords(standing.get(one.principalId)!.from, standing.get(one.principalId)!.to)}: in the way`
+              : 'Approved'
             : one.running
               ? 'A clock is running: left out'
               : '',
@@ -594,12 +641,28 @@ function approveHours(options: Options): StepEngine {
             })),
             'people.person': [
               { id: EVERYBODY, label: 'Everybody who has hours then' },
-              ...open.map((one) => ({
-                id: one.principalId,
-                label: `${one.name}, ${hours(one.seconds)}`,
-              })),
+              ...told.people
+                .filter(
+                  (one) =>
+                    open.includes(one) ||
+                    inWay.some((each) => each.principalId === one.principalId),
+                )
+                .map((one) => ({
+                  id: one.principalId,
+                  label: `${one.name}, ${hours(one.seconds)}`,
+                })),
             ],
           },
+          ...(inWay.length && {
+            instead: {
+              action: 'takeHoursBack' as const,
+              answers: {
+                period: periodId(stopped[0] ?? inWay[0]!),
+                approval: (stopped[0] ?? inWay[0]!).approvalId,
+              },
+              says: `In the way of this period: ${(stopped[0] ?? inWay[0]!).name}, ${periodWords((stopped[0] ?? inWay[0]!).from, (stopped[0] ?? inWay[0]!).to)}.`,
+            },
+          }),
           problem: filled ? problem : null,
         };
       const people = approving.map(({ principalId, entries, seconds }) => ({
@@ -621,6 +684,11 @@ function approveHours(options: Options): StepEngine {
                     `Left out, because a clock of this period is still running: ${running.map((one) => one.name).join(', ')}.`,
                   ]
                 : []),
+              ...(stopped.length
+                ? [
+                    `Left out, because some of their days are approved already: ${inWayWords}. Take that approval back first.`,
+                  ]
+                : []),
               ...(approving.some((one) => one.toFillIn > 0)
                 ? [
                     'What is still to be filled in can be filled in afterwards; it changes no hour.',
@@ -635,6 +703,7 @@ function approveHours(options: Options): StepEngine {
           period: [chosen.from, chosen.to],
           people,
           running: running.map((one) => one.principalId),
+          inWay: stopped.map((one) => one.approvalId),
         },
         run: ({ requestKey }) =>
           press(
@@ -678,11 +747,24 @@ function takeHoursBack(options: Options): StepEngine {
       { filled }: { readonly filled: boolean },
     ): Reading {
       const operation = correctTimeOperation(view, thing.entityId!);
-      const told = await periodOf(options, view, thing, null, null);
-      if (!operation || !told) return { kind: 'refused', reason: 'notAllowed' };
-      const standing = told.approvals.filter((one) => !one.backAt);
-      if (!standing.length)
+      const all = await periodOf(options, view, thing, null, null);
+      if (!operation || !all) return { kind: 'refused', reason: 'notAllowed' };
+      if (!all.standing.length)
         return { kind: 'nothing', says: 'No hours are approved here.' };
+      // Every period in which one stands is offered, however old it is.
+      const chosen =
+        all.standing.find((each) => periodId(each) === values.period) ??
+        all.standing[0]!;
+      const told = (await periodOf(
+        options,
+        view,
+        thing,
+        chosen.from,
+        chosen.to,
+      ))!;
+      const standing = told.approvals.filter(
+        (one) => !one.backAt && periodId(one) === periodId(chosen),
+      );
       const one = standing.find(
         ({ approvalId }) => approvalId === values.approval,
       );
@@ -691,8 +773,12 @@ function takeHoursBack(options: Options): StepEngine {
         return {
           kind: 'ask',
           parts: [],
-          starts: {},
+          starts: { period: periodId(chosen) },
           choices: {
+            period: all.standing.map((each) => ({
+              id: periodId(each),
+              label: `${periodWords(each.from, each.to)}, ${String(each.people)} ${each.people === 1 ? 'person' : 'people'}`,
+            })),
             approval: standing.map((each) => ({
               id: each.approvalId,
               label: `${each.name}, ${periodWords(each.from, each.to)}, ${hours(each.seconds)}`,
@@ -702,7 +788,7 @@ function takeHoursBack(options: Options): StepEngine {
             ? null
             : one
               ? 'Say why, in at most 200 characters.'
-              : 'Choose the approval from the list.',
+              : 'Choose whose hours, from the list of this period.',
         };
       return {
         kind: 'review',

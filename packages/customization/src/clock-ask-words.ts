@@ -38,7 +38,7 @@ export function clockAsksChangeSentences(from: unknown, to: unknown): string[] {
       );
       out.push(
         labels.length
-          ? `Before a clock on ${type} ends, its person answers: ${labels.join(', ')}. Left empty, the clock runs on and the page says what is missing. The answer is kept with the time, not on the record. A clock that somebody else ends, or whose person may no longer open the record, is marked “To be filled in”.`
+          ? `Before a clock on ${type} ends, its person answers: ${labels.join(', ')}. Left empty, the clock runs on and the page says what is missing. The answer is kept with the time, not on the record. A clock that somebody else ends, or whose person may no longer open the record or cannot add a picture there, is marked “To be filled in”.`
           : `A clock on ${type} ends without asking anything. What was answered so far stays readable.`,
       );
     }
@@ -60,10 +60,10 @@ export function clockAsksChangeSentences(from: unknown, to: unknown): string[] {
               ...(pressed && rule
                 ? ['The longer of the two breaks counts, never both.']
                 : []),
-              'A break is not in the hours, not in the cost and not on a bill; the time says how long it was. Whoever may correct time can count it again, with a reason. Time that ended before stays as it is, unless somebody corrects it.',
+              'A break is not in the hours, not in the cost and not on a bill; the time says how long it was. Whoever may correct time can count it again, with a reason. Time that has ended keeps the rule it ended under, also when somebody corrects it later: this changes none of it.',
             ]
           : [
-              `No break is taken off clocked time on ${type} any more. What was taken off before stays off.`,
+              `No break is taken off clocked time on ${type} any more. What was taken off before stays off, also when somebody corrects that time later. Whoever is on a break now can still end it.`,
             ]),
       );
     }

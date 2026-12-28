@@ -223,12 +223,15 @@ test('a week is approved: nothing of it is added, changed or taken off, the refu
     [w.tenant],
   );
   const approval = ids[0]!.approval_id;
+  const period = '2025-05-05/2025-05-11';
   const bare = await s.button(w.ana, 'takeHoursBack', VISIT, 'list', {
+    period,
     approval,
   });
   assert.match(bare.review.text, /Reason/u);
   assert.doesNotMatch(bare.review.html, /data-step-review/u);
   const back = await s.button(w.ana, 'takeHoursBack', VISIT, 'list', {
+    period,
     approval,
     reason: 'A day was missing',
   });

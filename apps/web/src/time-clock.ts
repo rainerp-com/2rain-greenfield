@@ -73,6 +73,8 @@ export interface TimeClockPageGateway {
       readonly entryRevision: number;
       /** CLOCKS-1: the clock on a job ends with the day. */
       readonly jobToo?: boolean;
+      /** TIME-RULES-1: only the break ends; the clock runs on. */
+      readonly breakOnly?: boolean;
     },
   ): Promise<{ readonly refused: string } | { readonly entryId: string }>;
 }

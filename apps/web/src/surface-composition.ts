@@ -8757,6 +8757,10 @@ async function submitTaskStage(
               ({ kind }) =>
                 clockCode !== 'timeClock.photoMissing' || kind === 'photo',
             )
+            .filter(({ fieldId }) => {
+              const { missing } = failure as { missing?: readonly string[] };
+              return !missing || missing.includes(fieldId);
+            })
             .map(({ label }) => `“${label ?? ''}”`),
           approved: (failure as { said?: { by: string; at: string } }).said,
           payRate:
@@ -9935,6 +9939,8 @@ export function renderTimeClockIndicator(
   asked: (entry: TimeClockOpenEntryView) => {
     readonly words: readonly string[];
     readonly href: string | null;
+    /** Breaks are not asked for here any more: a running one ends here. */
+    readonly endBreak?: boolean;
   } = () => ({ words: [], href: null }),
 ): string {
   if (!mine || mine.entries.length === 0) return '';
@@ -9951,11 +9957,11 @@ export function renderTimeClockIndicator(
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}${entry.onBreakSince ? ` · on a break since ${wallTime(entry.onBreakSince, entry.zone)}` : ''}`;
-      const { words: owed, href } = asked(entry);
+      const { words: owed, href, endBreak } = asked(entry);
       const answer = owed.length
         ? ` <span data-time-clock-asks>To be filled in: ${h(owed.join(', '))}${href ? ` <a href="${h(href)}">Open it</a>` : ''}</span>`
         : '';
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span>${answer}<form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span>${answer}<form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}${entry.onBreakSince && endBreak ? ' <button type="submit" name="breakOnly" value="yes">End the break</button>' : ''}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10406,7 +10412,9 @@ export async function withTimeClockIndicator<
         : `<p class="time-clock-notice" role="status">${h(
             outcome === 'clockedOut'
               ? `${mine.name ?? 'You'} clocked out.`
-              : timeClockSentence(outcome, { name: mine.name }),
+              : outcome === 'breakEnded'
+                ? `The break of ${mine.name ?? 'you'} ended.`
+                : timeClockSentence(outcome, { name: mine.name }),
           )}</p>`;
       return (
         notice +
@@ -10429,6 +10437,7 @@ export async function withTimeClockIndicator<
                 : [];
             const page = lineRecordPage(view, entry.entityId);
             return {
+              endBreak: !clockAsksOf(design, entry.entityId)?.breaks?.pressed,
               words: [...ends, ...(entry.owed ?? [])].map((about) =>
                 askedWords(design, entry.entityId, about),
               ),

@@ -258,7 +258,17 @@ export function stepPage(
               '',
             )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
           ' data-step-ask',
-        )}`,
+        )}${
+          answer.instead
+            ? `<form method="post" data-step-instead action="${h(page.url)}">${hidden('stepButton', answer.instead.button.actionId)}${hidden('stepStage', 'edit')}${Object.entries(
+                answer.instead.answers,
+              )
+                .map(([id, value]) => hidden(ANSWER + id, value))
+                .join(
+                  '',
+                )}<p>${h(answer.instead.says)}</p><button class="secondary-action">${h(answer.instead.button.label)}</button></form>`
+            : ''
+        }`,
       );
     }
     case 'review':

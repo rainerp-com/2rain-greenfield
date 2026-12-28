@@ -150,6 +150,33 @@ export function compiledClockAsks<T extends object>(
   };
 }
 
+/** What a person reads at Clock out, in the length a page takes: long names of
+ * fields and then the Task's own words make room, what follows for them not. */
+const MOST_SAID = 240;
+function said(
+  own: string,
+  photos: readonly { readonly label?: string | undefined }[],
+  { breaks }: ClockAsks,
+): string {
+  const picture = (which: string) =>
+    photos.length
+      ? `First add ${which}; where you cannot, the time says so.`
+      : '';
+  const named = picture(
+    `a picture to this record under ${photos.map(({ label }) => `“${label!}”`).join(' and ')}`,
+  );
+  const short = picture('the pictures this record asks for');
+  const rule = breaks?.rule
+    ? `When it ran longer than ${secondsAsHours(breaks.rule.afterSeconds)} hours, ${secondsAsHours(breaks.rule.offSeconds)} hours are taken off as “${breaks.name}”.`
+    : '';
+  const ways = [
+    [own, named, rule],
+    [own, short, rule],
+    [short, rule],
+  ].map((one) => one.filter(Boolean).join(' '));
+  return ways.find(({ length }) => length <= MOST_SAID) ?? ways.at(-1)!;
+}
+
 /**
  * The Clock out of a page with what this release asks: each question is an
  * input of that Task, worked out when a release is compiled and stored in no
@@ -236,17 +263,7 @@ export function withClockAsks<C>(definition: unknown, composition: C): C {
     const from = Math.max(0, ...inputs.map((one) => Number(one.orderKey)));
     return {
       ...action,
-      description: [
-        action.description ?? '',
-        photos.length
-          ? `First add a picture to this record under ${photos.map(({ label }) => `“${label!}”`).join(' and ')}.`
-          : '',
-        rule
-          ? `When it ran longer than ${secondsAsHours(rule.afterSeconds)} hours, ${secondsAsHours(rule.offSeconds)} hours are taken off as “${asks.breaks!.name}”.`
-          : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
+      description: said(String(action.description ?? ''), photos, asks),
       inputs: [
         ...inputs,
         ...wanted.map(({ inputId, label, required, presentation }, at) => ({
@@ -306,6 +323,11 @@ export function hoursToSeconds(typed: string): number | null {
 export const secondsAsHours = (seconds: number): string =>
   (seconds / 3600).toFixed(2);
 
+/** After so many seconds so many are taken off. A time keeps the rule it was
+ * first ended under. */
+export type ClockBreakRule = NonNullable<
+  NonNullable<ClockAsks['breaks']>['rule']
+>;
 export interface PressedBreak {
   /** Whole seconds since 1970, as the clock's writer keeps them. */
   readonly from: number;
@@ -316,7 +338,7 @@ export interface PressedBreak {
  * `north_star_internal.time_break_seconds`, for what a page says before a yes.
  */
 export function breakSecondsOf(
-  asks: ClockAsks | null,
+  rule: ClockBreakRule | null | undefined,
   breaks: readonly PressedBreak[],
   from: number,
   to: number,
@@ -327,7 +349,6 @@ export function breakSecondsOf(
       sum + Math.max(0, Math.min(one.to ?? to, to) - Math.max(one.from, from)),
     0,
   );
-  const rule = asks?.breaks?.rule;
   const ruled = rule && elapsed > rule.afterSeconds ? rule.offSeconds : 0;
   return Math.min(elapsed, Math.max(pressed, ruled));
 }

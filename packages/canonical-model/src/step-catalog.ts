@@ -1033,11 +1033,19 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       does: 'It opens the approved hours of one person for one period again, with a reason. Who approved them and why it was taken back stays readable.',
       asks: [
         {
+          id: 'period',
+          label: 'Period',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
           id: 'approval',
-          label: 'Which approval',
+          label: 'Whose hours of that period',
           type: 'choice',
           required: true,
           starts: 'empty',
+          after: 'period',
         },
         REASON,
       ],
