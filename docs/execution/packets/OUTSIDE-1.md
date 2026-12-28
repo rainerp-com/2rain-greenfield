@@ -52,13 +52,12 @@ Former costs, without it: carried on, button, fill, step, exchange, bill, mark-u
 kept over a rollback, the preview's word, the refusal. Another customer: by a record's link, a line's, itself, none, several.
 
 ## Gates (laptop)
-- Typecheck of the whole repository, eslint and prettier on touched files, `regen-shared --check`: clean. Language
-  coverage: passes with 4 GB of memory for Node; with this laptop's usual 2 GB it stops.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`: clean. Language coverage needs 4 GB for Node.
 - PostgreSQL: `outside-preview` 30 (over HTTP), `outside-former-costs`, `starting-values-withheld`. Before the last two
-  pieces: `paper-names`, `paper-names-issued`, `linked-paper-signed`, `role-reads`, `job-gaps-276`, upgrades of both kinds.
+  pieces: `paper-names`, `paper-names-issued`, `linked-paper-signed`, `role-reads`.
 - Without it: `outside-view-customize` 40, `outside-page` 13, starting values, agreed prices, roles, customer B, kinds,
-  assistant gates, general blocks. Beside every other block, on 93f7f07ee4: 1,834 of 1,834, and looked at in Chromium.
-- **Neither again since. Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite, the demo.
+  assistant gates, general blocks. Only before: `job-gaps-276`, upgrades of both kinds, every other block beside it
+  (1,834 of 1,834), Chromium. **Not run:** the full CI, the other upgrades, the signed-in browser suite, the demo.
 
 ## Review
 Each part was read once (revise) and fixed, but for design section 10 and the Limits. Former costs, other customers: unread.
@@ -76,6 +75,6 @@ Each part was read once (revise) and fixed, but for design section 10 and the Li
 
 ## Undo: take the page or the view off, or roll the release back. Test (five minutes, in the demo):
 1. Customize, a type you made: add a yes-or-no field "Show on the site"; make it live; say yes on two. "Show outside",
-   that type, to everyone: a name, two fields, "Show on the site"; make it live.
-2. "New page for everyone": a name, text 1, and the view as cards; make it live. Open it again in Customize, press
-   "See it as it stands now". Say no on one record and look again.
+   that type, to everyone: a name, two fields, "Show on the site"; make it live. "New page for everyone": a name,
+   text 1, and the view as cards; make it live.
+2. Open it again in Customize, press "See it as it stands now". Say no on one record and look again.
