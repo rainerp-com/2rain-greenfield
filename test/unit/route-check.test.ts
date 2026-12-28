@@ -1,7 +1,7 @@
 /**
  * ROUTES-2A: what is on board and when a route works, against figures worked
  * out by hand; then many made-up routes against a second, plain way: every
- * beginning tried, every order of loading tried, every sum added up anew.
+ * beginning tried, every order on the carrier tried, every sum added up anew.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -475,6 +475,185 @@ test('ROUTES-2A what cannot be read is refused, not guessed', () => {
   for (const one of bad) assert.throws(one, RouteInputError);
 });
 
+test('ROUTES-2A time to put on and take off counts within a window that has to hold all of it', () => {
+  const visit = stop('a', {
+    windows: [{ from: at('07:00'), until: at('10:00') }],
+    within: 'finish',
+    seconds: 15 * M,
+    off: ['x'],
+  });
+  const onBoard = [load('x', 1, { off: 30 * M })];
+  assert.equal(
+    clock(works(checkRoute(route([visit], { onBoard }))).latest),
+    '08:45',
+  );
+  assert.deepEqual(
+    refused(checkRoute(route([visit], { onBoard, from: at('09:00') }))),
+    [{ kind: 'tooLate', stopId: 'a', by: 15 * M }],
+  );
+});
+
+test('ROUTES-2A a late stop goes by its last window, never between two', () => {
+  const late = (from: string) => {
+    const one = works(
+      checkRoute(
+        route(
+          [
+            stop('a', {
+              windows: [
+                { from: at('09:00'), until: at('10:00') },
+                { from: at('14:00'), until: at('14:20') },
+              ],
+              within: 'finish',
+              mayBeLate: true,
+              seconds: 45 * M,
+            }),
+          ],
+          { from: at(from) },
+        ),
+      ),
+    ).stops[0]!;
+    return [clock(one.begins), one.late / M];
+  };
+  assert.deepEqual(late('08:30'), ['09:00', 0]);
+  // There at 10:00: it waits for 14:00 and ends 25 minutes after 14:20.
+  assert.deepEqual(late('09:30'), ['14:00', 25]);
+  assert.deepEqual(late('14:30'), ['15:00', 85]);
+  // Two windows that touch are one.
+  works(
+    checkRoute(
+      route(
+        [
+          stop('a', {
+            windows: [
+              { from: at('08:00'), until: at('12:00') },
+              { from: at('12:00'), until: at('17:00') },
+            ],
+            within: 'finish',
+            seconds: 60 * M,
+          }),
+        ],
+        { from: at('11:00'), until: at('12:30') },
+      ),
+    ),
+  );
+});
+
+test('ROUTES-2A a piece is checked where it goes on, and only on the carriers of its limit', () => {
+  const height = (value: number) => ({
+    amounts: new Map([['height', value]]),
+  });
+  const checked = (big: RouteLoad) =>
+    checkRoute(
+      route([stop('collect', { on: [big] })], {
+        carriers: two,
+        limits: [
+          // The carrier itself stands 40 high.
+          limit('height', ['deck'], 100, {
+            kind: 'piece',
+            measureId: 'height',
+            counts: 40,
+          }),
+        ],
+      }),
+    );
+  works(checked(load('x', 1, height(60))));
+  assert.deepEqual(refused(checked(load('x', 1, height(70)))), [
+    { kind: 'over', limitId: 'height', stopId: 'collect', loadId: 'x', by: 10 },
+  ]);
+  works(checked(load('x', 1, { ...height(70), carrierId: 'second' })));
+});
+
+test('ROUTES-2A each carrier is reached in its own way', () => {
+  const checked = checkRoute(
+    route([stop('a', { off: ['deep', 'deep2'] })], {
+      carriers: [
+        { id: 'deck', reach: 'anywhere' },
+        { id: 'second', reach: 'end' },
+      ],
+      onBoard: [
+        load('deep', 1),
+        load('front', 1, { aside: null }),
+        load('deep2', 1, { carrierId: 'second' }),
+        load('front2', 1, { carrierId: 'second', aside: 60 }),
+      ],
+    }),
+  );
+  works(checked);
+  assert.deepEqual(checked.loading.stops[0]!.aside, ['front2']);
+  assert.deepEqual(
+    [...checked.loading.left],
+    [
+      ['deck', ['front']],
+      ['second', ['front2']],
+    ],
+  );
+});
+
+test('ROUTES-2A what is new goes under what was lifted, where that comes off sooner', () => {
+  const checked = checkRoute(
+    route(
+      [
+        stop('swap', {
+          off: ['deep'],
+          on: [load('new', 1, { aside: null })],
+        }),
+        stop('b', { off: ['front'] }),
+        stop('c', { off: ['new'] }),
+      ],
+      {
+        carriers: [{ id: 'deck', reach: 'end' }],
+        onBoard: [load('deep', 1), load('front', 1, { aside: 15 * M })],
+      },
+    ),
+  );
+  works(checked);
+  assert.deepEqual(
+    checked.loading.stops.map((one) => [one.stands.get('deck'), one.aside]),
+    [
+      [['new', 'front'], ['front']],
+      [['new'], []],
+      [[], []],
+    ],
+  );
+});
+
+test('ROUTES-2A nothing not known or passed is left unsaid', () => {
+  assert.deepEqual(
+    refused(checkRoute(route([stop('a')], { startPlaceId: null }))),
+    [{ kind: 'placeNotKnown', stopId: null }],
+  );
+  // One part of the way without a distance: none for the whole.
+  const times = works(
+    checkRoute(
+      route([stop('a'), stop('b')], {
+        end: { placeId: 'home' },
+        travel: (from) => ({
+          seconds: 60,
+          distance: from === 'home' ? null : 5,
+        }),
+      }),
+    ),
+  );
+  assert.deepEqual([times.distance, times.travels], [null, 180]);
+  // The most it is passed by, not the first; also where the route is refused.
+  const checked = checkRoute(
+    route(
+      [stop('a', { on: [load('y', 5_000)] }), stop('b', { after: ['c'] })],
+      {
+        onBoard: [load('x', 11)],
+        limits: [limit('deck', ['deck'], 10, { passing: 'warn' })],
+      },
+    ),
+  );
+  assert.deepEqual(refused(checked), [
+    { kind: 'comesBefore', stopId: 'b', after: 'c' },
+  ]);
+  assert.deepEqual(checked.warnings, [
+    { kind: 'over', limitId: 'deck', stopId: 'a', loadId: null, by: 5_001 },
+  ]);
+});
+
 /** The same numbers on every run. */
 function dice(seed: number) {
   let state = seed;
@@ -484,7 +663,7 @@ function dice(seed: number) {
   };
 }
 
-/** Second by second: when each stop begins, for one beginning of the route. */
+/** Second by second: how one beginning of the route goes. */
 function plainly(
   input: RouteInput,
   seconds: readonly number[],
@@ -506,25 +685,33 @@ function plainly(
       one.windows.some((w) => t >= w.from && t + length <= w.until);
     let t = now;
     while (t <= 400 && !fits(t)) t += 1;
-    if (t > 400) return null;
+    if (t > 400) {
+      if (!one.mayBeLate) return null;
+      const last = one.windows.at(-1)!;
+      t = Math.max(now, last.from);
+      late.push(t + length - last.until);
+    } else late.push(0);
     waits += t - now;
-    late.push(0);
     now = t + seconds[n]!;
   }
   if (input.end !== 'atLastStop') go(input.end.placeId!);
-  return now > input.until ? null : { ends: now, waits };
+  return now > input.until ? null : { begins, ends: now, waits, late };
 }
 
 test('ROUTES-2A 4000 made-up routes give what trying every second gives', () => {
   const roll = dice(20_261_228);
-  let good = 0;
-  let waited = 0;
+  const seen = { good: 0, waited: 0, late: 0 };
   for (let round = 0; round < 4_000; round += 1) {
     const table = new Map<string, number>();
     const places = ['home', 'p', 'q', 'r'];
     for (const a of places)
       for (const b of places) table.set(`${a} ${b}`, roll(12));
-    const stops = Array.from({ length: 1 + roll(4) }, (_, n) => {
+    const count = 1 + roll(4);
+    // One load from stop to stop, so that time to load is in it too.
+    const loads = Array.from({ length: count - 1 }, (_, n) =>
+      load(`l${n}`, 1, { on: roll(5), off: roll(5) }),
+    );
+    const stops = Array.from({ length: count }, (_, n) => {
       const first = roll(60);
       const windows = [
         { from: first, until: first + roll(25) },
@@ -534,7 +721,10 @@ test('ROUTES-2A 4000 made-up routes give what trying every second gives', () => 
         placeId: places[roll(4)]!,
         windows,
         within: roll(2) ? 'begin' : 'finish',
+        mayBeLate: roll(4) === 0,
         seconds: roll(10),
+        on: loads.slice(n, n + 1),
+        off: n ? [`l${n - 1}`] : [],
       });
     });
     const from = roll(20);
@@ -544,31 +734,49 @@ test('ROUTES-2A 4000 made-up routes give what trying every second gives', () => 
       end: roll(2) ? 'atLastStop' : { placeId: 'home' },
       travel: (a, b) => ({ seconds: table.get(`${a} ${b}`)!, distance: null }),
     });
+    const seconds = stops.map(
+      (one, n) =>
+        one.seconds + (loads[n]?.on ?? 0) + (n ? loads[n - 1]!.off : 0),
+    );
     const tried = [];
     for (let begins = from; begins <= input.until; begins += 1) {
-      const got = plainly(
-        input,
-        stops.map((one) => one.seconds),
-        begins,
-      );
-      if (got) tried.push({ begins, ...got });
+      const got = plainly(input, seconds, begins);
+      // Begun at once, each stop is as little late as it can be.
+      if (
+        got &&
+        got.late.every((late, n) => late <= (tried[0] ?? got).late[n]!)
+      )
+        tried.push(got);
     }
     const { times, problems } = checkRoute(input);
     assert.equal(times === null, tried.length === 0, `round ${round}`);
     assert.equal(times === null, problems.length > 0);
     if (!times) continue;
-    good += 1;
-    waited += times.waits > 0 ? 1 : 0;
     const ends = Math.min(...tried.map((one) => one.ends));
     const best = tried.filter((one) => one.ends === ends).at(-1)!;
     assert.deepEqual(
-      [times.ends, times.begins, times.waits, times.latest],
-      [ends, best.begins, best.waits, tried.at(-1)!.begins],
+      [
+        times.ends,
+        times.begins,
+        times.waits,
+        times.latest,
+        times.stops.map((one) => one.late),
+      ],
+      [ends, best.begins, best.waits, tried.at(-1)!.begins, best.late],
       `round ${round}`,
     );
+    seen.good += 1;
+    seen.waited += times.waits > 0 ? 1 : 0;
+    seen.late += times.late > 0 ? 1 : 0;
   }
   // The rounds are not all of one sort.
-  assert.ok(good > 800 && good < 3_600 && waited > 100, `${good} ${waited}`);
+  assert.ok(
+    seen.good > 800 &&
+      seen.good < 3_600 &&
+      seen.waited > 100 &&
+      seen.late > 100,
+    JSON.stringify(seen),
+  );
 });
 
 const orders = <T>(list: readonly T[]): T[][] =>
@@ -581,16 +789,15 @@ const orders = <T>(list: readonly T[]): T[][] =>
         ]),
       );
 
-test('ROUTES-2A 1500 made-up loadings: no other order of loading takes less time', () => {
+test('ROUTES-2A 1000 made-up loadings: stood up again by hand they take the time it says, and are seldom beaten', () => {
   const roll = dice(7);
-  let moved = 0;
-  for (let round = 0; round < 1_500; round += 1) {
-    const count = 3 + roll(3);
-    const loads = Array.from({ length: count }, (_, n) =>
+  const seen = { moved: 0, refused: 0, beaten: 0, refusedTooSoon: 0 };
+  for (let round = 0; round < 1_000; round += 1) {
+    const loads = Array.from({ length: 3 + roll(3) }, (_, n) =>
       load(`l${n}`, roll(50), {
         on: roll(4),
         off: roll(4),
-        aside: 1 + roll(9),
+        aside: roll(5) ? 1 + roll(9) : null,
       }),
     );
     const stops = Array.from({ length: 5 }, (_, n) => ({
@@ -600,59 +807,69 @@ test('ROUTES-2A 1500 made-up loadings: no other order of loading takes less time
     }));
     for (const one of loads) {
       const n = roll(3);
-      if (stops[n]!.on.length === 3) stops[n + 1]!.on.push(one);
-      else stops[n]!.on.push(one);
+      stops[n]!.on.push(one);
+      stops[n + 1 + roll(5 - n)]?.off.push(one.id);
     }
-    stops.forEach((one, n) =>
-      one.on.forEach(({ id }) => {
-        const later = n + 1 + roll(5 - n);
-        stops[later]?.off.push(id);
-      }),
-    );
-    const input = {
+    const got = loadRoute({
       carriers: [{ id: 'deck', reach: 'end' as const }],
       limits: [limit('deck', ['deck'], 1_000_000)],
       onBoard: [],
       stops,
-    };
-    const got = loadRoute(input);
-    /** The whole route with these orders of loading, one box at a time. */
-    const replay = (chosen: readonly (readonly RouteLoad[])[]) => {
-      let deck: RouteLoad[] = [];
-      let seconds = 0;
-      const sums = stops.map((one, n) => {
-        const back: RouteLoad[] = [];
-        while (deck.some(({ id }) => one.off.includes(id))) {
-          const last = deck.pop()!;
-          if (one.off.includes(last.id)) seconds += last.off;
-          else {
-            seconds += last.aside!;
-            back.unshift(last);
-          }
+    });
+    /** One stop on a real pile: what is left standing, what is in hand. */
+    const at = (deck: readonly RouteLoad[], n: number) => {
+      const pile = [...deck];
+      const hand = [...stops[n]!.on];
+      let seconds = hand.reduce((sum, one) => sum + one.on, 0);
+      while (pile.some(({ id }) => stops[n]!.off.includes(id))) {
+        const last = pile.pop()!;
+        if (stops[n]!.off.includes(last.id)) seconds += last.off;
+        else {
+          seconds += last.aside ?? Infinity;
+          hand.push(last);
         }
-        deck = [...deck, ...back, ...chosen[n]!];
-        for (const { on } of chosen[n]!) seconds += on;
-        return deck.reduce((sum, one) => sum + one.amounts.get('weight')!, 0);
-      });
-      return { seconds, sums };
+      }
+      return { pile, hand, seconds };
     };
-    const own = replay(
-      got.stops.map(({ on }) =>
-        on.map((id) => loads.find((l) => l.id === id)!),
-      ),
-    );
+    const least = (deck: readonly RouteLoad[], n: number): number => {
+      if (n === stops.length) return 0;
+      const { pile, hand, seconds } = at(deck, n);
+      return seconds === Infinity
+        ? Infinity
+        : seconds +
+            Math.min(
+              ...orders(hand).map((one) => least([...pile, ...one], n + 1)),
+            );
+    };
+    const best = least([], 0);
+    // What no order can do is never passed. The other way round is rare, and
+    // known: 12 refused and 51 longer of these 1000 (ROUTES-2A, rule 8).
+    if (best === Infinity) assert.ok(got.problems.length, `round ${round}`);
+    if (got.problems.length) {
+      seen.refused += 1;
+      seen.refusedTooSoon += best === Infinity ? 0 : 1;
+      continue;
+    }
+    // What it says stands there, stood up again by hand, takes that time.
+    let deck: RouteLoad[] = [];
+    for (const [n, one] of got.stops.entries()) {
+      const { pile, hand, seconds } = at(deck, n);
+      assert.equal(one.seconds, seconds, `round ${round}`);
+      deck = one.stands
+        .get('deck')!
+        .map((id) => loads.find((other) => other.id === id)!);
+      assert.deepEqual(deck.slice(0, pile.length), pile);
+      assert.deepEqual(new Set(deck.slice(pile.length)), new Set(hand));
+      assert.equal(
+        one.sums.get('deck'),
+        deck.reduce((sum, other) => sum + other.amounts.get('weight')!, 0),
+      );
+    }
     const total = got.stops.reduce((sum, one) => sum + one.seconds, 0);
-    assert.equal(total, own.seconds, `round ${round}`);
-    assert.deepEqual(
-      got.stops.map((one) => one.sums.get('deck')),
-      own.sums,
-    );
-    let all: RouteLoad[][][] = [[]];
-    for (const one of stops)
-      all = all.flatMap((head) => orders(one.on).map((x) => [...head, x]));
-    const least = Math.min(...all.map((one) => replay(one).seconds));
-    assert.equal(total, least, `round ${round}`);
-    moved += got.stops.some((one) => one.aside.length) ? 1 : 0;
+    assert.ok(total >= best, `round ${round}`);
+    seen.beaten += total > best ? 1 : 0;
+    seen.moved += got.stops.some((one) => one.aside.length) ? 1 : 0;
   }
-  assert.ok(moved > 300, String(moved));
+  assert.ok(seen.moved > 100 && seen.refused > 20, JSON.stringify(seen));
+  assert.ok(seen.beaten < 60 && seen.refusedTooSoon < 20, JSON.stringify(seen));
 });

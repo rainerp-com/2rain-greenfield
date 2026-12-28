@@ -27,7 +27,7 @@ export interface RouteWindow {
 export interface RouteStop extends RouteLoadStop {
   /** Null: the place is not known, and no route goes there. */
   readonly placeId: string | null;
-  /** In order and apart from each other. None: at any time. */
+  /** In order, none over another; two that touch are one. None: any time. */
   readonly windows: readonly RouteWindow[];
   /** What has to lie in the window: the beginning, or the whole of it. */
   readonly within: 'begin' | 'finish';
@@ -120,6 +120,17 @@ interface Timed {
   readonly last: RouteWindow | null;
 }
 
+const joined = (windows: readonly RouteWindow[]): RouteWindow[] => {
+  const out: RouteWindow[] = [];
+  for (const window of windows) {
+    const last = out.at(-1);
+    if (last?.until === window.from)
+      out[out.length - 1] = { from: last.from, until: window.until };
+    else out.push(window);
+  }
+  return out;
+};
+
 const begun = (t: Timed, arrives: number): number | null => {
   if (!t.stop.windows.length) return arrives;
   const range = t.ranges.find(({ until }) => until >= arrives);
@@ -137,9 +148,9 @@ export function checkRoute(input: RouteInput): CheckedRoute {
   for (const stop of stops) {
     routeWhole(stop.seconds, 'the time at a stop');
     routeDistinct(stop.after, 'a stop that comes before');
-    let before = -1;
+    let before = 0;
     for (const window of stop.windows) {
-      if (routeWhole(window.from, 'a window') <= before)
+      if (routeWhole(window.from, 'a window') < before)
         throw new RouteInputError('windows overlap or are out of order');
       if (routeWhole(window.until, 'a window') < window.from)
         throw new RouteInputError('a window closes before it opens');
@@ -189,7 +200,7 @@ export function checkRoute(input: RouteInput): CheckedRoute {
     known &&= travel !== null;
     at = stop.placeId;
     const seconds = stop.seconds + loading.stops[n]!.seconds;
-    const starts = stop.windows.map((w) =>
+    const starts = joined(stop.windows).map((w) =>
       stop.within === 'finish' ? { ...w, until: w.until - seconds } : w,
     );
     const ranges = starts.filter((w) => w.until >= w.from);
@@ -197,7 +208,8 @@ export function checkRoute(input: RouteInput): CheckedRoute {
       problems.push({ kind: 'windowTooShort', stopId: stop.id });
       known = false;
     }
-    const last = ranges.at(-1) ?? starts.at(-1) ?? null;
+    // Late counts from the last window, also where the work is longer than it.
+    const last = (stop.mayBeLate ? starts : ranges).at(-1) ?? null;
     timed.push({ stop, travel: travel ?? 0, seconds, ranges, last });
   });
   const home = end === 'atLastStop' ? 0 : way(at, end.placeId);

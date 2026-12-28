@@ -42,7 +42,7 @@ Rental, repair visits, pallets and freight differ in limits and preferences, not
 One engine, **routing**, in three plain parts. It names no page, trade or other engine.
 
 - **Load arithmetic.** What each carrier holds after every stop, what stands in front of what, how long loading takes, what goes on first. A pure part of this engine, as `work-plan-times.ts` is of the work plan: the search asks it thousands of times, and no catalogue carries that. Its answer "within the limits" is also a fact any block may ask for, with no route at all.
-- **The checker.** Takes one order of stops for one vehicle and works out leaving, arrival, waiting, service, load and return. It says yes, or which limit fails and where. It leaves **as late as every window allows**, but not before the vehicle is loaded, so waiting is never invented.
+- **The checker.** Takes one order of stops for one vehicle and works out leaving, arrival, waiting, service, load and return. It says yes, or which limit fails and where. It ends **as early as the windows allow**, and among those ways leaves as late as it can, but not before the vehicle is loaded, so waiting is never invented. Beside that it says the latest leaving that still works.
 - **The search.** Tries orders and vehicles and hands each to the checker. It never decides for itself that something fits. Same input, same answer: it counts its steps and reads no clock.
 
 **Driving times** are not a part of it but a source in `engine-sources.ts`: minutes and distance from one place to another, with where each comes from and its date. The engine reads the whole table once, before the search.

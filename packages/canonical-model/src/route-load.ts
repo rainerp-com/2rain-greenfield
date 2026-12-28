@@ -21,6 +21,7 @@ export interface RouteCarrier {
 }
 
 export interface RouteLoad {
+  /** One going on and coming off. What goes on again later is another load. */
   readonly id: string;
   readonly carrierId: string;
   /** By measure; null, or none at all: not known. For a limit on each piece
@@ -85,12 +86,15 @@ export type RouteLoadProblem =
 
 export interface RouteLoadedStop {
   readonly stopId: string;
-  /** In the order they come off, go on, and are moved aside. */
+  /** In the order they come off, go on, and are lifted aside. */
   readonly off: readonly string[];
   readonly on: readonly string[];
   readonly aside: readonly string[];
   /** For all of that together. */
   readonly seconds: number;
+  /** What stands on each carrier when the stop is done, the deepest first.
+   * What was lifted aside may go back in another order than it stood. */
+  readonly stands: ReadonlyMap<string, readonly string[]>;
   /** By limit that adds up, when the stop is done; null: not known. */
   readonly sums: ReadonlyMap<string, number | null>;
 }
@@ -158,7 +162,7 @@ export function loadRoute(input: {
     limit.most === null && limit.ungiven === 'say' ? [limit.id] : [],
   );
   const asked = new Set<string>();
-  const said = new Set<string>();
+  const said = new Map<string, { readonly n: number; readonly by: number }>();
 
   const over = (
     limit: RouteLimit,
@@ -166,17 +170,16 @@ export function loadRoute(input: {
     loadId: string | null,
     amount: number,
   ) => {
-    // Said once for a limit, at the first stop it is passed.
+    if (amount <= limit.most!) return;
+    // Said once for a limit, where it is passed by the most.
+    const by = amount - limit.most!;
     const key = JSON.stringify([limit.id, loadId]);
-    if (amount <= limit.most! || said.has(key)) return;
-    said.add(key);
-    (limit.passing === 'warn' ? warnings : problems).push({
-      kind: 'over',
-      limitId: limit.id,
-      stopId,
-      loadId,
-      by: amount - limit.most!,
-    });
+    const before = said.get(key);
+    if (before && before.by >= by) return;
+    const list = limit.passing === 'warn' ? warnings : problems;
+    const n = before?.n ?? list.length;
+    list[n] = { kind: 'over', limitId: limit.id, stopId, loadId, by };
+    said.set(key, { n, by });
   };
   /** Checks each piece that came, then everything together. */
   const check = (stopId: string | null, came: readonly RouteLoad[]) => {
@@ -214,6 +217,9 @@ export function loadRoute(input: {
     return sums;
   };
 
+  const standing = () =>
+    new Map([...stacks].map(([id, stack]) => [id, stack.map((one) => one.id)]));
+
   for (const load of onBoard) stacks.get(load.carrierId)!.push(load);
   check(null, onBoard);
 
@@ -222,15 +228,18 @@ export function loadRoute(input: {
     const aside: string[] = [];
     let seconds = 0;
     const going = new Set(stop.off);
+    // Off the carrier for a moment, in the order they stood.
+    const lifted = new Map<string, RouteLoad[]>();
     for (const [carrierId, stack] of stacks) {
       const deepest = stack.findIndex((load) => going.has(load.id));
       if (deepest < 0) continue;
+      const end = reach.get(carrierId) === 'end';
       // From the end inward: each comes off once, however many wait behind it.
       for (const load of stack.slice(deepest).reverse())
         if (going.has(load.id)) {
           off.push(load.id);
           seconds += load.off;
-        } else if (reach.get(carrierId) === 'end') {
+        } else if (end) {
           if (load.aside === null)
             problems.push({
               kind: 'inTheWay',
@@ -240,28 +249,36 @@ export function loadRoute(input: {
           aside.push(load.id);
           seconds += load.aside ?? 0;
         }
-      stacks.set(
-        carrierId,
-        stack.filter((load) => !going.has(load.id)),
-      );
+      const stay = (load: RouteLoad) => !going.has(load.id);
+      if (end) lifted.set(carrierId, stack.slice(deepest).filter(stay));
+      stacks.set(carrierId, end ? stack.slice(0, deepest) : stack.filter(stay));
     }
     for (const id of stop.off)
       if (!off.includes(id))
         problems.push({ kind: 'notOnBoard', stopId: stop.id, loadId: id });
-    // What comes off last goes on first; the ID settles the rest.
+    // What comes off last goes on first; the ID settles the rest. What was
+    // lifted goes back by the same rule, together with what is new: nothing
+    // that is off the carrier anyway then stands in the way of another of them.
+    // Not the best in every case: standing one thing "wrong" now can save a
+    // dearer move later, and that is not tried.
     const on = [...stop.on].sort(
       (a, b) => leaves(b) - leaves(a) || (a.id < b.id ? -1 : 1),
     );
-    for (const load of on) {
-      stacks.get(load.carrierId)!.push(load);
-      seconds += load.on;
-    }
+    for (const load of on) seconds += load.on;
+    for (const [carrierId, stack] of stacks)
+      stack.push(
+        ...[
+          ...(lifted.get(carrierId) ?? []),
+          ...on.filter((load) => load.carrierId === carrierId),
+        ].sort((a, b) => leaves(b) - leaves(a)),
+      );
     return {
       stopId: stop.id,
       off,
       on: on.map((load) => load.id),
       aside,
       seconds: routeWhole(seconds, 'the time at a stop'),
+      stands: standing(),
       sums: check(stop.id, on),
     };
   });
@@ -270,9 +287,7 @@ export function loadRoute(input: {
     problems,
     warnings,
     unchecked,
-    left: new Map(
-      [...stacks].map(([id, stack]) => [id, stack.map((load) => load.id)]),
-    ),
+    left: standing(),
   };
 
   function readable() {
