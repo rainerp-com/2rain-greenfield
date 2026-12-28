@@ -45,6 +45,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { companyDays } from './condition-sql.js';
+import { activeReportCompany } from './grouped-report.js';
 import {
   engineSourceReader,
   type EngineReadAt,
@@ -193,10 +194,23 @@ export async function runSourceReport(
   const { storage, now } = await withTrustedRequestRead(
     pool,
     context,
-    async (client) => ({
-      storage: await run.storage(client),
-      now: (await companyDays(client, [company]))[0],
-    }),
+    async (client) => {
+      const target = await run.storage(client);
+      // A company that was closed has no reports, as it has no lists.
+      const open = await withModuleRuntimeRole(client, () =>
+        activeReportCompany(
+          client,
+          target.entities,
+          view.tenantId,
+          view.environmentId,
+          company,
+        ),
+      );
+      return {
+        storage: target,
+        now: open ? (await companyDays(client, [company]))[0] : undefined,
+      };
+    },
   );
   if (!now) return { kind: 'hidden' };
   const times: SourcePeriod[] = [];

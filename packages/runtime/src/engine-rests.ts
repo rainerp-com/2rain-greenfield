@@ -4,7 +4,10 @@
  * every block that lists a source or shows a figure; it reads no record.
  */
 import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
-import { sharedRecordFieldIds } from '../../canonical-model/src/role-choices.js';
+import {
+  sharedRecordFieldIds,
+  sharedRecordRelationIds,
+} from '../../canonical-model/src/role-choices.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
 import { ownRecordsFor } from './role-reads.js';
@@ -32,6 +35,7 @@ export interface RestsAsker {
     | 'previewEligibility'
     | 'previewOwnRecordsOnly'
     | 'previewWithheldFields'
+    | 'previewSharedRecord'
     | 'authorizeOwnOrWholeType'
   >;
   readonly policy: CurrentPolicyGateway;
@@ -147,6 +151,20 @@ export function restsAsker(
         ).decision !== 'ALLOW'
       )
         return null;
+    // Where a link leads that the company added to a customer or an item is as
+    // much a thing of that record as a field it added: a tick does not tell it.
+    for (const { queryId, relationId } of rests.links ?? []) {
+      const type = registeredQueryFromPinnedView(
+        view as never,
+        queryId,
+      )?.sourceEntityId;
+      if (
+        type === undefined ||
+        (!sharedRecordRelationIds(type).has(relationId) &&
+          (await gateway.previewSharedRecord(view as never, queryId)) !== null)
+      )
+        return null;
+    }
     const names = rests.nameFieldIds ?? [];
     const asked = [...rests.fieldIds, ...names];
     const hidden = asked.length

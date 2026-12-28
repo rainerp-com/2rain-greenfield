@@ -113,6 +113,13 @@ export interface EngineRests {
   readonly readQueryIds?: readonly string[];
   /** Fields; one kept from the person withholds what rests on it. */
   readonly fieldIds: readonly string[];
+  /** Links it is reached by, each with the list of the type it starts at. A
+   * role that opens a customer by a tick alone is not told where a link leads
+   * that the company added to it (`role-choices.ts`). */
+  readonly links?: readonly {
+    readonly queryId: string;
+    readonly relationId: string;
+  }[];
   /** Fields that only name a row: one kept from the person is left out of the
    * name, and the rest is told. */
   readonly nameFieldIds?: readonly string[];

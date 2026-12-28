@@ -103,6 +103,7 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
+import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
@@ -886,10 +887,29 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  /** Whether a person may do each of these acts there: what an engine tells of
+   * them is told to nobody else. */
+  const mayDo: NonNullable<RestsAsker['mayDo']> = async (
+    view,
+    operationIds,
+    company,
+  ) => {
+    for (const one of operationIds)
+      if (
+        (await operationGateway.previewTaskEligibility(
+          view,
+          [one],
+          company,
+        )) !== 'eligible'
+      )
+        return false;
+    return true;
+  };
   // SMART-LIST-1: lists whose rows an engine gives.
   const sourceLists = createSourceListReader({
     pool: runtimePool,
     queryGateway,
+    mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
@@ -898,6 +918,7 @@ export function composeServingGateways(
   const figuresRead = figuresOfRecord({
     pool: runtimePool,
     queryGateway,
+    mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });

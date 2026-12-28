@@ -125,7 +125,12 @@ export function recordSource(
       ? [
           {
             ...column,
-            rests: { queryIds: [], fieldIds: [field.operand.fieldId] },
+            // Its own list as well: a tick that opens the list shows only some of
+            // its fields, and never one the company added.
+            rests: {
+              ...wholeLists([offer.source.queryId]),
+              fieldIds: [field.operand.fieldId],
+            },
           },
         ]
       : [];
@@ -151,8 +156,12 @@ export function recordSource(
               {
                 ...column,
                 rests: {
-                  ...wholeLists([...new Set(lists)]),
+                  ...wholeLists([...new Set([...lists, offer.source.queryId])]),
                   fieldIds: [field.operand.fieldId],
+                  links: link.via.map((relationId, i) => ({
+                    queryId: i === 0 ? offer.source.queryId : lists[i - 1]!,
+                    relationId,
+                  })),
                 },
               },
             ]
