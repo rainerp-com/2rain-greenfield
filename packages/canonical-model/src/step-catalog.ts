@@ -32,7 +32,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
-import { LIVE_CODES_SOURCE } from './record-codes.js';
+import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 import { recordGetOf } from './record-fact.js';
@@ -75,7 +75,8 @@ export type StepEngineKind =
   | 'moveCode'
   | 'openLabels'
   | 'goTo'
-  | 'countLine';
+  | 'countLine'
+  | 'openCamera';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -234,9 +235,11 @@ export interface StepRow {
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
  * list, or one row of a source an engine declares (`engine-sources.ts`), by the
- * source's ID. Never the name of an engine.
+ * source's ID. Never the name of an engine. `page`: on nothing of the page, so
+ * it stands on that of a record and of a list alike.
  */
-export type StepOn = 'record' | 'line' | 'list' | { readonly row: string };
+export type StepOn =
+  'record' | 'line' | 'list' | 'page' | { readonly row: string };
 
 export type StepAskType =
   /** One of what the engine offers. */
@@ -363,6 +366,14 @@ export interface StepButton {
   /** SCAN-1: all it does is open a page, which writes nothing by itself, so
    * there is nothing to say yes to. An act that writes never says this. */
   readonly opens?: true;
+  /** SCAN-1: what it opens is a window of its own beside the page, at this
+   * address, in the browser of whoever presses it. It reads and writes nothing
+   * here, so whoever sees the page may press it, and it may stand on every page.
+   * `there`: whether the release has that window now. */
+  readonly window?: {
+    readonly address: string;
+    readonly there: (surfacePayload: unknown) => boolean;
+  };
 }
 
 const CHANGED = [
@@ -603,6 +614,40 @@ const countedLines = ({ part, operationsOf }: DesignIndex) => {
     return add && links
       ? [{ entityId: idOf(parent.targetEntity), operationIds: [add] }]
       : [];
+  });
+};
+/** SCAN-1: every type and every source of rows that has a page, once the camera
+ * may read codes. The query it names is that of the type the camera is for. */
+const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  const operationIds = [String(read.queryId)];
+  const typeOf = new Map(
+    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+  );
+  return part('surfaces').flatMap((surface): StepOffer[] => {
+    if (
+      surface.lifecycle === 'retired' ||
+      !['record', 'list'].includes(String(surface.surfaceRole))
+    )
+      return [];
+    const entityId = typeOf.get(idOf(surface.dataSource));
+    const sourceId = (surface.list as Row | undefined)?.sourceId;
+    return entityId
+      ? [{ entityId, operationIds }]
+      : typeof sourceId === 'string'
+        ? [{ sourceId, operationIds }]
+        : [];
   });
 };
 const CODE_REFUSALS = {
@@ -1633,6 +1678,31 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again:
         'A second press counts one more, and that too is saved only there.',
       undo: 'Nothing was saved. Leave the form, or press Undo there.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
+  // SCAN-1: the window that reads codes with the camera of a phone.
+  openCamera: engine('openCamera', ['record'], {
+    notAStep: 'it opens a window, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'page',
+      label: 'Scan with the camera',
+      does: 'It opens a small window that reads codes with the camera of the phone. Each code it reads does on the page what a scanner does there. The pictures stay on the phone. Nothing is changed by opening it.',
+      asks: [],
+      anywhere: true,
+      readsOnly: true,
+      opens: true,
+      window: { address: '/scan-camera', there: cameraReads },
+      offered: { byDesign: cameraPages },
+      reads: ['nothing: it opens at once'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'The camera reads no codes here.',
+      },
+      again: 'A second press opens it again.',
+      undo: 'There is nothing to undo.',
       compared: { before: 'Nothing is written, so nothing is compared.' },
       keys: 'form',
     },

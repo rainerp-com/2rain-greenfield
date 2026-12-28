@@ -618,8 +618,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .scan-said[hidden]{display:none}
 .scan-said p{margin:0}
 .scan-said p~p{flex-basis:100%}
-.scan-camera-open{position:fixed;z-index:29;right:16px;bottom:16px}
-.scan-camera-open[hidden]{display:none}
+.every-page{position:fixed;z-index:29;right:16px;bottom:16px;display:flex;gap:8px}
 .scan-camera{margin:0;padding:16px;display:grid;gap:12px;justify-items:start}
 .scan-camera video{width:100%;max-height:60vh;background:var(--ink)}
 .launcher-action button{min-height:44px}

@@ -64,6 +64,12 @@ const DESIGN = withButtons(
       label: 'Take a kettle along',
       scanned: 'what',
     },
+    {
+      page: `${N}surface.${KETTLES}_detail`,
+      act: 'openCamera',
+      label: 'Read a tag',
+      everyPage: true,
+    },
   ],
 );
 
@@ -302,7 +308,7 @@ test(
               const page = await opened(walkPage);
               const [reader] = await Promise.all([
                 context.waitForEvent('page'),
-                page.locator('[data-scan-camera]').click(),
+                page.getByRole('link', { name: 'Read a tag' }).click(),
               ]);
               await reader.getByText('Hold a code before').waitFor();
               await reader.getByLabel('Several').check();

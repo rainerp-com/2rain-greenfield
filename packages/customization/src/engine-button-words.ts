@@ -24,6 +24,7 @@ const PLACES: Readonly<Record<string, string>> = {
   line: 'It stands on the page of a line and beside each line of its record, and acts on that line.',
   row: 'It stands beside each row and acts on that row.',
   list: 'It stands above the list and acts on its records.',
+  everyPage: 'It stands on every page.',
 };
 
 /** SCAN-1: when a scan starts this button, for whoever approves it. */
@@ -134,7 +135,10 @@ export function engineButtonSentences(
       `Behind it is “${button.label}”.`,
       button.does,
       ...stepEffects(entry),
-      PLACES[buttonPlace(revision)] ?? '',
+      // An act on nothing of a page only stands there.
+      button.on === 'page' && buttonPlace(revision) !== 'everyPage'
+        ? 'It stands on this page.'
+        : (PLACES[buttonPlace(revision)] ?? ''),
     ]
       .filter(Boolean)
       .join(' '),
@@ -143,7 +147,14 @@ export function engineButtonSentences(
     asks.length
       ? `It asks for: ${asks.join('; ')}.`
       : 'It asks for nothing more.',
-    `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
-    `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+    ...(button.window
+      ? [
+          `It asks for no yes. ${button.again} ${undo}`,
+          'The button gives nobody a right. Whoever may open a page it stands on sees it and can use it.',
+        ]
+      : [
+          `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
+          `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+        ]),
   ];
 }

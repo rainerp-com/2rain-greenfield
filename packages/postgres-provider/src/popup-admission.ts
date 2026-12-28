@@ -33,7 +33,7 @@ export function popupDeclarationProblem(
   if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
     return 'The button of an engine action needs a newer reader.';
   if (hasScanStart(declared) && floor < SCAN_START_SURFACE_READER)
-    return 'A button that a scan starts needs a newer reader.';
+    return 'A button that a scan starts, or one on every page, needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
     if (
@@ -93,7 +93,12 @@ export function popupBindingsProblem(
       if (r.target.kind === 'engineAction') {
         // Nothing is compiled from the entry it names: the button is idle where
         // that went, and the right is asked at every press.
-        if (task || (buttonPlace(r) === 'list') !== (s.surfaceRole === 'list'))
+        const place = buttonPlace(r);
+        if (
+          task ||
+          (place !== 'everyPage' &&
+            (place === 'list') !== (s.surfaceRole === 'list'))
+        )
           return 'The button of an engine action stands in no place of this page.';
         continue;
       }

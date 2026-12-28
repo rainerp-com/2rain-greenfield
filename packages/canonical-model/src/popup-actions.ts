@@ -46,7 +46,9 @@ const MOST_IN_A_PLACE = 3;
  * act of an engine. Absent is the page of a record. `tickedRows` (over the
  * ticked rows) and `part` (in a part of a record page, `part` names which) are
  * places of this same member; TICK-ACT-1 and RECORD-PARTS-1 bring what belongs
- * to them, and take them into `STANDING_PLACES`.
+ * to them, and take them into `STANDING_PLACES`. `everyPage`: at the edge of
+ * every page, for an act on nothing of a page (`StepButton.window`); its own page
+ * is where it is kept and changed.
  */
 export const BUTTON_PLACES = [
   'record',
@@ -55,17 +57,22 @@ export const BUTTON_PLACES = [
   'list',
   'tickedRows',
   'part',
+  'everyPage',
 ] as const;
 export type ButtonPlace = (typeof BUTTON_PLACES)[number];
 /** The places a button can be put in today, by what it starts. */
 const STANDING_PLACES: Readonly<
-  Record<'task' | 'record' | 'line' | 'row' | 'list', readonly ButtonPlace[]>
+  Record<
+    'task' | 'record' | 'line' | 'row' | 'list' | 'page',
+    readonly ButtonPlace[]
+  >
 > = {
   task: ['record'],
   record: ['record', 'part'],
   line: ['line'],
   row: ['row', 'part'],
   list: ['list'],
+  page: ['record', 'part', 'list', 'everyPage'],
 };
 const version = z.literal('v6');
 const id = z
@@ -265,6 +272,8 @@ export interface PopupOption {
   engine?: StepButtonEntry;
   /** Where its button stands. */
   place?: ButtonPlace;
+  /** SCAN-1: it can stand on every page. */
+  everyPage?: true;
   /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
    * act on the record, else the ones that show the rows it acts on. */
   parts?: readonly { readonly id: string; readonly label: string }[];
@@ -303,8 +312,17 @@ export const hasRoomForButton = (
   ).length < MOST_IN_A_PLACE;
 
 /** Where what an entry acts on is found on a page. */
-export const placeOf = (on: StepOn): 'record' | 'line' | 'row' | 'list' =>
-  typeof on === 'string' ? on : 'row';
+export const placeOf = (
+  on: StepOn,
+  role: unknown,
+): 'record' | 'line' | 'row' | 'list' =>
+  typeof on !== 'string'
+    ? 'row'
+    : on !== 'page'
+      ? on
+      : role === 'list'
+        ? 'list'
+        : 'record';
 
 /** What a company agrees to with a button: what it acts on and asks for. The
  * words of the entry are ours to better, and are not in it. */
@@ -406,7 +424,9 @@ export function stepOptions(
   };
   const compared = comparedOf(def, entity);
   const there = (offers.get(over) ?? []).filter(
-    ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
+    ({ entry }) =>
+      entry.button.on === 'page' ||
+      (entry.button.on === 'list') === (role === 'list'),
   );
   const sources =
     withSources && role === 'record' && there.length
@@ -423,6 +443,7 @@ export function stepOptions(
     arranged
       .filter(
         ({ entries }) =>
+          (on === 'page' && role === 'record') ||
           on === 'record' ||
           (typeof on === 'object' &&
             entries.some(({ source: shown }) => shown === on.row)),
@@ -430,7 +451,7 @@ export function stepOptions(
       .map((part) => ({ id: part.id, label: part.label.text }));
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
-    ...(!hasRoomForButton(all, { place: placeOf(entry.button.on) }) && {
+    ...(!hasRoomForButton(all, { place: placeOf(entry.button.on, role) }) && {
       full: true as const,
     }),
     label: entry.button.label,
@@ -441,7 +462,8 @@ export function stepOptions(
     existing: existingOf(entry.kind),
     engine: entry,
     ...(entry.button.on === 'record' && { compared }),
-    place: placeOf(entry.button.on),
+    place: placeOf(entry.button.on, role),
+    ...(entry.button.window && { everyPage: true as const }),
     parts: partsFor(entry.button.on),
     target: {
       kind: 'engineAction',
@@ -860,10 +882,16 @@ function checkedPopup<T>(
     throw new Error('The operation contract changed.');
   checkButtonShape({ slots: [{ slotId: option.slot }] }, revision);
   const place = buttonPlace(revision);
+  const on = option.engine?.button.on;
   if (
     !STANDING_PLACES[
-      option.engine ? placeOf(option.engine.button.on) : 'task'
-    ].includes(place)
+      !on ? 'task' : typeof on === 'string' ? on : 'row'
+    ].includes(place) ||
+    // Of a page, the place that page has.
+    (on === 'page' &&
+      ['record', 'list'].includes(place) &&
+      place !== option.place) ||
+    (place === 'everyPage' && !option.everyPage)
   )
     throw new Error('A button of this action does not stand in that place.');
   if (
@@ -935,11 +963,41 @@ export function sameScanStart(
     }
   return null;
 }
-/** Whether any page has a button that a scan starts. */
+/** The buttons that stand on every page: of each act the first, wherever it is
+ * kept, while the release has what it opens. */
+export function everyPageButtons(
+  surfacePayload: unknown,
+): readonly { readonly revision: PopupRevision; readonly address: string }[] {
+  const found = new Map<
+    string,
+    { readonly revision: PopupRevision; readonly address: string }
+  >();
+  for (const surface of ((surfacePayload as Row | null)?.surfaces ??
+    []) as readonly Row[])
+    for (const { revision } of (surface.lifecycle === 'retired'
+      ? []
+      : (surface.popupActions ?? [])) as readonly CompiledPopup[]) {
+      const kind = engineOf(revision);
+      const window =
+        kind === null ? undefined : buttonEntry(kind)?.button.window;
+      if (
+        kind !== null &&
+        window &&
+        revision.status === 'active' &&
+        buttonPlace(revision) === 'everyPage' &&
+        !found.has(kind) &&
+        buttonStands(revision) &&
+        window.there(surfacePayload)
+      )
+        found.set(kind, { revision, address: window.address });
+    }
+  return [...found.values()];
+}
+/** Whether any page has a button that a scan starts, or one for every page. */
 export const hasScanStart = (surfaces: readonly unknown[]): boolean =>
   surfaces.some((surface) =>
     ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
-      ({ scan }) => scan,
+      ({ scan, place }) => scan ?? place === 'everyPage',
     ),
   );
 

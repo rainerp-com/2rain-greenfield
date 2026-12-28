@@ -87,7 +87,11 @@ import {
 import { createRecordCodesGateway } from './record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
 import { openLabelsEngine } from './open-labels.js';
-import { countLineEngine, goToEngine } from './opening-acts.js';
+import {
+  countLineEngine,
+  goToEngine,
+  openCameraEngine,
+} from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -1038,6 +1042,7 @@ export function composeServingGateways(
     ...codeEngines,
     goToEngine(runtimePool, queryGateway),
     countLineEngine(queryGateway, recordCodes),
+    openCameraEngine,
     openLabelsEngine({
       codes: recordCodes,
       documents,

@@ -20,18 +20,20 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { withButtons } from '../helpers/scan-buttons.js';
 
 const N = 'northstar.app:';
 const KETTLES = 'custom_kettles';
 const ENTITY = `${N}entity.${KETTLES}`;
-const design = (camera: boolean) =>
-  [
-    {
-      kind: 'addRecordType',
-      label: 'Kettles',
-      companyOwnership: 'entityOwned',
-      fields: [{ label: 'Name', type: 'text', required: true }],
-    },
+const type = (label: string) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }],
+});
+const design = (camera: boolean) => {
+  const plain = [
+    type('Kettles'),
     {
       kind: 'declareRecordCodes',
       entity: ENTITY,
@@ -39,6 +41,17 @@ const design = (camera: boolean) =>
       ...(camera && { camera: 'on' }),
     },
   ] as unknown as CustomizationPatch[];
+  return camera
+    ? withButtons(plain, [
+        {
+          page: `${N}surface.${KETTLES}_detail`,
+          act: 'openCamera',
+          label: 'Read a tag',
+          everyPage: true,
+        },
+      ])
+    : plain;
+};
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 for (const camera of [true, false])
@@ -113,7 +126,10 @@ for (const camera of [true, false])
                 window.headers.get('permissions-policy'),
                 'camera=()',
               );
-              assert.equal(await page.locator('[data-scan-camera]').count(), 0);
+              assert.equal(
+                await page.locator('[data-opens-window]').count(),
+                0,
+              );
               return;
             }
             assert.equal(window.status, 200);
@@ -151,7 +167,7 @@ for (const camera of [true, false])
             const open = async () => {
               const [opened] = await Promise.all([
                 context.waitForEvent('page'),
-                page.locator('[data-scan-camera]').click(),
+                page.getByRole('link', { name: 'Read a tag' }).click(),
               ]);
               return opened;
             };

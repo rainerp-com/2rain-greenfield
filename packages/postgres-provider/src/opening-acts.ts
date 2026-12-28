@@ -7,6 +7,7 @@
 import type { Pool } from 'pg';
 
 import { comparedFigures } from '../../canonical-model/src/figure-columns.js';
+import { buttonEntry } from '../../canonical-model/src/step-catalog.js';
 import type {
   SurfaceDocumentEditor,
   SurfaceList,
@@ -111,6 +112,22 @@ interface Place {
   readonly ofLines: boolean;
   readonly view: View;
 }
+
+/** An act that opens a window in the browser: here it only says whether the
+ * release has that window; nothing is read, and a sent form does nothing. */
+const windowEngine = (kind: string): StepEngine =>
+  Object.freeze({
+    kind,
+    may: (view: RequestRuntimeView) =>
+      Promise.resolve(
+        buttonEntry(kind)?.button.window?.there(
+          view.projections.surface.payload,
+        ) === true,
+      ),
+    read: () => Promise.resolve(refused('unavailable')),
+  });
+
+export const openCameraEngine = windowEngine('openCamera');
 
 export function goToEngine(pool: Pool, queries: Queries): StepEngine {
   /** Each saved view of each list whose records link to this type. */

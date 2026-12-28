@@ -6788,6 +6788,7 @@ const POPUP_PLACES = {
   row: 'beside each row',
   list: 'above the list',
   tickedRows: 'over the ticked rows',
+  everyPage: 'on every page',
 } as const;
 const popupPlace = ({ place }: PopupOption): string | undefined =>
   place && (POPUP_PLACES as Readonly<Record<string, string>>)[place];
@@ -6911,12 +6912,14 @@ function popupEditor(
     ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
     : '';
   return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${
-    o.parts?.length
-      ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part)}${o.parts.map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
+    o.parts?.length || o.everyPage
+      ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part && prior?.place !== 'everyPage')}${o.everyPage ? choice(EVERY_PAGE, 'On every page', prior?.place === 'everyPage') : ''}${(o.parts ?? []).map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
       : ''
   }${fields.join('')}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
 }
 
+/** What the form sends where a button stands on every page: no part has this ID. */
+const EVERY_PAGE = 'everyPage';
 /** SCAN-1: whether a scan starts this button too, and for which records. */
 const SCAN_ANY = 'record:anyPage';
 const SCAN_LINK = 'record:link';
@@ -7036,7 +7039,7 @@ function popupSubmission(
     ...(o.engine && {
       title: form.title,
       yes: form.yes,
-      part: form.part,
+      ...(form.part === EVERY_PAGE ? { everyPage: true } : { part: form.part }),
     }),
     contract: form.contract,
     actionId: form.button,

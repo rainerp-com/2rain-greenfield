@@ -401,18 +401,20 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     };
     channel.postMessage({ here: me });
   };
-  const camera = document.querySelector('[data-scan-camera]');
-  if (camera && parts && me) {
-    camera.hidden = false;
-    // The box that was selected stays so: it is what the scan is for.
-    camera.addEventListener('mousedown', (event) => event.preventDefault());
-    camera.addEventListener('click', () => {
-      const id = crypto.randomUUID();
-      if (!write(CAMERA, { ...whose, id, last: 0 })) return say('This browser keeps nothing for this page, so the camera cannot hand on what it reads.');
-      join(document.activeElement || document.body);
-      window.open('/scan-camera#' + id, '_blank');
-    });
-  }
+  // The button for it stands where the company put it, on this page or on all.
+  const opener = (event) => event.target instanceof Element ? event.target.closest('a[data-opens-window][href="/scan-camera"]') : null;
+  // The box that was selected stays so: it is what the scan is for.
+  document.addEventListener('mousedown', (event) => { if (opener(event)) event.preventDefault(); });
+  document.addEventListener('click', (event) => {
+    const link = opener(event);
+    if (!link || !parts) return;
+    event.preventDefault();
+    if (!me) return say('The camera works only on a page that is opened by https. Use a handheld scanner, or type the code.');
+    const id = crypto.randomUUID();
+    if (!write(CAMERA, { ...whose, id, last: 0 })) return say('This browser keeps nothing for this page, so the camera cannot hand on what it reads.');
+    join(document.activeElement || document.body);
+    window.open(link.getAttribute('href') + '#' + id, '_blank');
+  });
 
   /** What this page finds when it opens: the scans that waited for it, and the
    * camera that goes on reading. */

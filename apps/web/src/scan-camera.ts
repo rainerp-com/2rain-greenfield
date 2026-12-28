@@ -59,7 +59,7 @@ const CAMERA_SCRIPT = String.raw`(() => {
   };
   document.querySelector('[data-camera-close]').addEventListener('click', () => { end(); window.close(); say('You can close this page.'); });
   window.addEventListener('pagehide', end);
-  if (!channel) return say('Open this from a page of the application, with “Scan with the camera”.');
+  if (!channel) return say('Open this with its button, on a page of the application.');
   if (!('BarcodeDetector' in window)) return say('This browser cannot read codes with the camera. On an iPhone none can yet. Use a handheld scanner, or type the code.');
   if (!navigator.mediaDevices) return say('This browser gives no camera to this page.');
   // A code is counted once until it has left the picture for this long.

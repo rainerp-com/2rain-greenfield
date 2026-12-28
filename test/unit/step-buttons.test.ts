@@ -19,6 +19,7 @@ import {
   allPopupOptions,
   buttonContract,
   compiledPopups,
+  everyPageButtons,
   popupOptions,
   sameScanStart,
   type PopupOption,
@@ -117,6 +118,7 @@ const DESIGNS = [
       kind: 'declareRecordCodes',
       entity: `${N}entity.${KILN}`,
       codes: 'addAndMake',
+      camera: 'on',
     },
   ]),
 ];
@@ -359,9 +361,12 @@ for (const entry of entries)
     // However the company words it: what it really is, and that it posts.
     assert.ok(said.includes(`Behind it is “${entry.button.label}”.`));
     for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
+    // One that only opens a window reads nothing here, so no right is named.
     assert.match(
       said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      entry.button.window
+        ? /The button gives nobody a right\. Whoever may open a page it stands on sees it/u
+        : /The button gives nobody a right\. Only who holds “[^”:]+”/u,
     );
     const press = pressOf(option, revision);
     const view = viewOf(after);
@@ -1589,6 +1594,119 @@ test('what a scan starts is said on the button, reads in words and is one button
     /cannot be answered by a scan/u,
   );
   assert.ok(!('scan' in make({})));
+});
+
+test('a button of a window stands on a page, on a list or on every page, and once', () => {
+  const entry = buttonEntry('openCamera')!;
+  // The design as it was before its change brought the button.
+  const { authored: brought } = placeOf(entry);
+  const authored = {
+    ...brought,
+    surfaces: (brought.surfaces as Row[]).map(
+      ({ popupActions, ...surface }) => {
+        const rest = ((popupActions ?? []) as PopupRevision[]).filter(
+          ({ target }) =>
+            target.kind !== 'engineAction' || target.action !== entry.kind,
+        );
+        return { ...surface, ...(rest.length && { popupActions: rest }) };
+      },
+    ),
+  };
+  const optionOf = (design: Row, page: string) =>
+    allPopupOptions(defOf(design)).find(
+      ({ surface, engine }) => surface === page && engine?.kind === entry.kind,
+    )!;
+  const [detail, list] = [
+    `${N}surface.${KILN}_detail`,
+    `${N}surface.${KILN}_list`,
+  ];
+  /** The pages with their buttons, as a release holds them. */
+  const everywhere = (design: Row, camera = true) =>
+    everyPageButtons({
+      recordCodes: [{ entityId: 'any', camera }],
+      surfaces: (design.surfaces as Row[]).map((surface) => ({
+        ...surface,
+        popupActions: ((surface.popupActions ?? []) as PopupRevision[]).map(
+          (revision) => ({ revision }),
+        ),
+      })),
+    }).map(({ revision, address }) => [revision.label.text, address]);
+  const make = (design: Row, page: string, more: Row = {}) => {
+    const option = optionOf(design, page);
+    return popupCommand(
+      [option],
+      PopupCommandSchema.parse(command(option, more)),
+    ) as PopupRevision;
+  };
+  assert.equal(make(authored, detail).place, undefined);
+  assert.equal(make(authored, list).place, 'list');
+  const all = make(authored, detail, { everyPage: true, label: 'Read a tag' });
+  assert.equal(all.place, 'everyPage');
+  // Not put there it stands on its own page alone.
+  assert.deepEqual(everywhere(applied(authored, make(authored, list))), []);
+  const on = applied(authored, all);
+  assert.deepEqual(everywhere(on), [['Read a tag', '/scan-camera']]);
+  assert.deepEqual(everywhere(on, false), []);
+  // A second one, kept on another page, is the same window: it shows once.
+  const twice = applied(on, make(on, list, { everyPage: true }));
+  assert.equal(everywhere(twice).length, 1);
+  // Moved to its page, or taken off, it leaves every page.
+  const moving = {
+    actionId: all.actionId,
+    predecessor: all.revisionId,
+  };
+  assert.deepEqual(everywhere(applied(on, make(on, detail, moving))), []);
+  assert.deepEqual(
+    everywhere(applied(on, make(on, detail, { ...moving, retire: true }))),
+    [],
+  );
+  // What acts on a record stands on no other page.
+  const { authored: other, option } = placeOf(buttonEntry('removeTime')!);
+  assert.throws(
+    () => popupCommand([option], command(option, { everyPage: true })),
+    /does not stand on every page/u,
+  );
+  const forged = CustomizationPatchSchema.parse({
+    ...popupCommand([option], command(option)),
+    place: 'everyPage',
+  });
+  assert.match(
+    engineButtonsProblem(forged, applied(other, forged))!,
+    /does not stand in that place/u,
+  );
+});
+
+test('the camera brings its button to every page once, and never again', () => {
+  const eye = CustomizationPatchSchema.parse({
+    kind: 'declareRecordCodes',
+    entity: `${N}entity.${KILN}`,
+    codes: 'add',
+    camera: 'on',
+  });
+  const brought = (design: Row, change = eye) =>
+    (
+      (
+        withEngineButtons(change, design, applied(design, change)) as {
+          buttons?: readonly PopupRevision[];
+        }
+      ).buttons ?? []
+    ).filter(
+      ({ target }) =>
+        target.kind === 'engineAction' && target.action === 'openCamera',
+    );
+  const [button, ...more] = brought(kilns);
+  assert.deepEqual(more, []);
+  assert.equal(button!.place, 'everyPage');
+  assert.equal(button!.surface, `${N}surface.${KILN}_detail`);
+  // Turned on for another type too, there is one still.
+  const on = applied(kilns, withEngineButtons(eye, kilns, applied(kilns, eye)));
+  const item = CustomizationPatchSchema.parse({
+    kind: 'declareRecordCodes',
+    entity: `${N}entity.item`,
+    codes: 'add',
+    camera: 'on',
+  });
+  assert.deepEqual(brought(on, item), []);
 });
 
 test('a button stands where its act can, and nowhere else', () => {

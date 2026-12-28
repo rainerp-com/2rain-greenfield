@@ -100,7 +100,7 @@ export function recordCodesSentences(
       .filter((id) => !had.has(id))
       .map(
         (id) =>
-          `The camera of a phone may read codes, for “${label(to, id)}” and whatever else has codes here: every page shows “Scan with the camera”, which opens a small page of its own. Only that page may use the camera, and the person allows it in their browser first. The pictures stay on the phone: nothing but the code that was read goes on, to the page it was opened from. It works on phones whose browser can read codes by itself; others, iPhones among them, are told so there.`,
+          `The camera of a phone may read codes, for “${label(to, id)}” and whatever else has codes here: the button “Scan with the camera” comes on every page, where you can name it, move it or take it off, and opens a small page of its own. Only that page may use the camera, and the person allows it in their browser first. The pictures stay on the phone: nothing but the code that was read goes on, to the page it was opened from. It works on phones whose browser can read codes by itself; others, iPhones among them, are told so there.`,
       ),
     ...[...had]
       .filter((id) => !has.has(id))
@@ -136,7 +136,7 @@ export const recordCodesKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'recordCodesOffers', offers: recordCodesOffers },
-  brings: ({ entity, codes }) =>
+  brings: ({ entity, codes, camera }) =>
     codes === 'none'
       ? []
       : {
@@ -148,6 +148,9 @@ export const recordCodesKind = defineChangeKind({
               : []),
             { action: 'takeOffCode' },
             { action: 'moveCode' },
+            ...(camera === 'on'
+              ? [{ action: 'openCamera', everyPage: true } as const]
+              : []),
           ],
         },
   apply: (authored, patch) => applyRecordCodes(authored, patch),

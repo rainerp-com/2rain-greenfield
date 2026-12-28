@@ -354,7 +354,7 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
-import { cameraReads } from '../../../packages/canonical-model/src/record-codes.js';
+import { everyPageButtons } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
   ANSWER,
   CODE,
@@ -12667,8 +12667,9 @@ async function pageStepButtons(
     .catch(() => []);
   return (
     offered
-      // Those of a row or a part stand there (`partButtons`).
-      .filter(({ place }) => place !== 'row' && place !== 'part')
+      // Those of a row or a part stand there (`partButtons`), and one for every
+      // page stands in its frame.
+      .filter(({ place }) => !['row', 'part', 'everyPage'].includes(place))
       .map((button) => stepButton(url, button))
       .join('')
   );
@@ -20115,8 +20116,24 @@ function pageMessageSection(ref: SurfaceMessageRef): string {
 
 /** SCAN-1: what the reader of scans says and asks with; the script copies it and
  * makes no markup of its own. A page without it takes no scan. */
-const scanParts = (company: string, camera: boolean) =>
-  `<template data-scan-parts data-company="${escapeHtml(company)}"><div class="scan-said" role="status" data-scan-said></div><button type="button" class="secondary-action" data-scan-choice></button></template>${camera ? '<button type="button" class="secondary-action scan-camera-open" data-scan-camera hidden>Scan with the camera</button>' : ''}`;
+const scanParts = (company: string) =>
+  `<template data-scan-parts data-company="${escapeHtml(company)}"><div class="scan-said" role="status" data-scan-said></div><button type="button" class="secondary-action" data-scan-choice></button></template>`;
+/** The buttons a company put on every page. */
+const everyPage = (surfacePayload: unknown) => {
+  const all = everyPageButtons(surfacePayload)
+    .map(({ revision: { actionId, label }, address }) =>
+      stepButton('', {
+        actionId,
+        label: label.text,
+        title: label.text,
+        yes: label.text,
+        place: 'everyPage',
+        window: address,
+      }),
+    )
+    .join('');
+  return all ? `<div class="every-page">${all}</div>` : '';
+};
 
 function shellDocument(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -20236,7 +20253,7 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
-    ${scanParts(workspaceContext?.selectedRecordId ?? '', cameraReads(view.projections.surface.payload))}
+    ${scanParts(workspaceContext?.selectedRecordId ?? '')}${everyPage(view.projections.surface.payload)}
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;

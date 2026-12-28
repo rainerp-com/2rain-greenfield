@@ -64,6 +64,7 @@ const fixedUuid = (of: unknown): string => {
 const plainButton = (
   option: PopupOption,
   label: string,
+  everyPage = false,
 ): PopupRevision & {
   target: Extract<PopupRevision['target'], { kind: 'engineAction' }>;
 } => {
@@ -75,7 +76,9 @@ const plainButton = (
     schemaVersion: 'v6',
     surface: option.surface,
     slot: option.slot,
-    ...(option.place && option.place !== 'record' && { place: option.place }),
+    ...(everyPage
+      ? { place: 'everyPage' as const }
+      : option.place && option.place !== 'record' && { place: option.place }),
     actionId: `${namespace!}:action.custom_${action.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}_${local!}`,
     revisionId: fixedUuid([option.surface, action]),
     predecessor: null,
@@ -134,13 +137,30 @@ export function withEngineButtons(
         ),
       ),
     );
+    // One on every page is there once, whichever page keeps it; one that was
+    // taken off stays off.
+    const everywhere = new Set(
+      (live as LayoutDefinition).surfaces.flatMap((surface) =>
+        ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
+          ({ target, place }) =>
+            target.kind === 'engineAction' && place === 'everyPage'
+              ? [target.action]
+              : [],
+        ),
+      ),
+    );
     const buttons = brought.flatMap(({ entityId, acts }) =>
       pagesOf(candidate, entityId).flatMap(({ surface, options }) => {
         const mine: PopupRevision[] = [];
-        for (const { action, label } of acts) {
+        for (const { action, label, everyPage } of acts) {
+          if (
+            everyPage &&
+            (surface.surfaceRole !== 'record' || everywhere.has(action))
+          )
+            continue;
           const option = options.find(({ engine }) => engine?.kind === action);
           if (!option || option.idle) continue;
-          const button = plainButton(option, label ?? option.label);
+          const button = plainButton(option, label ?? option.label, everyPage);
           if (
             before.has(`${option.surface} ${action}`) ||
             written.has(button.actionId) ||
@@ -162,6 +182,7 @@ export function withEngineButtons(
             )
           )
             continue;
+          if (everyPage) everywhere.add(action);
           written.add(button.actionId);
           mine.push(button);
         }

@@ -232,7 +232,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
-    '<button type="submit" class="secondary-action">': 2,
+    // SCAN-1: + Look, in a part of a record page that shows not all its rows.
+    '<button type="submit" class="secondary-action">': 3,
     // BUTTON-ACTS-1: Give numbers and Move the line left with their pages.
     '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
@@ -307,8 +308,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="everywhere" value="true">': 1,
     // SCAN-1: a choice when a scan names several; the script copies it.
     '<button type="button" class="secondary-action" data-scan-choice>': 1,
-    // SCAN-1: the camera, where a company turned it on.
-    '<button type="button" class="secondary-action scan-camera-open" data-sca': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.

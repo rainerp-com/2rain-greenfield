@@ -371,6 +371,8 @@ export interface StepButtonShown {
   /** The source whose rows it acts on, one at a time, beside them or in a part. */
   readonly source?: string;
   readonly count?: number;
+  /** All it does is open this window beside the page: nothing is asked here. */
+  readonly window?: string;
 }
 /** What the act really is, in the platform's own words: a company may call its
  * button and the yes anything. */
@@ -708,6 +710,7 @@ export function createStepButtonGateway(options: {
   const shown = ({ revision, entry }: Button): StepButtonShown => ({
     ...shownAs(revision),
     ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
+    ...(entry.button.window && { window: entry.button.window.address }),
   });
 
   const mayPress = async (

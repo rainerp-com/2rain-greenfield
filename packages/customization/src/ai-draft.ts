@@ -1247,6 +1247,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               JSON.stringify({
                 option: popupOptionId(o),
                 page: o.page,
+                ...(o.everyPage && { everyPage: true }),
                 ...(o.engine
                   ? { act: o.engine.kind }
                   : { operation: o.label, inputs: buttonInputs(o) }),

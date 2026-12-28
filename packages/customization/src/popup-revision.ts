@@ -52,6 +52,8 @@ export const PopupCommandSchema = z.strictObject({
   yes: z.string().optional(),
   /** RECORD-PARTS-1: the ID of the part of the page it stands in. */
   part: z.string().optional(),
+  /** SCAN-1: it stands on every page, where the option says that it can. */
+  everyPage: z.boolean().optional(),
   /** SCAN-1: a scan starts it too: on its own page, where what was scanned
    * answers the input named in fills; or when a record of this type is scanned on
    * any page (anyPage) or by a tag or QR code that a phone opens (link), and with
@@ -107,6 +109,8 @@ export function popupCommand(
   if (o.idle) throw new Error(o.idle);
   // An empty choice is the place its act has by itself.
   const part = c.part || undefined;
+  if (c.everyPage && (part || !o.everyPage))
+    throw new Error('This button does not stand on every page.');
   if (part && !o.parts?.some(({ id }) => id === part))
     throw new Error(
       'Choose a part of this page that shows what the button acts on.',
@@ -127,7 +131,9 @@ export function popupCommand(
     slot: o.slot,
     ...(part
       ? { place: 'part' as const, part }
-      : o.place && o.place !== 'record' && { place: o.place }),
+      : c.everyPage
+        ? { place: 'everyPage' as const }
+        : o.place && o.place !== 'record' && { place: o.place }),
     label: { schemaVersion, text: c.label },
     ...(c.scan && {
       scan:

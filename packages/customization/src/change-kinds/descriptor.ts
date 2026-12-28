@@ -62,6 +62,8 @@ export interface BroughtActs {
     readonly action: StepEngineKind;
     /** Else the act's own name. */
     readonly label?: string;
+    /** It stands on every page: once, wherever a company keeps it. */
+    readonly everyPage?: true;
   }[];
 }
 

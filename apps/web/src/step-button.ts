@@ -28,12 +28,15 @@ const hidden = (name: string, value: string) =>
 /** The button, wherever it stands; `rowId` is the row it stands beside. */
 export function stepButton(
   url: string,
-  { actionId, label, count }: StepButtonShown,
+  { actionId, label, count, window }: StepButtonShown,
   beside: {
     readonly rowId?: string;
     readonly described?: string | null | undefined;
   } = {},
 ): string {
+  // The page's own script opens it, so that what it reads comes back here.
+  if (window)
+    return `<a class="secondary-action" href="${h(window)}" target="_blank" data-opens-window data-action-id="${h(actionId)}">${h(label)}</a>`;
   return `<form method="post" class="step-button" action="${h(url)}">${hidden('stepButton', actionId)}${beside.rowId ? hidden('stepRow', beside.rowId) : ''}<button class="secondary-action" data-action-id="${h(actionId)}"${beside.described ? ` aria-label="${h(`${label}: ${beside.described}`)}"` : ''}>${h(label)}${count === undefined ? '' : ` (${String(count)})`}</button></form>`;
 }
 
