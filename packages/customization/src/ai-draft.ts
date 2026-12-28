@@ -1137,8 +1137,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Lines an approval may look at (requireApproval lines: relationId, then in each check fieldId, and through with againstFieldId):',
           ...targets.comparedLines.map(
-            ({ entityId, relationId, label, figures, against }) =>
-              `- ${entityId} lines ${relationId} — ${label}: figures ${figures.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}; against ${against.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ')}`,
+            ({
+              entityId,
+              relationId,
+              label,
+              figures,
+              against,
+              units,
+              againstUnits,
+            }) =>
+              `- ${entityId} lines ${relationId} — ${label}: figures ${figures.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}; against ${against.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ')}; texts that may be the unit of a figure ${units.map((one) => `${one.fieldId} "${one.label}"`).join(', ') || 'none'}; units there ${againstUnits.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ') || 'none'}`,
           ),
         ]
       : []),

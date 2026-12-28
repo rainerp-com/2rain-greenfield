@@ -59,6 +59,18 @@ export const agreements = (): Json[] => [
 ];
 
 export const NAMES_AGREED = relation('custom_office_bill_lines_agreement');
+/** A unit on each side, in a text the company made itself. */
+export const units = (): Json[] =>
+  [BILL_LINES, LOOM].map((entity) => ({
+    kind: 'addField',
+    entity,
+    field: { label: 'Counted in', type: 'text' },
+  }));
+export const COUNTED_IN = {
+  unitFieldId: field('custom_office_bill_lines_counted_in'),
+  againstUnitFieldId: field('custom_loom_agreement_counted_in'),
+};
+
 /** Price at most 5 % or 0.50 above; quantity never above what came. */
 export const checks = (): Json[] => [
   {

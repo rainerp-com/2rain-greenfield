@@ -57,6 +57,10 @@ export const LineLimitSchema = z
     /** A line that names no such record asks for the yes too; absent, there is
      * nothing to compare it with and it goes through. */
     whenNone: z.literal('ask').optional(),
+    /** The unit of each side, a text beside its figure, where the design does
+     * not say it already (`unitOf`). */
+    unitFieldId: id.optional(),
+    againstUnitFieldId: id.optional(),
   })
   .refine(
     ({ percent, amount }) => percent !== undefined || amount !== undefined,
@@ -70,6 +74,13 @@ const currency = z.union([
   z.strictObject({ fieldId: id, via: id.optional() }),
 ]);
 export type LineCurrency = z.infer<typeof currency>;
+
+/** A unit the design fixes, or the text field of the row that names it. */
+const unit = z.union([
+  z.strictObject({ code: z.string().min(1).max(180) }),
+  z.strictObject({ fieldId: id }),
+]);
+export type LineUnit = z.infer<typeof unit>;
 
 export const CompiledLineLimit = z.strictObject({
   fieldId: id,
@@ -85,6 +96,11 @@ export const CompiledLineLimit = z.strictObject({
   whenNone: z.literal('ask').optional(),
   /** Present on both sides, or on neither: then both are plain numbers. */
   currency: z.strictObject({ own: currency, theirs: currency }).optional(),
+  /** Absent: neither side has a unit. One side alone: nothing can be compared
+   * without a person, so each line asks. */
+  units: z
+    .strictObject({ own: unit.optional(), theirs: unit.optional() })
+    .optional(),
 });
 export type CompiledLineLimit = z.infer<typeof CompiledLineLimit>;
 
@@ -119,6 +135,9 @@ export interface LineOver {
   readonly limit: string | null;
   readonly currency: string | null;
   readonly theirCurrency: string | null;
+  /** Both present where units are compared; null: none is filled in. */
+  readonly unit?: string | null;
+  readonly theirUnit?: string | null;
   /** The figure is what all lines that name the same record add up to. */
   readonly together?: true;
 }
@@ -180,6 +199,89 @@ function currencyOf(
       };
 }
 
+/** Each figure and the field that names its unit, as a declaration pairs them. */
+const FIGURES_WITH_UNIT = [
+  'quantityFieldId',
+  'unitPriceFieldId',
+  'unitCostFieldId',
+  'fieldId',
+] as const;
+function pairedUnit(
+  value: unknown,
+  fieldId: string,
+  outer?: unknown,
+): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  if (Array.isArray(value)) {
+    for (const one of value) {
+      const found = pairedUnit(one, fieldId, outer);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  const row = value as Json;
+  // A price that is looked up stands beside its declaration, not in it.
+  const of = typeof row.fieldId === 'string' ? row.fieldId : outer;
+  if (
+    typeof row.unitFieldId === 'string' &&
+    (of === fieldId || FIGURES_WITH_UNIT.some((key) => row[key] === fieldId))
+  )
+    return row.unitFieldId;
+  for (const one of Object.values(row)) {
+    const found = pairedUnit(one, fieldId, of);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** In which unit a figure is, as the design says it: its type, a quantity that
+ * is entered in several units, stock, or a match of prices. */
+function unitOf(revision: unknown, field: Json): LineUnit | null {
+  const fixed = target((field.fieldType as Json | undefined)?.baseUnit);
+  if (fixed) return { code: fixed };
+  const fieldId = String(field.fieldId);
+  const from = revision as Json;
+  for (const entry of rows(revision, 'quantityEntries')) {
+    const price = entry.price as Json | undefined;
+    if (entry.fieldId === fieldId || price?.fieldId === fieldId)
+      return { fieldId: String(entry.baseCodeId) };
+    if (entry.enteredFieldId === fieldId || price?.enteredFieldId === fieldId)
+      return { fieldId: String(entry.enteredCodeId) };
+  }
+  for (const operation of rows(revision, 'operations').filter(active)) {
+    const stock = (operation.lineStock as Json | undefined)?.host as
+      Json | undefined;
+    if (stock?.quantity === fieldId && typeof stock.unit === 'string')
+      return { fieldId: stock.unit };
+    const roles = (operation.documentPosting as Json | undefined)?.roles as
+      Json | undefined;
+    if (
+      typeof roles?.unit === 'string' &&
+      (roles.quantity === fieldId || roles.unitCost === fieldId)
+    )
+      return { fieldId: roles.unit };
+  }
+  const paired = pairedUnit(
+    [from.documentMatches, from.resolvedValues, from.orderedCosts],
+    fieldId,
+  );
+  return paired ? { fieldId: paired } : null;
+}
+
+/** The texts of a record type, one of which may name a unit. */
+const textsOf = (revision: unknown, entityId: string) =>
+  rows(revision, 'fields')
+    .filter(
+      (field) =>
+        active(field) &&
+        target(field.entity) === entityId &&
+        kindOf(field) === 'textFieldType',
+    )
+    .map((field) => ({
+      fieldId: String(field.fieldId),
+      label: String(field.label),
+    }));
+
 /** The single links a row of this type has to a record of another. */
 const linksOf = (revision: unknown, entityId: string): Json[] =>
   rows(revision, 'relations').filter(
@@ -199,11 +301,24 @@ export interface LineLimitOffer {
     readonly label: string;
     /** An amount in a currency, so a price and no quantity. */
     readonly money?: true;
+    /** The design says its unit already. */
+    readonly unit?: true;
+  }[];
+  /** The texts of the lines: one may be the unit of a figure. */
+  readonly units: readonly {
+    readonly fieldId: string;
+    readonly label: string;
   }[];
   readonly against: readonly {
     readonly through: readonly string[];
     readonly fieldId: string;
     /** "Order lines: Unit price". */
+    readonly label: string;
+    readonly unit?: true;
+  }[];
+  readonly againstUnits: readonly {
+    readonly through: readonly string[];
+    readonly fieldId: string;
     readonly label: string;
   }[];
 }
@@ -225,39 +340,62 @@ export function lineLimitOffers(
       fieldId: String(field.fieldId),
       label: String(field.label),
       ...(currencyOf(revision, lines, field) ? { money: true as const } : {}),
+      ...(unitOf(revision, field) ? { unit: true as const } : {}),
     }));
-    const against = linksOf(revision, lines).flatMap((first) => {
+    const named = linksOf(revision, lines).flatMap((first) => {
       const near = target(first.targetEntity);
-      const at = (through: readonly string[], type: string) =>
-        numbersOf(revision, type).map((field) => ({
-          through,
-          fieldId: String(field.fieldId),
-          label: `${labelOf(revision, type)}: ${String(field.label)}`,
-        }));
       return [
-        ...at([String(first.relationId)], near),
+        { through: [String(first.relationId)], type: near },
         ...linksOf(revision, near)
           .filter(({ targetEntity }) => target(targetEntity) !== lines)
-          .flatMap((second) =>
-            at(
-              [String(first.relationId), String(second.relationId)],
-              target(second.targetEntity),
-            ),
-          ),
+          .map((second) => ({
+            through: [String(first.relationId), String(second.relationId)],
+            type: target(second.targetEntity),
+          })),
       ];
     });
+    const against = named.flatMap(({ through, type }) =>
+      numbersOf(revision, type).map((field) => ({
+        through,
+        fieldId: String(field.fieldId),
+        label: `${labelOf(revision, type)}: ${String(field.label)}`,
+        ...(unitOf(revision, field) ? { unit: true as const } : {}),
+      })),
+    );
     return recordGetOf(revision, lines) && figures.length && against.length
       ? [
           {
             relationId: String(parent.relationId),
             label: labelOf(revision, lines),
             figures,
+            units: textsOf(revision, lines),
             against,
+            againstUnits: named.flatMap(({ through, type }) =>
+              textsOf(revision, type).map(({ fieldId, label }) => ({
+                through,
+                fieldId,
+                label: `${labelOf(revision, type)}: ${label}`,
+              })),
+            ),
           },
         ]
       : [];
   });
 }
+
+/** Whether the units an author named stand where their figures do. */
+export const unitsStand = (
+  offer: LineLimitOffer,
+  check: Pick<LineLimit, 'unitFieldId' | 'againstUnitFieldId' | 'through'>,
+): boolean =>
+  (check.unitFieldId === undefined ||
+    offer.units.some(({ fieldId }) => fieldId === check.unitFieldId)) &&
+  (check.againstUnitFieldId === undefined ||
+    offer.againstUnits.some(
+      (one) =>
+        one.fieldId === check.againstUnitFieldId &&
+        one.through.join() === check.through.join(),
+    ));
 
 export interface DeclaredApprovalLines {
   readonly relationId: string;
@@ -327,12 +465,17 @@ export function compiledApprovalLines(
         step.entityId,
         String(recordGetOf(revision, step.entityId)!.queryId),
       );
+    const units = unitsOf(revision, check);
     const own = currencyOf(revision, lines, fieldOf(check.fieldId));
     const theirs = currencyOf(
       revision,
       through.at(-1)!.entityId,
       fieldOf(check.againstFieldId),
     );
+    if (!unitsStand(offer, check))
+      return {
+        rule: 'A unit is a text of the same line, or of the record it is compared with.',
+      };
     if ((own === null) !== (theirs === null))
       return {
         rule: `“${figure.label}” and “${against.label}” cannot be compared: one of them is an amount in a currency and the other is a plain number.`,
@@ -361,6 +504,7 @@ export function compiledApprovalLines(
       ...(check.together && { together: true as const }),
       ...(check.whenNone && { whenNone: 'ask' as const }),
       ...(own && theirs && { currency: { own, theirs } }),
+      ...(units && { units }),
     });
   }
   // What was called off, or withdrawn, uses nothing up.
@@ -430,6 +574,38 @@ export function overLimit(
       above * 100n * 10n ** BigInt(p.scale) > base * p.units) ||
     (amount !== undefined && above > at(a))
   );
+}
+
+/** The units of a limit: named by its author, or as the design says them. */
+function unitsOf(
+  revision: unknown,
+  check: LineLimit,
+): CompiledLineLimit['units'] {
+  const field = (fieldId: string) =>
+    rows(revision, 'fields').find((f) => f.fieldId === fieldId);
+  const of = (named: string | undefined, figure: string) => {
+    if (named) return { fieldId: named };
+    const row = field(figure);
+    return row ? unitOf(revision, row) : null;
+  };
+  const own = of(check.unitFieldId, check.fieldId);
+  const theirs = of(check.againstUnitFieldId, check.againstFieldId);
+  return own || theirs
+    ? { ...(own && { own }), ...(theirs && { theirs }) }
+    : undefined;
+}
+
+/** How a limit treats units, for whoever writes or reviews it. */
+export function unitWords(revision: unknown, check: LineLimit): string {
+  const units = unitsOf(revision, check);
+  const name = (one: LineUnit) =>
+    'code' in one
+      ? one.code.replace(/^.*[.:]/u, '')
+      : `"${String(rows(revision, 'fields').find((f) => f.fieldId === one.fieldId)?.label ?? one.fieldId)}"`;
+  if (!units) return 'units are not compared, because neither figure names one';
+  if (!units.own || !units.theirs)
+    return `only one of the two figures names a unit (${name((units.own ?? units.theirs)!)}), so every such line needs it`;
+  return `a line in another unit, or without one, needs it too (${name(units.own)} here, ${name(units.theirs)} there)`;
 }
 
 /** "5 %", "0.50", "5 % or 0.50". */

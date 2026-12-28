@@ -39,6 +39,7 @@ import {
   CAPABILITY_WRITE_UNBOUND,
 } from '../../canonical-model/src/capability-moves.js';
 import { rehearsedForApproval } from './record-writer-transaction.js';
+import { isOpenItemCarryIn } from '../../canonical-model/src/open-item.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import {
   CANCEL_EFFECT_SENTENCES,
@@ -172,6 +173,17 @@ export async function assertRecordStateMove(
     )
       continue;
     if (rehearsedForApproval(writer)) continue;
+    // BILL-CONTROL-1: a bill that was open when the books start was issued
+    // before there was a rule. Known by the act's own binding; the kernel books
+    // it in this same transaction, and only when its own date lies before the
+    // start day (0155), so no bill of today comes in this way.
+    if (
+      gate.byEngine &&
+      'openItem' in writer &&
+      isOpenItemCarryIn(writer.openItem) &&
+      writer.openItem.item.entityId === move.entityId
+    )
+      continue;
     const consumed = await client.query<{ consumed: boolean }>(
       'SELECT north_star_internal.move_approval_consumed_here($1, $2, $3, $4) AS consumed',
       [move.entityId, move.recordId, move.legalEntityId, gate.transitionId],

@@ -1,6 +1,7 @@
 import {
   limitWords,
   lineLimitOffers,
+  unitWords,
   type LineLimit,
 } from '../../canonical-model/src/approval-lines.js';
 import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
@@ -230,7 +231,10 @@ import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
-import { openingBillsSentences } from './apply/opening-bills.js';
+import {
+  oldBillsNotAsked,
+  openingBillsSentences,
+} from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { bookedRoleWords } from './booked-time-draft.js';
@@ -4074,8 +4078,10 @@ export const ONE_PERSON_ONE_STEP_WORDS =
 export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval. ${ONE_PERSON_ONE_STEP_WORDS}`;
 
 /** BILL-CONTROL-1: what the author and the approver read of a limit of lines. */
+export const LINE_LIMITS_DO_NOT_SEE =
+  'The amount of a line is typed apart from its price and its quantity, so a limit on those does not see it: put a limit on that amount too, or on the amount of the whole record. A price or a quantity in another unit is not compared and asks; where the design names no unit and none is chosen here, units are not looked at.';
 export const APPROVAL_BY_LINES_WORDS =
-  'Over either limit is over; exactly at it is not. While no line is over, nobody is asked for this. A line that cannot be compared, because a figure is missing or the currency is another, counts as over; one that names no such record does not, unless this says so. The yes is for these lines at these figures: if one of them changes, it is asked for again. Whoever may not read what the lines are compared with cannot approve. What is posted does not change.';
+  'Over either limit is over; exactly at it is not. While no line is over, nobody is asked for this. A line that cannot be compared, because a figure is missing or the currency or the unit is another, counts as over; one that names no such record does not, unless this says so. The yes is for these lines at these figures: if one of them changes, it is asked for again. Whoever may not read what the lines are compared with cannot approve. The amount of a line is typed apart from its price and quantity, so a limit on those does not see it. What is posted does not change.';
 
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
@@ -4222,7 +4228,7 @@ export function approvalSentences(
           one.fieldId === check.againstFieldId &&
           one.through.join() === check.through.join(),
       )?.label;
-      return `"${figure ?? check.fieldId}"${check.together ? ' of all lines that name the same record together' : ''} may be at most ${limitWords(check)} above "${against ?? check.againstFieldId}"${check.whenNone ? '; a line that names no such record needs it too' : ''}`;
+      return `"${figure ?? check.fieldId}"${check.together ? ' of all lines that name the same record together' : ''} may be at most ${limitWords(check)} above "${against ?? check.againstFieldId}"${check.whenNone ? '; a line that names no such record needs it too' : ''}; ${unitWords(definition, check)}`;
     });
     return `its lines (${offer?.label ?? lines.relationId}): ${said.join('; ')}; a line above that needs ${
       lines.approver.kind === 'owner'
@@ -4281,6 +4287,8 @@ export function approvalSentences(
         `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ` The person who asked may also decide it${ifHeld(approval)}.` : ''}${waits(approval)}`,
       );
       if (asks) lines.push(asked);
+      const old = oldBillsNotAsked(to, (item) => item.transitionId === id);
+      if (old) lines.push(old);
       continue;
     }
     if (was.asks !== asks)

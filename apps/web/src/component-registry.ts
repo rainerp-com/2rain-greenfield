@@ -386,7 +386,10 @@ import {
   columnNameWithheld,
   declaredCellText,
   declaredListParameters,
+  NO_RECORD,
   ONLY_TICKED,
+  startsFormula,
+  viewOf,
   declaredRowAction,
   figureBandLabel,
   orderedColumns,
@@ -441,6 +444,7 @@ import {
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
+  LINE_LIMITS_DO_NOT_SEE,
   ONE_ACCOUNT_FOR_ALL,
   ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
@@ -507,7 +511,7 @@ import {
   PAID_AHEAD_ACCOUNT,
   postingRoleLabel,
 } from '../../../packages/customization/src/open-item-posting.js';
-import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
+import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -2916,6 +2920,7 @@ function approvalLines(screen: StaffApprovalScreen): string {
   return (
     '<fieldset data-approval-lines><legend>By its lines (optional)</legend>' +
     '<p>Compare a figure of each line with a figure of the record that line names, such as a price with the price that was agreed, or a quantity with what came. While no line is further above it than you say, nobody is asked for this. A line that is waits until the person below lets it through and says why. With a percentage and an amount, over either one is over. What is posted does not change.</p>' +
+    `<p>${escapeHtml(LINE_LIMITS_DO_NOT_SEE)}</p>` +
     STAFF_APPROVAL_LINES.map((names, at) => {
       const check = chosen?.checks[at];
       const n = String(at + 1);
@@ -2952,6 +2957,35 @@ function approvalLines(screen: StaffApprovalScreen): string {
                   againstValue(check.through, check.againstFieldId) === value,
               );
             })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of the figure of the lines (${n})<select name="${names.unit}">` +
+        option('', 'As the design says it', !check?.unitFieldId) +
+        grouped((_, lines) =>
+          lines.units
+            .map(({ fieldId, label }) =>
+              option(
+                fieldId,
+                `${lines.label}: ${label}`,
+                check?.unitFieldId === fieldId,
+              ),
+            )
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of what it is compared with (${n})<select name="${names.unitThere}">` +
+        option('', 'As the design says it', !check?.againstUnitFieldId) +
+        grouped((_, lines) =>
+          lines.againstUnits
+            .map(({ through, fieldId, label }) =>
+              option(
+                againstValue(through, fieldId),
+                label,
+                check?.againstUnitFieldId === fieldId &&
+                  check.through.join() === through.join(),
+              ),
+            )
             .join(''),
         ) +
         '</select></label>' +
@@ -3034,7 +3068,14 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
                     ? 'together'
                     : 'each',
               ) +
-              (check.whenNone ? hidden(names.none, 'yes') : '')
+              (check.whenNone ? hidden(names.none, 'yes') : '') +
+              (check.unitFieldId ? hidden(names.unit, check.unitFieldId) : '') +
+              (check.againstUnitFieldId
+                ? hidden(
+                    names.unitThere,
+                    againstValue(check.through, check.againstUnitFieldId),
+                  )
+                : '')
             );
           })
           .join('')
@@ -4154,7 +4195,7 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
           )
           .join('') +
         (paid
-          ? COST_HOLDING_ROLES.map(
+          ? PAID_AHEAD_ROLES.map(
               (role) =>
                 `<option value="${role}"${role === request?.standsOn ? ' selected' : ''}>Money paid to a supplier: paid in advance, on ${escapeHtml(postingRoleLabel(role))}</option>`,
             ).join('')
@@ -9601,7 +9642,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     column: (typeof columns)[number],
     record: SemanticRecordDto,
   ) => declaredCellText(column, record, input.present, labelsWithheld);
-  const activeView = list.views.find((view) => view.viewId === state.viewId);
+  const activeView = viewOf(list, state, state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
   const fixed = new Map(
@@ -9765,7 +9806,15 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   );
   // BILL-CONTROL-1: a list that is kept to some records says so.
   const onlyThese = state.only?.length
-    ? `<span class="muted" role="status" data-only-these>Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose. <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    ? `<span class="muted" role="status" data-only-these>${
+        state.only[0] === NO_RECORD
+          ? 'No row was ticked.'
+          : `Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose.${
+              coverage.totalCount < state.only.length
+                ? ` ${String(state.only.length - coverage.totalCount)} of them ${state.only.length - coverage.totalCount === 1 ? 'is' : 'are'} not in this list: archived, or not shown to you.`
+                : ''
+            }`
+      } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
     : '';
   // And a file with a gap says so before it is sent to another program.
   const gaps = activeView?.file
@@ -9782,6 +9831,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     : [];
   const fileGaps = gaps.length
     ? `<p role="status" data-file-gaps>Nothing stands on this page in: ${escapeHtml(gaps.join(', '))}. The file has empty places there.</p>`
+    : '';
+  const quoted = activeView?.file
+    ? input.records.flatMap((record) =>
+        columns
+          .filter((column) => startsFormula(cellText(column, record) ?? ''))
+          .map(
+            (column) =>
+              `${cellText(titleColumn, record) ?? 'a row'} (${column.label})`,
+          ),
+      )
+    : [];
+  const fileQuotes = quoted.length
+    ? `<p role="status" data-file-quotes>A spreadsheet could take these texts for a formula, so the file puts a ' in front of them: ${escapeHtml(quoted.join(', '))}.</p>`
     : '';
   const notes =
     fileGaps ||

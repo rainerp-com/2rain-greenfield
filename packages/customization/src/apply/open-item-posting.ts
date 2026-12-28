@@ -1,6 +1,6 @@
 import {
   CanonicalModelError,
-  COST_HOLDING_ROLES,
+  PAID_AHEAD_ROLES,
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
   postedDeliveryPath,
@@ -118,7 +118,7 @@ function creditRefund(
     supplier !== (patch.supplierMoney !== undefined) ||
     !(
       patch.supplierMoney === 'ahead'
-        ? (COST_HOLDING_ROLES as readonly string[])
+        ? (PAID_AHEAD_ROLES as readonly string[])
         : supplier
           ? [CASH]
           : [CASH, HELD_MONEY_ROLE]

@@ -383,9 +383,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
- * and BILL-CONTROL-1, rights by what a line says (migration 0393):
+ * and BILL-CONTROL-1, rights by what a line says (migration 0394):
  *   approvalLines  who lets a line through that is above what was agreed
- * and money (migration 0393):
+ * and money (migration 0394):
  *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own

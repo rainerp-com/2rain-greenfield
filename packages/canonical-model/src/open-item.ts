@@ -7,7 +7,7 @@ import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { dimensionLinks, postingCounterRole } from './open-item-schema.js';
-import { COST_HOLDING_ROLES } from './recognition.js';
+import { PAID_AHEAD_ROLES, SUPPLIER_PREPAYMENTS_ROLE } from './recognition.js';
 import { dueTermsProblem, dueTermsSchema } from './due-terms.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -396,7 +396,7 @@ export function holdsMoney(
 /** BILL-CONTROL-1: the one asset account money paid ahead stands on. */
 const standsAhead = (roles: readonly string[] | undefined): boolean =>
   roles?.length === 1 &&
-  (COST_HOLDING_ROLES as readonly string[]).includes(roles[0]!);
+  (PAID_AHEAD_ROLES as readonly string[]).includes(roles[0]!);
 
 /** BILL-CONTROL-1: the record types of a design that keep money paid to a
  * supplier before the bill: a supplier's document that is issued only with one
@@ -1133,6 +1133,7 @@ export function bindOpenItems(
     documentTaxes?: readonly { entityId: string }[];
     postingRules?: readonly { sourceTypeId: string }[];
   };
+  const ahead = paidAheadTypes(v6);
   const seenTypes = new Set<string>();
   const seenRules = new Set<string>();
   for (const rule of postings) {
@@ -1181,7 +1182,9 @@ export function bindOpenItems(
         (id) =>
           !counterRoles.has(id) &&
           // SUPPLIER-CREDIT-1: only a credit for goods sent back.
-          !(id === PRICE_DIFFERENCE_ROLE && item.returned),
+          !(id === PRICE_DIFFERENCE_ROLE && item.returned) &&
+          // BILL-CONTROL-1: only money paid to a supplier before the bill.
+          !(id === SUPPLIER_PREPAYMENTS_ROLE && ahead.has(type)),
       )
     )
       return reject(

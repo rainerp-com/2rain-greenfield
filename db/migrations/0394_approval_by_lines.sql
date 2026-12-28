@@ -7,7 +7,7 @@
 -- one thing more: the change is admitted in its one exact shape, it waits for a
 -- name of its own (`approvalLines`) and nobody opened it yet, and it takes the
 -- owner's seat of whoever wrote it, as naming an approver does. No table, right,
--- role or grant.
+-- role or grant. At the end, the account of money paid to a supplier ahead.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_reviewable_without_storage(change jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -127,3 +127,25 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ELSE false END)
     OR platform.staff_has_role(t,e,author,'staff-owner')
 $$;
+
+-- Money paid to a supplier before the bill may stand on the ledger's own account
+-- for it. That account is a supplier's, so no hand and no other posting reaches
+-- it, and none does now: one more pair where a document of the books is issued
+-- or voided, and one more counter role where that document is a supplier's own.
+-- Each text is the last one, with that one line more; anything else stops here.
+DO $$ DECLARE one record; said text; BEGIN
+  FOR one IN SELECT * FROM (VALUES
+      ('ledger_write_entry', $a$('northstar.ledger:role.payable','northstar.ledger:subledger.supplier'))) THEN
+        RAISE EXCEPTION 'ledger.controlRoleRefused'; END IF;
+      IF line_class$a$, $b$('northstar.ledger:role.payable','northstar.ledger:subledger.supplier'),
+            ('northstar.ledger:role.supplier_prepayments','northstar.ledger:subledger.supplier'))) THEN
+        RAISE EXCEPTION 'ledger.controlRoleRefused'; END IF;
+      IF line_class$b$),
+      ('open_item_post_account_plan', $a$r.control_subledger_id IS NULL AND r.role_id NOT IN$a$,
+        $b$(r.control_subledger_id IS NULL OR (r.role_id='northstar.ledger:role.supplier_prepayments' AND binding#>>'{item,direction}'='payable'))
+        AND r.role_id NOT IN$b$)) AS t(routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace='north_star_internal'::regnamespace AND p.proname=one.routine));
+    IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN
+      RAISE EXCEPTION 'BILL-CONTROL-1: % is not the text this change was written for', one.routine; END IF;
+    EXECUTE replace(said, one.was, one.becomes); END LOOP; END $$;

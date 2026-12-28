@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
-  COST_HOLDING_ROLES,
+  PAID_AHEAD_ROLES,
   HELD_MONEY_ROLE,
   heldForRelationId,
   isMoneyReceived,
@@ -82,9 +82,9 @@ const CASH = 'northstar.ledger:role.cash';
 const HELD = HELD_MONEY_ROLE;
 const HELD_FOR = 'Held for';
 /** BILL-CONTROL-1: the accounts money paid before a bill may be put on. */
-export type PaidAheadRole = (typeof COST_HOLDING_ROLES)[number];
+export type PaidAheadRole = (typeof PAID_AHEAD_ROLES)[number];
 const paidAheadRole = (value: unknown): value is PaidAheadRole =>
-  (COST_HOLDING_ROLES as readonly unknown[]).includes(value);
+  (PAID_AHEAD_ROLES as readonly unknown[]).includes(value);
 const PREFIX = /^[A-Z][A-Z0-9]{0,7}$/u;
 
 type ItemBinding = Extract<

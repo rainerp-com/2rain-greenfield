@@ -179,7 +179,35 @@ export function readDeclaredListState(
 export const ONLY_RECORDS = 'only';
 export const ONLY_TICKED = 'onlyTicked';
 const RECORD_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** No record has it: a list kept to nothing shows nothing, never everything. */
+export const NO_RECORD = '00000000-0000-0000-0000-000000000000';
+
+/** A list that is kept to named records shows each of them, whatever its view
+ * keeps out: its columns and its order stay, and no payment of a press is left
+ * out of its file because the view shows another stage. Rights are not asked
+ * here and stay as they are. */
+export const viewOf = (
+  list: SurfaceList,
+  state: Pick<DeclaredListState, 'only'>,
+  viewId: string | null,
+): SurfaceList['views'][number] | undefined => {
+  const view = list.views.find((one) => one.viewId === viewId);
+  if (!view || !state.only?.length) return view;
+  const {
+    linked: _linked,
+    conditions: _conditions,
+    open: _open,
+    supply: _supply,
+    before: _before,
+    band: _band,
+    ...kept
+  } = view;
+  void [_linked, _conditions, _open, _supply, _before, _band];
+  return { ...kept, filters: [] };
+};
+
 function onlyRecords(parameters: URLSearchParams): readonly string[] {
+  if (!parameters.has(ONLY_TICKED) && !parameters.has(ONLY_RECORDS)) return [];
   const named = parameters.has(ONLY_TICKED)
     ? [
         ...parameters.getAll('recordId'),
@@ -188,9 +216,8 @@ function onlyRecords(parameters: URLSearchParams): readonly string[] {
         ),
       ]
     : (parameters.get(ONLY_RECORDS) ?? '').split(',');
-  return Object.freeze(
-    [...new Set(named.filter((id) => RECORD_ID.test(id)))].slice(0, 100),
-  );
+  const known = [...new Set(named.filter((id) => RECORD_ID.test(id)))];
+  return Object.freeze(known.length ? known.slice(0, 100) : [NO_RECORD]);
 }
 
 export function declaredListParameters(
@@ -481,7 +508,7 @@ export function declaredListArguments(
   options: ListArgumentOptions,
 ): RuntimeViewContract.ImmutableJsonValue {
   const viewId = options.viewId === undefined ? state.viewId : options.viewId;
-  const view = list.views.find((candidate) => candidate.viewId === viewId);
+  const view = viewOf(list, state, viewId);
   const fieldFilters = declaredViewFilters(list, state, view, true);
   const viewerFilters = declaredViewerFilters(view);
   const linkedFilters = declaredLinkedFilters(list, view);
@@ -1071,10 +1098,15 @@ export function declaredRowAction(
 
 // A leading = + - @ (or tab/CR) makes a spreadsheet evaluate the cell. The
 // export is data, so such a cell is prefixed with an apostrophe.
+const FORMULA = /^[=+\-@\t\r]/u;
+/** A text a spreadsheet would take for a formula; a number is none. */
+export const startsFormula = (text: string): boolean =>
+  FORMULA.test(text) && !/^-?\d+(?:\.\d+)?$/u.test(text);
+const plainCell = (text: string): string =>
+  /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 export function csvCell(value: string | null): string {
   const text = value ?? '';
-  const safe = /^[=+\-@\t\r]/u.test(text) ? `'${text}` : text;
-  return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return plainCell(FORMULA.test(text) ? `'${text}` : text);
 }
 
 /**
@@ -1118,8 +1150,14 @@ export function declaredListCsv(
 ): string {
   // BILL-CONTROL-1: a view that is a file says how it writes a day.
   const file = list.views.find((view) => view.viewId === viewId)?.file;
-  const written = (value: string | null) =>
-    file && value !== null ? fileDay(value, file.dates) : value;
+  // Another program reads a number and a day as they are; only a text that
+  // begins like a formula keeps its quote, and the page names its row.
+  const cell = (value: string | null) =>
+    !file || value === null
+      ? csvCell(value)
+      : startsFormula(value)
+        ? csvCell(value)
+        : plainCell(fileDay(value, file.dates));
   const parts = [
     'text',
     'lines',
@@ -1163,13 +1201,11 @@ export function declaredListCsv(
         .flatMap((c) => {
           if (!addressIds.has(c.field))
             return [
-              csvCell(
-                written(
-                  declaredCellText(
-                    { ...c, format: undefined },
-                    record,
-                    presentLabel,
-                  ),
+              cell(
+                declaredCellText(
+                  { ...c, format: undefined },
+                  record,
+                  presentLabel,
                 ),
               ),
             ];
@@ -1190,7 +1226,7 @@ export function declaredListCsv(
   ];
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
-  return `\uFEFF${rows.join('\r\n')}\r\n`;
+  return `${file ? '' : '\uFEFF'}${rows.join('\r\n')}\r\n`;
 }
 
 export function exportFileName(label: string, now: Date): string {

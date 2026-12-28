@@ -52,6 +52,8 @@ export interface StaffApprovalByLines {
     readonly amount?: string | undefined;
     readonly together?: true | undefined;
     readonly whenNone?: 'ask' | undefined;
+    readonly unitFieldId?: string | undefined;
+    readonly againstUnitFieldId?: string | undefined;
   }[];
   /** The checks whose counting nobody said; the provider says it. */
   readonly asUsual?: readonly number[];
@@ -79,7 +81,16 @@ export interface StaffApprovalOffer {
         readonly fieldId: string;
         readonly label: string;
       }[];
+      readonly units: readonly {
+        readonly fieldId: string;
+        readonly label: string;
+      }[];
       readonly against: readonly {
+        readonly through: readonly string[];
+        readonly fieldId: string;
+        readonly label: string;
+      }[];
+      readonly againstUnits: readonly {
         readonly through: readonly string[];
         readonly fieldId: string;
         readonly label: string;
@@ -197,6 +208,8 @@ export const STAFF_APPROVAL_LINES = [1, 2, 3, 4].map((at) => ({
   amount: `previewApprovalMore${String(at)}`,
   together: `previewApprovalTogether${String(at)}`,
   none: `previewApprovalNone${String(at)}`,
+  unit: `previewApprovalUnit${String(at)}`,
+  unitThere: `previewApprovalUnitThere${String(at)}`,
 }));
 /** The owner's seat in "who approves"; no staff role has this key. */
 export const STAFF_APPROVAL_OWNER = '@owner';
@@ -310,6 +323,8 @@ function lineAnswers(
     amount: (form[names.amount] ?? '').trim(),
     together: form[names.together] ?? '',
     none: form[names.none],
+    unit: form[names.unit] ?? '',
+    unitThere: form[names.unitThere] ?? '',
   }));
   const by = form.previewApprovalThrough ?? '';
   if (
@@ -318,6 +333,8 @@ function lineAnswers(
       (row) =>
         row.figure.length > 600 ||
         row.against.length > 800 ||
+        row.unit.length > 200 ||
+        row.unitThere.length > 800 ||
         row.percent.length > 30 ||
         row.amount.length > 30 ||
         !['', 'each', 'together'].includes(row.together) ||
@@ -342,6 +359,10 @@ function lineAnswers(
         ...(row.amount && { amount: plainNumber(row.amount) }),
         ...(row.together === 'together' && { together: true as const }),
         ...(row.none && { whenNone: 'ask' as const }),
+        ...(row.unit && { unitFieldId: row.unit }),
+        ...(row.unitThere && {
+          againstUnitFieldId: row.unitThere.split('|').at(-1)!,
+        }),
       },
     };
   });
@@ -354,9 +375,12 @@ function lineAnswers(
         one.relationId === relationId &&
         known(one.check.fieldId) &&
         one.check.through.length <= 2 &&
-        [...one.check.through, one.check.againstFieldId].every(
-          (id) => id === '' || known(id),
-        ),
+        [
+          ...one.check.through,
+          one.check.againstFieldId,
+          one.check.unitFieldId ?? '',
+          one.check.againstUnitFieldId ?? '',
+        ].every((id) => id === '' || known(id)),
     ) ||
     !known(of) ||
     !known(relationId)
@@ -454,6 +478,8 @@ const linesKey = ({ byLines }: StaffApprovalChoice, open: readonly number[]) =>
         check.amount ?? '',
         open.includes(at) || check.together === true,
         check.whenNone ?? '',
+        check.unitFieldId ?? '',
+        check.againstUnitFieldId ?? '',
       ]),
       byLines.approver.kind === 'owner'
         ? STAFF_APPROVAL_OWNER

@@ -13,6 +13,7 @@ import {
   LINE_LIMIT_AMOUNT,
   LINE_LIMIT_PERCENT,
   lineLimitOffers,
+  unitsStand,
   type LineLimit,
   type LineLimitOffer,
 } from '../../canonical-model/src/approval-lines.js';
@@ -515,6 +516,8 @@ function byLinesProblem(
       )
     )
       return 'Compare each figure with a figure of a record that the same lines name.';
+    if (!unitsStand(offer, check))
+      return 'Choose a unit that stands on the same line, and one of the record the figure is compared with.';
     if (check.percent === undefined && check.amount === undefined)
       return 'Say how far above it a line may be: as a percentage, as an amount, or both. 0 lets nothing more through.';
     if (check.percent !== undefined && !LINE_LIMIT_PERCENT.test(check.percent))

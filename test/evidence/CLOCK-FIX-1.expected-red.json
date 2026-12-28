@@ -689,7 +689,7 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0393_approval_by_lines.sql",
+      "file": "db/migrations/0394_approval_by_lines.sql",
       "original": " || @.kind == \"correctedTime\"",
       "replacement": "",
       "test": {

@@ -37,6 +37,18 @@ export const COST_HOLDING_ROLES = [
   'northstar.ledger:role.prepaid_expense',
 ] as const;
 
+/**
+ * BILL-CONTROL-1: the accounts money paid to a supplier before the bill may
+ * stand on. The ledger's own for it is a supplier's account, so no other
+ * document may use it as its counter side (0394).
+ */
+export const SUPPLIER_PREPAYMENTS_ROLE =
+  'northstar.ledger:role.supplier_prepayments' as const;
+export const PAID_AHEAD_ROLES = [
+  SUPPLIER_PREPAYMENTS_ROLE,
+  ...COST_HOLDING_ROLES,
+] as const;
+
 /** The most calendar months one line may be recognized over (ten years). */
 export const RECOGNITION_MAXIMUM_PERIODS = 120;
 

@@ -20,6 +20,7 @@ import {
   type CompiledLineLimit,
   type LineCurrency,
   type LineOver,
+  type LineUnit,
 } from '../../canonical-model/src/approval-lines.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
@@ -75,6 +76,8 @@ interface Found extends QueryResultRow {
   readonly limit: string | null;
   readonly own: string | null;
   readonly theirs: string | null;
+  readonly unit: string | null;
+  readonly their_unit: string | null;
 }
 
 export async function readLinesOver(
@@ -158,6 +161,17 @@ export async function readLinesOver(
     };
   };
 
+  const inUnit = (
+    unit: LineUnit | undefined,
+    alias: string,
+    entity: StorageEntity,
+  ) =>
+    !unit
+      ? 'NULL::text'
+      : 'code' in unit
+        ? `'${unit.code}'::text`
+        : `nullif(btrim(${alias}.${read.column(entity, unit.fieldId)}::text), '')`;
+
   for (const check of declared.checks) {
     const { text, last } = joins(check, 'l', 2);
     const theirs = theirType(check);
@@ -167,16 +181,25 @@ export async function readLinesOver(
     // All lines that name the same record: this record's own, and those of
     // others that went on from where this one stands and were not withdrawn.
     const all = check.together ? joins(check, 'o', 2) : undefined;
-    const value = all
-      ? `CASE WHEN ${last}.${id(theirs)} IS NULL OR l.${figure} IS NULL THEN l.${figure} ELSE (
-           SELECT sum(o.${figure})
+    const unit = inUnit(check.units?.own, 'l', lines);
+    // What is added up of all of them, and one unit only where all agree on it.
+    const added = (what: string, alone: string) =>
+      all
+        ? `CASE WHEN ${last}.${id(theirs)} IS NULL OR l.${figure} IS NULL THEN ${alone} ELSE (
+           SELECT ${what}
              FROM ${read.table(lines)} o
              JOIN ${read.table(header)} oh ON oh.${id(header)} = o.${read.link(declared.relationId)} AND ${scoped('oh', header, 2)}
              ${all.text}
             WHERE ${scoped('o', lines, 2)} AND ${live('o', lines)} AND ${live('oh', header)}
               AND ${all.last}.${id(theirs)} = ${last}.${id(theirs)}
               AND (oh.${id(header)} = $1 OR oh.${read.column(header, declared.stateFieldId)}::text <> ALL($3::text[]))) END`
-      : `l.${figure}`;
+        : alone;
+    const value = added(`sum(o.${figure})`, `l.${figure}`);
+    const every = inUnit(check.units?.own, 'o', lines);
+    const units = added(
+      `CASE WHEN count(*) = count(${every}) THEN string_agg(DISTINCT ${every}, ' + ') END`,
+      unit,
+    );
     const { rows } = await client.query<Found>(
       `SELECT l.${id(lines)}::text AS line,
               ${declared.numberFieldId ? `l.${read.column(lines, declared.numberFieldId)}::text` : 'NULL::text'} AS number,
@@ -184,7 +207,8 @@ export async function readLinesOver(
               trim_scale((${value})::numeric)::text AS value,
               ${last}.${id(theirs)}::text AS named,
               trim_scale(${last}.${read.column(theirs, check.againstFieldId)}::numeric)::text AS "limit",
-              ${own.select} AS own, ${other.select} AS theirs
+              ${own.select} AS own, ${other.select} AS theirs,
+              ${units} AS unit, ${inUnit(check.units?.theirs, last, theirs)} AS their_unit
          FROM ${read.table(lines)} l ${text} ${own.join} ${other.join}
         WHERE ${scoped('l', lines, 2)} AND l.${read.link(declared.relationId)} = $1
           AND ${live('l', lines)}
@@ -195,9 +219,9 @@ export async function readLinesOver(
     );
     for (const row of rows) {
       if (row.named === null && check.whenNone !== 'ask') continue;
-      const comparable = check.currency
-        ? row.own !== null && row.own === row.theirs
-        : true;
+      const comparable =
+        (!check.currency || (row.own !== null && row.own === row.theirs)) &&
+        (!check.units || (row.unit !== null && row.unit === row.their_unit));
       // What cannot be compared is not let through in silence.
       if (
         row.value !== null &&
@@ -216,6 +240,7 @@ export async function readLinesOver(
         limit: row.limit,
         currency: row.own,
         theirCurrency: row.theirs,
+        ...(check.units && { unit: row.unit, theirUnit: row.their_unit }),
         ...(check.together ? { together: true as const } : {}),
       });
     }

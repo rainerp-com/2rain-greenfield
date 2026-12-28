@@ -1081,7 +1081,7 @@ export async function tickPages(
       const file = files.length
         ? panel(
             'As a file',
-            `<p>What this press made, and nothing else.</p>${listed(files.map(({ href, label }) => `<a href="${h(href)}" data-made-file>${h(label)}</a>`))}`,
+            `<p>What this press made, all of it and nothing else.</p>${listed(files.map(({ href, label }) => `<a href="${h(href)}" data-made-file>${h(label)}</a>`))}`,
           )
         : '';
       const again = pressed.filter((row) =>

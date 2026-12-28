@@ -227,6 +227,32 @@ const dueBefore = (def: Row, entityId: unknown) =>
   rows(def, 'openItems').find((item) => item.entityId === entityId)
     ?.dueDateFieldId;
 
+/** BILL-CONTROL-1: where Issue waits for a yes and old bills come in as well,
+ * whoever adds either one reads that the old ones are not asked about. */
+export function oldBillsNotAsked(
+  def: unknown,
+  of: (issue: { entityId: unknown; transitionId: unknown }) => boolean,
+): string | null {
+  const from = def as Row;
+  const item = rows(from, 'openItems').find(
+    (one) =>
+      one.carryIn !== undefined &&
+      of({
+        entityId: one.entityId,
+        transitionId: (one.issue as Row | undefined)?.transitionId,
+      }),
+  );
+  if (!item) return null;
+  const issue = (item.issue as Row | undefined)?.transitionId;
+  return rows(from, 'stateMachines').some((machine) =>
+    rows(machine, 'transitions').some(
+      (move) => move.transitionId === issue && move.approval !== undefined,
+    ),
+  )
+    ? `A “${labelOf(from, String(item.entityId))}” that was open when the books start is brought in without this approval: its date lies before the start day, so it was issued before.`
+    : null;
+}
+
 /** What the approver reads when it is added. It cannot be taken off again. */
 export function openingBillsSentences(from: Row, to: Row): string[] {
   const has = (def: Row, entityId: unknown) =>
@@ -249,6 +275,9 @@ export function openingBillsSentences(from: Row, to: Row): string[] {
               `“${label}” ages from its “${String(rows(to, 'fields').find((f) => f.fieldId === item.dueDateFieldId)?.label)}” from now on, where one is filled in, and from its document date where none is. The documents there are have none until somebody fills it in.`,
             ]
           : []),
+        ...[
+          oldBillsNotAsked(to, (one) => one.entityId === item.entityId),
+        ].flatMap((said) => said ?? []),
         `A workflow that waits for a “${label}” to become Open does not start for these. One that waits for a new or changed “${label}” does.`,
         `Whoever may issue a “${label}” may do it. No permission is added. A number that is there already is refused; a wrong one is taken back with Void.`,
       ];

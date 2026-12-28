@@ -131,7 +131,7 @@
     {
       "name": "aba-closed-database",
       "claim": "The database refuses limits nobody opened, whatever the worker says (wider rights).",
-      "file": "db/migrations/0393_approval_by_lines.sql",
+      "file": "db/migrations/0394_approval_by_lines.sql",
       "original": "      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").steps'))",
       "replacement": "      ('approvalAmount',false)",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "aba-owner-seat",
       "claim": "Limits name who approves, so their author holds the owner’s seat (wider rights).",
-      "file": "db/migrations/0393_approval_by_lines.sql",
+      "file": "db/migrations/0394_approval_by_lines.sql",
       "original": "      WHEN 'requireApproval' THEN (member ? 'steps' OR member ? 'lines' OR change->>'kind'='changeSet')",
       "replacement": "      WHEN 'requireApproval' THEN (member ? 'lines' OR change->>'kind'='changeSet')",
       "test": {

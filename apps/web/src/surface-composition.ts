@@ -2363,10 +2363,11 @@ const overFigure = (
   value: string | null,
   currency: string | null,
   none: string,
+  unit?: string | null,
 ) =>
   value === null
     ? none
-    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}`;
+    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? `${currency ? ' for each' : ''} ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
 
 /** Exact, with thousands; an amount has its cents. */
 function overGrouped(value: string, money: boolean): string {
@@ -2382,8 +2383,13 @@ function overBecause(one: LineOver): string {
   if (one.value === null) return 'This line has no such figure yet.';
   if (one.limit === null)
     return 'It names no such record, or that record has no such figure.';
-  return one.currency !== one.theirCurrency
-    ? 'The currencies differ, so they are not compared.'
+  if (one.currency !== one.theirCurrency)
+    return 'The currencies differ, so they are not compared.';
+  if (one.unit === undefined) return '';
+  if (one.unit === null || one.theirUnit === null)
+    return 'A unit is missing on one side, so they are not compared.';
+  return one.unit !== one.theirUnit
+    ? 'Different units, so they are not compared.'
     : '';
 }
 
@@ -2406,9 +2412,9 @@ export function linesOverHtml(
         return (
           `<tr data-line-over><td>${h(one.line)}</td>` +
           `<td>${h(one.what)}${one.together ? ' (all lines that name the same record)' : ''}</td>` +
-          `<td>${h(overFigure(one.value, one.currency, 'None'))}</td>` +
+          `<td>${h(overFigure(one.value, one.currency, 'None', one.unit))}</td>` +
           `<td>${h(one.against)}${why ? `. ${h(why)}` : ''}</td>` +
-          `<td>${h(overFigure(one.limit, one.theirCurrency, 'None'))}</td></tr>`
+          `<td>${h(overFigure(one.limit, one.theirCurrency, 'None', one.theirUnit))}</td></tr>`
         );
       })
       .join('') +

@@ -35,6 +35,7 @@ const roles = z.enum([
   PRICE_DIFFERENCE_ROLE,
   // BILL-CONTROL-1: only for money paid to a supplier before the bill.
   role('other_current_asset'),
+  role('supplier_prepayments'),
 ]);
 export const postingShape = z.strictObject({
   direction: z.enum(['receivable', 'payable']),

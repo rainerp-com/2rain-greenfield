@@ -48,6 +48,7 @@ export interface BillOf {
     readonly price?: string;
     readonly amount: string;
     readonly agreement?: string;
+    readonly unit?: string;
   }[];
 }
 
@@ -154,6 +155,7 @@ async function worldOf(
     came: string,
     company: string = COMPANY,
     currency = 'CAD',
+    unit?: string,
   ) => {
     const recordId = randomUUID();
     await made('custom_loom_agreement_create', {
@@ -165,6 +167,9 @@ async function worldOf(
         [field('custom_loom_agreement_currency')]: currency,
         [field('custom_loom_agreement_agreed_price')]: price,
         [field('custom_loom_agreement_came')]: came,
+        ...(unit !== undefined && {
+          [field('custom_loom_agreement_counted_in')]: unit,
+        }),
       },
     });
     return recordId;
@@ -184,6 +189,9 @@ async function worldOf(
         [own('lines_amount')]: line.amount,
         [own('lines_unit_price')]: line.price ?? null,
         [own('lines_quantity')]: line.quantity ?? null,
+        ...(line.unit !== undefined && {
+          [own('lines_counted_in')]: line.unit,
+        }),
       },
       relations: {
         [relation('custom_office_bill_lines_parent')]: bill,

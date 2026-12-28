@@ -105,7 +105,7 @@
     {
       "name": "bc-lines-closed-in-sql",
       "claim": "Approval by lines waits in the real sign-in for its own name (wider rights).",
-      "file": "db/migrations/0393_approval_by_lines.sql",
+      "file": "db/migrations/0394_approval_by_lines.sql",
       "original": "      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").lines')),",
       "replacement": "      ('approvalLines',false),",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "sm-closed-in-sql",
       "claim": "Money of a supplier waits in the real sign-in for its own name (money).",
-      "file": "db/migrations/0393_approval_by_lines.sql",
+      "file": "db/migrations/0394_approval_by_lines.sql",
       "original": "      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),",
       "replacement": "      ('supplierMoney',false),",
       "test": {
@@ -160,7 +160,7 @@
       "name": "sm-only-named-accounts",
       "claim": "Money paid before the bill stands on one of the two asset accounts, never on a cost or on cash (wrong books).",
       "file": "packages/customization/src/apply/open-item-posting.ts",
-      "original": "        ? (COST_HOLDING_ROLES as readonly string[])\n        : supplier",
+      "original": "        ? (PAID_AHEAD_ROLES as readonly string[])\n        : supplier",
       "replacement": "        ? [role]\n        : supplier",
       "test": {
         "files": ["test/unit/supplier-money.test.ts"],
