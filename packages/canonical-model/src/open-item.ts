@@ -1181,10 +1181,10 @@ export function bindOpenItems(
       role.allowedRoleIds.some(
         (id) =>
           !counterRoles.has(id) &&
-          // SUPPLIER-CREDIT-1: only a credit for goods sent back.
-          !(id === PRICE_DIFFERENCE_ROLE && item.returned) &&
           // BILL-CONTROL-1: only money paid to a supplier before the bill.
-          !(id === SUPPLIER_PREPAYMENTS_ROLE && ahead.has(type)),
+          !(id === SUPPLIER_PREPAYMENTS_ROLE && ahead.has(type)) &&
+          // SUPPLIER-CREDIT-1: only a credit for goods sent back.
+          !(id === PRICE_DIFFERENCE_ROLE && item.returned),
       )
     )
       return reject(
