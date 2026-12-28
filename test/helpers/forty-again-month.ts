@@ -290,6 +290,9 @@ export async function depreciated(shop: Shop) {
   const { o } = shop;
   await companyPage(o);
   await o.open('General ledger detail');
+  // The page fills "From" with the first day of the running year: in January
+  // that is after the month that is over.
+  await o.fill('From', on(1));
   await o.fill('Through', LAST);
   await o.press('Run report');
   const [, lines] = await o.tables();
@@ -336,6 +339,8 @@ export async function monthClosed(shop: Shop) {
   await companyPage(o);
   await o.open('Balance sheet');
   await o.fill('As at', LAST);
+  // In January the page fills this too with a day after the one asked for.
+  await o.fill('Compare with the day before', on(1));
   await o.press('Run report');
   const [, check] = await o.tables();
   const line = (name: string) => check!.rows.find((row) => row[1] === name);

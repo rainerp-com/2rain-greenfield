@@ -57,17 +57,17 @@ export async function balances(
   assert.equal(accounts?.caption, 'Account balances');
   // Before the first entry there is no account and no sum on it.
   if (accounts.rows.length) assert.equal(whole?.rows[0]?.at(-1), 'Balanced');
+  const net = new Map<string, number>();
+  for (const [, code, name, , debit, credit] of accounts.rows) {
+    // In January the rent of day 2 is of the year before, and its undo of this
+    // one: the two stand on two rows and are one account here.
+    const at = /^Prior years/u.test(name!) ? '6050' : code!;
+    net.set(at, (net.get(at) ?? 0) + Number(debit) - Number(credit));
+  }
   return Object.fromEntries(
-    accounts.rows
-      .map(
-        ([, code, name, , debit, credit]) =>
-          [
-            // On the second of January the rent of day 2 is of the year before.
-            /^Prior years/u.test(name!) ? '6050' : code!,
-            (Number(debit) - Number(credit)).toFixed(2),
-          ] as const,
-      )
-      .filter(([, net]) => Number(net) !== 0),
+    [...net]
+      .map(([code, sum]) => [code, sum.toFixed(2)] as const)
+      .filter(([, sum]) => Number(sum) !== 0),
   );
 }
 export const companyPage = async (o: OwnerClicks) => {
@@ -435,6 +435,10 @@ export async function twoLoaders(shop: Shop) {
   const linesOnEquipment = async () => {
     await companyPage(o);
     await o.open('General ledger detail');
+    // On the first days of January day 1 is of the year before.
+    await o.fill('From', day(1));
+    await o.fill('Through', dayOfCompany());
+    await o.press('Run report');
     const [, lines] = await o.tables();
     const rows = lines!.rows.filter((row) => row.includes('1500'));
     return rows.slice(-2).map((row) => [row[2]!, row[3]!] as const);
