@@ -20,11 +20,9 @@ import {
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
   byRunWords,
-  cashFlowTables,
   dueMonths,
   isDay,
   lastMonthOf,
-  mixedWords,
   movedBy,
   repeatPreparedWords,
   repeatRefusal,
@@ -487,97 +485,6 @@ test('what a person types is refused in words before anything is kept', () => {
     repeatRefusal(account, undefined, true),
     /stop this one, and set up a new one/u,
   );
-});
-
-test('the cash flow statement ties to the accounts, or says that it does not', () => {
-  const flow = {
-    kind: 'cashFlow' as const,
-    from: '2026-02-01',
-    through: '2026-02-28',
-    booksStart: '2026-01-01',
-    closedThrough: null,
-    accounts: [
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        code: '1010',
-        label: 'Bank',
-        opening: '100000',
-        debits: '30000',
-        credits: '27500',
-        closing: '102500',
-      },
-    ],
-    kinds: [
-      { currency: 'CAD', minorUnit: 2, kind: 'mixed', came: '0', went: '500' },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'account 1300 Deposits paid',
-        came: '0',
-        went: '2000',
-      },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'suppliers',
-        came: '0',
-        went: '25000',
-      },
-      {
-        currency: 'CAD',
-        minorUnit: 2,
-        kind: 'customers',
-        came: '30000',
-        went: '0',
-      },
-    ],
-    mixed: [
-      {
-        entry: '7',
-        day: '2026-02-03',
-        currency: 'CAD',
-        minorUnit: 2,
-        amount: '-500',
-      },
-    ],
-    mixedTotal: 1,
-  };
-  const [table] = cashFlowTables(flow);
-  assert.deepEqual(
-    table!.kinds.map((k) => k[0]),
-    [
-      'Customers and sales',
-      'Suppliers and costs owed',
-      'Not sorted: one entry for several kinds',
-      'Not sorted: 1300 Deposits paid',
-      'Movement',
-    ],
-  );
-  assert.deepEqual(table!.kinds.at(-1), [
-    'Movement',
-    '300.00',
-    '275.00',
-    '25.00',
-  ]);
-  assert.equal(table!.balanced, true);
-  assert.deepEqual(mixedWords(flow), [
-    'Journal entry 7 of 2026-02-03: CAD -5.00',
-  ]);
-  assert.match(
-    mixedWords({ ...flow, mixedTotal: 60 }).at(-1)!,
-    /the first 1 of 60: 59 more are counted above and not listed/u,
-  );
-  assert.match(
-    mixedWords({ ...flow, mixedTotal: 2 }).at(-1)!,
-    /1 more is counted above/u,
-  );
-  const [wrong] = cashFlowTables({
-    ...flow,
-    accounts: [{ ...flow.accounts[0]!, closing: '102499' }],
-  });
-  assert.equal(wrong!.balanced, false);
-  assert.match(wrong!.check, /do not agree/u);
 });
 
 test('amounts are added up for each currency', () => {

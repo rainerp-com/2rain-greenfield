@@ -175,7 +175,11 @@ export function stepPage(
   page: {
     /** The page the button stands on; its form comes back to it. */
     readonly url: string;
-    readonly link: (entityId: string, recordId: string) => string | null;
+    readonly link: (
+      entityId: string,
+      recordId: string,
+      company?: string,
+    ) => string | null;
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
@@ -188,7 +192,7 @@ export function stepPage(
       return page.file
         ? `<a href="${h(page.file(value))}" target="_blank" rel="noopener">${h(value.label)}</a>`
         : h(value.label);
-    const href = page.link(value.entityId, value.recordId);
+    const href = page.link(value.entityId, value.recordId, value.company);
     return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
   };
   /** The stage stands before the rest: a button of the form that names another

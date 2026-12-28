@@ -26,6 +26,10 @@ export const howSent = (send: DocumentSend) =>
 export const sentTo = (send: DocumentSend) =>
   send.sentTo === null ? `(${NOT_SHOWN})` : send.sentTo;
 
+/** ROLE-SEND-1: in place of an address that is not shown to this person. */
+export const ADDRESS_NOT_SHOWN =
+  'the email address on the customer’s record, which is not shown to you';
+
 /** What the person has to know before the yes, on both pages. */
 export function emailNotices(input: {
   readonly emails: readonly DocumentEmailRecord[];
@@ -48,7 +52,7 @@ export function emailNotices(input: {
       : []),
     ...(sent && !standing
       ? [
-          `This document already went by email, approved on ${sent.approvedOn}${sent.said ? `, to ${sent.said.to}` : ''}.`,
+          `This document already went by email, approved on ${sent.approvedOn}${sent.said?.to ? `, to ${sent.said.to}` : ''}.`,
         ]
       : []),
     ...(standing

@@ -25,6 +25,8 @@ import {
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { linksCounted } from '../helpers/ended-links.js';
+import { linksAgain } from '../helpers/links-again.js';
 import { at, id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
 
 const HOUR = 3_600_000;
@@ -656,6 +658,64 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             'the old passkey still reads',
           );
           assert.equal(await w.open(sent), null);
+        },
+      );
+
+      // Last: the published change ends every link that stands.
+      await t.test(
+        'how many links to send again is told only to who may send them',
+        async () => {
+          // A change goes live only over the tables the product knows.
+          await w.clockBack();
+          const q = await w.quote('Ended by a change');
+          await w.send(q.record, q.version, LOOK);
+          await f.live({
+            kind: 'addRecordType',
+            label: 'Unrelated Note',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          });
+          // SMART-LIST-1: the list that tells them, as a company makes it.
+          const again = linksAgain(f, company);
+          await again.make();
+          const count = async () => (await again.read()).length;
+          const all = await count();
+          assert.ok(all > 0, 'the change ended no link');
+          const inDatabase = () =>
+            linksCounted(
+              f.pool,
+              [w.scope[0]!, w.scope[1]!],
+              f.principalId,
+              company,
+              id('entity.' + TYPE),
+            );
+          assert.ok((await inDatabase()) > 0);
+          const right = await f.pool.query(
+            `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
+            w.scope,
+          );
+          // The right is given back before the answer is judged: a red here
+          // must not leave the rest of the file without it.
+          let without: number | null = null;
+          let counted: number | null = null;
+          try {
+            without = await count().catch(() => null);
+            counted = await inDatabase();
+          } finally {
+            await putBack(right.rows);
+          }
+          assert.equal(
+            without,
+            null,
+            'the list opened for a person who may not send its links',
+          );
+          // The list asks the right before the database; the database too.
+          assert.equal(
+            counted,
+            0,
+            'a person who may not send these links read how many there are',
+          );
+          assert.equal(await count(), all);
         },
       );
     } finally {

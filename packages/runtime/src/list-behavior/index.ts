@@ -230,6 +230,13 @@ export interface SharedListTotal {
   }[];
 }
 
+/** Whether what a list was asked is rows of an engine (`source-list.ts`) and
+ * not records of a type. */
+export const asksAnEngine = (list: unknown): boolean =>
+  typeof list === 'object' &&
+  list !== null &&
+  (list as { readonly source?: unknown }).source !== undefined;
+
 export interface SharedListQueryRequest {
   readonly sumField?: string;
   readonly cursor: string | null;

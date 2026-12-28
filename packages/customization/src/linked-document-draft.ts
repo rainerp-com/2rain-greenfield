@@ -1,4 +1,5 @@
 import { relationLabels } from './relation-labels.js';
+import { mainLinesOf } from '../../canonical-model/src/main-lines.js';
 import { chargeColumns } from './editable-charge.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -201,7 +202,7 @@ export function receiptLineSource(
       ?.companyOwned
   )
     return null;
-  const line = lineTableEntityId(header);
+  const line = mainLinesOf(base, header);
   const fields = base.fields.filter(
     (f) =>
       f.lifecycle !== 'retired' &&
@@ -1258,8 +1259,8 @@ export function staffProgressTargets(
       !progress ||
       !source ||
       !isTenantId(source) ||
-      measure.sourceLineType !== lineTableEntityId(source) ||
-      link.targetLineType !== lineTableEntityId(target)
+      measure.sourceLineType !== mainLinesOf(base, source) ||
+      link.targetLineType !== mainLinesOf(base, target)
     )
       return [];
     const queries: string[] = [];
@@ -2010,8 +2011,8 @@ export function staffChargeTargets(
       !path ||
       !isTenantId(path.orderEntityId) ||
       !isTenantId(path.deliveryEntityId) ||
-      path.orderLineEntityId !== lineTableEntityId(path.orderEntityId) ||
-      path.deliveryLineEntityId !== lineTableEntityId(path.deliveryEntityId)
+      path.orderLineEntityId !== mainLinesOf(model, path.orderEntityId) ||
+      path.deliveryLineEntityId !== mainLinesOf(model, path.deliveryEntityId)
     )
       return [];
     const item = model.relations.find(
@@ -2418,13 +2419,35 @@ const LINKED_DOCUMENT_OPTIONS: ReadonlySet<string> = new Set([
   'setTimeClockRules',
 ]);
 
+/**
+ * ROLLBACK-DRIFT-2: lines whose usual ID belonged to other lines get one of
+ * their own when they are drafted (`addLineTable.key`). The form never says it
+ * and the server chooses it from the label alone, which parsing holds it to: a
+ * change is compared with its form without it.
+ */
+const withoutLineKeys = (patch: unknown): unknown => {
+  const { patches } = (patch ?? {}) as { readonly patches?: unknown };
+  return Array.isArray(patches)
+    ? {
+        ...(patch as object),
+        patches: patches.map((member: unknown) => {
+          const { key, ...plain } = (member ?? {}) as Record<string, unknown>;
+          return key !== undefined && plain.kind === 'addLineTable'
+            ? plain
+            : member;
+        }),
+      }
+    : patch;
+};
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
   authored: unknown,
-  patch: unknown,
+  saved: unknown,
 ): boolean {
-  const parsed = parseCustomizationPatch(patch);
+  const patch = withoutLineKeys(saved);
+  const parsed = parseCustomizationPatch(saved);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   // UNIT-STOCK-2: bookings that move stock, rebuilt from their names alone.

@@ -51,7 +51,7 @@
     {
       "name": "read-link-closed-in-sql",
       "claim": "The real sign-in keeps the days to read closed in the database.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": " || exists(@.readableDays)",
       "replacement": "",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "read-link-field-still-asks-its-right",
       "claim": "A readable paper asks, at every opening, for the right to show each of its fields to customers.",
-      "file": "db/migrations/0366_read_links.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))",
       "replacement": "      WHERE false)",
       "test": {
@@ -143,15 +143,14 @@
       "claim": "How many links have to be sent again is told only to who may send them.",
       "file": "db/migrations/0366_read_links.sql",
       "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
-      "replacement": "\n$$;",
+      "replacement": "\n$$$$;",
       "test": {
-        "files": ["test/postgres/read-link-clicks.test.ts"],
-        "namePattern": "^READ-LINK-90-1 by clicking$"
+        "files": ["test/postgres/read-link.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/read-link-clicks.test.ts",
-          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "file": "test/postgres/read-link.test.ts",
+          "name": "how many links to send again is told only to who may send them",
           "expected": "a person who may not send these links read how many there are"
         }
       ]

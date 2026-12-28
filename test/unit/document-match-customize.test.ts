@@ -1194,6 +1194,19 @@ test('a charge draft requires both source headers and reconstructs all five memb
     [[target, order + '_lines']],
     'charge source did not follow the installed receipt',
   );
+  // ROLLBACK-DRIFT-2: also when the order's lines have a name of their own.
+  const own = <T>(value: T): T =>
+    JSON.parse(
+      JSON.stringify(value).replaceAll(
+        /custom_incoming_requests_lines(?![a-z0-9])/gu,
+        'custom_incoming_requests_goods',
+      ),
+    ) as T;
+  assert.deepEqual(
+    customization.staffChargeTargets(own(authored), own(readable)),
+    own(choices),
+    'an order with lines of their own name can no longer be billed against',
+  );
   assert.deepEqual(
     choices[0]!.queries,
     [order, delivery].flatMap((header) =>

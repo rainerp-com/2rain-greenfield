@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { orderedText } from '../helpers/record-part-pages.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ASSEMBLY,
@@ -75,13 +76,7 @@ test(
             });
             assert.equal(response.status, 200);
             const html = await response.text();
-            const at = html.indexOf('data-record-ordered=');
-            return at < 0
-              ? null
-              : html
-                  .slice(at, html.indexOf('</div>', at))
-                  .replace(/<[^>]+>/gu, ' ')
-                  .replace(/\s+/gu, ' ');
+            return orderedText(html);
           };
           const figures = async (type: string, recordId: string) =>
             /CAD (\S+) (\S+) (\S+)/u
@@ -137,7 +132,7 @@ test(
             );
             assert.match(
               (await page(JOB, job.recordId))!,
-              /Posted cost Ordered, not billed Posted and ordered together .* Entry, Order 1: 120\.00 CAD .* not posted and is in no margin on this page\./u,
+              /Posted cost Ordered, not billed Posted and ordered together .* not posted and is in no margin on this page\..* Entry, Order 1: 120\.00 CAD/u,
             );
             assert.deepEqual(await ledger(), books, 'an order was posted');
             const links = { job: job.recordId, ordered_as: order.lines[0]! };

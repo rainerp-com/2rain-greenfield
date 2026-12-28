@@ -121,8 +121,10 @@ export function withEngineButtons(
 ): CustomizationPatch {
   const written = new Set<string>();
   return eachMember(withoutEngineButtons(change), (member) => {
-    const brought = bringsOf(member)?.(member as never, candidate as Json);
-    if (!brought) return member;
+    const brought = [
+      bringsOf(member)?.(member as never, candidate as Json) ?? [],
+    ].flat();
+    if (!brought.length) return member;
     const before = new Set(
       (live as LayoutDefinition).surfaces.flatMap((surface) =>
         ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
@@ -131,10 +133,10 @@ export function withEngineButtons(
         ),
       ),
     );
-    const buttons = pagesOf(candidate, brought.entityId).flatMap(
-      ({ surface, options }) => {
+    const buttons = brought.flatMap(({ entityId, acts }) =>
+      pagesOf(candidate, entityId).flatMap(({ surface, options }) => {
         const mine: PopupRevision[] = [];
-        for (const { action, label } of brought.acts) {
+        for (const { action, label } of acts) {
           const option = options.find(({ engine }) => engine?.kind === action);
           if (!option || option.idle) continue;
           const button = plainButton(option, label ?? option.label);
@@ -163,7 +165,7 @@ export function withEngineButtons(
           mine.push(button);
         }
         return mine;
-      },
+      }),
     );
     return buttons.length
       ? ({ ...member, buttons } as SingleCustomizationPatch)
@@ -178,7 +180,7 @@ export const actsWithoutButton = (
 ): PopupOption[] =>
   options.filter(
     ({ engine, idle, existing, full }) =>
-      engine && !idle && !full && !existing.length,
+      engine && !engine.button.anywhere && !idle && !full && !existing.length,
   );
 
 /** One recorded change holds 65,536 bytes; what is around them needs some. */

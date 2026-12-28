@@ -105,7 +105,12 @@ export function engineButtonProblem(
     return 'What this button does is not there for this page, or changed since. Open the button and choose again.';
   try {
     checkEngineButton(options, revision);
-    return null;
+    // A part that was taken off since leaves its button idle, as a removed
+    // entry does.
+    return revision.part === undefined ||
+      option.parts?.some(({ id }) => id === revision.part)
+      ? null
+      : 'The part this button stands in is not on the page, or does not show what the button acts on. Choose another place.';
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }

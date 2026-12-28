@@ -8,6 +8,7 @@ import {
   OPEN_DOCUMENTS_PROVIDER,
   type OpenDocumentType,
 } from '../../canonical-model/src/open-document-source.js';
+import { NAME_KEPT } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
   type EngineReadAt,
@@ -60,20 +61,26 @@ export function openDocumentStatement(
     fieldId === null ? `NULL::${as}` : `r.${at.column(fieldId)}::${as}`;
   const name = (fieldId: string | null, sql: () => string) =>
     fieldId === null || hidden.has(fieldId) ? 'NULL::text' : sql();
+  /** What stands on the party: kept from this person it says so, and never
+   * reads as if there were none (ruling 36). */
+  const ofParty = (fieldId: string, sql: string) =>
+    `CASE WHEN ${link} IS NULL THEN NULL WHEN ${
+      hidden.has(fieldId) ? 'true' : `${partyId} IS NULL`
+    } THEN '${NAME_KEPT}' ELSE ${sql} END`;
   const due = column(one.dueFieldId, 'date');
   return `SELECT r.${at.id}::text AS row_id, r.${entities.revision(entities.entity(one.entityId))}::text AS version,
        ${bind(one.entityId)}::text || ' ' || r.${at.id}::text AS record,
        coalesce(nullif(${name(one.nameFieldId, () => column(one.nameFieldId, 'text'))}, ''), ${column(one.numberFieldId, 'text')}) AS title,
        ${column(one.numberFieldId, 'text')} AS number, ${bind(one.entityId)}::text AS type, ${bind(one.what)}::text AS what,
        CASE WHEN ${partyId} IS NULL THEN NULL ELSE ${bind(one.partyEntityId)}::text || ' ' || ${partyId}::text END AS party,
-       ${name(one.partyNameFieldId, () => `p.${entities.column(party, one.partyNameFieldId)}::text`)} AS party_name,
+       ${ofParty(one.partyNameFieldId, `p.${entities.column(party, one.partyNameFieldId)}::text`)} AS party_name,
        ${column(one.dateFieldId, 'date')} AS dated, ${due} AS due,
        CASE WHEN ${due} IS NULL THEN NULL ELSE $2::date - ${due} END AS late,
        ${column(one.totalFieldId, 'numeric')} AS total, ${column(one.balanceFieldId, 'numeric')} AS balance,
        ${column(one.currencyFieldId, 'text')} AS currency${
          addressFieldId === undefined
            ? ''
-           : `, ${name(addressFieldId, () => `nullif(p.${entities.column(party, addressFieldId!)}::text, '')`)} AS address`
+           : `, ${addressFieldId === null ? 'NULL::text' : ofParty(addressFieldId, `nullif(p.${entities.column(party, addressFieldId)}::text, '')`)} AS address`
        }
   FROM ${at.table} r
   LEFT JOIN ${entities.table(party)} p

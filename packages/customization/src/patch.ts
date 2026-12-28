@@ -7,6 +7,8 @@ import {
   addField,
   addLink,
   CustomLineFieldSchema,
+  lineTableKey,
+  lineTableKeyProblem,
 } from '../../canonical-model/src/record-members.js';
 export {
   CUSTOM_FIELD_TYPES,
@@ -51,6 +53,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -157,6 +160,7 @@ import {
   RecordTypeReuseListSchema,
   ReuseReportListSchema,
 } from './record-type-reuse-schema.js';
+import { withoutReturning } from './returning.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -598,12 +602,19 @@ const addLinkedStep = z
     },
   );
 
-const addLineTable = z.strictObject({
-  kind: z.literal('addLineTable'),
-  entity: canonicalId,
-  label,
-  fields: z.array(CustomLineFieldSchema).min(1).max(15),
-});
+const addLineTable = z
+  .strictObject({
+    kind: z.literal('addLineTable'),
+    entity: canonicalId,
+    label,
+    key: lineTableKey,
+    fields: z.array(CustomLineFieldSchema).min(1).max(15),
+  })
+  .superRefine((patch, context) => {
+    const problem = lineTableKeyProblem(patch.label, patch.key);
+    if (problem)
+      context.addIssue({ code: 'custom', path: ['key'], message: problem });
+  });
 
 /**
  * SMART-LIST-1: what a change takes over from an engine's declaration, settled
@@ -1055,6 +1066,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DueTermsPatch,
   FollowerPatch,
   ClockStartPatch,
+  OwnCompanyBillsPatch,
   ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1462,8 +1474,9 @@ export type ParsedCustomizationPatch =
  * issue listed. Nothing is ever approximated.
  */
 export function parseCustomizationPatch(
-  input: unknown,
+  sent: unknown,
 ): ParsedCustomizationPatch {
+  const input = withoutReturning(sent);
   const kind = patchKind(input);
   if (
     typeof kind !== 'string' ||

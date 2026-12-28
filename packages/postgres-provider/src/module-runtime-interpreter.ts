@@ -382,6 +382,13 @@ import {
   type ReportRecordsResult,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
+import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  runSourceReport,
+  sourceReadable,
+  type SourceRun,
+} from './source-report-run.js';
 import {
   activeReportCompany,
   readGroupedSnapshot,
@@ -1462,6 +1469,99 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  #sourceRun(
+    view: GroupedExecution['view'],
+    company: string,
+    queries: GroupedExecution['queries'],
+    remaining: () => number,
+    { groups }: ReportLimits,
+  ): SourceRun {
+    const context = trustedContextForRequestRuntimeView(view);
+    return {
+      pool: this.pool,
+      view,
+      company,
+      storage: (client) =>
+        this.#loadPinnedStorageTarget(client, { view, context }),
+      ask: queries.askRests(view, company),
+      queries,
+      remaining,
+      groups,
+    };
+  }
+
+  /** BOOKS-REPORT-1: over what an engine lists, under the engine's own right. */
+  async #executeSourceReport(
+    request: GroupedExecution,
+    engine: SourceReport,
+    limits: ReportLimits,
+  ): Promise<ReportResult> {
+    const { view, input, report, remaining, queries } = request;
+    const verifyAuthority = (client: PoolClient) =>
+      verifyReportAuthority(client, view, remaining);
+    const answer = await runSourceReport(
+      this.#sourceRun(view, input.company, queries, remaining, limits),
+      engine,
+      input.parameters,
+    );
+    if (answer.kind !== 'source') return answer;
+    // The minute it was made is no part of what it says: a file asked for a
+    // little later holds the same.
+    const resultDigest = reportHash([
+      view.principalId,
+      view.tenantId,
+      view.environmentId,
+      input.company,
+      view.release.releaseId,
+      view.pointer.fence,
+      view.entryPolicyVersion,
+      report.revision.revisionId,
+      input.parameters,
+      { ...answer, made: null },
+    ]);
+    const page = { ...answer, resultDigest };
+    if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
+      return { kind: 'narrow' };
+    if (!input.export) {
+      await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        verifyAuthority,
+        remaining,
+      );
+      return page;
+    }
+    // The file holds what the page showed; when that changed, look again.
+    if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
+    const bytes = sourceReportCsv(engine, page, input.company);
+    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      source: engine.source.sourceId,
+      times: page.times,
+      today: page.today,
+      rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
+    });
+  }
+
+  /** Whether the engine shows this person anything here (menus, links). */
+  sourceReportReadable(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean> {
+    return sourceReadable(
+      this.#sourceRun(
+        request.view,
+        request.company,
+        request.queries,
+        () => this.#reportLimits.deadlineMs,
+        this.#reportLimits,
+      ),
+      request.reads,
+    );
+  }
+
   /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
   async executeReportRecords(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
@@ -1498,6 +1598,12 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
+    const { reads: engine } = request;
+    if (engine === null) return { kind: 'gone' };
+    if (engine)
+      return open
+        ? { kind: 'unavailable' }
+        : this.#executeSourceReport(request, engine, limits);
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1656,6 +1762,23 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      measures: report.revision.body.measures.map((m) => m.measureId),
+      horizon: snapshot.horizon,
+      facts: snapshot.facts,
+      groups: snapshot.groups.length,
+      totals: snapshot.totals.length,
+    });
+  }
+
+  /** The file is handed over only once its receipt is stored. */
+  async #issueReportCsv(
+    { view, input, report, remaining }: GroupedExecution,
+    bytes: string,
+    verifyAuthority: (client: PoolClient) => Promise<void>,
+    counted: Readonly<Record<string, unknown>>,
+  ): Promise<ReportResult> {
+    const context = trustedContextForRequestRuntimeView(view);
     const actor = await this.actorIssuer.issue(context);
     const receiptId = randomUUID();
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -1665,17 +1788,13 @@ export class PostgresModuleRuntimeInterpreter
         fence: view.pointer.fence,
         reportId: report.revision.reportId,
         revisionId: report.revision.revisionId,
-        measures: report.revision.body.measures.map((m) => m.measureId),
         parameterDigest: reportHash(
           input.voidPapers
             ? [input.parameters, input.voidPapers]
             : input.parameters,
         ),
-        horizon: snapshot.horizon,
+        ...counted,
         format: 'csv',
-        facts: snapshot.facts,
-        groups: snapshot.groups.length,
-        totals: snapshot.totals.length,
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),
@@ -4482,6 +4601,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.#workflowRunId,
             );
+          await askRolePress(client, request, parsedInput);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -14142,6 +14262,17 @@ async function prepareMutationBody(
         'This record was raised again from the same source line; archive the one raised since before restoring it.',
         input.recordId,
       );
+    // INTERCO-BILL-1: nor beside the bill that replaced it.
+    const back = await client.query<{ back: boolean }>(
+      'SELECT north_star_internal.intercompany_bill_back($1,$2) AS back',
+      [entity.entityId, input.recordId],
+    );
+    if (back.rows[0]?.back !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'Another bill was made in its place since, so it cannot come back.',
+        input.recordId,
+      );
   }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
@@ -15514,11 +15645,14 @@ function acceptedCommand(
   // the record's: stored and locked, or the one a create is bound to.
   const owner =
     preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  // ROLE-SHARED-1: a tick's press on a record no company owns keeps the company
+  // it was made for; another company's role leaves such a contact alone.
+  const pressedFor = request.rolePress?.()?.companyId;
   const decidedOn: EvidenceMetadataInput =
-    owner && standingAuthorityOf(request.context)
+    pressedFor || (owner && standingAuthorityOf(request.context))
       ? Object.freeze({
           ...metadata,
-          legalEntityId: classified('INTERNAL', owner),
+          legalEntityId: classified('INTERNAL', pressedFor ?? owner!),
         })
       : metadata;
   return Object.freeze({
@@ -19186,6 +19320,47 @@ async function assertWorkflowWriteFence(
       'Workflow run changed before commit',
       request.definition.operationId,
     );
+}
+
+/**
+ * ROLE-SHARED-1: a press only a tick allows. The database asks the tick again
+ * for the company the press names, which fields it touches, and that no other
+ * company uses the contact it changes; all before anything is written.
+ */
+async function askRolePress(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  input: ReturnType<typeof parseMutationInput>,
+): Promise<void> {
+  const press = request.rolePress?.();
+  if (!press) return;
+  const value = (local: string) =>
+    Object.entries(input.patch).find(([id]) =>
+      id.endsWith(`:field.${local}`),
+    )?.[1];
+  const parents = Object.values(input.relations);
+  const kind = value('party_role_kind');
+  await client
+    .query('SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)', [
+      press.companyId,
+      request.definition.operationId,
+      input.recordId,
+      parents.length === 1 ? parents[0] : null,
+      Object.keys(input.patch),
+      typeof kind === 'string' ? kind : null,
+    ])
+    .catch((error: unknown) => {
+      const code = /^rolePress\.\w+$/u.exec(
+        error instanceof Error ? error.message : '',
+      )?.[0];
+      throw code
+        ? failure(
+            'MODULE_ROLE_PRESS_REFUSED',
+            code,
+            request.definition.operationId,
+          )
+        : error;
+    });
 }
 
 async function lockedPolicyVersion(

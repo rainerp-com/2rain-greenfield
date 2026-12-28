@@ -57,6 +57,10 @@ import {
   type StepThing,
 } from '../../packages/postgres-provider/src/step-engines.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  BEFORE_OWN_BILLS,
+  becomesBill,
+} from '../helpers/own-company-bills-design.js';
 import { preparedAuthored } from '../helpers/prepared-design.js';
 import { remindersAuthored } from '../helpers/reminders-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
@@ -140,6 +144,10 @@ const DESIGNS = [
   answering(),
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
+  composeSteps([
+    ...BEFORE_OWN_BILLS,
+    { name: 'Bills between own companies', draft: () => becomesBill() },
+  ]).authored as Row,
   preparedAuthored(),
   remindersAuthored(),
 ];
@@ -439,20 +447,26 @@ for (const entry of entries)
     const view = viewOf(after);
     const did: string[] = [];
     // Keys that are not the form's own: its engine says what a form did.
-    const engine = engineOf(
-      entry,
-      did,
-      entry.button.keys === 'derived' && !entry.button.inParts
-        ? { did: () => Promise.resolve(null) }
-        : {},
-    );
+    const engine = engineOf(entry, did, {
+      ...(entry.button.keys === 'derived' &&
+        !entry.button.inParts && {
+          did: () => Promise.resolve(null),
+        }),
+      ...(entry.button.company && {
+        companies: () => Promise.resolve([COMPANY]),
+      }),
+    });
 
     const denied = gatewayOf(engine, { eligible: () => false });
     const elsewhere = gatewayOf({
       ...engine,
       may: () => Promise.resolve(false),
     });
-    for (const gateway of own ? [elsewhere] : [denied, elsewhere]) {
+    // No operation carries the right of an act that only reads: its engine alone
+    // says no (`ledger-file-button` takes that right away in the database).
+    for (const gateway of own || entry.button.readsOnly
+      ? [elsewhere]
+      : [denied, elsewhere]) {
       const at = {
         surfaceId: option.surface,
         company: COMPANY,
@@ -1600,22 +1614,40 @@ test('a row is named by its source, and may stand for no record', async () => {
   assert.equal(seen[0]!.rowId, '2026-05:line/7');
   for (const rowId of [null, '', 'a b', 'x'.repeat(201)])
     assert.equal(await at(rowId), null, String(rowId));
+  // RECORD-PARTS-1: the same act on the same row where it stands in a part.
+  const inPart = {
+    ...made,
+    place: 'part' as const,
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  };
+  const partView = viewOf(applied(authored, inPart));
+  const pressed = (rowId: string | null) =>
+    gateway.read(partView, { ...press, rowId }, null);
+  assert.equal((await pressed('2026-05:line/7'))?.kind, 'ask');
+  assert.equal(await pressed(null), null);
 });
 
 test('a button stands where its act can, and nowhere else', () => {
   const { authored, option } = placeOf(buttonEntry('removeTime')!);
   const made = popupCommand([option], command(option));
-  for (const place of ['record', 'line', 'list', 'tickedRows', 'part']) {
-    const change = CustomizationPatchSchema.parse({
-      ...made,
-      place,
-      ...(place === 'part' && { part: `${N}part.time` }),
-    });
+  for (const place of ['record', 'line', 'list', 'tickedRows']) {
+    const change = CustomizationPatchSchema.parse({ ...made, place });
     assert.match(
       engineButtonsProblem(change, applied(authored, change))!,
       /does not stand in that place/u,
     );
   }
+  // RECORD-PARTS-1: a part is a place, once it stands on this page and shows
+  // what the button acts on; a button cannot be drafted into any other.
+  const inPart = CustomizationPatchSchema.parse({
+    ...made,
+    place: 'part',
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  });
+  assert.match(
+    engineButtonsProblem(inPart, applied(authored, inPart)) ?? '',
+    /The part this button stands in is not on the page/u,
+  );
 });
 
 test('100 record types and 100 buttons: the design is walked once for all entries', () => {
@@ -1755,6 +1787,28 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.readsOnly) {
+      // It writes nothing: it rests on a live query, whose right it takes, and
+      // its engine reaches for nothing that writes.
+      const { operationIds } = option.target as { operationIds: string[] };
+      assert.deepEqual(
+        operationIds.map((id) =>
+          (authored.queries as Row[]).some(
+            ({ queryId, lifecycle }) =>
+              queryId === id && lifecycle !== 'retired',
+          ),
+        ),
+        [true],
+        entry.kind,
+      );
+      assert.deepEqual(stepEffects(entry), [], entry.kind);
+      assert.doesNotMatch(
+        engines[0]!,
+        /operationGateway|mediation|INSERT|UPDATE|DELETE/u,
+        `${entry.kind} writes`,
+      );
+      continue;
+    }
     assert.ok(rests.length || button.button.whoMay, entry.kind);
     for (const operation of rests) {
       if (operation.documentPosting || operation.openItem)

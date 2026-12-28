@@ -3,9 +3,10 @@
  * the ones there are, and one new list for each source of the design. It knows
  * no engine; the form and the assistant draft the same member from it.
  */
-import type {
-  EngineCatalogue,
-  ProvidedSource,
+import {
+  listable,
+  type EngineCatalogue,
+  type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import { engineColumnValues } from '../../canonical-model/src/list-conditions.js';
 import type { SurfaceList } from '../../canonical-model/src/schemas.js';
@@ -213,7 +214,7 @@ export function sourceListTargets(
       lifecycle !== 'retired' && hasSource(list) ? [list.source.sourceId] : [],
     ),
   );
-  const made = [...sources.values()].map((source): ListTarget => {
+  const made = listable(sources).map((source): ListTarget => {
     const title = sourceTitleColumn(source);
     const columns = offeredSourceColumns(source);
     return {

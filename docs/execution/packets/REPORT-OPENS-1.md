@@ -1,7 +1,7 @@
 # REPORT-OPENS-1 — Every report offer can be saved, a figure opens its records, an invoice knows what it was raised from
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/REPORT-OPENS-1` from `packet/BATCH-277` 6d97a5271. Critical: money, permissions, company separation; one migration (0353, two reads). Findings F5 and F6 of TASKS-RENTAL. Names and amounts are invented. No new role, permission, account, ledger role, table or tax rule. No question for the owner. **Joined in BATCH-281: 0353 is `0369_report_opens`.**
 
 ## What a person gets

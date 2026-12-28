@@ -1,3 +1,4 @@
+import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
@@ -55,7 +56,7 @@ import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
-import { draftReport } from './report-revision.js';
+import { draftReport, draftSourceReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
   draftDocumentTemplateRetirement,
@@ -139,7 +140,7 @@ import {
   mapPlacementMember,
   uploadCategoryMember,
 } from './field-member-draft.js';
-import { layoutCommand } from './layout-revision.js';
+import { knownPartLines, layoutCommand } from './layout-revision.js';
 import { draftMapRevision } from './map-revision.js';
 import {
   AddDateTimeFieldSchema,
@@ -337,6 +338,13 @@ export const DRAFTING_TOOL: {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly name: string;
 } = TOOL;
+
+const buttonInputs = (option: PopupOption) =>
+  option.fields.map((f) => ({
+    binding: f.id,
+    label: f.label,
+    sources: f.automatic ? ['entry', 'constant', 'record'] : ['entry'],
+  }));
 
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
   return [
@@ -1189,6 +1197,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           })),
       }),
     ),
+    ...sourceReportLines(targets.sourceReports),
     ...(targets.presentation?.length
       ? [
           'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
@@ -1215,24 +1224,32 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.popupActions?.length
       ? [
+          // An act is told once, and then only where it can stand: the asks of
+          // an act are the same on every page.
+          ...[
+            ...new Map(
+              targets.popupActions.flatMap((o) =>
+                o.engine && !o.idle ? [[o.engine.kind, o] as const] : [],
+              ),
+            ).values(),
+          ].map((o) =>
+            JSON.stringify({
+              act: o.engine!.kind,
+              operation: o.label,
+              does: o.engine!.button.does,
+              on: o.engine!.button.on,
+              inputs: buttonInputs(o),
+            }),
+          ),
           ...targets.popupActions
             .filter(({ idle }) => !idle)
             .map((o) =>
               JSON.stringify({
                 option: popupOptionId(o),
                 page: o.page,
-                operation: o.label,
-                ...(o.engine && {
-                  does: o.engine.button.does,
-                  on: o.engine.button.on,
-                }),
-                inputs: o.fields.map((f) => ({
-                  binding: f.id,
-                  label: f.label,
-                  sources: f.automatic
-                    ? ['entry', 'constant', 'record']
-                    : ['entry'],
-                })),
+                ...(o.engine
+                  ? { act: o.engine.kind }
+                  : { operation: o.label, inputs: buttonInputs(o) }),
                 recordFields: o.sources.map((s) => ({
                   fieldId: s.id,
                   label: s.label,
@@ -1338,7 +1355,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ' ' +
         t.body.mode +
         ' ' +
-        t.body.sections
+        (t.closed ? '(only parts and their place) ' : '') +
+        (t.closed ? [] : t.body.sections)
           .map(
             (s) =>
               s.id +
@@ -1349,6 +1367,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(knownPartLines(t))
           .join('; '),
     ),
     'Lists you can arrange:',
@@ -2075,18 +2094,65 @@ const recordKinds = new Set<DrafterKindName>([
   'addAddressField',
 ]);
 
+/** BOOKS-REPORT-1: what a report over the rows of an engine, or of a list, can
+ * be made of: the same sources and columns as on the form. */
+function sourceReportLines(
+  reports: CustomizationTargets['sourceReports'],
+): readonly string[] {
+  if (!reports?.hosts.length) return [];
+  return [
+    'sourceReports.hosts (a list the report stands beside, and its reports):',
+    ...reports.hosts.map(({ source, label, reports: beside }) =>
+      JSON.stringify({
+        listSurfaceId: source.listSurfaceId,
+        label,
+        existing: beside
+          .filter((r) => r.lifecycle === 'active')
+          .map((r) => ({
+            id: r.revision.reportId,
+            label: r.label,
+            sourceId:
+              'engine' in r.revision.body
+                ? r.revision.body.engine.sourceId
+                : undefined,
+          })),
+      }),
+    ),
+    'sourceReports.sources (what one row is; movements have a period, the others a day or now; each column with its kind; + means it can be added up):',
+    ...reports.sources.names.flatMap(({ sourceId }) => {
+      const source = reports.sources.of(sourceId);
+      if (!source) return [];
+      return [
+        `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
+          .map(
+            ({ columnId, label, value, adds }) =>
+              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+                value.kind === 'choice'
+                  ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
+                  : ''
+              }`,
+          )
+          .join(', ')}`,
+      ];
+    }),
+  ];
+}
+
 function draftContext(
   targets: CustomizationTargets,
   kinds: readonly DrafterKindName[],
 ): CustomizationTargets {
   if (!kinds.every((kind) => recordKinds.has(kind))) {
     const selected = new Set(kinds);
+    const { sourceReports, ...rest } = targets;
     return {
-      ...targets,
+      ...rest,
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
         : { reports: [] }),
+      ...(sourceReports &&
+        selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
@@ -2726,6 +2792,24 @@ function convertMember(
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
+      const overEngines = local().sourceReports;
+      const chosen = overEngines?.hosts.find(
+        (host) =>
+          host.source.listSurfaceId === report.listSurfaceId &&
+          (report.engine !== undefined ||
+            host.reports.some((r) => r.revision.reportId === report.reportId)),
+      );
+      if (overEngines && chosen)
+        return [
+          draftSourceReport(
+            overEngines,
+            report.listSurfaceId,
+            report.label,
+            report.engine,
+            report.reportId,
+            report.status,
+          ),
+        ];
       const target = local().reports?.find(
         (candidate) => candidate.source.listSurfaceId === report.listSurfaceId,
       );
@@ -2951,6 +3035,7 @@ function mapMember(
   const layouts = (targets.layouts ?? []).filter(
     (t) =>
       t.body.mode === 'detail' &&
+      !t.closed &&
       (req.surface === undefined || t.body.surfaceId === req.surface),
   );
   const layout =

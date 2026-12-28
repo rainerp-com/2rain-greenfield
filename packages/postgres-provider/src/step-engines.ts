@@ -76,6 +76,8 @@ export interface StepRecord {
   readonly entityId: string;
   readonly recordId: string;
   readonly label: string;
+  /** Its own company, where that is another than the page's. */
+  readonly company?: string;
 }
 /** A file of a record, which the page opens. */
 export interface StepFile {
@@ -175,6 +177,12 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** The act answers with a file, which the browser saves: a sheet, row by row.
+   * It is whole, or the act was refused. */
+  readonly file?: {
+    readonly name: string;
+    readonly rows: readonly (readonly string[])[];
+  };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
  * one transaction takes them all first, in one order: keys by their text, then
@@ -321,7 +329,9 @@ export interface StepButtonShown {
   readonly title: string;
   readonly yes: string;
   readonly place: string;
-  /** The source whose rows it acts on, where it stands beside rows. */
+  /** The part of the page it stands in, with the place `part`. */
+  readonly part?: string;
+  /** The source whose rows it acts on, one at a time, beside them or in a part. */
   readonly source?: string;
   readonly count?: number;
 }
@@ -634,6 +644,7 @@ export function createStepButtonGateway(options: {
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
     place: buttonPlace(revision),
+    ...(revision.part && { part: revision.part }),
   });
   const shown = ({ revision, entry }: Button): StepButtonShown => ({
     ...shownAs(revision),
@@ -649,10 +660,11 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    // One that rests on no operation is the engine's alone to allow.
-    if (target.operationIds.length === 0)
+    const { company, readsOnly } = entry.button;
+    // One that rests on no operation, or that only reads, is the engine's alone
+    // to allow.
+    if (readsOnly || target.operationIds.length === 0)
       return engine.may(view, thing, answers);
-    const { company } = entry.button;
     // The company answered, or before that any the person has.
     const asked = !company
       ? [thing.company]
@@ -713,6 +725,8 @@ export function createStepButtonGateway(options: {
     entityId: string | null,
     place: string,
     press: StepPress,
+    // A button of a row acts on that row wherever it stands, in a part too.
+    onRow: boolean,
   ): StepThing | null => {
     const named = (value: string | null) => value !== null && UUID.test(value);
     const rowNamed = (value: string | null) =>
@@ -721,10 +735,10 @@ export function createStepButtonGateway(options: {
       (press.company !== null && !UUID.test(press.company)) ||
       (place === 'list'
         ? press.recordId !== null
-        : place === 'row'
+        : onRow
           ? press.recordId !== null && !named(press.recordId)
           : !named(press.recordId)) ||
-      (place === 'row' ? !rowNamed(press.rowId) : press.rowId !== null)
+      (onRow ? !rowNamed(press.rowId) : press.rowId !== null)
     )
       return null;
     return {
@@ -739,7 +753,13 @@ export function createStepButtonGateway(options: {
       ({ revision }) => revision.actionId === press.actionId,
     );
     const thing =
-      button && thingOf(button.entityId, buttonPlace(button.revision), press);
+      button &&
+      thingOf(
+        button.entityId,
+        buttonPlace(button.revision),
+        press,
+        typeof button.entry.button.on === 'object',
+      );
     return thing
       ? { button, engine: engines.of(button.entry.kind)!, thing }
       : null;
@@ -761,7 +781,12 @@ export function createStepButtonGateway(options: {
       return null;
     const { action, operationIds } = revision.target;
     const entry = buttonEntry(action);
-    const thing = thingOf(page.entityId, buttonPlace(revision), press);
+    const thing = thingOf(
+      page.entityId,
+      buttonPlace(revision),
+      press,
+      typeof entry?.button.on === 'object',
+    );
     if (!thing || entry?.button.inParts) return null;
     const engine = engines.of(action);
     let did: StepDone | null = null;

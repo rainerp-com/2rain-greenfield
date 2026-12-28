@@ -21,7 +21,7 @@ import {
 import { linkedListQueryId } from './linked-view-filter.js';
 
 /** An older reader would show the whole list under the view's name. */
-export const VIEW_CONDITION_SURFACE_READER = 263;
+export const VIEW_CONDITION_SURFACE_READER = 273;
 /** How many columns a view adds up under its rows. */
 export const MAXIMUM_VIEW_TOTALS = 4;
 

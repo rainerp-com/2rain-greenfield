@@ -403,13 +403,11 @@ export async function startComposedApplication(
         journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
-        openingBills: runtime.openingBills,
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
-          cashFlow: runtime.cashFlow,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
@@ -438,6 +436,8 @@ export async function startComposedApplication(
         recordMerges: runtime.recordMerges as never,
         linkChanges: runtime.linkChanges as never,
         stepButtons: runtime.stepButtons,
+        figuresOfRecord: runtime.figuresOfRecord,
+        rowsOfRecord: runtime.rowsOfRecord,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

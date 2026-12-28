@@ -1,3 +1,4 @@
+import { knownForPages } from './known-for-page.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -28,6 +29,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -42,6 +44,7 @@ import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.j
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { catalogDefinition } from './catalog-definition.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
 import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
@@ -237,7 +240,12 @@ import {
   presentationTargets,
   type PresentationTarget,
 } from './presentation-revision.js';
-import { reportTargets, type ReportTarget } from './report-revision.js';
+import {
+  reportTargets,
+  sourceReportTargets,
+  type ReportTarget,
+  type SourceReportTargets,
+} from './report-revision.js';
 import {
   recordTemplateOffers,
   type RecordTemplateOffer,
@@ -536,6 +544,8 @@ export interface CustomizationTargets {
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
+  /** BOOKS-REPORT-1: reports over what engines list. */
+  readonly sourceReports?: SourceReportTargets;
   readonly popupActions?: readonly PopupOption[];
   /** TICK-ACT-1: the lists whose ticked rows can have a button. */
   readonly tickedButtons?: readonly TickedButtonOffer[];
@@ -545,6 +555,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
@@ -2212,6 +2223,7 @@ export function customizationTargets(definition: {
         : [];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const knownOf = knownForPages(definition, catalogue);
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -2473,10 +2485,21 @@ export function customizationTargets(definition: {
       definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
+    sourceReports: sourceReportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
         const target = currentLayout(definition, s, mode);
-        return target ? [target] : [];
+        return target
+          ? [
+              mode === 'detail'
+                ? {
+                    ...target,
+                    known: knownOf(s as Json),
+                    composed: (s as Json).composition !== undefined,
+                  }
+                : target,
+            ]
+          : [];
       }),
     ),
     choiceFields,
@@ -2708,6 +2731,10 @@ function formOffers(definition: unknown): {
       return fallback;
     }
   };
+  /** A design that is still being drafted lacks what the compiler adds, such as
+   * the stage field of a list that got its stages in the same set. */
+  let whole: ReturnType<typeof catalogDefinition> | undefined;
+  const asCompiled = () => (whole ??= catalogDefinition(definition));
   const linkedSteps = safe(
     'linked step',
     () => linkedStepTargets(definition),
@@ -2720,7 +2747,7 @@ function formOffers(definition: unknown): {
   );
   const openedRecords = safe(
     'opened record',
-    () => openedRecordTargets(definition),
+    () => openedRecordTargets(asCompiled()),
     [],
   );
   const openedRemovals = safe(
@@ -2794,7 +2821,7 @@ function formOffers(definition: unknown): {
   );
   const madeTotals = safe(
     'totals of what a button made',
-    () => madeTotalOffers(definition),
+    () => madeTotalOffers(asCompiled()),
     [],
   );
   const timeBilling = safe(

@@ -318,8 +318,8 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
       company: COMPANY,
     });
     assert.deepEqual(asked, [
+      'northstar.time:source.clocked',
       'northstar.time:source.days',
-      'northstar.time:source.entries',
       'northstar.time:source.shifts',
       timeFigureId(JOB_ID),
     ]);

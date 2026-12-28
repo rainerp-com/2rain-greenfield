@@ -1,4 +1,4 @@
-// postgres-suite: postgres-787 (estimate 90 s)
+// postgres-suite: postgres-788 (estimate 90 s)
 /**
  * CLOSED-WORDS-1: which lists a person's menu leaves out. Only one that they
  * may open in none of their companies: who sees names, a record by a tick,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-821 (estimate 150 s)
+// postgres-suite: postgres-822 (estimate 150 s)
 // IMPORT-FILE-1 (from AI-IMPORT-S1), over the signed-in staff ERP's own HTTPS
 // pages: a column with no field becomes the Builder's ordinary added field,
 // reviewed by another person and live before any row uses it; rows that repeat
@@ -70,6 +70,16 @@ function installed() {
         take: true,
       }),
     ),
+    // A page of the company's own, which asks a currency and a total.
+    CustomizationPatchSchema.parse({
+      kind: 'declareFileImport',
+      entity: depot,
+      take: true,
+      title: 'Depot fees',
+      columns: [own('code'), own('site_name'), own('monthly_fee')],
+      totals: [own('monthly_fee')],
+      mustTotal: 'yes',
+    }),
   ]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   if (applied.status !== 'applied') throw new Error('fixture');
@@ -162,6 +172,43 @@ test('signed in: a missing column becomes a reviewed field, and then the file go
         list.html.includes(importPath(f.company).replaceAll('&', '&amp;')),
       );
       assert.equal((await visit(importPath(f.company))).status, 200);
+
+      // A page of its own, its real form with a real file: what it asks beside
+      // the file arrives, and only that.
+      const ownPage = [
+        ...list.html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]*)</gu),
+      ]
+        .find(([, , words]) => words === 'Depot fees')?.[1]
+        ?.replaceAll('&amp;', '&');
+      assert.ok(ownPage, 'the page of its own is not on the list');
+      const multipart = (fields: Record<string, string>) => {
+        const edge = 'file-import-edge';
+        const parts = Object.entries(fields).map(
+          ([name, value]) =>
+            `--${edge}\r\nContent-Disposition: form-data; name="${name}"${name === 'artifact' ? '; filename="fees.csv"\r\nContent-Type: text/csv' : ''}\r\n\r\n${value}\r\n`,
+        );
+        return visit(
+          ownPage,
+          { toString: () => `${parts.join('')}--${edge}--\r\n` } as never,
+          { 'content-type': `multipart/form-data; boundary=${edge}` },
+        );
+      };
+      const real = {
+        _csrf: csrf(handle),
+        importAction: 'upload',
+        [`currency:${own('monthly_fee')}`]: 'CAD',
+        [`total:${own('monthly_fee')}`]: '1,600.00',
+        artifact: 'Code,Site name,Monthly fee\r\nD-9,West quay,1500.00\r\n',
+      };
+      const uploaded = await multipart(real);
+      assert.equal(uploaded.status, 200, said(uploaded.html));
+      assert.match(
+        said(uploaded.html),
+        /add up to 1,500\.00 CAD, and the total you typed is 1,600\.00 CAD/u,
+        said(uploaded.html),
+      );
+      assert.equal((await multipart({ ...real, tenantId: 'x' })).status, 403);
+      assert.equal((await multipart({ ...real, _csrf: 'x' })).status, 403);
 
       // Matching: three columns by name, one ordinary field proposed.
       const read = await post('upload', file);

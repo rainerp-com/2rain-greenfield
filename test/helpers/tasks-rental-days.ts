@@ -27,6 +27,7 @@ import {
   JOB,
   MACHINE,
   PAYMENT,
+  READY,
   REFUND,
   RENT,
   RENTAL_STEPS,
@@ -528,9 +529,8 @@ export async function quoteToBooking(r: Rental, d: Days) {
     );
     ok(await theo.move(HIRE, h1, 'approve'));
     assert.match(await theo.move(HIRE, h1, 'contract'), /signature/u);
-    // TODAY MISSING: no role of a company can make a PDF, so the desk cannot
-    // make the contract it sends; the owner makes and sends it.
-    assert.notEqual(await d.papers.deskPrints(h1), 'made');
+    // ROLE-PDF-1: the desk makes the contract by its tick.
+    assert.equal(await d.papers.deskPrints(h1), 'made');
     await d.papers.signed(h1, d.aldo);
     ok(await theo.move(HIRE, h1, 'contract'));
     assert.equal(await r.amount(HIRE, h1, 'agreed_price'), '270.00');
@@ -923,17 +923,21 @@ export async function monthlyBill(r: Rental, d: Days) {
     const before = await r.accounts();
     const draft = first[0]!.invoice;
     assert.equal(await r.value(YARD_INVOICE, draft, 'document_date'), date(20));
-    // Its rule and period are on "Ready to check"; its page names the place.
+    // Its rule and period are in “Ready to check”; its page names the place.
     assert.match(
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
-    const check = listOf(r, YARD_INVOICE);
-    check.searchParams.set('check', '1');
-    const checked = words(await theo.page(check));
+    // He opens the list from the menu.
+    const readyLink = /<a[^>]*href="([^"]*custom_ready_to_check_list[^"]*)"/u;
+    const home = await theo.page(new URL('/', w.app.baseUrl));
+    const at = readyLink.exec(home)?.[1]?.replaceAll('&amp;', '&');
+    assert.ok(at, `no “${READY}” in the menu: ${words(home).slice(0, 1200)}`);
+    const checked = words(await theo.page(new URL(at, w.app.baseUrl)));
+    assert.match(checked, /1 matching record/u);
     assert.match(
       checked,
-      /Brightwater Farm Place 4 20 Jun to 20 Jul CAD 160\.00 .*Prepared by the system .* for price rule “Yard rent”/u,
+      /Brightwater Farm.* Place 4 .*20 Jun.* to .*20 Jul.* 160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
     );
     // The rule bills a month when it has ended, and did (nothing on day 19).
     assert.match(checked, /is billed at its end/u);
@@ -1019,17 +1023,12 @@ async function emailed(r: Rental, d: Days, invoice: string) {
     const shown = await post(formOf(form.html, 'review'));
     assert.match(
       words(shown.html),
-      /Send this email\? .*To office@brightwater\.example .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
+      /Send this email\? .*To the email address on the customer’s record, which is not shown to you The address on the record of Brightwater Farm\. .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
     );
     return post(formOf(shown.html, 'confirm'));
   };
-  // TODAY MISSING: Theo may issue the invoice and so may send it, but no role
-  // can make the PDF that goes with it. Right: he sends it; today Nora does.
-  await assert.rejects(
-    send(r.theo),
-    /The PDF of this document cannot be made or read now\./u,
-  );
-  await send(r.nora);
+  // ROLE-PDF-1 and ROLE-SEND-1: Theo makes the PDF and sends it.
+  await send(r.theo);
   const { sender, handed } = testSender();
   const { host, port, database, user } = r.pool.options;
   const worker = rolePool(
@@ -1188,6 +1187,13 @@ const CLOSED = {
   // A fee that goes with the first bill of its time (FEE-AT-28-1).
   'Hire fee': ['addRatePlanVersion'],
   'Yard rent': ['declarePreparedBills'],
+  // The list of what it prepared, with its three buttons over ticked rows.
+  'Ready to check': [
+    'saveListView',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+  ],
   'Hire income by machine': ['addReportRevision'],
 };
 /** Which parts of the design are closed in the real sign-in, by its steps. */

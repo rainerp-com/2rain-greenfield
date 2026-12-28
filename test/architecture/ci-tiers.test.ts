@@ -422,6 +422,40 @@ test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () =
         /"CI tier: pending" is allowed only on a packet\/\* branch/u,
       );
     }
+    // CI-SMALL-CHANGES-1: the pull request is the proof, from the first commit
+    // to the queue and main. The train has none.
+    writeFileSync(record, 'CI tier: pull request\n');
+    for (const branch of [
+      'packet/CI-8',
+      'gh-readonly-queue/main/pr-42-a',
+      'main',
+    ])
+      assert.equal(run(branch).status, 0, branch);
+    const train = run('candidate/WORKFLOW-2');
+    assert.equal(train.status, 1);
+    assert.match(train.stderr, /does not cover the train/u);
+    // One that main already holds landed through its pull request.
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    git('add', '-A');
+    git(
+      '-c',
+      'user.name=F',
+      '-c',
+      'user.email=f@example.invalid',
+      'commit',
+      '-qm',
+      'landed',
+    );
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    assert.equal(run('candidate/WORKFLOW-2').status, 0);
+    git('update-ref', '-d', 'refs/remotes/origin/main');
+    git('reset', '-q', '--soft', 'HEAD^');
+    git('reset', '-q');
+    writeFileSync(record, 'CI tier: pull request\nCI tier: pending full\n');
+    assert.equal(run('gh-readonly-queue/main/pr-42-a').status, 1);
+    writeFileSync(record, 'CI tier: pull request 42\n');
+    assert.equal(run('packet/CI-8').status, 1);
     // A pending marker plus a URL line is two declarations.
     writeFileSync(
       record,

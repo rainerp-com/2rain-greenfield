@@ -175,6 +175,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (account) return account;
   const spread = error instanceof Error && costSpreadSentence(error.message);
   if (spread) return spread;
+  // ROLE-SHARED-1: a match a role's tick does not let its holder take back.
+  const other =
+    error instanceof Error &&
+    /^bank\.notYourMatch: (\d+)$/u.exec(error.message)?.[1];
+  if (other)
+    return `Statement line ${other} was matched by somebody else, or its fee or interest is in the books. Your role takes back only its own matches. Nothing was changed.`;
   // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
   if (error instanceof Error && error.message === 'stockCost.sourceInUse')
     return stockCostSentence(error.message);
@@ -364,6 +370,8 @@ export function blockingLinks(error: unknown): readonly BlockingLink[] {
     : (JSON.parse(dependents) as readonly BlockingLink[]);
 }
 
+const { compare: byName } = new Intl.Collator('en', { numeric: true });
+
 /**
  * CLOSED-WORDS-1: the kinds of record that stand in the way of an archive, and
  * the first three of each. `found` is null for a kind the person may not read:
@@ -396,7 +404,8 @@ export function blockedBySentence(
     };
     const fresh = found!.names.filter((name) => !kind.names.includes(name));
     kinds.set(label, {
-      names: [...kind.names, ...fresh].slice(0, 3),
+      // The read gives them in no order; the same record says the same twice.
+      names: [...kind.names, ...fresh].sort(byName).slice(0, 3),
       more: kind.more || found!.more || kind.names.length + fresh.length > 3,
       unnamed: kind.unnamed || found!.unnamed,
     });

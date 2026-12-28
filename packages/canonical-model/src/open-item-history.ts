@@ -248,6 +248,36 @@ export function openItemsAt(history: OpenItemHistory, day: string) {
   });
 }
 
+/** INTERCO-BILL-1: what these papers still had open at the end of `day`, by
+ * currency; one that names no currency is not one of them. A payment or a credit
+ * of the same party that is not on a paper yet counts too: of what a party's
+ * papers have open, never more stands than that party owes altogether. */
+export function openOf(
+  history: OpenItemHistory,
+  day: string,
+  records: ReadonlySet<string>,
+): readonly { readonly currency: string; readonly amount: string }[] {
+  const parties = new Map<string, { open: bigint; owes: bigint }>();
+  for (const { item, open } of openItemsAt(history, day)) {
+    if (item.currency === null) continue;
+    const key = JSON.stringify([item.currency, item.partyId]);
+    const party = parties.get(key) ?? { open: 0n, owes: 0n };
+    party.owes += item.side === 'credit' ? -open : open;
+    if (records.has(item.recordId)) party.open += open;
+    parties.set(key, party);
+  }
+  const sums = new Map<string, bigint>();
+  for (const [key, { open, owes }] of parties) {
+    const [currency] = JSON.parse(key) as [string, string];
+    const stands = owes < 0n ? 0n : owes < open ? owes : open;
+    if (open > 0n) sums.set(currency, (sums.get(currency) ?? 0n) + stands);
+  }
+  return [...sums].map(([currency, open]) => ({
+    currency,
+    amount: renderDecimal(open, history.scale),
+  }));
+}
+
 export interface AgeingRow {
   readonly partyId: string;
   readonly partyTitle: string;
@@ -552,6 +582,11 @@ export type OpenAccountsAnswer =
             readonly rows: readonly LedgerAgreement[];
           };
       readonly unposted: readonly string[];
+      /** INTERCO-BILL-1: of the papers that were asked for alone. */
+      readonly open?: readonly {
+        readonly currency: string;
+        readonly amount: string;
+      }[];
       readonly statement: null | {
         readonly partyId: string;
         readonly partyTitle: string;

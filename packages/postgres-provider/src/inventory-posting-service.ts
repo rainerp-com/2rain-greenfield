@@ -1185,6 +1185,21 @@ export interface MergeStockRequest extends PostingAdmission {
     readonly recordedAt: string;
   };
 }
+/**
+ * INTERCO-STOCK-1: one half of a move between two companies: an ordinary
+ * adjustment of its own company, which only `postCompanyMoveHalf` can post. The
+ * other half is posted in the same transaction, and the database holds both to
+ * the row `moveId` names, at the latest at commit (`stock_company_move_whole`).
+ */
+export interface CompanyMoveHalf {
+  readonly moveId: string;
+  /** By line: the movement an undo takes back. */
+  readonly takesBack: ReadonlyMap<string, string>;
+  /** A review: every check of the posting and nothing after them. */
+  readonly checkOnly: boolean;
+}
+/** The end of a half that was only to be checked. It never leaves this file. */
+class CompanyMoveChecked extends Error {}
 type MergePosting = {
   readonly postingRole: 'adjustment';
   readonly family: ResolvedPostingFamily;
@@ -1225,6 +1240,8 @@ function isUnitTransfer(
 function isMerge(posting: ParsedPosting): posting is MergePosting {
   return 'merge' in posting;
 }
+const companyMoveOf = (posting: ParsedPosting): CompanyMoveHalf | undefined =>
+  'companyMove' in posting ? posting.companyMove : undefined;
 /** Each spends its own reviewed document grant in this transaction. */
 function isReviewedDocument(
   posting: ParsedPosting,
@@ -1267,6 +1284,7 @@ type ParsedPosting =
       readonly command: InventoryAdjustmentPostingCommandV1;
       readonly family: ResolvedPostingFamily;
       readonly postingRole: 'adjustment';
+      readonly companyMove?: CompanyMoveHalf;
     }
   | {
       readonly command: InventoryTransferPostingCommandV1;
@@ -1738,6 +1756,43 @@ export class PostgresInventoryPostingService {
     );
   }
 
+  /** INTERCO-STOCK-1: one half, in the transaction and under the stock keys of
+   * its caller, which posts the lower company's half first and commits or
+   * undoes both. */
+  async postCompanyMoveHalf(
+    context: TrustedRequestContext,
+    actorEnvelope: TrustedActorEnvelope,
+    command: InventoryAdjustmentPostingCommandV1,
+    admission: PostingAdmission,
+    approval: LegacyStockApproval,
+    half: CompanyMoveHalf,
+    host: {
+      readonly client: PoolClient;
+      readonly identities: readonly ScopedStockIdentityV1[];
+    },
+  ): Promise<InventoryAdjustmentPostingResultV1 | null> {
+    try {
+      return await this.#post(
+        context,
+        actorEnvelope,
+        admission,
+        {
+          command: validateAdjustmentCommand(command),
+          family: this.#familyFor(authoredTransactionFamilyId),
+          postingRole: 'adjustment',
+          companyMove: half,
+        },
+        approval,
+        host,
+      );
+    } catch (error) {
+      if (!(error instanceof CompanyMoveChecked)) throw error;
+      // The checks ended in the kernel's own role; the other half starts anew.
+      await resetModuleRole(host.client);
+      return null;
+    }
+  }
+
   async postTransfer(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
@@ -2078,6 +2133,7 @@ export class PostgresInventoryPostingService {
         : isMerge(posting)
           ? posting.merge.operationId
           : this.registration.capabilityId;
+    const moving = companyMoveOf(posting);
     const movements = plannedMovements(posting, this.mintUuid);
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
@@ -3081,6 +3137,35 @@ export class PostgresInventoryPostingService {
              FROM north_star_internal.stock_check_document($1,$2)`,
           [parsed.legalEntityId, reviewedGrant(posting), action],
         );
+      } else if (moving) {
+        await client.query(
+          `SELECT set_config('north_star.creation_action', $5, true)
+             FROM north_star_internal.stock_check_company_move($1,$2,$3,$4)`,
+          [
+            parsed.legalEntityId,
+            moving.moveId,
+            parsed.transactionId,
+            legacyApproval?.grantId ?? null,
+            action,
+          ],
+        );
+        if (moving.checkOnly) {
+          // What is booked is judged by the movements themselves.
+          for (const movement of ordered)
+            await insertMovement(
+              client,
+              this.#binding,
+              context,
+              actorEnvelope,
+              posting,
+              movement,
+            );
+          await client.query(
+            'SELECT north_star_internal.stock_company_move_booked($1,$2)',
+            [parsed.legalEntityId, parsed.transactionId],
+          );
+          throw new CompanyMoveChecked();
+        }
       } else {
         await client.query(
           `SELECT set_config('north_star.creation_action', $4, true)
@@ -3163,6 +3248,7 @@ export class PostgresInventoryPostingService {
           }),
           ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
           ...(legacyApproval.openingAt && { opening: true }),
+          ...(moving && { companyMove: moving.moveId }),
           ...(legacyApproval.confirmationId && {
             confirmation: legacyApproval.confirmationId,
           }),
@@ -3605,9 +3691,11 @@ export class PostgresInventoryPostingService {
             [SUPPLIER_RETURN_CAPABILITY_ID],
           );
         await client.query(
-          legacyApproval.difference
-            ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
-            : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
+          moving
+            ? 'SELECT platform.stock_finish_company_move($1,$2,$3)'
+            : legacyApproval.difference
+              ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
+              : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
           [legacyApproval.grantId, ids.invocationId, parsed.transactionId],
         );
         if (sendsBack)
@@ -3650,6 +3738,7 @@ export class PostgresInventoryPostingService {
     } catch (error) {
       // The return's own transaction answers, and rolls both back.
       if (joined && isMerge(posting)) throw error;
+      if (error instanceof CompanyMoveChecked) throw error;
       if (committing && transactionOpen) noteLostCommit(error);
       if (transactionOpen) {
         try {
@@ -5791,7 +5880,7 @@ function plannedMovements(
         mintUuid,
         isDocumentPosting(posting)
           ? posting.request.image.lines[index]!.originalMovementId
-          : undefined,
+          : companyMoveOf(posting)?.takesBack.get(line.sourceLine),
       ),
     );
   }
@@ -13912,6 +14001,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
     );
   }
   const named = String(postgresErrorProperty(error, 'message'));
+  // INTERCO-STOCK-1: its caller knows both companies and says it in words.
+  if (code === 'P0001' && named.startsWith('companyMove.')) return error;
   const booksRefusal =
     code === 'P0001'
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.

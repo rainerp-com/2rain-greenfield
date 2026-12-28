@@ -28,7 +28,6 @@ import {
   DRAFT,
   PAYMENT_TYPE,
   repeats,
-  showsCashFlow,
   supplierTypes,
   type Json,
 } from '../helpers/monthly-books-designs.js';
@@ -90,7 +89,7 @@ test('the approver reads what comes, that nothing posts by itself, and what stay
   assert.deepEqual(monthlyBooksSentences(to, to), []);
 });
 
-test('the parts that are offered, and what the approver reads of a cash flow statement', () => {
+test('only the journal is offered anew: a statement and a run are blocks of their own now', () => {
   const parts = customization
     .changeKindOffers(
       monthlyBooksKind,
@@ -103,16 +102,7 @@ test('the parts that are offered, and what the approver reads of a cash flow sta
       return `${part} ${entityId}`;
     })
     .sort();
-  assert.deepEqual(parts, [
-    'cashFlow northstar.app:entity.legal_entity',
-    `repeatingJournal ${DRAFT}`,
-  ]);
-  const words = monthlyBooksSentences(
-    booksAuthored([supplierTypes()]),
-    booksAuthored([supplierTypes(), showsCashFlow()]),
-  );
-  assert.equal(words.length, 1);
-  assert.match(words[0]!, /A move between own accounts counts nowhere/u);
+  assert.deepEqual(parts, [`repeatingJournal ${DRAFT}`]);
 });
 
 test('TICK-ACT-1: a payment run published before is replayed byte for byte, does nothing and is only taken off', () => {
@@ -151,7 +141,7 @@ test('it is closed where people sign in, by its kind and by its pages', () => {
     'the kind is open in the real sign-in',
   );
   const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
-  for (const page of ['repeatingJournals', 'cashFlow'])
+  for (const page of ['repeatingJournals'])
     assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
   // TICK-ACT-1: ticked rows are there, the engine that pays is not.
   assert.match(

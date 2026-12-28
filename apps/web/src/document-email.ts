@@ -5,6 +5,7 @@
  */
 import {
   DocumentEmailArguments,
+  DocumentPaperEmailArguments,
   type DocumentEmailBinding,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
@@ -15,7 +16,10 @@ export interface DocumentEmailGateway {
   /** The emails of documents the page has already read, newest first. */
   readonly read: (
     view: RequestRuntimeView,
-    email: Pick<DocumentEmailBinding, 'entityId' | 'counterpartyEntityId'>,
+    email: Pick<
+      DocumentEmailBinding,
+      'entityId' | 'counterpartyEntityId' | 'addressFieldId'
+    >,
     companies: readonly string[],
     recordIds: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
@@ -35,6 +39,8 @@ export interface EmailDraft {
   readonly earlierGone: number;
   readonly standingSend: number;
   readonly owed: DocumentEmailArguments['owed'];
+  /** ROLE-SEND-1: the customer's record, where its address is not shown. */
+  readonly customerRevision: number | null;
 }
 export type EmailForm =
   | {
@@ -45,7 +51,7 @@ export type EmailForm =
   | {
       readonly action: 'confirm';
       readonly expectedRevision: number;
-      readonly arguments: DocumentEmailArguments;
+      readonly arguments: DocumentEmailArguments | DocumentPaperEmailArguments;
       readonly grant: string;
     };
 
@@ -75,9 +81,18 @@ export function readEmailForm(
     'earlierGone',
     'standingSend',
     'owed',
+    'customerRevision',
   ];
   const { to, subject, versionId, digest } = submission;
   const { earlier, earlierGone, standingSend } = submission;
+  const customerRevision = submission.customerRevision
+    ? Number(submission.customerRevision)
+    : null;
+  if (
+    submission.customerRevision &&
+    !/^[1-9]\d{0,14}$/u.test(submission.customerRevision)
+  )
+    return null;
   // A browser sends the line breaks of a text box as CRLF.
   const words = submission.words?.replaceAll('\r\n', '\n');
   if (
@@ -92,8 +107,13 @@ export function readEmailForm(
   if (action === 'confirm') {
     if (!only(...fields, 'toFieldId', 'sender', 'confirmationGrant'))
       return null;
-    const said = DocumentEmailArguments.safeParse({
-      to,
+    // ROLE-SEND-1: only the action of a role names the customer's record.
+    const said = (
+      submission.customerRevision === undefined
+        ? DocumentEmailArguments
+        : DocumentPaperEmailArguments
+    ).safeParse({
+      to: to || null,
       toFieldId: submission.toFieldId || null,
       subject,
       words,
@@ -105,6 +125,7 @@ export function readEmailForm(
       reminder: null,
       owed,
       sender: submission.sender,
+      ...(submission.customerRevision !== undefined && { customerRevision }),
     });
     return said.success
       ? {
@@ -138,6 +159,7 @@ export function readEmailForm(
       earlierGone: Number(earlierGone),
       standingSend: Number(standingSend),
       owed,
+      customerRevision,
     },
   };
 }
@@ -151,4 +173,7 @@ export const draftValues = (draft: EmailDraft) => ({
   earlierGone: draft.earlierGone,
   standingSend: draft.standingSend,
   ...(draft.owed !== null && { owed: draft.owed }),
+  ...(draft.customerRevision !== null && {
+    customerRevision: draft.customerRevision,
+  }),
 });

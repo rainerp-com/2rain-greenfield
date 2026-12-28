@@ -13,6 +13,7 @@ import {
   type CompiledTickAsk,
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { StepAsk } from '../../../packages/canonical-model/src/step-catalog.js';
+export type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
 import type {
   TickOutcome,
   TickPressed,

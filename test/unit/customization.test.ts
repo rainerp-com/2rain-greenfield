@@ -124,6 +124,23 @@ type PricedRule = Exclude<
   { kind: 'start' }
 >;
 
+/** Names lines may have of their own; "Order lines" ends like the usual ID. */
+const OWN_ENDINGS = ['_goods', '_order_lines'] as const;
+/** The same design with the lines of `type` under a name of their own. */
+const renamedLines = <T>(
+  design: T,
+  type: string,
+  ending: (typeof OWN_ENDINGS)[number] = '_goods',
+): T => {
+  const lines = `${type.split(':entity.')[1]!}_lines`;
+  return JSON.parse(
+    JSON.stringify(design).replaceAll(
+      new RegExp(`${lines}(?![a-z0-9])`, 'gu'),
+      lines.replace(/_lines$/u, ending),
+    ),
+  ) as T;
+};
+
 test('two catalog priced documents built in Customize share lookups and keep separate prices', async () => {
   const one = pricedVisitPatch();
   const two = pricedVisitPatch('Callout');
@@ -2732,12 +2749,17 @@ test('layout inventory derives stable slots on existing first-party and tenant r
       ),
     ),
   );
-  assert.ok(
-    !layouts.some(
-      (t) =>
-        t.body.surfaceId.includes('_line_form') ||
-        t.body.surfaceId.includes('goods_receipt'),
-    ),
+  assert.ok(!layouts.some((t) => t.body.surfaceId.includes('_line_form')));
+  // RECORD-PARTS-1: a goods receipt takes parts of what the system knows; its
+  // fields are still nobody's to arrange, and its form is not offered at all.
+  assert.deepEqual(
+    layouts
+      .filter((t) => t.body.surfaceId.includes('goods_receipt'))
+      .map((t) => [t.body.mode, t.closed]),
+    [
+      ['detail', true],
+      ['detail', true],
+    ],
   );
   const renamed = structuredClone(authored);
   const surface = (renamed.surfaces as Record<string, unknown>[]).find(
@@ -6403,6 +6425,20 @@ test('a signed supply receipt changes only its published open supply after confi
     null,
     'a demand plan offered to settle incoming stock',
   );
+  // ROLLBACK-DRIFT-2: lines with a name of their own (`addLineTable.key`) are
+  // that type's lines as much as `<type>_lines`.
+  assert.deepEqual(
+    receiptLineSource(
+      renamedLines(setup, plan.recordType),
+      plan.recordType,
+      true,
+    ),
+    renamedLines(
+      receiptLineSource(setup, plan.recordType, true),
+      plan.recordType,
+    ),
+    'lines under their own name are offered to no receipt',
+  );
   // The offer reads the plan here first; both it and the draft must refuse.
   assert.ok(
     receiptLineSource(setup, plan.recordType, true),
@@ -6473,6 +6509,17 @@ test('a signed supply receipt changes only its published open supply after confi
     [{ ...before, settledStockOperationId: action }],
     'the receipt did not update the original supply figure exactly once',
   );
+  // The arrival settles an order whose lines have a name of their own as well:
+  // `declareItemFlow` finds the order by the link of its lines.
+  for (const ending of OWN_ENDINGS) {
+    const own = <T>(design: T): T =>
+      renamedLines(design, plan.recordType, ending);
+    assert.deepEqual(
+      itemFlowsOf(apply(own(setup), own(receipt))),
+      [{ ...own(before), settledStockOperationId: action }],
+      `goods cannot be received against lines called ${ending}`,
+    );
+  }
   const read = stockSettlementRead(applied, action);
   assert.ok(read, 'the original source was missing from the receipt');
   assert.equal(read.hostQuantityFieldId, plan.quantity);
@@ -6909,6 +6956,26 @@ test('a signed priced supply receipt uses its own unit cost and currency without
     },
     'the charge resolved a different order or delivery',
   );
+  // ROLLBACK-DRIFT-2: the record type of lines with a name of their own is
+  // read from the definition and from the operation catalog, never their ID.
+  for (const ending of OWN_ENDINGS) {
+    assert.deepEqual(
+      postedDeliveryPath(
+        renamedLines(definition, plan.recordType, ending),
+        target,
+      ),
+      renamedLines(origin, plan.recordType, ending),
+      `lines under their own name lost their order: ${ending}`,
+    );
+    assert.equal(
+      stockSettlementRead(
+        renamedLines(catalog, plan.recordType, ending),
+        action,
+      )?.hostEntityId,
+      plan.recordType,
+      `the released action does not know whose lines it settles: ${ending}`,
+    );
+  }
   assert.equal(
     postedDeliveryPath(definition, origin.orderLineEntityId),
     null,

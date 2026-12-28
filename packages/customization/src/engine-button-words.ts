@@ -48,8 +48,11 @@ export function engineButtonSentences(
   );
   const rights = rested.map((operationId) => {
     const permissionId = (
-      definition.operations?.find((one) => one.operationId === operationId)
-        ?.permission as Row | undefined
+      (button.readsOnly
+        ? // An act that only reads takes the right of the query it rests on.
+          definition.queries.find((one) => one.queryId === operationId)
+        : definition.operations?.find((one) => one.operationId === operationId)
+      )?.permission as Row | undefined
     )?.targetId;
     const permission = (
       (definition as { permissions?: readonly Row[] }).permissions ?? []

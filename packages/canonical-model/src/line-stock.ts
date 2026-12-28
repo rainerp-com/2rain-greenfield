@@ -1766,10 +1766,10 @@ export function lineStockDeclarationProblem(
         (m) => target(m.entity) === owned && m.lifecycle !== 'retired',
       );
       if (!ownedMachine) continue;
-      const stateLabel = (stateRef: unknown) =>
-        rows(ownedMachine, 'states').find(
-          (st) => st.stateId === target(stateRef),
-        )?.label;
+      // WRITTEN-AT-APPLY-1: by its ID, never by its word. The word is ours and
+      // may be reworded; a live slip then keeps the old one.
+      const isState = (stateRef: unknown, name: string) =>
+        target(stateRef) === `${owned.replace(':entity.', ':state.')}_${name}`;
       for (const o of operations) {
         const e = record(o.effect) ? o.effect : {};
         if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
@@ -1779,10 +1779,7 @@ export function lineStockDeclarationProblem(
         );
         if (
           t !== undefined &&
-          !(
-            stateLabel(t.fromState) === 'Ready' &&
-            stateLabel(t.toState) === 'Discarded'
-          )
+          !(isState(t.fromState, 'ready') && isState(t.toState, 'discarded'))
         )
           return fail('lineStock.handMove');
       }

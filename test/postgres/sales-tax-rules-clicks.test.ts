@@ -225,8 +225,10 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
               COMPANY,
             );
             await page.goto(url.href);
-            const why = page.locator('[data-tax-reasons]');
-            assert.equal(await why.getAttribute('data-tax-reasons'), 'draft');
+            const why = page.locator(
+              '[data-known="northstar.tax:source.codes"]',
+            );
+            assert.match(await why.innerText(), /As it stands now/u);
             const text = (await why.innerText()).replace(/\s+/gu, ' ');
             assert.match(
               text,
@@ -254,7 +256,10 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
             await press(/^\s*Confirm Issue\s*$/u);
             assert.match(await said(), /Issue complete\./u);
             await page.goto(url.href);
-            assert.equal(await why.getAttribute('data-tax-reasons'), 'issued');
+            assert.match(
+              await why.innerText(),
+              /As it was when the invoice was issued/u,
+            );
             assert.deepEqual((await tax.figure(INVOICE, invoice)).slice(0, 3), [
               '1100.00',
               '150.00',

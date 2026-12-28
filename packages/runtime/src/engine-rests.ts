@@ -4,6 +4,10 @@
  * every block that lists a source or shows a figure; it reads no record.
  */
 import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
+import {
+  sharedRecordFieldIds,
+  sharedRecordRelationIds,
+} from '../../canonical-model/src/role-choices.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
 import { ownRecordsFor } from './role-reads.js';
@@ -14,7 +18,7 @@ import {
   type RequestRuntimeView,
 } from './request-runtime-view.js';
 import {
-  registeredSemanticQueryFromPinnedView,
+  registeredQueryFromPinnedView,
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
 
@@ -28,7 +32,11 @@ export interface AllowedRests {
 export interface RestsAsker {
   readonly gateway: Pick<
     SemanticQueryGateway,
-    'previewEligibility' | 'authorizeOwnOrWholeType'
+    | 'previewEligibility'
+    | 'previewOwnRecordsOnly'
+    | 'previewWithheldFields'
+    | 'previewSharedRecord'
+    | 'authorizeOwnOrWholeType'
   >;
   readonly policy: CurrentPolicyGateway;
   /** Whether the person may do each of these acts in the company. */
@@ -50,16 +58,28 @@ export function restsAsker(
     const known = lists.get(queryId);
     if (known) return known;
     const asked = (async () => {
+      const list = registeredQueryFromPinnedView(view as never, queryId);
+      // BOOKS-REPORT-1: a list that every company shares, or one whose figures
+      // an engine works out, has no rows of one person to be kept to: it is
+      // asked whole, as whoever opens it is.
+      if (list && (list.readModel || !list.legalEntityScope))
+        return (await gateway.previewEligibility(
+          view as never,
+          queryId,
+          list.legalEntityScope ? company : null,
+        )) === 'eligible' &&
+          !(await gateway.previewOwnRecordsOnly(view as never, queryId, [
+            company,
+          ]))
+          ? []
+          : null;
       // Asked first without recording a denial.
       if (
         (await gateway.previewEligibility(view as never, queryId, company)) !==
         'eligible'
       )
         return null;
-      const entityId = registeredSemanticQueryFromPinnedView(
-        view,
-        queryId,
-      )?.sourceEntityId;
+      const entityId = list?.sourceEntityId;
       if (entityId === undefined) return null;
       const allowed = await gateway.authorizeOwnOrWholeType(
         view as never,
@@ -100,8 +120,8 @@ export function restsAsker(
     if (rests.readQueryIds?.length) {
       const kept = await ownRecordsFor(policy, view, [company]);
       for (const queryId of rests.readQueryIds) {
-        const entityId = registeredSemanticQueryFromPinnedView(
-          view,
+        const entityId = registeredQueryFromPinnedView(
+          view as never,
           queryId,
         )?.sourceEntityId;
         const plans = entityId === undefined ? undefined : kept.get(entityId);
@@ -113,7 +133,8 @@ export function restsAsker(
         (await gateway.previewEligibility(
           view as never,
           queryId,
-          registeredSemanticQueryFromPinnedView(view, queryId)?.legalEntityScope
+          registeredQueryFromPinnedView(view as never, queryId)
+            ?.legalEntityScope
             ? company
             : null,
           'label',
@@ -130,11 +151,48 @@ export function restsAsker(
         ).decision !== 'ALLOW'
       )
         return null;
+    // Where a link leads that the company added to a customer or an item is as
+    // much a thing of that record as a field it added: a tick does not tell it.
+    for (const { queryId, relationId } of rests.links ?? []) {
+      const type = registeredQueryFromPinnedView(
+        view as never,
+        queryId,
+      )?.sourceEntityId;
+      if (
+        type === undefined ||
+        (!sharedRecordRelationIds(type).has(relationId) &&
+          (await gateway.previewSharedRecord(view as never, queryId)) !== null)
+      )
+        return null;
+    }
     const names = rests.nameFieldIds ?? [];
     const asked = [...rests.fieldIds, ...names];
     const hidden = asked.length
-      ? await fieldsWithheldFrom(policy, view, asked, undefined, [company])
+      ? new Set(
+          await fieldsWithheldFrom(policy, view, asked, undefined, [company]),
+        )
       : new Set<string>();
+    // BATCH-283: a role that opens a customer or an item by a tick alone is
+    // shown some of its fields; what the company added, such as an address, is
+    // kept from it on the record's page, and so from a list over an engine too.
+    if (asked.length)
+      for (const queryId of [
+        ...rests.queryIds,
+        ...(rests.readQueryIds ?? []),
+      ]) {
+        const type = registeredQueryFromPinnedView(
+          view as never,
+          queryId,
+        )?.sourceEntityId;
+        if (type === undefined || sharedRecordFieldIds(type).size === 0)
+          continue;
+        for (const fieldId of await gateway.previewWithheldFields(
+          view as never,
+          queryId,
+          [company],
+        ))
+          hidden.add(fieldId);
+      }
     if (rests.fieldIds.some((fieldId) => hidden.has(fieldId))) return null;
     return {
       own,

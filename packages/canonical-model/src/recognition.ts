@@ -235,6 +235,11 @@ export function costSpreadSentence(message: string): string | null {
   return (
     (
       {
+        // ROLE-SHARED-1: what a role's tick does not cover.
+        'rolePress.costEnd':
+          'Your role books the months that are due. Ending a cost early books months that are not due yet, so ask the owner to do that. Nothing was changed.',
+        'rolePress.revenue':
+          'Revenue is due in the same run, and your role books only costs. Ask the owner to book this run. Nothing was changed.',
         'recognition.nothingDue':
           'No month is due to be booked now. A month can be booked from its last day. Nothing was changed.',
         'recognition.nothingScheduled':

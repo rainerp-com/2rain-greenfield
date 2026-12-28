@@ -18,13 +18,14 @@ import {
   type EngineSourceDeclaration,
   type ReadySourceList,
 } from './engine-sources.js';
+import { recordTimeSources } from './time-entries-source.js';
 import { dayClockEntities, isTimeEntriesRead } from './time-clock.js';
 
 const P = 'northstar.time';
 export const TIME_PROVIDER = P;
 export const TIME_SOURCES = {
   /** One clocked time. */
-  entries: `${P}:source.entries`,
+  entries: `${P}:source.clocked`,
   /** One person's day, all its times added up. */
   days: `${P}:source.days`,
   /** One clock of a whole day, and how much of it was on jobs. */
@@ -229,7 +230,6 @@ registerEngineSourceProvider({
           text(TIME.note, 'Note'),
         ],
         standsFor: { columnId: TIME.record },
-        narrowedBy: [TIME.record],
         ready: ready('Time', [
           TIME.title,
           TIME.type,
@@ -285,6 +285,8 @@ registerEngineSourceProvider({
       },
     ];
     return [
+      // Of one record alone, for its page: no list is offered there twice.
+      ...recordTimeSources(revision),
       ...(jobs.length ? onJobs : []),
       ...(shifts.length
         ? [
@@ -313,7 +315,6 @@ registerEngineSourceProvider({
                 text(TIME.marks, 'Marks'),
               ],
               standsFor: { columnId: TIME.record },
-              narrowedBy: [TIME.record],
               ready: ready('Whole days', [
                 TIME.title,
                 TIME.person,

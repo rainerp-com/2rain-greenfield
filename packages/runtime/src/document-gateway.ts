@@ -142,6 +142,10 @@ export interface ContactRecordEvent {
   readonly event: string;
   readonly actor: string;
   readonly actorLabel: string | null;
+  /** ROLE-SEND-1: the contact it is for, where this person may see the name. */
+  readonly recipient?: string | null;
+  /** The paper by its name, where this person may send it. */
+  readonly paper?: string | null;
   readonly grant: string | null;
   readonly version: string | null;
   readonly at: string;
@@ -286,6 +290,11 @@ export interface DocumentGateway {
     target: DocumentTarget,
     operationId: string,
   ): Promise<LinkSetDisclosure>;
+  /** ROLE-SEND-1: whether papers of it are this person's by a tick alone. */
+  papersByTick?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<boolean>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,

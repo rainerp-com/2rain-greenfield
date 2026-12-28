@@ -1,6 +1,6 @@
 # SMART-LIST-1 — a list that knows what is due or waiting
 
-Status: BUILDING (code final, in review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a

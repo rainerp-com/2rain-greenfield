@@ -11,6 +11,7 @@ import {
 import test from 'node:test';
 
 import { typeLabel } from '../../packages/postgres-provider/src/pick-list-read.js';
+import { engineRelationSql } from '../../packages/postgres-provider/src/engine-relation-sql.js';
 import { knownForAll } from '../../packages/canonical-model/src/source-list.js';
 import {
   engineRowsWritten,
@@ -615,4 +616,22 @@ test('the real sign-in leads to no list while one part of it is closed', () => {
         false,
         `${kind} ${part}`,
       );
+});
+
+test('a step of an engine may not take the name of a step of the list', () => {
+  const asked = (steps: string) =>
+    engineRelationSql(
+      { kind: 'statement', text: 'SELECT 1', steps, values: [], columns: {} },
+      [],
+      () => '$1',
+    );
+  assert.throws(
+    () => asked('due AS (SELECT 1), list_kept AS (SELECT 2)'),
+    /named list_/u,
+  );
+  assert.throws(
+    () => asked('"list_rows" AS MATERIALIZED (SELECT 2)'),
+    /named list_/u,
+  );
+  assert.ok(asked('due AS (SELECT list_price AS p FROM prices)').apart);
 });

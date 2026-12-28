@@ -1,12 +1,14 @@
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { FiguresOfRecord } from './engine-figure-read.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
-import { openingBills } from './opening-bills.js';
-import { cashFlowRead } from './cash-flow-read.js';
+import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
+import type { OwnCompanyBills } from './own-company-bills.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -25,6 +27,7 @@ import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -221,6 +224,10 @@ import {
   taxSettingsScreens,
   type TaxSettingsScreens,
 } from './tax-settings-page.js';
+import {
+  createCompaniesTogetherGateway,
+  type CompaniesTogetherGateway,
+} from './companies-together.js';
 import { createTaxReportGateway, type TaxReportGateway } from './tax-report.js';
 
 const compiledApplicationVersion =
@@ -361,9 +368,13 @@ export interface ComposedApplicationRuntime {
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly companyMoves: CompanyMoveGateway;
   readonly linkChanges: LinkChangeGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** RECORD-PARTS-1: what engines work out about one record. */
+  readonly figuresOfRecord: FiguresOfRecord;
+  readonly rowsOfRecord: SourceRowsOfRecord;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -396,12 +407,14 @@ export interface ComposedApplicationRuntime {
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
-  readonly openingBills: ReturnType<typeof openingBills>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly tickRun: TickRunGateway;
+  /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
+  readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
-  readonly cashFlow: ReturnType<typeof cashFlowRead>;
+  /** LEDGER-FILE-1: the ledger pages as files. Reads only. */
+  readonly ledgerFiles: LedgerFiles;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** KIND-COUNT-1: bookings by kind that can no longer be served. */
   readonly kindShort: ReturnType<typeof kindShortRead>;
@@ -417,6 +430,7 @@ export interface ComposedApplicationRuntime {
   readonly taxReasons: ReturnType<typeof taxReasonsRead>;
   /** SALES-TAX-T8: the tax report and its tie to the books. Reads only. */
   readonly taxReport: TaxReportGateway;
+  readonly companiesTogether: CompaniesTogetherGateway;
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
@@ -688,10 +702,15 @@ export async function createComposedApplicationRuntime(
       fileImports,
       pressTold,
       recordMerges,
+      companyMoves,
       linkChanges,
+      ownCompanyBills,
       engines,
+      ledgerFiles,
       stepButtons,
       workflowPlans,
+      figuresOfRecord,
+      rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -757,10 +776,14 @@ export async function createComposedApplicationRuntime(
       fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
+      companyMoves,
       linkChanges,
+      ownCompanyBills,
       engines,
       stepButtons,
       workflowPlans,
+      figuresOfRecord,
+      rowsOfRecord,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -802,11 +825,6 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      openingBills: openingBills(
-        runtimePool,
-        operationGateway,
-        operationMediation,
-      ),
       repeatingJournals: repeatingJournals(
         runtimePool,
         policy,
@@ -814,13 +832,13 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      cashFlow: cashFlowRead(runtimePool, queryGateway),
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,
         operationGateway,
         operationMediation,
       ),
+      ledgerFiles,
       // TICK-ACT-1: it finds an engine by the entry's kind, as a button does.
       tickRun: tickRun(
         runtimePool,
@@ -840,6 +858,11 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
+      companiesTogether: createCompaniesTogetherGateway({
+        pool: runtimePool,
+        linkedOwed: (view, seller, buyer, day) =>
+          ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, day),
+      }),
       draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),

@@ -18,6 +18,10 @@ import { startStaffWorkerProcess } from '../helpers/staff-worker-process.js';
 
 // SIGNIN-CARE-1: the deployed staff worker, as its own process. It does no
 // housekeeping of its own accord; named, it reverses a journal on its day.
+/** The part of a company's page that names them. */
+const REVERSALS_PART =
+  'data-record-part="default/northstar.journals:source.to_reverse"';
+
 test('the staff worker reverses a journal only when its deployment names it', async (t) => {
   await withStaffBrowser(
     async (f) => {
@@ -87,7 +91,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
           const notice = /1 journals?|A journal still has to be reversed/u;
           assert.match((await today()) ?? 'no notice on Today', notice);
           assert.match(
-            panelText((await visit(COMPANY)).html, 'data-reversals-waiting') ??
+            panelText((await visit(COMPANY)).html, REVERSALS_PART) ??
               'no notice on the company page',
             notice,
           );
@@ -266,7 +270,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
             ['Today', await today()],
             [
               'the company page',
-              panelText((await visit(COMPANY)).html, 'data-reversals-waiting'),
+              panelText((await visit(COMPANY)).html, REVERSALS_PART),
             ],
           ] as const)
             assert.match(

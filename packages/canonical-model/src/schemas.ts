@@ -84,7 +84,12 @@ import { changeHistorySchemas } from './change-history.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
+import {
+  SOURCE_REPORT_VERSION,
+  SourceReportChoicesSchema,
+} from './source-report.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
@@ -2823,11 +2828,27 @@ export const ReportBodyV4Schema = ReportBodyV3Schema.extend({
   columns: ReportColumnAxisSchema.optional(),
   subtotals: z.literal('firstDimension').optional(),
 });
+/** BOOKS-REPORT-1: a report over what an engine lists. It stands beside a list,
+ * which gives it its page, its company and the right to open it; its rows are
+ * the engine's, under the engine's own right. The keys of a report over
+ * records stay, empty: whoever reads those finds nothing of a record here. */
+export const ReportBodyV5Schema = z.strictObject({
+  version: z.literal(SOURCE_REPORT_VERSION),
+  source: ReportBodyV2Schema.shape.source,
+  engine: SourceReportChoicesSchema,
+  dimensions: z.tuple([]),
+  filters: z.tuple([]),
+  measures: z.tuple([]),
+  outputs: reportOutputs,
+  links: z.tuple([]),
+  operands: z.tuple([]),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
   ReportBodyV4Schema,
+  ReportBodyV5Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2856,6 +2877,7 @@ export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
 export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
 export type ReportBodyV4 = z.infer<typeof ReportBodyV4Schema>;
+export type ReportBodyV5 = z.infer<typeof ReportBodyV5Schema>;
 export type ReportColumnAxis = z.infer<typeof ReportColumnAxisSchema>;
 export type LinkedReportBody = ReportBodyV2 | ReportBodyV3 | ReportBodyV4;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
@@ -3839,6 +3861,8 @@ const fileImport = fileImportSchemas(CanonicalIdSchema);
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
 const catalogPricing = catalogPricingSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
@@ -4264,6 +4288,10 @@ export const RoleChoicesSchema = z
   .refine(
     (ticks) => !ticks.includes('addFiles') || ticks.includes('openFiles'),
     { message: 'Who may add files may open them' },
+  )
+  .refine(
+    (ticks) => !ticks.includes('sendPapers') || ticks.includes('makePapers'),
+    { message: 'Who may send papers may open them' },
   );
 
 const staffRoles = z
@@ -4377,6 +4405,7 @@ const v6NormalizedShape = {
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,
@@ -4577,6 +4606,7 @@ const v6AuthoredShape = {
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,

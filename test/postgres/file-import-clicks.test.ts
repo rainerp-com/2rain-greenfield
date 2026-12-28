@@ -1,4 +1,4 @@
-// postgres-suite: postgres-818 (estimate 180 s)
+// postgres-suite: postgres-819 (estimate 180 s)
 /**
  * IMPORT-FILE-1, clicked in a real browser: an owner lets a list take a file
  * through the Customize form, brings a file in, saves the good row, gets the
@@ -102,9 +102,9 @@ test(
         await expect(main).toContainText('Added 1 record');
         await page.getByRole('link', { name: 'Open the list' }).click();
         await page.locator('[data-record-id] a').first().click();
-        await expect(page.locator('[data-file-origin]')).toContainText(
-          `From “old pumps.csv”, row 2, by ${PEOPLE.manager}`,
-        );
+        await expect(
+          page.locator('[data-known="northstar.origin:source.file"]'),
+        ).toContainText(`From “old pumps.csv”, row 2, by ${PEOPLE.manager}`);
 
         await page.goto(w.f.app.baseUrl + w.importPath('custom_pump'));
         await press('Take this import back');

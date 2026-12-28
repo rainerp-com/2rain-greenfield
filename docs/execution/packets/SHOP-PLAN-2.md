@@ -1,7 +1,7 @@
 # SHOP-PLAN-2 — Several machines and people at once, wait or stretch, and "Use these dates"
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/SHOP-PLAN-2` from `packet/BATCH-276` 0b441ccf4. Second slice of SHOP-PLAN-1. Critical by content: bookings, rights. No migration, role, permission, ledger role, account or tax rule; no STOP, no question for the owner. Page reader 248 (provisional), PostgreSQL shards 675 and 676 (provisional). Two trades: a fabrication shop (a booth, two welders, a helper) and a repair shop (a technician and one of its lifts).
 
 ## Reused

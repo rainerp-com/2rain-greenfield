@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
   layoutDigest,
   LayoutTextSchema,
   type LayoutDefinition,
+  type SurfaceLayout,
 } from './layout.js';
 import { TickedRowsTarget, tickButtonsProblem } from './tick-actions.js';
 import {
@@ -28,7 +30,7 @@ export const POPUP_READER = 40;
 export const ENGINE_ACTION_SURFACE_READER = 272;
 /** SOURCES-MORE-1: one that rests on no operation, or stands beside the rows of
  * an engine's source; a lower runtime refuses the release. */
-export const OWN_RIGHT_ACTION_SURFACE_READER = 276;
+export const OWN_RIGHT_ACTION_SURFACE_READER = 278;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 const MOST_IN_A_PLACE = 3;
@@ -53,9 +55,9 @@ const STANDING_PLACES: Readonly<
   Record<'task' | 'record' | 'line' | 'row' | 'list', readonly ButtonPlace[]>
 > = {
   task: ['record'],
-  record: ['record'],
+  record: ['record', 'part'],
   line: ['line'],
-  row: ['row'],
+  row: ['row', 'part'],
   list: ['list'],
 };
 const version = z.literal('v6');
@@ -108,7 +110,7 @@ export const PopupRevisionSchema = z.strictObject({
   place: z.enum(BUTTON_PLACES).optional(),
   /** The part of the record page it stands in: with the place `part`, and only
    * then. It is idle with its part. */
-  part: id.optional(),
+  part: z.string().regex(PART_ID).optional(),
   /** BUTTON-ACTS-1: the heading of its page, and the words of the yes. */
   words: z
     .strictObject({
@@ -213,6 +215,9 @@ export interface PopupOption {
   engine?: StepButtonEntry;
   /** Where its button stands. */
   place?: ButtonPlace;
+  /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
+   * act on the record, else the ones that show the rows it acts on. */
+  parts?: readonly { readonly id: string; readonly label: string }[];
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -364,6 +369,19 @@ export function stepOptions(
           .map((f) => fieldOf(f, entity))
       : [];
   const all = (surface.popupActions ?? []) as PopupRevision[];
+  const arranged =
+    ((surface.layouts ?? []) as SurfaceLayout[]).find(
+      ({ body }) => body.mode === 'detail',
+    )?.body.parts ?? [];
+  const partsFor = (on: StepOn) =>
+    arranged
+      .filter(
+        ({ entries }) =>
+          on === 'record' ||
+          (typeof on === 'object' &&
+            entries.some(({ source: shown }) => shown === on.row)),
+      )
+      .map((part) => ({ id: part.id, label: part.label.text }));
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
     ...(!hasRoomForButton(all, { place: placeOf(entry.button.on) }) && {
@@ -371,13 +389,13 @@ export function stepOptions(
     }),
     label: entry.button.label,
     sources: sources.filter(({ type }) =>
-      flatAsks(entry.button.asks).some(({ ask }) =>
-        FROM_FIELD[ask.type]?.includes(type),
-      ),
+      // Only what is asked once can take a value of the record.
+      entry.button.asks.some((ask) => FROM_FIELD[ask.type]?.includes(type)),
     ),
     existing: existingOf(entry.kind),
     engine: entry,
     place: placeOf(entry.button.on),
+    parts: partsFor(entry.button.on),
     target: {
       kind: 'engineAction',
       schemaVersion: 'v6',

@@ -61,7 +61,8 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
       // An ordinary bill at another price stays refused: only the plan of a
       // credit for goods sent back, and the check at its commit, name the role.
       // The income statement by shop (0327) names it as well: it only reads the
-      // booked amounts and puts these under goods.
+      // booked amounts and puts these under goods. So does the result a person
+      // may read of their own shop (ONE-SHOP-ROLE-1).
       assert.deepEqual(
         (
           await db.query(
@@ -69,6 +70,7 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
           )
         ).rows,
         [
+          { proname: 'ledger_own_result_lines' },
           { proname: 'ledger_result_page' },
           // 0262 wraps it: the plan's own body stands under this name since.
           { proname: 'open_item_post_credit_plan' },

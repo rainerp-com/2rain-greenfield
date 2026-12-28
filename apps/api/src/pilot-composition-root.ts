@@ -14,7 +14,6 @@ import {
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
-import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { kindShortRead } from '../../../packages/postgres-provider/src/kind-short-read.js';
 import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
@@ -261,6 +260,8 @@ export async function createPilotApplication(options: {
       linkChanges,
       engines,
       stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
     } = composeServingGateways(
       pool,
       evidence,
@@ -356,7 +357,6 @@ export async function createPilotApplication(options: {
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.
         orderedFor: orderedForRead(queryGateway, pool),
         // MOVE-IN-1: open bills brought in at the start day.
-        openingBills: openingBills(pool, operationGateway, operationMediation),
         // HAS-NOW-1: who has this record now, and what it still has.
         whoHas: whoHasRead(pool, queryGateway),
         // KIND-COUNT-1: bookings by kind that can no longer be served.
@@ -534,6 +534,8 @@ export async function createPilotApplication(options: {
           operationMediation,
           withoutEngine(engines, 'settle'),
         ),
+        figuresOfRecord,
+        rowsOfRecord,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

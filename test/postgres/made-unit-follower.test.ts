@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 220 s)
+// postgres-suite: postgres-641 (estimate 220 s)
 /**
  * MADE-UNIT-1 beside RECORD-FOLLOWS-1, clicked in a real browser: the record
  * made of a finished piece has a record that follows it (a first check on the

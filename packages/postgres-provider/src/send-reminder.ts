@@ -11,6 +11,7 @@ import type { Pool } from 'pg';
 import {
   DOCUMENT_EMAIL_REFUSALS,
   DocumentEmailArguments,
+  DocumentPaperEmailArguments,
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   emailGone,
@@ -28,12 +29,16 @@ import {
 } from '../../runtime/src/document-gateway.js';
 import { documentEmailOf } from '../../runtime/src/document-email-operations.js';
 import {
+  ADDRESS_NOT_SHOWN,
   addressSource,
   emailNotices,
   emailOutcome,
   standingSend,
 } from '../../runtime/src/document-email-words.js';
-import { mayReadAddressee } from '../../runtime/src/document-send-operations.js';
+import {
+  mayReadAddress,
+  mayReadAddressee,
+} from '../../runtime/src/document-send-operations.js';
 import type { MailSender } from '../../runtime/src/mail-sender.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
@@ -85,7 +90,10 @@ export function sendReminderEngine(options: {
     'issueInvocation' | 'issueOrdinaryGrant'
   >;
   /** Makes the PDF; without it no document is sent from here. */
-  readonly documents: Pick<DocumentGateway, 'generate' | 'read'> | null;
+  readonly documents: Pick<
+    DocumentGateway,
+    'generate' | 'read' | 'papersByTick'
+  > | null;
   readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
 }): StepEngine {
   const { pool, queryGateway, operationGateway, mediation, documents } =
@@ -93,14 +101,48 @@ export function sendReminderEngine(options: {
   type OperationView = Parameters<typeof operationGateway.invoke>[0];
   const emailsOf = documentEmailReader(pool, queryGateway);
   const sendsOf = documentSendReader(pool, queryGateway);
-  const operationOf = (view: RequestRuntimeView, entityId: string | null) => {
+  const operationOf = (
+    view: RequestRuntimeView,
+    entityId: string | null,
+    byRole = false,
+  ) => {
     const operation =
       entityId &&
       documentEmailOf(
         parsePinnedOperationCatalog(view.projections.operation.payload),
         entityId,
+        byRole,
       );
     return operation && operation.documentEmail.reminders ? operation : null;
+  };
+  /** ROLE-SEND-1: by which right this person sends it, as on the email's own
+   * page. Who holds the tick of a role, and may not issue the document or does
+   * not open its paper without that tick, sends by the tick; null: by none. */
+  const sendsBy = async (view: RequestRuntimeView, thing: StepThing) => {
+    const { entityId, company, recordId } = thing;
+    if (!company || !recordId) return null;
+    const allowed = async (operation: ReturnType<typeof operationOf>) =>
+      operation !== null &&
+      (await operationGateway.previewTaskEligibility(
+        view as OperationView,
+        [operation.operationId],
+        company,
+      )) === 'eligible';
+    const ordinary = operationOf(view, entityId);
+    const tick = operationOf(view, entityId, true);
+    const asBefore = await allowed(ordinary);
+    if (!(await allowed(tick))) return asBefore ? ordinary : null;
+    const surfaceId = documentDefinition(view)?.bindings.find(
+      (binding) => binding.entityId === entityId,
+    )?.surfaceIds[0];
+    return !asBefore ||
+      (surfaceId &&
+        (await documents
+          ?.papersByTick?.(view, { surfaceId, recordId, companyId: company })
+          // A record this person may not read is refused by the read itself.
+          .catch(() => true)))
+      ? tick
+      : ordinary;
   };
   /** Which of the chosen days it is for, as the database says it is due now. */
   const dueOf = (
@@ -195,18 +237,11 @@ export function sendReminderEngine(options: {
   };
 
   const may = async (view: RequestRuntimeView, thing: StepThing) => {
-    const operation = operationOf(view, thing.entityId);
+    const operation = await sendsBy(view, thing);
     return (
       operation !== null &&
-      thing.company !== null &&
-      thing.recordId !== null &&
-      (await operationGateway.previewTaskEligibility(
-        view as OperationView,
-        [operation.operationId],
-        thing.company,
-      )) === 'eligible' &&
       mayReadAddressee(view, queryGateway, operation.documentEmail, [
-        thing.company,
+        thing.company!,
       ])
     );
   };
@@ -217,7 +252,7 @@ export function sendReminderEngine(options: {
     typed: StepAnswers,
     { filled }: { readonly filled: boolean },
   ): ReturnType<StepEngine['read']> => {
-    const operation = operationOf(view, thing.entityId);
+    const operation = await sendsBy(view, thing);
     const { company, recordId } = thing;
     if (!operation || !company || !recordId) return refused('unavailable');
     const email = operation.documentEmail;
@@ -252,6 +287,20 @@ export function sendReminderEngine(options: {
     const stored =
       email.addressFieldId && customer.values[email.addressFieldId];
     const own = typeof stored === 'string' ? stored.trim() : '';
+    // ROLE-SEND-1: by the tick of a role it goes to the address on the
+    // customer's record and to no typed one. Who may not see that address is
+    // told so; the database takes it from the record.
+    const byRole = operation.emailByRole === true;
+    const addressShown =
+      !byRole || (await mayReadAddress(view, queryGateway, email, [company]));
+    if (
+      byRole &&
+      (!email.addressFieldId || (addressShown && !isEmailAddress(own)))
+    )
+      return says('emailNoAddress');
+    const fixed = byRole ? (addressShown ? own : ADDRESS_NOT_SHOWN) : null;
+    if (fixed !== null && filled && typed.address !== fixed)
+      return says('emailTyped');
     const emails =
       (await emailsOf(view, email, [company], [recordId])).get(recordId) ?? [];
     if (
@@ -284,7 +333,7 @@ export function sendReminderEngine(options: {
         : '',
     };
     const starts = {
-      address: isEmailAddress(own) ? own : '',
+      address: fixed ?? (isEmailAddress(own) ? own : ''),
       // Held to one line and to the limit; the person reads it.
       subject: fillEmailNames(reminders.subject, values)
         .replace(/\s+/gu, ' ')
@@ -315,6 +364,11 @@ export function sendReminderEngine(options: {
             : []),
         ],
         starts,
+        ...(fixed !== null && {
+          hints: [
+            'It goes to the address on this customer’s record and to no other.',
+          ],
+        }),
         ...(!starts.address && {
           hints: [
             own
@@ -350,10 +404,12 @@ export function sendReminderEngine(options: {
         'unavailable',
         'The PDF cannot be made here, so this document cannot be sent by email.',
       );
-    const said = DocumentEmailArguments.safeParse({
-      to: typed.address,
+    const said = (
+      byRole ? DocumentPaperEmailArguments : DocumentEmailArguments
+    ).safeParse({
+      to: addressShown ? typed.address : null,
       toFieldId:
-        email.addressFieldId && typed.address === own
+        email.addressFieldId && (byRole || typed.address === own)
           ? email.addressFieldId
           : null,
       subject: typed.subject,
@@ -366,9 +422,13 @@ export function sendReminderEngine(options: {
       reminder: { days: due.days },
       owed,
       sender: options.sender.id,
+      ...(byRole && {
+        customerRevision: addressShown ? null : customer.revision,
+      }),
     });
+    const to = said.data?.to ?? ADDRESS_NOT_SHOWN;
     if (!said.success)
-      return isEmailAddress(typed.address ?? '')
+      return byRole || isEmailAddress(typed.address ?? '')
         ? says('emailInput')
         : refused(
             'changed',
@@ -386,13 +446,15 @@ export function sendReminderEngine(options: {
         {
           kind: 'facts',
           rows: [
-            { label: 'To', value: said.data.to },
+            { label: 'To', value: to },
             {
               label: 'This address',
-              value: addressSource(
-                said.data.toFieldId ? (email.addressLabel ?? null) : null,
-                name,
-              ),
+              value: byRole
+                ? `The address on the record of ${name}.`
+                : addressSource(
+                    said.data.toFieldId ? (email.addressLabel ?? null) : null,
+                    name,
+                  ),
             },
             { label: 'Subject', value: said.data.subject },
             { label: 'Words', value: said.data.words },
@@ -452,7 +514,7 @@ export function sendReminderEngine(options: {
           says: [
             last?.outcome === 'signature'
               ? 'Your yes is recorded, and nothing has gone yet. Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.'
-              : `Approved for ${said.data.to}.${last ? ` ${emailOutcome(last)}.` : ''}`,
+              : `Approved for ${to}.${last ? ` ${emailOutcome(last)}.` : ''}`,
           ],
         };
       },

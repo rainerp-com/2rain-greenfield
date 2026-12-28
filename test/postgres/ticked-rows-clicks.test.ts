@@ -1,4 +1,4 @@
-// postgres-suite: postgres-790 (estimate 420 s)
+// postgres-suite: postgres-839 (estimate 420 s)
 /**
  * TICK-ACT-1 by clicking, in a real browser on the running application. A repair
  * shop puts a button over the ticked rows of its jobs: of four, three are closed

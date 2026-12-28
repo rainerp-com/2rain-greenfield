@@ -6,6 +6,7 @@
  * existing issuer attest and the existing booking_apply match. T-numbers are
  * the note's.
  */
+import { linkedStepsHtml } from '../helpers/record-part-pages.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
@@ -32,10 +33,7 @@ import {
 } from '../helpers/linked-step-fixture.js';
 import { visitId } from '../helpers/booking-rule-fixture.js';
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
-import {
-  linkedStepRunsSection,
-  recordDisplayName,
-} from '../../apps/web/src/surface-runtime.js';
+import { recordDisplayName } from '../../apps/web/src/surface-runtime.js';
 import { boardSlots } from '../../apps/web/src/board.js';
 import {
   readCompiledSurfaceDataBinding,
@@ -374,9 +372,8 @@ test('T1: one confirmation completes the delivery and hands the unit over; both 
           handOverOp,
           s.visit.recordId,
         ),
-        html: await linkedStepRunsSection(
+        html: await linkedStepsHtml(
           view,
-          surfaces,
           visitId,
           s.visit.recordId,
           COMPANY,
@@ -395,7 +392,10 @@ test('T1: one confirmation completes the delivery and hands the unit over; both 
     assert.equal(shown.runs.length, 1, "B's read shows no linked run");
     assert.equal(shown.runs[0]!.aRecord, s.delivery.recordId);
     assert.equal(shown.runs[0]!.outcome, 'handedOver');
-    assert.match(shown.html, /data-linked-step-runs/u);
+    assert.match(
+      shown.html,
+      /data-known="northstar\.presses:source\.linked_steps"/u,
+    );
     // D2: the line names who handed over (or says "someone"), never nobody.
     const who = shown.runs[0]!.handedOverByName ?? 'someone';
     assert.ok(

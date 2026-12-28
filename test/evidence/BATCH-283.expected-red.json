@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "packet": "BATCH-283",
+  "entries": [
+    {
+      "name": "b283-tick-field-in-report",
+      "claim": "A report over a company's own list keeps back what the company added to a customer or an item, for a role that opens them by a tick alone.",
+      "file": "packages/canonical-model/src/record-sources.ts",
+      "original": "              ...wholeLists([offer.source.queryId]),\n              fieldIds: [field.operand.fieldId],\n",
+      "replacement": "              queryIds: [],\n              fieldIds: [field.operand.fieldId],\n",
+      "test": {
+        "files": ["test/postgres/role-choices-source-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-source-report.test.ts",
+          "name": "by the tick alone: names, and not what was added",
+          "expected": "a report told what the tick keeps back"
+        }
+      ]
+    },
+    {
+      "name": "b283-tick-link-in-report",
+      "claim": "Nor does it tell such a role where a link leads that the company added to a customer, from the customer or by way of a job.",
+      "file": "packages/runtime/src/engine-rests.ts",
+      "original": "(await gateway.previewSharedRecord(view as never, queryId)) !== null)",
+      "replacement": "(await gateway.previewSharedRecord(view as never, queryId)) === undefined)",
+      "test": {
+        "files": ["test/postgres/role-choices-source-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-source-report.test.ts",
+          "name": "by the tick alone: names, and not what was added",
+          "expected": "a report told what the tick keeps back"
+        }
+      ]
+    },
+    {
+      "name": "b283-page-judges-as-one-link",
+      "claim": "A link judged together with its page is told as it is when it is judged by itself: a paper that has changed since is not offered to be sent again.",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "      IF stands='waiting' AND platform.contact_version_allowed_on_page(page,g,link) IS NOT TRUE THEN stands:='changed'; END IF; END IF;\n",
+      "replacement": "      stands:=coalesce(stands,'changed'); END IF;\n",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "a link judged with its page is told otherwise than by itself"
+        }
+      ]
+    },
+    {
+      "name": "b283-page-reads-the-design-once",
+      "claim": "The links of a page are one question: the design they are judged by is read once for all of them, so the list stays within its time.",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "    WHEN release_key IS NULL OR release_key::text=page[1]->>'release' THEN page[2]\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "the design was read "
+        }
+      ]
+    }
+  ]
+}

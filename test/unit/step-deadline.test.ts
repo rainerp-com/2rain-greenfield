@@ -121,6 +121,16 @@ test('the ready list keeps late, today and not known apart', () => {
   assert.equal(daysBetween(due.Wednesday, today), 1);
 });
 
+const NO_QUERIES = {
+  familyId: 'northstar.compiler:projection-family.query-catalog',
+  payloadSchemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+  payload: {
+    kind: 'queryCatalogPayload',
+    schemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+    queries: [],
+  },
+};
+
 test('five seconds hold for the questions about rights too, and each list is asked once', async () => {
   const { authored } = shop(
     ...TRADES,
@@ -146,11 +156,17 @@ test('five seconds hold for the questions about rights too, and each list is ask
         },
       } as never,
     })
-      .read({ engines } as never, {
-        queryId: 'none',
-        company: '74000000-0000-4000-8000-000000000001',
-        query: { source: STEP_DUE_SOURCE } as never,
-      })
+      .read(
+        {
+          engines,
+          projections: { query: NO_QUERIES },
+        } as never,
+        {
+          queryId: 'none',
+          company: '74000000-0000-4000-8000-000000000001',
+          query: { source: STEP_DUE_SOURCE } as never,
+        },
+      )
       .then(
         (answer) => (answer === null ? 'unavailable' : 'shown'),
         (error: { code?: string }) => error.code,

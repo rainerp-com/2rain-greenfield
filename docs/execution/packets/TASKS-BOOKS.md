@@ -1,7 +1,7 @@
 # TASKS-BOOKS — the ten shared tasks of the forty, one company, one database, from blank
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/TASKS-BOOKS` from `packet/BATCH-277` 3d865036a. Tests and records only: no product file, migration, role, permission, account or tax rule. No wrong money and no wrong stock was found.
 
 ## Questions for the owner (no test waits for them)

@@ -1,7 +1,7 @@
 # CANCELLED-ASKS-1 — A cancelled record asks for nothing more
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. Critical: migration **0353** restates two readers of the customer's page; no permission, grant, role, account or tax rule. **Joined in BATCH-281: 0353 is `0371_cancelled_asks`.**
 
 ## Question for the owner

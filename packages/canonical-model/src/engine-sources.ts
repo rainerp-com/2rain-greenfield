@@ -1,6 +1,8 @@
 /**
  * ENGINE-SOURCES: what an engine lets every block LIST. The fourth and last
- * shared catalogue between engines and blocks; there is no fifth.
+ * shared catalogue between engines and blocks. `rows-taken.ts` is no fifth: it
+ * is the part of the step catalogue for a type on whose new rows no step
+ * follows (what an engine says of the rows it reads).
  *
  * | Catalogue            | The question it answers         | Who reads it                    |
  * |----------------------|---------------------------------|---------------------------------|
@@ -111,6 +113,13 @@ export interface EngineRests {
   readonly readQueryIds?: readonly string[];
   /** Fields; one kept from the person withholds what rests on it. */
   readonly fieldIds: readonly string[];
+  /** Links it is reached by, each with the list of the type it starts at. A
+   * role that opens a customer by a tick alone is not told where a link leads
+   * that the company added to it (`role-choices.ts`). */
+  readonly links?: readonly {
+    readonly queryId: string;
+    readonly relationId: string;
+  }[];
   /** Fields that only name a row: one kept from the person is left out of the
    * name, and the rest is told. */
   readonly nameFieldIds?: readonly string[];
@@ -126,6 +135,14 @@ export interface EngineRests {
    * customer a link). */
   readonly permissionIds?: readonly string[];
 }
+
+/** The lists of which every record counts: who is kept to their own is told
+ * nothing of it. */
+export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
+  queryIds,
+  wholeQueryIds: queryIds,
+  fieldIds: [],
+});
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -275,8 +292,24 @@ export interface EngineSourceDeclaration {
   /** The engine itself leaves out, in its statement, each row this person may
    * not have, so that a count and a page agree. */
   readonly judged?: true;
+  /** RECORD-PARTS-1: it answers for one record and lists none, so it stands in a
+   * part of that record's page and is offered for no list and no report. */
+  readonly ofOneRecord?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
+  /**
+   * BOOKS-REPORT-1: the source of kind `day` that says where these movements
+   * stood at the end of a day, with columns of the same IDs. It is read apart
+   * from the movements, so that a start, a movement and an end check each
+   * other. Only for a source that speaks of a period.
+   */
+  readonly stoodAt?: string;
+  /** BOOKS-REPORT-1: what a reader may ask for beside the time ("Also records
+   * without a day"); the engine finds `yes` under its ID in `answers`. */
+  readonly asks?: readonly { readonly askId: string; readonly label: string }[];
+  /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
+   * the design that chose the source. No block looks into it. */
+  readonly detail?: Readonly<Record<string, unknown>>;
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
@@ -287,6 +320,21 @@ export interface EngineSourceDeclaration {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
   }[];
+  /**
+   * RECORD-PARTS-1: the ways on from its rows, each to a page that exists; going
+   * there does nothing by itself (an act is an entry of `step-catalog.ts`). A
+   * company gives them its own words, orders them and takes them off.
+   */
+  readonly ways?: readonly {
+    readonly wayId: string;
+    readonly label: string;
+  }[];
+  /**
+   * RECORD-PARTS-1: it warns of something no press says yet, so a company may
+   * name and move it but not take it off a page, nor hide it by a condition.
+   * The sentence tells why. The day a press says it, this goes.
+   */
+  readonly stays?: string;
   readonly limits: EngineLimits;
 }
 
@@ -317,12 +365,67 @@ export interface EngineOnly {
   };
 }
 
+/** A source by its name alone, before its columns are worked out. */
+export interface EngineSourceName {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly row: string;
+}
+
 export interface EngineSourceProvider {
   /** A stable provider key; one provider per key. */
   readonly provider: string;
+  /**
+   * BOOKS-REPORT-1: a provider whose sources are as many as the lists of a
+   * company names them only, and works one out when it is chosen.
+   */
+  names?(revision: unknown): readonly EngineSourceName[];
+  named?(revision: unknown, sourceId: string): EngineSourceDeclaration | null;
+  /** Whether the source is of the company's own making, such as its lists:
+   * what it needs is then the company's to keep, as for any other report. */
+  ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
 }
+
+/**
+ * What is kept from a person, with the figures that go by it: an amount without
+ * its currency, or a quantity without its unit, would tell half of what is kept,
+ * and two currencies would be added together. A currency all of whose amounts
+ * are kept goes with them. For a list and for a report.
+ */
+export function keptWithTheirUnits(
+  columns: readonly EngineColumnDeclaration[],
+  kept: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const all = new Set(kept);
+  const besideOf = ({ value }: EngineColumnDeclaration) => {
+    const beside =
+      value.kind === 'money'
+        ? value.currency
+        : value.kind === 'quantity'
+          ? value.unit
+          : null;
+    return typeof beside === 'object' ? beside?.columnId : undefined;
+  };
+  for (const column of columns) {
+    const beside = besideOf(column);
+    if (beside !== undefined && all.has(beside)) all.add(column.columnId);
+  }
+  for (const { columnId } of columns) {
+    const amounts = columns.filter((column) => besideOf(column) === columnId);
+    if (amounts.length && amounts.every((one) => all.has(one.columnId)))
+      all.add(columnId);
+  }
+  return all;
+}
+
+/** The one sentence for every list, report, card, file and page that tells a
+ * person only a part of the whole, because the rest is not theirs to see. It
+ * never says what is left out. */
+export const NOT_ALL_SHOWN = 'Not everything is shown to you';
+/** The same where figures are added up. */
+export const NOT_ALL_COUNTED = `${NOT_ALL_SHOWN}. Something else can count here too: you may not see all it is worked out from.`;
 
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
@@ -450,6 +553,10 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     ].some((columnId) => kindOf(columnId) === undefined)
   )
     return 'is narrowed or held together by a column it does not have';
+  if (source.stoodAt !== undefined && source.speaksOf !== 'period')
+    return 'speaks of no period, so it did not stand anywhere';
+  if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
+    return 'can be asked for the same thing twice';
   if (
     order.some(
       ({ columnId }) =>
@@ -523,3 +630,128 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
     ]);
   return { figures, figuresOf, sources, problems };
 }
+
+/** The column, last part of its ID, that names the one record a source is asked
+ * about (`sourceOfOneRecord`): it says nothing on that record's own page. */
+export const ASKED_RECORD = ':column.of_record';
+/** The columns that only say which record was asked for: never shown. */
+const asked = ({ narrowedBy }: EngineSourceDeclaration) =>
+  new Set(
+    (narrowedBy ?? []).filter((columnId) => columnId.endsWith(ASKED_RECORD)),
+  );
+
+/** The columns of a source that a reader may show. */
+export const shownColumns = (
+  source: EngineSourceDeclaration,
+): readonly EngineColumnDeclaration[] =>
+  source.columns.filter(({ columnId }) => !asked(source).has(columnId));
+
+/** The column a source that lists many records is narrowed by to one record of
+ * a type; undefined where it cannot be. */
+export const narrowsTo = (
+  { columns, narrowedBy = [], speaksOf }: EngineSourceDeclaration,
+  typeId: string,
+): string | undefined =>
+  speaksOf === 'now'
+    ? columns.find(
+        ({ columnId, value }) =>
+          narrowedBy.includes(columnId) &&
+          value.kind === 'record' &&
+          value.typeIds.includes(typeId),
+      )?.columnId
+    : undefined;
+
+/**
+ * The sources that can tell of one record, by the record's type. It is given
+ * the catalogue of a design and never asks for it again for a page.
+ */
+export function sourcesByRecordType({
+  sources,
+}: EngineCatalogue): ReadonlyMap<string, readonly ProvidedSource[]> {
+  const byType = new Map<string, ProvidedSource[]>();
+  for (const source of sources.values()) {
+    const ids = new Set(source.speaksOf === 'now' ? source.narrowedBy : []);
+    const types = new Set(
+      source.columns.flatMap(({ columnId, value }) =>
+        ids.has(columnId) && value.kind === 'record' ? value.typeIds : [],
+      ),
+    );
+    for (const typeId of types)
+      byType.set(typeId, [...(byType.get(typeId) ?? []), source]);
+  }
+  return byType;
+}
+/** The sources a report can be over: every one that lists rows. */
+export const reportable = (
+  sources: EngineCatalogue['sources'],
+): readonly ProvidedSource[] =>
+  [...sources.values()].filter(({ ofOneRecord }) => !ofOneRecord);
+/** The sources a list can be over: what is known now. A day or a period is
+ * asked by a report; a list asks for none, so its reader would have no answer. */
+export const listable = (
+  sources: EngineCatalogue['sources'],
+): readonly ProvidedSource[] =>
+  reportable(sources).filter(({ speaksOf }) => speaksOf === 'now');
+
+/**
+ * BOOKS-REPORT-1: the sources of ONE design for a form that names them all: the
+ * engines' own out of its catalogue, and those a provider only names, each
+ * worked out when it is chosen. It is handed on like the catalogue.
+ */
+export class EngineSourceIndex {
+  readonly #revision: unknown;
+  readonly #catalogue: () => EngineCatalogue;
+  readonly #worked = new Map<string, ProvidedSource | undefined>();
+  #read: EngineCatalogue | undefined;
+  #names: readonly EngineSourceName[] | undefined;
+
+  constructor(revision: unknown, catalogue: () => EngineCatalogue) {
+    this.#revision = revision;
+    this.#catalogue = catalogue;
+  }
+  #all() {
+    return (this.#read ??= this.#catalogue()).sources;
+  }
+  /** Every source by name: the engines' own first, then the named ones. */
+  get names(): readonly EngineSourceName[] {
+    return (this.#names ??= [
+      ...reportable(this.#all()).map(({ sourceId, label, row }) => ({
+        sourceId,
+        label,
+        row,
+      })),
+      ...[...providers.values()].flatMap(
+        (provider) => provider.names?.(this.#revision) ?? [],
+      ),
+    ]);
+  }
+  of(sourceId: string): ProvidedSource | undefined {
+    if (!this.ofCompany(sourceId)) {
+      const own = this.#all().get(sourceId);
+      if (own && !own.ofOneRecord) return own;
+    }
+    if (!this.#worked.has(sourceId))
+      this.#worked.set(sourceId, this.#named(sourceId));
+    return this.#worked.get(sourceId);
+  }
+  ofCompany(sourceId: string): boolean {
+    return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
+  }
+  #named(sourceId: string): ProvidedSource | undefined {
+    for (const provider of providers.values()) {
+      const one = provider.named?.(this.#revision, sourceId);
+      // One that is not well formed is not there, as in the catalogue.
+      if (one && sourceProblem(one) === null)
+        return { ...one, provider: provider.provider };
+    }
+    return undefined;
+  }
+  /** What it offers, by name. */
+  toJSON() {
+    return { names: this.names };
+  }
+}
+export const engineSourceIndex = (
+  revision: unknown,
+  catalogue: () => EngineCatalogue = () => engineCatalogue(revision),
+): EngineSourceIndex => new EngineSourceIndex(revision, catalogue);

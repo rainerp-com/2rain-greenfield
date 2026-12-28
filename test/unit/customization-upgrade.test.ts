@@ -1,3 +1,8 @@
+import {
+  BEFORE_OWN_BILLS,
+  becomesBill,
+  ownBillsDesign,
+} from '../helpers/own-company-bills-design.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -46,7 +51,7 @@ import {
 } from '../../packages/customization/src/popup-revision.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import {
   CLEANING_RULE,
   cleaningRule,
@@ -119,6 +124,14 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
+/**
+ * WRITTEN-AT-APPLY-1: `test/helpers/change-kind-cases.ts` reads `cases` from
+ * this file, so a new kind has its case in one place; then no test here runs.
+ */
+const test = (
+  process.env.CHANGE_KIND_CASES_ONLY ? () => undefined : nodeTest
+) as typeof nodeTest;
+
 const file = 'apps/web/release/app.authored.json';
 const base: Base = JSON.parse(readFileSync(file, 'utf8'));
 const tip = parseCompiledApplication(
@@ -727,6 +740,16 @@ const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
 declaration(retiredBudgetRows, 'entities', 'entityId', BUDGET).lifecycle =
   'retired';
+// INTERCO-BILL-1: invoices, credit notes and office bills before the part.
+const ownBillPapers = ownBillsDesign(BEFORE_OWN_BILLS)
+  .authored as unknown as Base;
+const retiredOwnBillPapers = structuredClone(ownBillPapers);
+declaration(
+  retiredOwnBillPapers,
+  'entities',
+  'entityId',
+  becomesBill().invoice,
+).lifecycle = 'retired';
 // SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
 const quotes = applied(base, quoteTypes()) as Base;
 const retiredQuotes = structuredClone(quotes);
@@ -2119,6 +2142,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_work_day'),
+  },
+  // INTERCO-BILL-1: the invoice type that becomes a bill identifies it.
+  declareOwnCompanyBills: {
+    source: ownBillPapers,
+    conflict: retiredOwnBillPapers,
+    change: becomesBill(),
+    code: 'RETIRED_TARGET',
+    subject: becomesBill().invoice,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
@@ -3685,3 +3716,6 @@ test('a superseded presentation revision is replayed by identity only, so a valu
     JSON.stringify(latest),
   );
 });
+
+export { cases as changeKindCases, base as changeKindBase };
+export type { ReplayCase };

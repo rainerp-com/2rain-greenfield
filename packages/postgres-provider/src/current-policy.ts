@@ -25,8 +25,12 @@ import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
+  isCompanyEntity,
+  pressTickGrant,
+  pressTickOf,
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
+  type PressTick,
 } from '@north-star/canonical-model';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
@@ -159,6 +163,8 @@ interface GrantRow {
   shared_names?: boolean;
   /** ROLE-CHOICES-1: not the asked permission but the tick for its type. */
   record_mark?: boolean;
+  /** ROLE-SHARED-1: not the asked permission but the tick for this press. */
+  press_mark?: boolean;
 }
 
 const SHARED_NAMES_BINDING = Object.freeze({
@@ -191,6 +197,43 @@ const recordMarkOf = (
   binding.action === 'read' && binding.scopeMode !== 'membershipOnly'
     ? sharedRecordPermissionId(binding.resourceId)
     : null;
+
+/**
+ * ROLE-SHARED-1: the press or the company page this decision is about, when a
+ * tick opens it, and the company it NAMES. Null: no tick has anything to say,
+ * or no company is named, and then the answer is what it always was. The
+ * company is never looked for among those the person has.
+ */
+function tickAsked(
+  input: ImmutableJsonValue,
+  binding: CurrentPolicyPermissionBinding | undefined,
+): { readonly tick: PressTick; readonly companyId: string } | null {
+  if (!binding || binding.scopeMode === 'membershipOnly' || !isRecord(input))
+    return null;
+  // The company's own page is about the company it opens.
+  if (
+    input.kind === 'registeredSemanticQueryPolicyInput' &&
+    binding.action === 'read' &&
+    isCompanyEntity(binding.resourceId)
+  ) {
+    const named = isRecord(input.arguments) ? input.arguments.recordId : null;
+    return typeof named === 'string' && uuid(named)
+      ? { tick: 'prepareMonth', companyId: named.toLowerCase() }
+      : null;
+  }
+  if (
+    (input.kind !== 'registeredSemanticOperationPolicyInput' &&
+      input.kind !== 'semanticOperationEligibilityPolicyInput') ||
+    typeof input.operationId !== 'string'
+  )
+    return null;
+  // Named by the press itself, never read out of what was posted.
+  const tick = pressTickOf(input.operationId);
+  const named = input.pressCompanyId;
+  return tick && typeof named === 'string' && uuid(named)
+    ? { tick, companyId: named.toLowerCase() }
+    : null;
+}
 
 /**
  * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
@@ -289,6 +332,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       binding?.scopeMode === 'membershipOnly' ? null : request.decisionInput,
     );
     const input = request.decisionInput;
+    const asked = tickAsked(input, binding);
     const operation =
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
@@ -379,6 +423,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               ),
               binding,
               held.policyVersion,
+              asked?.tick,
             ),
           }
         : await client.query<GrantRow>(
@@ -402,7 +447,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                      AND mark.permission_id = $6
                      AND mark.resource_id = $7
                      AND mark.revoked_at IS NULL) AS shared_names,
-                permission_grant.permission_id = $8 AS record_mark
+                permission_grant.permission_id = $8 AS record_mark,
+                permission_grant.permission_id = $9 AS press_mark
            FROM policy_version
            LEFT JOIN platform.current_policy_memberships AS membership
              ON membership.tenant_id = $1
@@ -418,8 +464,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
              ON permission_grant.tenant_id = role.tenant_id
             AND permission_grant.environment_id = role.environment_id
             AND permission_grant.role_id = role.role_id
-            AND permission_grant.permission_id IN ($4, $8)
-            AND permission_grant.resource_id = $5
+            AND ((permission_grant.permission_id IN ($4, $8)
+                  AND permission_grant.resource_id = $5)
+              OR (permission_grant.permission_id, permission_grant.resource_id) = ($9, $10))
             AND permission_grant.revoked_at IS NULL`,
             [
               context.tenantId,
@@ -430,6 +477,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               SHARED_NAMES_PERMISSION_ID,
               SHARED_NAMES_RESOURCE_ID,
               recordMarkOf(binding),
+              ...(asked ? pressTickGrant(asked.tick) : [null, null]),
             ],
           );
     const evaluate = async (
@@ -438,7 +486,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     ) => {
       const version = policyVersion(result.rows[0]?.policy_version);
       // ROLE-CHOICES-1: a tick is never the permission that was asked for.
-      const granted = result.rows.filter((row) => row.record_mark !== true);
+      const granted = result.rows.filter(
+        (row) => row.record_mark !== true && row.press_mark !== true,
+      );
       const liveRows = (rows: readonly GrantRow[]) =>
         rows.filter(
           (row) =>
@@ -704,12 +754,27 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                 row.legal_entity_id,
               )),
         );
+      // ROLE-SHARED-1: still a refusal, for a press that names a company where
+      // a live role of this person holds the tick of exactly this press. Never
+      // under a ceiling: what a person approved for a workflow is no press.
+      const pressed =
+        !allowed &&
+        asked !== null &&
+        !this.grantCeiling &&
+        result.rows.some(
+          (row) =>
+            row.press_mark === true &&
+            row.grant_role_id !== null &&
+            row.legal_entity_id?.toLowerCase() === asked.companyId,
+        );
+      const ownPage = pressed && binding.action === 'read';
       return Object.freeze({
         decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
+        ...(pressed && !ownPage ? { rolePress: Object.freeze(asked) } : {}),
         ...(namesOnly ? { namesOnly: true as const } : {}),
-        ...(sharedRecord ? { sharedRecord: true as const } : {}),
+        ...(sharedRecord || ownPage ? { sharedRecord: true as const } : {}),
         ...(allowed ? {} : heldIn(memberships)),
         ...rolesIn(granted),
       });
@@ -717,7 +782,14 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     if (sharedGrants) {
       const live = await sharedGrants();
       return evaluate(
-        { rows: snapshotGrantRows(live.grants, binding, live.epoch) },
+        {
+          rows: snapshotGrantRows(
+            live.grants,
+            binding,
+            live.epoch,
+            asked?.tick,
+          ),
+        },
         null,
       );
     }
@@ -1084,6 +1156,7 @@ function snapshotGrantRows(
   grants: readonly PrincipalGrant[],
   binding: CurrentPolicyPermissionBinding,
   snapshotPolicyVersion: string,
+  pressTick?: PressTick,
 ): {
   grant_role_id: string | null;
   role_key: string | null;
@@ -1091,8 +1164,14 @@ function snapshotGrantRows(
   policy_version: string;
   shared_names?: boolean;
   record_mark?: boolean;
+  press_mark?: boolean;
 }[] {
   const recordMark = recordMarkOf(binding);
+  const [pressMark, pressResource] = pressTick
+    ? pressTickGrant(pressTick)
+    : [null, null];
+  const isPress = (grant: PrincipalGrant) =>
+    grant.permissionId === pressMark && grant.resourceId === pressResource;
   const marked = new Set(
     grants
       .filter(
@@ -1105,9 +1184,10 @@ function snapshotGrantRows(
   const rows = grants
     .filter(
       (grant) =>
-        (grant.permissionId === binding.permissionId ||
+        isPress(grant) ||
+        ((grant.permissionId === binding.permissionId ||
           grant.permissionId === recordMark) &&
-        grant.resourceId === binding.resourceId,
+          grant.resourceId === binding.resourceId),
     )
     .map((grant) => ({
       grant_role_id: grant.roleId,
@@ -1116,6 +1196,7 @@ function snapshotGrantRows(
       policy_version: snapshotPolicyVersion,
       shared_names: marked.has(grant.roleId),
       record_mark: grant.permissionId === recordMark,
+      press_mark: isPress(grant),
     }));
   return rows.length > 0
     ? rows

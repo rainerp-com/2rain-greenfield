@@ -33,10 +33,11 @@ export const ticksToPay = (): Json =>
     action: `${NS}:operation.custom_office_allocation_create`,
     together: 'all',
   });
-export const showsCashFlow = (show = true): Json => ({
+/** What a design published before TICK-ACT-1 has; it does nothing any more. */
+export const paysBills = (show = true): Json => ({
   kind: 'declareMonthlyBooks',
-  part: 'cashFlow',
-  entity: `${NS}:entity.legal_entity`,
+  part: 'paymentRun',
+  entity: PAYMENT_TYPE,
   show,
 });
 /** Supplier bills and their payments, as the Builder's own form makes them. */

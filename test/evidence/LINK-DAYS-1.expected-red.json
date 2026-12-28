@@ -123,7 +123,7 @@
     {
       "name": "link-days-closed-in-sql",
       "claim": "The real sign-in keeps days closed in the database.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareCustomerLink\" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')\n",
       "replacement": "",
       "test": {
@@ -279,8 +279,8 @@
     {
       "name": "link-days-list-asks-the-right",
       "claim": "“Links to send again” names a record only to a person who may send that link.",
-      "file": "db/migrations/0366_read_links.sql",
-      "original": "\n      AND coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,x.record_id)),false)\n",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "\n      AND coalesce((SELECT can_issue FROM platform.contact_command_authority_on_page(page,co,entity,x.record_id)),false)\n",
       "replacement": "\n",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],

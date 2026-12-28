@@ -1,9 +1,15 @@
+import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
+import {
+  bindOwnCompanyBills,
+  declaresOwnCompanyBills,
+} from '../../canonical-model/src/own-company-bills.js';
 import {
   bindChangeHistories,
   bindLinkChangeTypes,
@@ -360,6 +366,8 @@ import {
   LAYOUT_SURFACE_READER,
   hidesFillFromFile,
   LAYOUT_FILL_SURFACE_READER,
+  LAYOUT_PARTS_SURFACE_READER,
+  holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -932,6 +940,9 @@ export function lowerBaseProjectionPayloads(
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
+      surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
+        ? SOURCE_REPORT_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1425,6 +1436,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+  if (declaresOwnCompanyBills(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...bindOwnCompanyBills(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
@@ -2710,6 +2731,7 @@ function surfaceManifestPayload(
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
+    holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

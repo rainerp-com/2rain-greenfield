@@ -11,7 +11,8 @@ import { settlingTypes } from './settling-document.js';
  * posts, sends or gives a right.
  *
  * - `repeatingJournal`: a journal that stands ready again each month.
- * - `cashFlow`: a cash flow statement, beside the company whose books they are.
+ * - `cashFlow`: shows nothing any more. BOOKS-REPORT-1 made the statement a report
+ *   a company makes itself; a design that has the part keeps its bytes.
  * - `paymentRun`: stands in designs published before TICK-ACT-1 and does nothing
  *   any more. Several bills are paid by a button over ticked rows
  *   (`tick-actions.ts`). The entry is kept as it was written, so that every

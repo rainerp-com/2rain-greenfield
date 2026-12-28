@@ -27,7 +27,7 @@ file, a card and the assistant say it. Without a day of its own a paper is never
 
 ## Slice 2: answered from a list
 Entries `approveRequest`, `sendBackRequest` (approvals, also over ticked rows, each by itself) and `approvePlan`, `sendBackPlan` (automations), beside the rows. An entry may rest on no operation
-(its engine says who may, rung 276). The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act; what of it may not be read leaves only Send back.
+(its engine says who may, rung 278). The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act; what of it may not be read leaves only Send back.
 The yes covers the request and every word of the card; image, right and step are the engine's own comparison under its lock. A plan sends its cursor, fence and digest as shown.
 As today, a change of the application ends the requests made before it: they can only be sent back, and the act says so.
 

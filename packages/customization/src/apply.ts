@@ -32,6 +32,7 @@ import {
 import { historicalLayout, type LayoutReplay } from './layout-revision.js';
 import {
   copyPlainData,
+  normalizeApplicationPackage,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
 import type {
@@ -224,21 +225,42 @@ export function applyCustomizationPatches(
    * refused today could otherwise never save another.
    */
   recorded = false,
+  /**
+   * WRITTEN-AT-APPLY-1: how many of the changes `base` already holds. They
+   * are not applied again: they are only what later changes may ask about.
+   * `base` is then the authored form of the stored release they made.
+   */
+  held = 0,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
-  const resumed = onLastSetMember
-    ? undefined
-    : applier?.[resumeFrom](
-        base,
-        patches,
-        origins,
-        checkLinksOnLastChange,
-        recheckHeaderReads,
-        decisions,
-      );
+  const resumed: ReturnType<ChainApplier[typeof resumeFrom]> = held
+    ? {
+        authored: structuredClone(base) as Json,
+        previous: heldChanges(base, patches.slice(0, held), origins),
+        length: held,
+      }
+    : onLastSetMember
+      ? undefined
+      : applier?.[resumeFrom](
+          base,
+          patches,
+          origins,
+          checkLinksOnLastChange,
+          recheckHeaderReads,
+          decisions,
+        );
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  const takesOff = held ? takenOff(decisions, patches, held, origins) : [];
+  const unknown = takesOff.find((kind) => !(kind in REMOVALS));
+  if (unknown)
+    return Object.freeze({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+      message: removalSentence,
+      patchIndex: held,
+    });
   /** BOOKING-EDGES-1: what waited for each other before the last change. */
   let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   /** JOB-RIGHT-1: actions that already went past a posting before it. */
@@ -312,6 +334,12 @@ export function applyCustomizationPatches(
         ? rebindArchivedPopup(authored, patch)
         : patch;
       if (applier) applier.work.patchApplications += 1;
+      const standing =
+        REMOVALS[patch.kind] === 'takesOff' &&
+        'choices' in patch &&
+        patch.choices === null
+          ? JSON.stringify(authored)
+          : undefined;
       // SMART-LIST-1: what a drafted change takes over of an engine is settled
       // here, once; a recorded one holds it.
       const settling = recorded
@@ -341,6 +369,32 @@ export function applyCustomizationPatches(
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
+      if (standing !== undefined) {
+        // WRITTEN-AT-APPLY-1: a removal that takes nothing off is never
+        // "done"; in a chain made again it may have been passed over.
+        const problem =
+          JSON.stringify(authored) === standing
+            ? takesOff.includes(patch.kind)
+              ? removalSentence
+              : null
+            : stillStands(
+                JSON.parse(standing) as Json,
+                authored,
+                patch as never,
+                previous,
+              );
+        if (problem)
+          return Object.freeze({
+            status: 'refused' as const,
+            code:
+              problem === removalSentence
+                ? ('CUSTOMIZE_TARGET_NOT_FOUND' as const)
+                : ('CUSTOMIZE_BOOKING_RULE_CONFLICT' as const),
+            message: problem,
+            patchIndex: index,
+            ...memberOf(change, memberIndex),
+          });
+      }
       const undecided =
         askedBefore &&
         isBookingRule(effectivePatch) &&
@@ -354,11 +408,7 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       previous.push(effectivePatch);
-      // KIND-COUNT-1: asking by kind keeps the rules of its role.
-      settleKindRules(authored);
-      // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
-      // type given by name only is born given by name only.
-      keepByNameFamilies(authored);
+      settleApplied(authored);
       if (
         onLastSetMember &&
         change.kind === 'changeSet' &&
@@ -426,6 +476,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     const waiting = waits.find(
       (one) => !waitedBefore?.some((before) => before.rule === one.rule),
@@ -447,6 +501,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     const skips = unposted.find(
       (one) => !unpostedBefore?.some((before) => before.key === one.key),
@@ -490,6 +548,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     if (shown)
       return Object.freeze({
@@ -573,6 +635,191 @@ export function applyCustomizationPatches(
 }
 
 /**
+ * WRITTEN-AT-APPLY-1: the kinds whose EARLIER change is passed over once a
+ * later one supersedes or removes it (`MemberDecision`), and why the stored
+ * design is right without passing it over again. A kind that is not here is
+ * refused in words when that happens: its removal would change nothing.
+ */
+const REMOVALS: Readonly<
+  Partial<
+    Record<
+      SingleCustomizationPatch['kind'],
+      /** The removal takes off what the declaration wrote. */
+      | 'takesOff'
+      /** The later revision stands in its place; only its checks are passed. */
+      | 'replaces'
+      /** The declaration writes nothing into the design. */
+      | 'wroteNothing'
+    >
+  >
+> = Object.freeze({
+  declareResourceBlock: 'takesOff',
+  declareResourceEligibility: 'takesOff',
+  declareBookingClass: 'takesOff',
+  addReportRevision: 'replaces',
+  addMeasureRevision: 'replaces',
+  addRecordTemplateBindingRevision: 'replaces',
+  addMapViewRevision: 'replaces',
+  addCalendarViewRevision: 'replaces',
+  addBoardViewRevision: 'replaces',
+  addCalendarResourceRowsRevision: 'replaces',
+  addTimelineViewRevision: 'replaces',
+  addWorkPlan: 'replaces',
+  declareBookableResource: 'wroteNothing',
+});
+const removalSentence =
+  'This would take off something that stands in your live design, and the change does not take it out. Nothing was changed.';
+
+/** What a removal can drop whole, each with its own ID. */
+const DROPPED = {
+  operations: 'operationId',
+  queries: 'queryId',
+  permissions: 'permissionId',
+  surfaces: 'surfaceId',
+  fields: 'fieldId',
+  relations: 'relationId',
+} as const;
+
+/**
+ * WRITTEN-AT-APPLY-1 (code review, point 1): a removal never takes with it
+ * what a LATER change wrote on the same thing: a rule that blocks a unit, a
+ * condition, a limit to a stage. No list of kinds: the declaration is made
+ * again on the design without it, and whatever is dropped may say no more
+ * than that gives. Our own words may differ: they may be older ones.
+ */
+function stillStands(
+  before: Json,
+  after: Json,
+  removal: SingleCustomizationPatch & { readonly choices: null },
+  previous: readonly SingleCustomizationPatch[],
+): string | null {
+  const gone = Object.entries(DROPPED).flatMap(([table, key]) => {
+    const left = new Set(list(after, table).map((row) => row[key]));
+    return list(before, table)
+      .filter((row) => !left.has(row[key]))
+      .map((row) => ({ table, key, id: String(row[key]) }));
+  });
+  if (!gone.length) return null;
+  const at = previous.findLastIndex(
+    (patch) =>
+      'choices' in patch && patch.choices && declares(patch, removal as Json),
+  );
+  const again = structuredClone(after);
+  if (at < 0 || applyOne(again, previous[at]!, previous.slice(0, at)))
+    return removalSentence;
+  const [stood, written] = [before, again].map((design) => {
+    const normalized = normalizeApplicationPackage(design) as unknown as Json;
+    return new Map(
+      gone.map(({ table, key, id }) => [
+        id,
+        list(normalized, table).find((row) => row[key] === id),
+      ]),
+    );
+  });
+  const changed = gone.filter(({ id }) =>
+    saysMore(stood!.get(id), written!.get(id)),
+  );
+  if (!changed.length) return null;
+  // Whose it is: the last change since that names the thing, or its role.
+  const names = changed.flatMap(({ id }) => {
+    const slot = (stood!.get(id)?.booking as Json | undefined)?.slotId;
+    return [id, ...(slot ? [slot] : [])].map((name) => JSON.stringify(name));
+  });
+  const since = previous.slice(at + 1);
+  const by = since.findLast(
+    (patch, index) =>
+      names.some((name) => JSON.stringify(patch).includes(name)) &&
+      !(
+        'choices' in patch &&
+        (!patch.choices ||
+          since
+            .slice(index + 1)
+            .some(
+              (later) =>
+                'choices' in later &&
+                !later.choices &&
+                declares(patch, later as Json),
+            ))
+      ),
+  );
+  if (!by) return removalSentence;
+  if (by.kind === 'declareResourceBlock' && by.choices) {
+    const label = (entity: string) =>
+      String(
+        list(before, 'entities').find((row) => row.entityId === entity)
+          ?.label ?? entity,
+      );
+    return `The booking of ${label(by.choices.anchors[0]!.resourceEntity)} carries the rule that blocks ${label(by.targetId)}. Remove that rule first, then remove the booking.`;
+  }
+  return `“${changeMemberTitle(by)}” still stands on what this change takes off. Take that off first.`;
+}
+
+/** Whether a change is the one a removal names: the same kind and target. */
+const declares = (patch: SingleCustomizationPatch, removal: Json): boolean =>
+  Object.entries(removal).every(
+    ([key, value]) =>
+      key === 'choices' ||
+      JSON.stringify(value) === JSON.stringify((patch as Json)[key]),
+  );
+
+/** Whether a part says something the other does not; words are not asked. */
+function saysMore(stood: unknown, written: unknown): boolean {
+  if (stood === undefined || stood === null) return false;
+  if (typeof stood !== 'object')
+    return typeof stood === 'string' && !/^[^\s:]+:[^\s:]+$/u.test(stood)
+      ? typeof written !== 'string'
+      : stood !== written;
+  if (typeof written !== 'object' || written === null) return true;
+  if (Array.isArray(stood))
+    return (
+      !Array.isArray(written) ||
+      stood.length > written.length ||
+      stood.some((value, index) => saysMore(value, written[index]))
+    );
+  return Object.entries(stood).some(([key, value]) =>
+    saysMore(value, (written as Json)[key]),
+  );
+}
+
+/** The kinds of the held changes that the new one passes over from now on. */
+function takenOff(
+  decisions: readonly (readonly MemberDecision[])[],
+  patches: readonly CustomizationPatch[],
+  held: number,
+  origins: readonly ReplayOrigin[] | undefined,
+): SingleCustomizationPatch['kind'][] {
+  const stood = chainDecisions(patches.slice(0, held), origins);
+  return stood.flatMap((members, index) =>
+    members.flatMap((decision, member) => {
+      const now = decisions[index]![member]!;
+      const passedOver =
+        (now.identityOnly && !decision.identityOnly) ||
+        (now.check === 'identity' && decision.check !== 'identity');
+      if (!passedOver) return [];
+      const change = patches[index]!;
+      return [
+        (change.kind === 'changeSet' ? change.patches : [change])[member]!.kind,
+      ];
+    }),
+  );
+}
+
+/** The members of changes a stored release holds, as applying them left them. */
+function heldChanges(
+  authored: Readonly<Json>,
+  patches: readonly CustomizationPatch[],
+  origins: readonly ReplayOrigin[] | undefined,
+): SingleCustomizationPatch[] {
+  return patches.flatMap((change, index) =>
+    (change.kind === 'changeSet' ? change.patches : [change]).map((member) =>
+      origins?.[index]?.differentBase
+        ? rebindArchivedPopup(authored as Json, member)
+        : member,
+    ),
+  );
+}
+
+/**
  * PUBLISH-SET-1: a refusal inside a change set names the member, by its
  * index in the set and its plain title; a single change names none.
  */
@@ -612,6 +859,40 @@ export function customPermissionBindings(
   );
 }
 
+/**
+ * WRITTEN-AT-APPLY-1: a booking rule or a reservable class that a later change
+ * takes off is MADE as it was recorded, both where a chain is applied and
+ * where a platform upgrade replays it. What was drafted on it in between (a
+ * limit, a restriction) finds it, and its removal takes off what it wrote.
+ * False, with nothing written: this base no longer carries what it names, and
+ * it is passed over.
+ */
+function madeAsRecorded(
+  authored: Json,
+  patch: SingleCustomizationPatch,
+  previous: readonly SingleCustomizationPatch[],
+): boolean {
+  if (!(isBookingRule(patch) || patch.kind === 'declareBookingClass'))
+    return false;
+  if (!patch.choices) return false;
+  const made = structuredClone(authored);
+  if (applyOne(made, patch, previous)) return false;
+  Object.assign(authored, made);
+  return true;
+}
+
+/**
+ * WRITTEN-AT-APPLY-1: what every design settles after each member applied to
+ * it, at a save and at a platform upgrade alike.
+ */
+export function settleApplied(authored: Json): void {
+  // KIND-COUNT-1: asking by kind keeps the rules of its role.
+  settleKindRules(authored);
+  // LABOUR-COST-1 (owner ruling 4): a permission minted for a record type
+  // given by name only is born given by name only.
+  keepByNameFamilies(authored);
+}
+
 export function applyOne(
   authored: Json,
   patch: SingleCustomizationPatch,
@@ -621,13 +902,15 @@ export function applyOne(
     check: 'authoring',
   },
   /**
-   * Replay a superseded report or presentation revision, or a retired booking
-   * class declaration, by identity only (rule 10).
+   * Replay a superseded report or presentation revision by identity only
+   * (rule 10); a booking rule or class taken off later only where it can no
+   * longer be made (`madeAsRecorded`).
    */
   identityOnly = false,
   /** The members of the same change set applied before `patch`. */
   changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
+  if (identityOnly && madeAsRecorded(authored, patch, previous)) return null;
   // CHANGE-KIND-SCAFFOLD-1: every descriptor kind dispatches to its apply.
   if (isDescribedPatch(patch))
     return applyDescribed(authored, patch, {

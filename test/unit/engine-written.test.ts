@@ -277,7 +277,7 @@ test('how far back a list goes is written into the change that says it', () => {
   const made = recordedChange(
     parsed({
       kind: 'saveListView',
-      surface: 'northstar.time:source.entries',
+      surface: 'northstar.time:source.clocked',
       listLabel: 'Hours',
       label: 'All',
       columns: ['northstar.time:column.title'],

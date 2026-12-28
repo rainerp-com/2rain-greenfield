@@ -119,3 +119,40 @@ gates it must carry:
 Until that packet lands this is tracked as `prose-only` in
 [`doctrine-coverage.md`](../execution/doctrine-coverage.md) — binding, with no instrument
 yet.
+
+## Amendment 2026-12-27 — a change is proved once (accepted)
+
+Orchestrator charter WRITTEN-AT-APPLY-1, 2026-12-27; migration 0380. The determinism gate
+above was read as: at every save, review, publish and platform upgrade, ALL recorded
+changes are made again with today's code and compared with their recorded releases. About
+40 appliers write words, starting layouts and limits from today's code. Rewording one
+("onto a new Invoice" to "onto a draft Invoice", 22 December) therefore refused everything
+a company with such a change tried, the platform upgrade included, and it could not repair
+it: the repair would have been a change too.
+
+**1. The gate is asked when a person decides, and once.** A drafted change is made in the
+isolated worker, and made again at its review and at its publication, from the live release
+it was drafted on. The two must have the same root, byte for byte. A difference refuses that
+draft alone, and drafting it again records another one.
+
+**2. From its approval on, the stored release is the truth.** The next change is applied to
+the live release as it is stored (`authoredOfStored`), and nothing recorded is applied
+again. The earlier changes go along as history: a later change may ask about them.
+
+**3. What the repeated making protected is asked of the store.** Every load of a release
+proves its design, every part, the manifest and the root by their digests. The live release
+must have the root its approval names, and the approval keeps the SHA-256 of each change it
+approved, written by the database in the approval's own insert. An altered row is refused
+at the next save.
+
+**4. A platform upgrade still re-applies the lineage to the new base** (decision and
+consequences above, unchanged), with today's code; a person reads the difference from the
+live release and approves it. It no longer has to make the old chain first.
+
+**5. The compiler.** That a recorded definition still compiles to its recorded bytes under
+its own profile (ADR-0047) is a gate of the release (`check:app-release`,
+`stored-release-reads`), no longer one that a company runs into.
+
+This does not make a patch runtime authority, and it changes no recorded row: decisions 1 to
+7 stand. The enforcement list reads: *determinism gate* at review and publication;
+*tampered payload* and *mismatched base* at every save, by digest.

@@ -190,7 +190,11 @@ test(
           JSON.stringify((await world.read('custom_fetch', recordId)).values);
         const refused = async (recordId: string) => {
           const read = await reviewed('not_started', recordId);
-          assert.equal(read.grant, undefined, JSON.stringify(read));
+          assert.equal(
+            read.grant,
+            undefined,
+            'the undo leaves the collection behind',
+          );
           const [line] = read.review.actionLines ?? [];
           assert.match(
             String((line?.refusal as Error | undefined)?.message),

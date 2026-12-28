@@ -1,4 +1,5 @@
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -152,6 +153,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  'declareOwnCompanyBills',
   'declareOrderedCost',
   'declareMadePlan',
   'declareCostPlan',
@@ -223,9 +225,19 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     // TICK-ACT-1: one action on several rows with one yes.
     addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    // IMPORT-BOOKS-1: a step on every record of a list, which may post.
+    declareFileImport: ['step'],
+    declareBudget: ['step'],
+    declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -314,7 +326,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked'],
+    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -383,6 +395,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0384): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -392,6 +407,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
+ * and ROLE-SHARED-1, rights (migration 0378), beside `roleChoices`; the tick for
+ * customers and suppliers has no name here, so nothing opens it:
+ *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
+ *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -409,10 +429,13 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'openingStock',
   'stockTransfers',
+  'companyMoves',
   'approvalAmount',
   'roleChoices',
   'rolePapers',
   'ownResult',
+  'roleMonthPrepare',
+  'roleSends',
   'lotExpiry',
   'pickList',
   'directDelivery',
@@ -420,23 +443,28 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
-const ticksPapers = (role: unknown): boolean => {
-  const choices = (role as { choices?: unknown } | undefined)?.choices;
-  return Array.isArray(choices) && choices.includes('makePapers');
+/** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
+ * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
+  Object.freeze({
+    makePapers: 'rolePapers',
+    ownResult: 'ownResult',
+    prepareMonth: 'roleMonthPrepare',
+    sendPapers: 'roleSends',
+  });
+const tickParts = (change: unknown): readonly StaffPart[] => {
+  const choices = (change as { role?: { choices?: unknown } }).role?.choices;
+  return Array.isArray(choices)
+    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    : [];
 };
 
-/** ONE-SHOP-ROLE-1: the tick, or the person of a “Result by...”, alone or in a set. */
-const namesOwnResult = (change: unknown): boolean => {
-  const { role, patches } = change as {
-    role?: { choices?: unknown };
-    patches?: unknown;
-  };
-  return (
-    (Array.isArray(role?.choices) && role.choices.includes('ownResult')) ||
-    (Array.isArray(patches) ? patches : [change]).some(
-      (one: { kind?: unknown; person?: unknown }) =>
-        one.kind === 'declareResultMark' && one.person !== undefined,
-    )
+/** ONE-SHOP-ROLE-1: the person of a “Result by...”, alone or in a set. */
+const namesResultPerson = (change: unknown): boolean => {
+  const { patches } = change as { patches?: unknown };
+  return (Array.isArray(patches) ? patches : [change]).some(
+    (one: { kind?: unknown; person?: unknown }) =>
+      one.kind === 'declareResultMark' && one.person !== undefined,
   );
 };
 
@@ -474,10 +502,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
-    ...(ticksPapers((change as { role?: unknown }).role)
-      ? ['rolePapers' as const]
-      : []),
-    ...(namesOwnResult(change) ? ['ownResult' as const] : []),
+    ...tickParts(change),
+    ...(namesResultPerson(change) ? ['ownResult' as const] : []),
   ];
 };
 

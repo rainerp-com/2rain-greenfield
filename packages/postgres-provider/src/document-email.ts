@@ -15,6 +15,7 @@ import type { Pool } from 'pg';
 
 import {
   DocumentEmailArguments,
+  DocumentPaperEmailArguments,
   EMAIL_OUTCOMES,
   emailSaidDigest,
   type DocumentEmailBinding,
@@ -22,7 +23,10 @@ import {
   type EmailOutcome,
 } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
-import { mayReadAddressee } from '../../runtime/src/document-send-operations.js';
+import {
+  mayReadAddress,
+  mayReadAddressee,
+} from '../../runtime/src/document-send-operations.js';
 import type {
   MailAnswer,
   MailSender,
@@ -41,7 +45,7 @@ import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
 interface EmailInput {
   readonly recordId: string;
   readonly expectedRevision: number;
-  readonly arguments: DocumentEmailArguments;
+  readonly arguments: DocumentPaperEmailArguments;
 }
 
 const refuse = (reason: string): never => {
@@ -68,8 +72,11 @@ export const DOCUMENT_EMAIL_FACTORY = documentPressFactory({
       );
     },
   },
-  accepts: (_definition, said) =>
-    DocumentEmailArguments.safeParse(said).success,
+  accepts: (definition, said) =>
+    (definition.emailByRole
+      ? DocumentPaperEmailArguments
+      : DocumentEmailArguments
+    ).safeParse(said).success,
   confirmed: (input) => {
     const { to, subject, words, ...rest } = (input as EmailInput).arguments;
     return {
@@ -117,7 +124,10 @@ export const DOCUMENT_EMAIL_FACTORY = documentPressFactory({
 
 export type DocumentEmailReader = (
   view: RequestRuntimeView,
-  email: Pick<DocumentEmailBinding, 'entityId' | 'counterpartyEntityId'>,
+  email: Pick<
+    DocumentEmailBinding,
+    'entityId' | 'counterpartyEntityId' | 'addressFieldId'
+  >,
   companies: readonly string[],
   recordIds: readonly string[],
 ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
@@ -128,12 +138,17 @@ const isOutcome = (value: string): value is EmailOutcome =>
 /** The emails of these documents, newest first; the caller read each one. */
 export function documentEmailReader(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'previewEligibility' | 'previewNamesOnly' | 'previewWithheldFields'
+  >,
 ): DocumentEmailReader {
   return async (view, email, companies, recordIds) => {
     const found = new Map<string, DocumentEmailRecord[]>();
     if (!recordIds.length) return found;
     const shown = await mayReadAddressee(view, queries, email, companies);
+    const address =
+      shown && (await mayReadAddress(view, queries, email, companies));
     return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -168,7 +183,11 @@ export function documentEmailReader(
             reminder: row.reminder,
             fileName: row.file_name,
             said: shown
-              ? { to: row.to_address, subject: row.subject, words: row.words }
+              ? {
+                  to: address ? row.to_address : null,
+                  subject: row.subject,
+                  words: row.words,
+                }
               : null,
           });
         }

@@ -36,7 +36,7 @@ import {
  */
 
 /** A lower runtime does not know the place and would show no button. */
-export const TICK_ACTIONS_OPERATION_READER = 272;
+export const TICK_ACTIONS_OPERATION_READER = 275;
 
 /** Buttons for ticked rows under one list. */
 export const TICK_ACTIONS_LIMIT = 8;

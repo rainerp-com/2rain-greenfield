@@ -1,4 +1,4 @@
-// postgres-suite: postgres-819 (estimate 120 s)
+// postgres-suite: postgres-820 (estimate 120 s)
 /**
  * IMPORT-FILE-1: whose records a file makes and who may take them back. Two
  * companies, a person with less than all rights, the doors of the database
@@ -278,7 +278,7 @@ test('own rights, one company, and nothing behind a door without a press', async
         };
         try {
           await door(
-            'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6)',
+            'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,NULL,NULL,NULL)',
             [
               randomUUID(),
               PUMP,
