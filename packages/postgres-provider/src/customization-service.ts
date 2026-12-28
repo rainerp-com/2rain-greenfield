@@ -10,6 +10,7 @@ import {
   emptiedBy,
   emptiedNote,
 } from './credit-limit-zero.js';
+import { issuedBeforeSentence } from './issued-before.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -2910,6 +2911,7 @@ export class PostgresCustomizationService {
           refundReadable: refund.readable,
           supplierReadable: refund.suppliers,
           receiptReadable: refund.receiptReadable,
+          supplierMoney: refund.supplierMoney,
         }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
@@ -2963,6 +2965,11 @@ export class PostgresCustomizationService {
       issued.principalId !== actor.principalId
     )
       return undefined;
+    // BILL-CONTROL-1: a supplier's money only where it was opened by name. Asked
+    // before the snapshot: the session check notes the time, so it writes.
+    const supplierMoney = (await this.staffOpenedKinds(actor)).has(
+      'supplierMoney',
+    );
     // Keep the picker in this private read scope too. A gateway backed by
     // another pool must not reuse the caller's older eligibility snapshot.
     return withReadSnapshot(this.connection.runtimePool, async () => {
@@ -3024,7 +3031,7 @@ export class PostgresCustomizationService {
         view,
         authored,
       );
-      return { readable, suppliers, receiptReadable, base };
+      return { readable, suppliers, receiptReadable, supplierMoney, base };
     });
   }
 
@@ -4241,6 +4248,7 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
+    const before = await this.#issuedBefore(context, active, patch);
     const rendered = withWhatReturns(
       withReuseReport(
         withZeroLimits(
@@ -4260,6 +4268,7 @@ export class PostgresCustomizationService {
       releaseRoot: candidate.compiled.releaseRoot,
       renderedDigest: rendered.renderedDigest,
       renderedDiff: rendered.renderedText,
+      ...(before && { issuedBefore: before }),
       ...(workflowReview && {
         workflowReviewDigest: workflowReviewDecision(
           recorded.patchId,
@@ -4584,10 +4593,13 @@ export class PostgresCustomizationService {
         candidate,
       ),
     );
+    const before = patch && (await this.#issuedBefore(context, active, patch));
     return {
       status: 'drafted' as const,
       patchId,
       renderedDiff: binding.renderedText,
+      // Beside the text the approval is bound to, never in it.
+      ...(before && { issuedBefore: before }),
       ...(changeSet && { changeSet }),
       ...(reuse && { reuse }),
     };
@@ -8059,6 +8071,28 @@ export class PostgresCustomizationService {
       )),
       pointer,
     };
+  }
+
+  /** BILL-CONTROL-1: told beside the change, never part of what is signed. */
+  async #issuedBefore(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<string | null> {
+    if (
+      !(patch.kind === 'changeSet' ? patch.patches : [patch]).some(
+        ({ kind }) => kind === 'requireApproval',
+      )
+    )
+      return null;
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#live(context, active)).normalizedDefinitionBytes,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => issuedBeforeSentence(client, context, live, patch),
+    );
   }
 
   async #countedAtZero(

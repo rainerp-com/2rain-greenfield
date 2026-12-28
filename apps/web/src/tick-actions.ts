@@ -42,6 +42,7 @@ import {
   SemanticOperationPolicyDeniedError,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
@@ -119,6 +120,11 @@ export interface TickPageHost {
   readonly beforeMove: TickRequest['beforeMove'];
   /** The page of a record, or null when there is none. */
   readonly hrefOf: (entityId: string, recordId: string) => string | null;
+  /** BILL-CONTROL-1: these records as a list of their own, in a view that is a
+   * file; null where the company has none this person may open. */
+  readonly fileOf?: (
+    made: readonly NonNullable<TickResult['made']>[],
+  ) => readonly { readonly href: string; readonly label: string }[];
   /** Where a file of a record opens. */
   readonly fileHref: (file: TickFile) => string;
   /** Its own address, where every step is sent. */
@@ -833,8 +839,22 @@ export async function tickPages(
     const figures = figureTotals(host, action, rows, counted);
     const total = totalWords(amounts.length ? amounts : figures.amounts);
     const warned = results.filter(({ first }) => first?.length).length;
+    // GOING-OUT-1: a date that is far away, asked once or on a row.
+    const dates = action.asks.flatMap((one) =>
+      one.fieldKind === 'dateFieldType' || one.fieldKind === 'dateTimeFieldType'
+        ? [
+            answersOnce[one.fieldId],
+            ...pressed
+              .filter(({ recordId }) => counted.includes(recordId))
+              .map((row) => row.answers[one.fieldId]),
+          ].map((value) => ({ label: one.label, value }))
+        : [],
+    );
+    const far = farDatesSaid(view, rows[0]?.entityId ?? '', dates, null)
+      .map((one) => `<p role="alert" data-far-date>${h(one)}</p>`)
+      .join('');
     return host.shell(
-      `${heading(action.button)}${really(action)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
@@ -1092,6 +1112,16 @@ export async function tickPages(
         'status',
       );
       const notDone = not.length ? panel('Not done', listed(not), 'alert') : '';
+      // BILL-CONTROL-1: what this one press made, as the file the company set up.
+      const files =
+        host.fileOf?.(results.flatMap(({ made }) => (made ? [made] : []))) ??
+        [];
+      const file = files.length
+        ? panel(
+            'As a file',
+            `<p>What this press made, all of it and nothing else.</p>${listed(files.map(({ href, label }) => `<a href="${h(href)}" data-made-file>${h(label)}</a>`))}`,
+          )
+        : '';
       const again = pressed.filter((row) =>
         outcome.changed.includes(row.recordId),
       );
@@ -1120,7 +1150,9 @@ export async function tickPages(
           )}${back}`,
         );
       if (!again.length)
-        return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
+        return host.shell(
+          `${heading(action.button)}${done}${notDone}${file}${back}`,
+        );
       // What stands on the page of the rows that are read again.
       return review(
         again,

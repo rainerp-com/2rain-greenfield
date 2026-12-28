@@ -1,5 +1,6 @@
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
+import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
@@ -36,6 +37,7 @@ import {
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
 import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
@@ -81,6 +83,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
@@ -823,6 +826,15 @@ export const ApprovalAmountSchema = z.strictObject({
   currencyCode: CurrencyCodeSchema.optional(),
   fieldId: CanonicalIdSchema.optional(),
 });
+/**
+ * BILL-CONTROL-1: asked, whatever the amount, while a line of the record is over
+ * a limit: who lets it through. A step of its own, before those by amount.
+ */
+export const ApprovalLinesSchema = z.strictObject({
+  approver: ApprovalStepSchema.shape.approver,
+  checks: z.array(LineLimitSchema).min(1).max(MAX_LINE_LIMITS),
+  relationId: CanonicalIdSchema,
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -831,6 +843,7 @@ const moveApprovalDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
+  lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
   steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
@@ -2379,6 +2392,8 @@ export const SurfaceListSchema = z.strictObject({
         /** FIND-AND-NOTICE-1: the words told to the person a link of these
          * records names (`notice-source.ts`). */
         tells: z.string().min(1).max(160).optional(),
+        /** BILL-CONTROL-1: the view is a file for another program (`list-file.ts`). */
+        file: z.strictObject({ dates: z.enum(LIST_FILE_DATES) }).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -3857,7 +3872,10 @@ const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
-const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+const changeHistory = {
+  ...changeHistorySchemas(CanonicalIdSchema),
+  ...farDatesSchemas(CanonicalIdSchema),
+};
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.

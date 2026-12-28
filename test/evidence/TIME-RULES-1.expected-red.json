@@ -5,7 +5,7 @@
     {
       "name": "time-rules-break-costs-nothing",
       "claim": "Time that is a break is in no cost and on no bill.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "    NEW.seconds := f-s-NEW.break_seconds; END IF;",
       "replacement": "    NEW.break_seconds := 0; NEW.seconds := f-s; END IF;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "time-rules-one-break",
       "claim": "One stretch of work has one break: the longer one, never the pressed one and the one of the rule.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END))",
       "replacement": "SELECT least(elapsed,pressed+CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END)",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "time-rules-break-is-not-due",
       "claim": "A break that was taken off is not asked for again as time that is still to bill.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "coalesce((SELECT v.seconds FROM platform.time_entry_revisions v\n          WHERE (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)),0)::numeric AS seconds) t",
       "replacement": "coalesce(extract(epoch FROM h.ended_at-h.started_at),0) AS seconds) t",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "time-rules-approved-stays",
       "claim": "No hour of an approved period is added, changed or taken off, whoever writes it.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'timeClock.hoursApproved'",
       "replacement": "  IF false THEN RAISE EXCEPTION 'timeClock.hoursApproved'",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "time-rules-approved-as-read",
       "claim": "What is approved is what was read: hours that changed since are read again.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "      IF (found_hours.entries,found_hours.seconds) IS DISTINCT FROM (asked.entries,asked.seconds) THEN",
       "replacement": "      IF false THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "time-rules-one-company",
       "claim": "The hours of one company are approved without those of another.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "WHERE (h.tenant_id,h.environment_id,h.block_id,h.company_id)=(t,e,block,company) AND h.state<>'void' AND v.work_day BETWEEN begins AND ends\n    GROUP BY",
       "replacement": "WHERE (h.tenant_id,h.environment_id,h.block_id)=(t,e,block) AND h.state<>'void' AND v.work_day BETWEEN begins AND ends\n    GROUP BY",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "time-rules-own-records",
       "claim": "Whoever is kept to their own records reads and approves the hours of nobody else.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "  IF act IN ('approve','takeBack') AND north_star_internal.time_only_own(t,e,binding->>'entityId',company)",
       "replacement": "  IF false",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "time-rules-break-kept",
       "claim": "A time that has ended keeps the break rule it was first ended under: a rule taken off or changed later adds and takes nothing.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "CASE WHEN was.state='closed' THEN was.break_rule WHEN",
       "replacement": "CASE WHEN",
       "test": {

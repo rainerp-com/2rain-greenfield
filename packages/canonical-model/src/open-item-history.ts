@@ -4,6 +4,7 @@ import {
   bindOpenItemDetail,
   type OpenItemDetailBinding,
 } from './open-item-detail.js';
+import { paidAheadTypes } from './open-item.js';
 import type { OpenItemDeclaration } from './open-item-schema.js';
 import type {
   ReportAgeBand,
@@ -38,6 +39,8 @@ export interface OpenItemLedgerBinding {
   readonly applications: readonly OpenItemLedgerApplication[];
   /** Labels of the types that never post: they cannot be in the ledger. */
   readonly unposted: readonly string[];
+  /** BILL-CONTROL-1: the types that keep money paid before the bill. */
+  readonly ahead: readonly string[];
 }
 
 /**
@@ -168,10 +171,14 @@ export function bindOpenItemLedger(
   const posting = new Set<string>(
     (def.openItemPostings ?? []).map((p) => p.openItemEntityId),
   );
+  const ahead = paidAheadTypes(def);
   return {
     direction,
     populations,
     applications,
+    ahead: items
+      .map((item) => item.entityId)
+      .filter((entityId) => ahead.has(entityId)),
     unposted: items
       .filter((item) => !posting.has(item.entityId))
       .map(
@@ -246,6 +253,64 @@ export function openItemsAt(history: OpenItemHistory, day: string) {
     if (open < 0n) throw new RangeError('An open item is over-applied.');
     return [{ item, open }];
   });
+}
+
+export interface PaidAhead {
+  readonly currency: string | null;
+  readonly rows: readonly {
+    readonly partyId: string;
+    readonly partyTitle: string;
+    readonly amount: string;
+    /** What is owed to the same supplier in the same currency, that day. */
+    readonly owed: string;
+  }[];
+  readonly amount: string;
+}
+
+/** BILL-CONTROL-1: money paid to each supplier before the bill, as it stood on
+ * its own account at the end of `day`: until its paper is void it is not on the
+ * payable account, so no other figure here holds it. */
+export function paidAheadAt(
+  history: OpenItemHistory,
+  day: string,
+  types: readonly string[],
+): PaidAhead[] {
+  const text = (value: bigint) => renderDecimal(value, history.scale);
+  const currencies = new Map<
+    string | null,
+    Map<string, { title: string; amount: bigint; owed: bigint }>
+  >();
+  for (const { item, open } of openItemsAt(history, day)) {
+    const parties = currencies.get(item.currency) ?? new Map();
+    currencies.set(item.currency, parties);
+    const party = parties.get(item.partyId) ?? {
+      title: item.partyTitle,
+      amount: 0n,
+      owed: 0n,
+    };
+    parties.set(item.partyId, party);
+    party.owed += item.side === 'credit' ? -open : open;
+    if (types.includes(item.entityId)) party.amount += item.total;
+  }
+  return [...currencies]
+    .sort(([a], [b]) => compareCodeUnits(a ?? '~', b ?? '~'))
+    .flatMap(([currency, parties]) => {
+      const rows = [...parties]
+        .filter(([, party]) => party.amount > 0n)
+        .map(([partyId, { title, amount, owed }]) => ({
+          partyId,
+          partyTitle: title,
+          amount: text(amount),
+          owed: text(owed),
+        }))
+        .sort(
+          (a, b) =>
+            compareCodeUnits(a.partyTitle, b.partyTitle) ||
+            compareCodeUnits(a.partyId, b.partyId),
+        );
+      const total = [...parties.values()].reduce((a, p) => a + p.amount, 0n);
+      return rows.length ? [{ currency, rows, amount: text(total) }] : [];
+    });
 }
 
 /** INTERCO-BILL-1: what these papers still had open at the end of `day`, by
@@ -582,6 +647,8 @@ export type OpenAccountsAnswer =
             readonly rows: readonly LedgerAgreement[];
           };
       readonly unposted: readonly string[];
+      /** BILL-CONTROL-1: only where a type keeps money paid before the bill. */
+      readonly paidAhead?: readonly PaidAhead[];
       /** INTERCO-BILL-1: of the papers that were asked for alone. */
       readonly open?: readonly {
         readonly currency: string;

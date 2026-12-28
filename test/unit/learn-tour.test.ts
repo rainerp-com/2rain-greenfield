@@ -190,6 +190,8 @@ function openingTag(source: string, at: number): string {
 const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/component-registry.ts': {
     '<button class="secondary-action bulk-ready" type="reset">': 2,
+    // BILL-CONTROL-1: keeps the list to the ticked rows; it changes nothing.
+    '<button class="secondary-action bulk-ready" type="submit" formmethod="ge': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the

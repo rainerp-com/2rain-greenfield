@@ -107,6 +107,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'derivedDecimals',
   'derivedTotals',
   'entities',
+  // GOING-OUT-1: says how far ahead a date lies; it reads no record.
+  'farDates',
   'fields',
   'formulaRules',
   'logicalFields',

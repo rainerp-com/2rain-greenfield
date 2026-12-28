@@ -435,6 +435,7 @@ export async function createPilotApplication(options: {
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
+            openedKinds: options.drafting.staffOpenedKinds,
           }),
         }),
         // RENTAL-FORMS-1: a record with a booked period and a price rule,

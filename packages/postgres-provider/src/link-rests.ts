@@ -19,7 +19,9 @@ import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import type { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import type { LinkRest } from '../../canonical-model/src/link-later.js';
 import {
+  holdsMoney,
   isHeldMoney,
+  isOpenItemTargetIssue,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -141,7 +143,11 @@ function papersOf(view: View): ReadonlyMap<string, Paper> {
         draft: item.states.draft,
         // Held money is settled from its first day; given back, it is void.
         over: [item.states.void],
-        held: isHeldMoney(item) || papers.get(item.entityId)?.held === true,
+        held:
+          isHeldMoney(item) ||
+          // BILL-CONTROL-1: and money paid to a supplier before the bill.
+          (isOpenItemTargetIssue(op.openItem) && holdsMoney(op.openItem)) ||
+          papers.get(item.entityId)?.held === true,
       });
     }
   return papers;

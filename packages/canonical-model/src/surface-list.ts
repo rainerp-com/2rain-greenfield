@@ -1743,7 +1743,7 @@ export function validateSurfaceLists(
         filterable(filter.field, option.value, filter.filterId);
     }
     if (
-      list.export &&
+      (list.export || list.views.some((view) => view.file)) &&
       !(
         'exportMaximumResultCount' in query &&
         query.exportMaximumResultCount !== undefined

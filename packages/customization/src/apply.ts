@@ -115,6 +115,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
+import { letGoStageProblem } from '../../canonical-model/src/bills-paid.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
 import { relationLabels } from './relation-labels.js';
@@ -602,6 +603,16 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
         message: settled.rule,
+        patchIndex: patches.length - 1,
+      });
+    // GOING-OUT-1: another way into the stage of the action that lets a record
+    // go unpaid, whichever came last.
+    const letGo = recorded ? null : letGoStageProblem(authored);
+    if (letGo)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
+        message: letGo.rule,
         patchIndex: patches.length - 1,
       });
     // LINK-SET-LATER S3: a part on a link that may change, whichever came last.

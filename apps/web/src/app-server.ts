@@ -26,6 +26,7 @@ import {
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   STOCK_NUMBER_ITEM_PARAMETER,
   STOCK_NUMBER_PARAMETER,
@@ -2973,7 +2974,10 @@ function previewRefund(form: Readonly<Record<string, string>>) {
   const applicationLabel = form.previewRefundApplication;
   const prefix = form.previewRefundPrefix;
   // DEPOSIT-HOLD-1: empty or absent pays the customer back in cash.
-  const heldFor = form.previewRefundHeldFor;
+  // BILL-CONTROL-1: or, for a payment to a supplier, the account it stands on.
+  const said = form.previewRefundHeldFor;
+  const standsOn = PAID_AHEAD_ROLES.find((role) => role === said);
+  const heldFor = standsOn ? '' : said;
   if (
     credit === undefined &&
     applicationLabel === undefined &&
@@ -2999,6 +3003,7 @@ function previewRefund(form: Readonly<Record<string, string>>) {
     applicationLabel: applicationLabel.trim(),
     prefix,
     ...(heldFor ? { heldFor } : {}),
+    ...(standsOn ? { standsOn } : {}),
   };
 }
 

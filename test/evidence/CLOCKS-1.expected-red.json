@@ -77,7 +77,7 @@
     {
       "name": "clocks-day-of-ones-own-clock",
       "claim": "A day takes the moment of the person's own running clock only, never of somebody else's.",
-      "file": "db/migrations/0395_time_rules.sql",
+      "file": "db/migrations/0397_time_rules.sql",
       "original": "          AND principal_id=principal AND state='open' AND NOT is_day;",
       "replacement": "          AND state='open' AND NOT is_day;",
       "test": {

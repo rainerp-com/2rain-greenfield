@@ -309,11 +309,23 @@ export function billingQuoteReadModel(
 ): SemanticQueryReadModelExecutor {
   return async (request) => {
     const { result } = request;
-    if (result.outcome !== 'exact' || !result.records.length) return result;
+    if (
+      result.outcome !== 'exact' ||
+      !result.records.length ||
+      onlyTheRecord.getStore()
+    )
+      return result;
     const reviewed = await billingServiceReview(pool, request);
     return reviewed.result;
   };
 }
+
+const onlyTheRecord = new AsyncLocalStorage<true>();
+/** GOING-OUT-1: a quote asked in `read` answers with the record alone, without
+ * what is due by now: one whose agreed start is over and that never went out
+ * has nothing due, and still has a price for the dates it is planned for. */
+export const askingTheRecordOnly = <T>(read: () => Promise<T>): Promise<T> =>
+  onlyTheRecord.run(true, read);
 
 /** PRICE-KIND-1: a price not published yet, on one record under one rule. */
 export interface SupposedPrice {
@@ -1661,7 +1673,8 @@ async function plannedPrice(
               {
                 id: 'planned.use',
                 revision: '1',
-                start: booked.start,
+                // GOING-OUT-1: one that goes out late counts from then.
+                start: planned?.start ?? booked.start,
                 end: until,
                 quantity: '1',
                 unit: evidence.serviceUnit,

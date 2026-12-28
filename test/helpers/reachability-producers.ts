@@ -113,6 +113,7 @@ export const reachabilityProducers = [
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/supplier-money.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -182,6 +183,7 @@ export const reachabilityProducers = [
     'test/unit/tax-proofs.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/bills-paid-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -251,6 +253,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/declare-far-dates-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -320,6 +323,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/find-and-notice.test.ts',
+    'test/unit/clock-asks.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -526,7 +530,7 @@ export const reachabilityProducers = [
     'test/unit/task-journal-refused-missing.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/work-log-web.test.ts',
-    'test/unit/clock-asks.test.ts',
+    'test/unit/report-period.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -596,6 +600,7 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/approval-by-lines.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -665,6 +670,7 @@ export const reachabilityProducers = [
     'test/unit/task-sections.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/list-file.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -679,9 +685,12 @@ export const reachabilityProducers = [
       'test/unit/combined-business-compose.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
-      'test/unit/customization-upgrade.test.ts',
     ],
   ),
+  // Its replays keep three cores busy, so no timed compile runs beside them.
+  nodeProducer('unit-upgrade', 'unit-upgrade', 'test:unit:upgrade', [
+    'test/unit/customization-upgrade.test.ts',
+  ]),
   // COMPILE-PERF-3 times one cold isolated compile against the worker's
   // unchanged 90 s wall clock. It runs alone, in its own step of the
   // walkthroughs job, so the walkthrough files do not share its CPU.

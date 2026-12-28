@@ -57,6 +57,7 @@ const suiteDefinitions = [
       'test/unit/app-size-once.test.ts',
       'test/unit/app-size-replay.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/approval-by-lines.test.ts',
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
       'test/unit/approve-by-amount.test.ts',
@@ -95,6 +96,7 @@ const suiteDefinitions = [
       'test/unit/billing-many-bindings.test.ts',
       'test/unit/billing-rhythm-forms.test.ts',
       'test/unit/billing-rhythm.test.ts',
+      'test/unit/bills-paid-customize.test.ts',
       'test/unit/booked-record-draft.test.ts',
       'test/unit/booked-stock.test.ts',
       'test/unit/booking-edges-order.test.ts',
@@ -199,6 +201,7 @@ const suiteDefinitions = [
       'test/unit/declare-cost-plan-customize.test.ts',
       'test/unit/declare-document-email-customize.test.ts',
       'test/unit/declare-due-terms-customize.test.ts',
+      'test/unit/declare-far-dates-customize.test.ts',
       'test/unit/declare-file-import-customize.test.ts',
       'test/unit/declare-follower-customize.test.ts',
       'test/unit/declare-held-money-customize.test.ts',
@@ -335,6 +338,7 @@ const suiteDefinitions = [
       'test/unit/linked-step-witness.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/linked-view-filter.test.ts',
+      'test/unit/list-file.test.ts',
       'test/unit/lists-meet-holds.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/lock-order.test.ts',
@@ -482,6 +486,7 @@ const suiteDefinitions = [
       'test/unit/report-chart.test.ts',
       'test/unit/report-field-bindings.test.ts',
       'test/unit/report-offers-saved.test.ts',
+      'test/unit/report-period.test.ts',
       'test/unit/report-pivot.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/reservation-capacity.test.ts',
@@ -584,6 +589,7 @@ const suiteDefinitions = [
       'test/unit/stored-start-removals.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/supplier-credit.test.ts',
+      'test/unit/supplier-money.test.ts',
       'test/unit/supplier-tax-design.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
@@ -666,10 +672,9 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
-      'test/unit/customization-upgrade.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/handyman-discovery.test.ts',
@@ -679,6 +684,11 @@ const suiteDefinitions = [
       'test/unit/resource-allocation.test.ts',
     ],
     script: 'test:unit:walkthroughs',
+  },
+  {
+    discoveryPattern: 'test/unit/customization-upgrade.test.ts',
+    expectedFiles: ['test/unit/customization-upgrade.test.ts'],
+    script: 'test:unit:upgrade',
   },
   {
     discoveryPattern: 'test/unit/compile-perf-combined.test.ts',
@@ -1452,6 +1462,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:unit:core:9',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
+    'corepack pnpm test:unit:upgrade',
     'corepack pnpm test:compiler',
     'corepack pnpm test:performance',
     'corepack pnpm test:integration',
@@ -1574,6 +1585,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}quality:$/mu);
   assert.match(workflow, /^ {2}unit:$/mu);
   assert.match(workflow, /^ {2}unit-walkthroughs:$/mu);
+  assert.match(workflow, /^ {2}unit-upgrade:$/mu);
   assert.match(workflow, /^ {2}node-suites:$/mu);
   assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);

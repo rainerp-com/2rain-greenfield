@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "packet": "BILL-CONTROL-1",
+  "entries": [
+    {
+      "name": "bc-limit-exact",
+      "claim": "Exactly at the limit nobody is asked, and the smallest amount above it is over (wrong amount).",
+      "file": "packages/canonical-model/src/approval-lines.ts",
+      "original": "above > at(a))",
+      "replacement": "above >= at(a))",
+      "test": {
+        "files": ["test/postgres/bill-control.test.ts"],
+        "namePattern": "a line of a bill above what was agreed waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "exactly at both limits nobody is asked",
+          "expected": "expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "bc-other-bills-count",
+      "claim": "All bills that name the same record are counted together (more billed than came).",
+      "file": "packages/postgres-provider/src/approval-lines-read.ts",
+      "original": "AND (oh.${id(header)} = $1 OR oh.${read.column(header, declared.stateFieldId)}::text <> ALL($3::text[]))) END`",
+      "replacement": "AND (oh.${id(header)} = $1)) END`",
+      "test": {
+        "files": ["test/postgres/bill-control.test.ts"],
+        "namePattern": "a line of a bill above what was agreed waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "ten came: six and six billed are twelve, and a bill that was withdrawn uses nothing up",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "two people issue at one moment: the second of two halves counts the first",
+          "expected": "BILL-CONTROL-1 together: twelve of ten were billed by two people at one moment"
+        }
+      ]
+    },
+    {
+      "name": "bc-yes-for-these-lines",
+      "claim": "A yes is for these lines at these figures (the agreed price goes down after it and the bill is issued on it).",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "        ...(now.over?.length ? { over: now.over } : {}),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-control.test.ts"],
+        "namePattern": "a line of a bill above what was agreed waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "one cent more: the page names the line with both figures, and only the reason of a checker lets it through",
+          "expected": "BILL-CONTROL-1 named: who decides is not told which line is over"
+        },
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "a yes is for these lines at these figures: a changed line or a changed agreement asks again",
+          "expected": "BILL-CONTROL-1 agreed: a yes at 10.00 let a line through at 9.00"
+        }
+      ]
+    },
+    {
+      "name": "bc-reason-asked",
+      "claim": "A line above its limit goes through only with a reason (permission).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        now?.over?.length &&\n        !input.reason?.trim()",
+      "replacement": "        false &&\n        !input.reason?.trim()",
+      "test": {
+        "files": ["test/postgres/bill-control.test.ts"],
+        "namePattern": "a line of a bill above what was agreed waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control.test.ts",
+          "name": "one cent more: the page names the line with both figures, and only the reason of a checker lets it through",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bc-figure-hidden",
+      "claim": "Who may not read the agreement is not told its figure (permission).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        { companyId: company },\n      )) === 'shown';\n    return { count",
+      "replacement": "        { companyId: company },\n      )) !== 'missing';\n    return { count",
+      "test": {
+        "files": ["test/postgres/bank-file.test.ts"],
+        "namePattern": "the payments of one press are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-file.test.ts",
+          "name": "who may not read the agreement is told that a line waits, and not the figure it is compared with",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "bc-lines-closed-in-sql",
+      "claim": "Approval by lines waits in the real sign-in for its own name (wider rights).",
+      "file": "db/migrations/0395_approval_by_lines.sql",
+      "original": "      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").lines')),",
+      "replacement": "      ('approvalLines',false),",
+      "test": {
+        "files": ["test/postgres/bill-control-clicks.test.ts"],
+        "namePattern": "an owner sets both by clicking"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control-clicks.test.ts",
+          "name": "BILL-CONTROL-1: an owner sets both by clicking, each once it was opened by its name",
+          "expected": "BILL-CONTROL-1 closed: approval by lines goes live with nothing opened"
+        }
+      ]
+    },
+    {
+      "name": "sm-closed-in-sql",
+      "claim": "Money of a supplier waits in the real sign-in for its own name (money).",
+      "file": "db/migrations/0395_approval_by_lines.sql",
+      "original": "      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),",
+      "replacement": "      ('supplierMoney',false),",
+      "test": {
+        "files": ["test/postgres/bill-control-clicks.test.ts"],
+        "namePattern": "an owner sets both by clicking"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control-clicks.test.ts",
+          "name": "BILL-CONTROL-1: an owner sets both by clicking, each once it was opened by its name",
+          "expected": "BILL-CONTROL-1 closed: a supplier’s money goes live with nothing opened"
+        }
+      ]
+    },
+    {
+      "name": "sm-closed-worker",
+      "claim": "The same in the application, before the database is asked (money).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/supplier-money.test.ts"],
+        "namePattern": "the form offers a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-money.test.ts",
+          "name": "the form offers a payment only where that is open, and the review rebuilds the change",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sm-only-named-accounts",
+      "claim": "Money paid before the bill stands on one of the two asset accounts, never on a cost or on cash (wrong books).",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "original": "        ? (PAID_AHEAD_ROLES as readonly string[])\n        : supplier",
+      "replacement": "        ? [role]\n        : supplier",
+      "test": {
+        "files": ["test/unit/supplier-money.test.ts"],
+        "namePattern": "no account is chosen silently"
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-money.test.ts",
+          "name": "no account is chosen silently, and no other document may take one",
+          "expected": "a cost"
+        }
+      ]
+    },
+    {
+      "name": "sm-never-without-payment",
+      "claim": "A paper of money paid ahead or back is issued only with a payment used on it (money from nowhere).",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "original": "((role === CASH && !supplier) || application.targetIssue !== undefined)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/supplier-money.test.ts"],
+        "namePattern": "no account is chosen silently"
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-money.test.ts",
+          "name": "no account is chosen silently, and no other document may take one",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "bf-one-press-only",
+      "claim": "The file of one press holds its payments and no other (paid twice at the bank).",
+      "file": "apps/web/src/list-declaration.ts",
+      "original": "      ...(state.only?.length ? { recordIds: state.only } : {}),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-file.test.ts"],
+        "namePattern": "the payments of one press are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-file.test.ts",
+          "name": "a second press on the same day is a file of its own; ticked rows are one too",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/bank-file.test.ts",
+          "name": "who pays and does not approve: no yes to give, no unapproved bill to pay, no account number",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "bc-older-runtime",
+      "claim": "A runtime that knows no approval of an engine’s act refuses the release (a bill issued without its yes).",
+      "file": "packages/canonical-model/src/move-approval.ts",
+      "original": "(approval.lines !== undefined || issued.has(transitionId))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/list-file.test.ts"],
+        "namePattern": "an older runtime refuses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/list-file.test.ts",
+          "name": "a form of a day nobody offers is no choice, and an older runtime refuses such a view",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "bc-old-bill-date",
+      "claim": "A bill comes in without a yes only where its own date lies before the books start (one of today comes in that way).",
+      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "original": "  IF day >= period.books_start THEN RAISE EXCEPTION 'openItemCarryIn.dateNotBeforeStart'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-control-old-bills.test.ts"],
+        "namePattern": "old bills, other units and merged bills"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control-old-bills.test.ts",
+          "name": "a bill dated on or after the start day does not come in this way",
+          "expected": "BILL-CONTROL-1 old: a bill of today came in without a yes"
+        }
+      ]
+    }
+  ]
+}

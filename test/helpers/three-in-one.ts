@@ -73,6 +73,10 @@ export async function withThreeInOne(
     readonly place?: (authored: Record<string, unknown>) => void;
     /** Another company of the same kind; the configured one unless given. */
     readonly initial?: () => ReturnType<typeof threeInOneInitial>;
+    /** FORTY-AGAIN-1: the customer's own pages too, on which a paper is signed. */
+    readonly signing?: true;
+    /** FORTY-AGAIN-1: the owner's page, before anything is clicked. */
+    readonly onPage?: (page: Page) => void;
   } = {},
 ) {
   const clock = phaseClock();
@@ -100,6 +104,7 @@ export async function withThreeInOne(
         const browser = await launchStaffBrowser(f);
         f.review!.onClose(() => browser.close());
         const { page } = await ownerPageFor(browser, f);
+        options.onPage?.(page);
         const o = ownerClicks(page, f.realm.erpOrigin, f.realm.identityOrigin);
         people.push(o);
         recording = true;
@@ -174,6 +179,8 @@ export async function withThreeInOne(
         clientAddresses: true,
         debts,
         initial,
+        // The owner's own rights send the document (DOC-GRANTS-1).
+        ...(options.signing && { signing: [] }),
         onErpRequest: ({ method, path }) => {
           if (recording) requests.push({ method, path });
         },

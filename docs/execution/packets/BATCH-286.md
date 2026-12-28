@@ -2,7 +2,7 @@
 
 Status: STOP (still being joined; not all pieces are ready yet)
 CI tier: pull request
-Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35. Integrator lane: no new feature. Critical: rights, money, what a person may not see. It goes into the queue only after the OWNER's yes to the grants below.
+Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35, with its head 610ba33f9 merged. Integrator lane: no new feature. Critical: rights, money, what a person may not see. It goes into the queue only after the OWNER's yes to the grants below.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
@@ -12,8 +12,8 @@ TIME-RULES-1 and SOURCES-MORE-1 are joined; their database files run now. Next: 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
 |---|---|---|---|
-| TIME-RULES-1 | `df1bfd1f5` | 0395, operation 277, page 279 | A company chooses what a clock asks: what was done, a break, a reason. Hours of a period are approved once and then stay as they are. |
-| SOURCES-MORE-1 | `30c0d169c` | 0396, pages 280, 281 | What waits for a yes, clocked time and papers sent are ordinary lists, which a company names, filters and takes off. Requests are answered from the list, one by one or ticked. |
+| TIME-RULES-1 | `df1bfd1f5` | 0397, operation 281, page 280 | A company chooses what a clock asks: what was done, a break, a reason. Hours of a period are approved once and then stay as they are. |
+| SOURCES-MORE-1 | `30c0d169c` | 0398, pages 281, 282 | What waits for a yes, clocked time and papers sent are ordinary lists, which a company names, filters and takes off. Requests are answered from the list, one by one or ticked. |
 
 ## The grants, for the owner's yes
 | Function | Login | Reads or writes | What it asks inside | In plain words |
@@ -32,12 +32,13 @@ PUBLIC gets nothing.
 ## The join
 - **Product files whose text is neither side's:** `reader-rungs.ts`, `projections.ts`, `surface-composition.ts`, `patch.ts`, `render.ts`, `targets.ts`, `serving-gateways.ts` (TIME-RULES-1 with 285: both sides' lines, no line changed by both).
 - `company-rule-pins.json`: derived from the joined tree. What customer B is offered changed by exactly the lines by which TIME-RULES-1 changed it on its own base (compared as text, line by line).
-- With SOURCES-MORE-1: `component-registry.ts`, `list-declaration.ts`, `surface-runtime.ts`, `withheld-names.ts`, `engine-source-list.ts`, `list-behavior/index.ts`, `reader-rungs.ts`, `projections.ts`, `patch.ts`, `serving-gateways.ts` (both sides' lines); `time-entries-source.ts` (its function, TIME-RULES-1's columns); `time-clock.ts` (`daysOf` is gone, its sum lives in the list); **written here, read them first:** `time-source.ts`, `time-read.ts`, `0396_engine_rows.sql`.
+- With SOURCES-MORE-1: `component-registry.ts`, `list-declaration.ts`, `surface-runtime.ts`, `withheld-names.ts`, `engine-source-list.ts`, `list-behavior/index.ts`, `reader-rungs.ts`, `projections.ts`, `patch.ts`, `serving-gateways.ts` (both sides' lines); `time-entries-source.ts` (its function, TIME-RULES-1's columns); `time-clock.ts` (`daysOf` is gone, its sum lives in the list); **written here, read them first:** `time-source.ts`, `time-read.ts`, `0398_engine_rows.sql`.
 - **Meeting point, clocked time:** the list "Clocked time" has Break, What was answered, To be filled in and Approved, in the words of the record's own Time list; "Time by day" and "Whole days" have the break and hours without it; a break is time on no job. Test: `time-rules-approved`, "a list over clocked time tells ..."; `time-rules`, "a day and a job run side by side ...".
 - The four columns are always offered, so a list keeps them when a company takes its rule off; a ready list shows them only where a clock asks something.
 - `time_told` is asked only of a time that can have something to tell: 13,200 times with nothing to tell cost 74 ms instead of 515, all with everything 0.9 s.
+- **With 285's BILL-CONTROL-1 (approvals because of a line):** SOURCES-MORE-1 gave the approval one card for the record's page and for the act beside a row, so the lines above a limit stand in that card (`approval-card.ts`, `approval-answers.ts`): the same table, or how many they are to whoever may not read the figures. The lists of what waits hold a request on an engine's own act (Issue) too (`approvalBindings` asks `approvedMoveOf`). Files that are neither side's: `approval-card.ts`, `approval-answers.ts`, `move-approval-service.ts`, `surface-composition.ts`, `component-registry.ts`, `list-declaration.ts`.
 
 ## Functions stated by more than one piece
 | Function | By | Last text |
 |---|---|---|
-| `platform.time_entries_for_record` | TIME-RULES-1 0395, SOURCES-MORE-1 0396 | 0396: reads through `time_entries_read`, which carries TIME-RULES-1's `time_told`; an entry answers the same keys as before |
+| `platform.time_entries_for_record` | TIME-RULES-1 0397, SOURCES-MORE-1 0398 | 0398: reads through `time_entries_read`, which carries TIME-RULES-1's `time_told`; an entry answers the same keys as before |

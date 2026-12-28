@@ -287,13 +287,21 @@ test('the address says which period and account, never which shop', () => {
   for (const wrong of [
     'myResult&shop=South',
     'myResult&mark=others',
-    'myResult&from=2025-02-30',
-    'myResult&from=2025-03-01&through=2025-02-01',
+    // What stands behind an amount is opened with days that are, in order.
+    `myResult&account=${company}&currency=CAD&from=2025-02-30&through=2025-03-01`,
+    `myResult&account=${company}&currency=CAD&from=2025-03-01&through=2025-02-01`,
+    `myResult&from=${'9'.repeat(41)}`,
     'myResult&kind=shop&kind=depot',
     `myResult&account=${company}`,
     'myResult&after=1',
   ])
     assert.equal(at(wrong), null, wrong);
+  // The page answers these in words (NEW-YEAR-1): they stay as they were typed.
+  assert.deepEqual(at('myResult&from=2025-02-30'), { from: '2025-02-30' });
+  assert.deepEqual(at('myResult&from=2025-03-01&through=2025-02-01'), {
+    from: '2025-03-01',
+    through: '2025-02-01',
+  });
   assert.equal(
     myResultHref({ kind: 'shop', after: undefined }),
     '/?myResult=&kind=shop',

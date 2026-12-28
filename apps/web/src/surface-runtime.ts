@@ -1,6 +1,9 @@
 import { AUTOMATIONS_SOURCE } from '../../../packages/canonical-model/src/automation-source.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { WORKFLOW_READ_REFUSALS } from '../../../packages/runtime/src/workflow-plans.js';
+import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
+import { linesOverHtml } from './surface-composition.js';
 import {
   compiledTickActions,
   type CompiledTickAction,
@@ -62,6 +65,7 @@ import {
   type TaxCustomers,
   type TaxSettingsScreens,
 } from './tax-settings.js';
+import { waitsForBills } from '../../../packages/canonical-model/src/bills-paid.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
@@ -148,6 +152,7 @@ import {
   isTextField,
   keptWords,
   renderWhenInput,
+  unpaidLinks,
 } from './surface-composition.js';
 import {
   FOLLOWS_AGAIN,
@@ -371,6 +376,12 @@ import {
   opensSentence,
 } from './linked-step-review.js';
 import { unsignedSentence } from './exchange-asks.js';
+import {
+  datesAmong,
+  FAR_DATES_READ,
+  farDatesRead,
+  farDatesSaid,
+} from './far-dates.js';
 import { ruleSentences, type RaisedWords } from './company-rule-words.js';
 import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
 import {
@@ -385,8 +396,10 @@ import type {
 import { recordInquirySection } from './record-inquiries.js';
 import {
   MY_RESULT_TITLE,
+  myResultFor,
   myResultHref,
   readMyResultAsk,
+  type MyResultDays,
   type MyResultPageGateway,
 } from './my-result.js';
 import {
@@ -522,7 +535,9 @@ import {
   exportFileName,
   figureBandLabel,
   moneyText,
+  ONLY_RECORDS,
   orderedColumns,
+  orderedViews,
   readDeclaredListState,
   viewNeedsProgress,
   viewNeedsSupply,
@@ -4479,7 +4494,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                   shown.refund.applicationLabel !==
                     refundRequest.applicationLabel ||
                   shown.refund.prefix !== refundRequest.prefix ||
-                  shown.refund.heldFor !== refundRequest.heldFor))
+                  shown.refund.heldFor !== refundRequest.heldFor ||
+                  shown.refund.standsOn !== refundRequest.standsOn))
             )
               return renderApplicationDiagnostic(409, {
                 code: 'FIELD_PREVIEW_STALE',
@@ -8663,6 +8679,31 @@ async function submitTicked(
         );
         return page ? surfaceHref(page, recordId, false, context) : null;
       },
+      fileOf: (made) =>
+        [...Map.groupBy(made, ({ entityId }) => entityId)].flatMap(
+          ([entityId, own]) =>
+            surfaces.flatMap((surface) =>
+              surface.surfaceRole === 'list' &&
+              surface.lifecycle === 'active' &&
+              surface.list &&
+              !surface.list.source &&
+              surfaceSourceEntityId(view, surface) === entityId
+                ? orderedViews(surface.list)
+                    .filter((one) => one.file)
+                    .map((one) => ({
+                      label: one.label,
+                      href: `${surfaceHref(surface, undefined, false, context)}&${new URLSearchParams(
+                        {
+                          view: one.viewId,
+                          [ONLY_RECORDS]: own
+                            .map(({ recordId }) => recordId)
+                            .join(','),
+                        },
+                      ).toString()}`,
+                    }))
+                : [],
+            ),
+        ),
       fileHref: recordFileHref,
       here: `${url.pathname}${url.search}`,
       listLabel: selected.label,
@@ -8733,7 +8774,7 @@ async function exportDeclaredList(
     : 'exportMaximumResultCount' in binding.query
       ? binding.query.exportMaximumResultCount
       : undefined;
-  if (!list.export || exportMaximumResultCount === undefined)
+  if (!writesFile(list, state.viewId) || exportMaximumResultCount === undefined)
     return renderApplicationDiagnostic(404, { code: 'QUERY_UNSUPPORTED' });
   const exported = (withheld: WithheldFigures) =>
     queryGateway.invoke(view, {
@@ -9888,6 +9929,24 @@ async function submitSurfaceRuntimeIntentInContext(
     });
     return words.length ? words.join(' ') : undefined;
   };
+  // GOING-OUT-1: the bills to issue or to pay first, each with its page.
+  const unpaidBefore = async (operationId: string) => {
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    return company &&
+      submission.recordId &&
+      waitsForBills(view.projections.operation.payload, operationId)
+      ? unpaidLinks(
+          view,
+          await gateways.operationGateway
+            .previewUnpaid(view, operationId, submission.recordId, company)
+            .catch(() => []),
+          company,
+        )
+      : '';
+  };
   // TAKEN-LINE-1: what is still on order for a record this press ends.
   const ending = (operationId: string) => ({
     operationId,
@@ -10554,8 +10613,9 @@ async function submitSurfaceRuntimeIntentInContext(
   // pressed. Asking stores a request and moves nothing; who may decide it, and
   // that the asker may not, is the approval service's rule, not this page's.
   // ONE-DOOR-1: a move that also does a linked step is asked for the same way.
+  // BILL-CONTROL-1: and so is an engine's act that waits, such as Issue.
   const approvalMove =
-    (!issue || linked) && !boardOperation && gateways.recordApprovals
+    !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
   // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
@@ -10649,6 +10709,20 @@ async function submitSurfaceRuntimeIntentInContext(
       requestUrl,
       step,
     );
+  };
+  /** BILL-CONTROL-1: the lines that make it wait, above what it asks. */
+  const linesOverBefore = async () => {
+    const over = await gateways
+      .recordApprovals!.linesOver?.(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        approvalCompany,
+      )
+      .catch(() => undefined);
+    return over
+      ? linesOverHtml(over, 'These lines are above what they may be:')
+      : '';
   };
   /** What this person's requests for this record say, newest open one first. */
   const approvalStep = async (): Promise<{
@@ -11392,12 +11466,26 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
-        await heldWarning(
-          operation.operationId,
-          (prepared.review.linkedSteps ?? []).flatMap((entry) =>
-            runsStep(entry) ? [] : [entry.stepId],
-          ),
-        ),
+        [
+          ...(await farDatesTyped(
+            view,
+            gateways,
+            binding,
+            operation,
+            {
+              arguments: moveArguments ?? {},
+            },
+            requestUrl,
+          )),
+          (await heldWarning(
+            operation.operationId,
+            (prepared.review.linkedSteps ?? []).flatMap((entry) =>
+              runsStep(entry) ? [] : [entry.stepId],
+            ),
+          )) ?? [],
+        ]
+          .flat()
+          .join(' ') || undefined,
         standing +
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
@@ -11409,10 +11497,38 @@ async function submitSurfaceRuntimeIntentInContext(
       return reviewRefused(error);
     }
   };
+  /** An engine's act that waits: the page that asks, or null to go on. */
+  const actWaits = async (): Promise<SurfaceRuntimeResponse | null> => {
+    if (submission[ASK_APPROVAL_FIELD] === 'yes') {
+      const asked = await askApproval({
+        recordId: submission.recordId ?? '',
+        expectedRevision: Number(submission.expectedRevision),
+      });
+      if (asked !== 'confirm') return asked;
+    }
+    const { step, declined } = await approvalStep();
+    if (!step) return null;
+    return renderMoveApproval(
+      selection.selected,
+      operation,
+      submission,
+      requestUrl,
+      step,
+      declined,
+      undefined,
+      undefined,
+      step === 'asked' ? '' : await linesOverBefore(),
+    );
+  };
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
-      if (!linked) return showIssue();
+      if (!linked) {
+        // BILL-CONTROL-1: asked for before there is a yes to give. What Issue
+        // asks itself (its accounts, a credit) comes once it may be pressed.
+        const waits = approvalMove && (await actWaits());
+        return waits ?? showIssue();
+      }
       if (approvalMove && submission[ASK_APPROVAL_FIELD] === 'yes') {
         const asked = await askApproval({
           recordId: submission.recordId ?? '',
@@ -11548,6 +11664,31 @@ async function submitSurfaceRuntimeIntentInContext(
     );
     return { ...page, statusCode: 422 };
   }
+  // GOING-OUT-1: a date that is far away is said before the yes. Where the
+  // form has a review it stands there; a form that saves at once shows it
+  // first, and the same button goes on.
+  const farSaid =
+    typeof submission.confirmationGrant === 'string'
+      ? []
+      : await farDatesTyped(
+          view,
+          gateways,
+          binding,
+          operation,
+          input,
+          requestUrl,
+        );
+  if (
+    farSaid.length &&
+    operation.confirmation !== 'humanRequired' &&
+    submission[FAR_DATES_READ] !== farDatesRead(farSaid)
+  )
+    return renderFarDatesQuestion(
+      operation.label,
+      submission,
+      requestUrl,
+      farSaid,
+    );
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
       const asked = await askApproval(input);
@@ -11566,6 +11707,7 @@ async function submitSurfaceRuntimeIntentInContext(
           step === 'asked'
             ? undefined
             : await heldWarning(operation.operationId),
+          step === 'asked' ? '' : await linesOverBefore(),
         );
     }
   }
@@ -11688,14 +11830,20 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { input, summary: voidReview.summary, columns: [], rows: [] }
           : undefined,
         false,
-        operation.transition
-          ? warned
-          : operation.intent === 'archive'
-            ? await heldWarning(operation.operationId)
-            : await operationNotice(operation.operationId),
+        [
+          ...farSaid,
+          (operation.transition
+            ? warned
+            : operation.intent === 'archive'
+              ? await heldWarning(operation.operationId)
+              : await operationNotice(operation.operationId)) ?? [],
+        ]
+          .flat()
+          .join(' ') || undefined,
         voidReview?.due ?? '',
         (operation.transition
-          ? await stillToComeFields(operation.operationId)
+          ? (await unpaidBefore(operation.operationId)) +
+            (await stillToComeFields(operation.operationId))
           : await arrivalFields()) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
         voidReview ? '' : await linesUnderYes(),
@@ -11816,7 +11964,12 @@ async function submitSurfaceRuntimeIntentInContext(
       return renderMoveApproval(
         selection.selected,
         operation,
-        submission,
+        // The yes of an engine's act carries its revision in the review alone.
+        {
+          ...submission,
+          expectedRevision:
+            submission.expectedRevision ?? String(input.expectedRevision),
+        },
         requestUrl,
         'unusable',
       );
@@ -15174,14 +15327,22 @@ async function appliedPaymentDetails(
             currency,
           )
         : null;
-    const title = route.holds ? 'Held amounts' : 'Applied amounts';
+    // BILL-CONTROL-1: money paid to a supplier before the bill reads so.
+    const ahead = route.holds && route.item.target.direction === 'payable';
+    const title = ahead
+      ? 'Paid in advance'
+      : route.holds
+        ? 'Held amounts'
+        : 'Applied amounts';
     if (!rows.length)
       return `<section aria-label="${title}"><h2>${title}</h2><p>None now.</p></section>`;
     return (
       `<section aria-label="${title}"><h2>${title}</h2>` +
-      (route.holds
-        ? '<p>This money is held for a record and owed back. Release it, then void the hold it was for. After that it can be refunded or applied to an invoice.</p>'
-        : '') +
+      (ahead
+        ? '<p>This money was paid before the bill and stands on its own account. Use it on a bill below. Released by hand, its paper must be voided too before the payment can be used.</p>'
+        : route.holds
+          ? '<p>This money is held for a record and owed back. Release it, then void the hold it was for. After that it can be refunded or applied to an invoice.</p>'
+          : '') +
       '<table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th>' +
       (release ? '<th scope="col">Correction</th>' : '') +
       '</tr></thead><tbody>' +
@@ -15209,13 +15370,15 @@ async function appliedPaymentDetails(
         .join('') +
       '</tbody></table>' +
       (targets && release
-        ? '<h3>Use held money in one step</h3><p>This releases the amount, voids its hold and, if you choose a document, applies it there. Whatever is left stays the customer’s credit: refund it, apply it or hold it again.</p>' +
+        ? (ahead
+            ? '<h3>Use it on a bill in one step</h3><p>This takes the amount off its account, voids its paper and, if you choose a bill, applies it there, in part or whole. Whatever is left is an unused payment to this supplier: use it on another bill, say again that it is paid in advance, or let the supplier pay it back.</p>'
+            : '<h3>Use held money in one step</h3><p>This releases the amount, voids its hold and, if you choose a document, applies it there. Whatever is left stays the customer’s credit: refund it, apply it or hold it again.</p>') +
           rows
             .map(
               (row) =>
                 `<form method="post" action="${release}"><input type="hidden" name="operationId" value="${escapeHtml(route.operationId)}"><input type="hidden" name="paymentAction" value="heldUseReview"><input type="hidden" name="expectedRevision" value="${String(record.revision)}"><input type="hidden" name="heldApplicationId" value="${escapeHtml(row.recordId)}"><p>${escapeHtml(row.number)} · ${escapeHtml(currency + ' ' + row.amount)}</p>` +
                 (targets.length
-                  ? '<label>Apply it to<select name="balanceTarget"><option value="">Nothing now, keep it as credit</option>' +
+                  ? `<label>Apply it to<select name="balanceTarget"><option value="">${ahead ? 'Nothing now, keep it as an unused payment' : 'Nothing now, keep it as credit'}</option>` +
                     targets
                       .map(
                         (target) =>
@@ -15223,8 +15386,8 @@ async function appliedPaymentDetails(
                       )
                       .join('') +
                     `</select></label><label>Amount to apply (${escapeHtml(currency)})<input name="balanceAmount" inputmode="decimal"></label>`
-                  : '<p>No open document of this customer can be paid from it now.</p>') +
-                '<button type="submit" class="primary-action">Review held money</button></form>',
+                  : `<p>No open document of this ${ahead ? 'supplier' : 'customer'} can be paid from it now.</p>`) +
+                `<button type="submit" class="primary-action">${ahead ? 'Review its use' : 'Review held money'}</button></form>`,
             )
             .join('')
         : '') +
@@ -15634,7 +15797,14 @@ async function openBalances(
     '</a>';
   const link = hasApplications
     ? (route.holds ? '' : linkTo('applied', 'Show applied amounts')) +
-      (holds.length ? linkTo('held', 'Show held amounts') : '')
+      (holds.length
+        ? linkTo(
+            'held',
+            source.direction === 'payable'
+              ? 'Show what is paid in advance'
+              : 'Show held amounts',
+          )
+        : '')
     : '';
   if (!available || route.holds) return link;
   try {
@@ -17252,7 +17422,13 @@ const HELD_USE_NOT_ALLOWED: ReadonlySet<string> = new Set([
 ]);
 
 /** CREDIT-PART-1: why a press on held money did nothing, by the core's key. */
-export function heldUseRefusal(error: unknown): string | null {
+export function heldUseRefusal(error: unknown, ahead = false): string | null {
+  if (ahead)
+    return (
+      heldUseRefusal(error)
+        ?.replaceAll('held money', 'money paid in advance')
+        .replace('what is held now', 'what stands now') ?? null
+    );
   if (
     !(error instanceof Error) ||
     !/^openItem\.[a-zA-Z]+$/u.test(error.message)
@@ -17479,6 +17655,7 @@ async function submitHeldUse(
       return invalid();
     const used = target ? openItemUnits(amount, source.scale) : 0n;
     const newLine = randomUUID();
+    const ahead = source.direction === 'payable';
     const steps = stepsFor(hold.recordId, hold.revision, newLine);
     const [grant, ...grants] = await Promise.all(
       steps.map(({ operationId, input }) =>
@@ -17494,7 +17671,10 @@ async function submitHeldUse(
     );
     return renderConfirmationTransition(
       surface,
-      { label: 'use of held money', capabilityId: null },
+      {
+        label: ahead ? 'use of money paid in advance' : 'use of held money',
+        capabilityId: null,
+      },
       {
         operationId: route.operationId,
         paymentAction: 'heldUse',
@@ -17516,22 +17696,26 @@ async function submitHeldUse(
       back,
       {
         input: steps[0]!.input,
-        summary: `Release ${currency} ${line.amount} held on ${line.number}, void ${line.number}${
+        summary: `Release ${currency} ${line.amount} ${ahead ? 'paid in advance' : 'held'} on ${line.number}, void ${line.number}${
           selected
             ? ` and apply ${currency} ${words(used)} from ${number} to ${selected.label}`
             : ''
-        }? ${currency} ${words(free - used)} of ${number} is then the customer’s credit. All of it happens, or none of it.`,
+        }? ${currency} ${words(free - used)} of ${number} is then ${ahead ? 'an unused payment' : 'the customer’s credit'}. All of it happens, or none of it.`,
         columns: ['Step', 'Document', 'Amount'],
         rows: [
           [
-            'Release and void the hold',
+            ahead ? 'Release and void its paper' : 'Release and void the hold',
             line.number,
             `${currency} ${line.amount}`,
           ],
           ...(selected
             ? [['Apply', selected.label, `${currency} ${words(used)}`]]
             : []),
-          ['Left as credit', number, `${currency} ${words(free - used)}`],
+          [
+            ahead ? 'Left unused' : 'Left as credit',
+            number,
+            `${currency} ${words(free - used)}`,
+          ],
         ],
       },
     );
@@ -17544,7 +17728,9 @@ async function submitHeldUse(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // A step the core refused (it names a key, not a sentence) undid the whole
     // press: somebody else used the money or paid the document meanwhile.
-    const because = plainRefusalSentence(error) ?? heldUseRefusal(error);
+    const because =
+      plainRefusalSentence(error) ??
+      heldUseRefusal(error, route.item.source.direction === 'payable');
     if (because)
       return {
         statusCode: 422,
@@ -17792,24 +17978,123 @@ function renderFollowsQuestion(
   requestUrl: string,
   asked: RecordFollowsReview,
 ): SurfaceRuntimeResponse {
+  return renderReadFirst(label, submission, requestUrl, {
+    step: 'follows',
+    asks: FOLLOWS_READ,
+    again: asked.changed ? FOLLOWS_AGAIN : null,
+    body: asked.sentences.length
+      ? followsFields(asked.sentences, asked.digest)
+      : '<p>It changes no other record now.</p>',
+  });
+}
+
+/** GOING-OUT-1: the same for a date that is far away. */
+const renderFarDatesQuestion = (
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  said: readonly string[],
+): SurfaceRuntimeResponse =>
+  renderReadFirst(label, submission, requestUrl, {
+    step: 'farDates',
+    asks: FAR_DATES_READ,
+    again: null,
+    body: `${said.map((one) => `<p role="alert" data-far-date>${escapeHtml(one)}</p>`).join('')}<input type="hidden" name="${FAR_DATES_READ}" value="${escapeHtml(farDatesRead(said))}">`,
+  });
+
+/** The dates a form or an action asked for that are far away, in words. An
+ * edit says it of a date that is changed, not of one that stood there. */
+async function farDatesTyped(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  input: SurfaceOperationInput,
+  requestUrl: string,
+): Promise<readonly string[]> {
+  const values = (input.values ??
+    input.patch ??
+    input.arguments ??
+    {}) as Record<string, unknown>;
+  const labels = recordApprovalFieldLabels(view);
+  const typed = datesAmong(operation.inputFields, values, (id) =>
+    labels.get(id),
+  );
+  if (!typed.length) return [];
+  const written = operation.systemInputArgumentKey
+    ? input[operation.systemInputArgumentKey]
+    : undefined;
+  const company =
+    typeof written === 'string'
+      ? written
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+  const entityId = binding.query.sourceEntityId;
+  const zone =
+    (await gateways.pressTold?.zoneOf(view, company ?? null)) ?? null;
+  const said = farDatesSaid(view, entityId, typed, zone);
+  if (!said.length || !input.patch) return said;
+  const read = pinnedRecordReadQuery(view, entityId);
+  const stood = read
+    ? await gateways.queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: read.queryId,
+          arguments: {
+            recordId: String(input.recordId),
+            ...(read.legalEntityScope &&
+              company && {
+                [read.legalEntityScope.operand.parameterId]:
+                  read.legalEntityScope.cardinality === 'exactlyOne'
+                    ? company
+                    : [company],
+              }),
+          },
+        })
+        .then(({ records }) => records[0]?.values)
+        .catch(() => undefined)
+    : undefined;
+  const before = new Set(
+    farDatesSaid(
+      view,
+      entityId,
+      datesAmong(operation.inputFields, stood ?? {}, (id) => labels.get(id)),
+      zone,
+    ),
+  );
+  return said.filter((sentence) => !before.has(sentence));
+}
+
+/** What a save says before it is done, with everything typed kept. */
+function renderReadFirst(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  asked: {
+    readonly step: string;
+    /** The field its yes is sent in; an earlier one is left out. */
+    readonly asks: string;
+    readonly again: string | null;
+    readonly body: string;
+  },
+): SurfaceRuntimeResponse {
   const { pathname, search } = new URL(
     requestUrl,
     'http://surface-runtime.local',
   );
   const action = escapeHtml(pathname + search);
   const kept = Object.entries(submission)
-    .filter(([key]) => key !== FOLLOWS_READ)
+    .filter(([key]) => key !== asked.asks)
     .map(
       ([key, value]) =>
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  const body = asked.sentences.length
-    ? followsFields(asked.sentences, asked.digest)
-    : '<p>It changes no other record now.</p>';
   return {
     statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${asked.step}"><h1>Confirm ${escapeHtml(label)}</h1>${asked.again ? `<p role="alert">${escapeHtml(asked.again)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${asked.body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
   };
 }
 
@@ -17915,18 +18200,19 @@ function moveNeedingApproval(
   view: RuntimeViewContract.RequestRuntimeView,
   operationId: string,
 ): { readonly entityId: string; readonly byAmount: boolean } | undefined {
-  const effect = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find(
-    (candidate) =>
-      candidate.operationId === operationId && candidate.lifecycle === 'active',
-  )?.effect;
-  return effect?.kind === 'transitionStateEffect' && effect.approval
-    ? {
-        entityId: effect.entity.targetId,
-        byAmount: effect.approval.steps !== undefined,
-      }
-    : undefined;
+  const move = approvedMoveOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (candidate) =>
+        candidate.operationId === operationId &&
+        candidate.lifecycle === 'active',
+    ),
+  );
+  return (
+    move && {
+      entityId: move.entityId,
+      byAmount: move.approval.steps !== undefined,
+    }
+  );
 }
 
 /**
@@ -18286,6 +18572,14 @@ export async function renderMyResult(
     ((ask.company || ask.kind) && !chosen)
   )
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  let days: MyResultDays = {};
+  const summary = async (at: NonNullable<typeof chosen>) => {
+    const answer = await myResultFor(ask, (period) =>
+      gateways.ownResult!.read(view as never, at.company, at.kind.id, period),
+    );
+    days = answer.days;
+    return answer.found;
+  };
   const found = !chosen
     ? null
     : ask.account
@@ -18301,12 +18595,7 @@ export async function renderMyResult(
             after: ask.after,
           },
         )
-      : await gateways.ownResult.read(
-          view as never,
-          chosen.company,
-          chosen.kind.id,
-          ask,
-        );
+      : await summary(chosen);
   if (chosen && !found)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const companies = new Map(
@@ -18316,7 +18605,7 @@ export async function renderMyResult(
         )
       : [],
   );
-  const { title, html } = myResultBody(ask, offers, companies, found);
+  const { title, html } = myResultBody(ask, offers, companies, found, days);
   return Object.freeze({
     html: shellDocument(
       view,
@@ -20040,10 +20329,9 @@ function shellDocument(
   const recordApprovals = shellCatalog.some(
     (operation) =>
       operation.lifecycle === 'active' &&
-      (operation.effect.kind === 'transitionStateEffect'
-        ? operation.effect.approval !== undefined
-        : 'changeApproval' in operation &&
-          operation.changeApproval !== undefined),
+      (approvedMoveOf(operation) !== undefined ||
+        ('changeApproval' in operation &&
+          operation.changeApproval !== undefined)),
   );
   // TIME-CLOCK §6.4: the top bar asks for the viewer's clock only when the
   // release declares a time block, so other releases pay no read for it.

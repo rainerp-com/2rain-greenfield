@@ -382,6 +382,7 @@ import {
   type ReportLimits,
   type ReportOpenRequest,
   type ReportRecordsResult,
+  type MovedDays,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
@@ -394,6 +395,7 @@ import {
 import {
   activeReportCompany,
   readGroupedSnapshot,
+  withMovedDays,
   reportHorizon,
   reportIndexReady,
 } from './grouped-report.js';
@@ -522,7 +524,12 @@ import {
   CHANGE_APPROVAL_STALE,
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
-import type { ApprovalAmountNow } from '../../canonical-model/src/approval-amount.js';
+import type {
+  ApprovalAmountNow,
+  CompiledApprovalAmount,
+} from '../../canonical-model/src/approval-amount.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
+import { readLinesOver } from './approval-lines-read.js';
 import {
   formatCents,
   frozenRate,
@@ -591,8 +598,11 @@ import {
   outagesOfRecord,
   type FactSubject,
 } from './record-facts.js';
+import { readPaid } from './bills-paid-fact.js';
+import { goingOut } from './going-out.js';
 import {
   creditLimitAnswer,
+  figuresOf,
   figuresSeen,
   throughRefusal,
 } from './credit-limit-fact.js';
@@ -717,6 +727,7 @@ import type {
   SemanticOperationExecutionRequest,
   OwnedRecordsRequest,
   SemanticOperationExecutor,
+  UnpaidBill,
   SuggestedLink,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
@@ -1607,6 +1618,9 @@ export class PostgresModuleRuntimeInterpreter
       return open
         ? { kind: 'unavailable' }
         : this.#executeSourceReport(request, engine, limits);
+    // NEW-YEAR-1: what is read, where a first day was moved.
+    let used = input;
+    let moved: MovedDays = {};
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1643,6 +1657,8 @@ export class PostgresModuleRuntimeInterpreter
             ))
           )
             return { kind: 'unavailable' } as const;
+          ({ input: used, moved } = await withMovedDays(client, report, input));
+          const asked = { ...request, input: used };
           const scoped = (scope: typeof report.legalEntityScope) =>
             scope ? { [scope.operand.parameterId]: input.company } : {};
           if (open || report.revision.body.version !== 'grouped-report/v1') {
@@ -1657,7 +1673,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               entity,
               linkEntities,
-              request,
+              asked,
               horizon,
               {
                 grain: (alias, values, predicates) =>
@@ -1709,7 +1725,7 @@ export class PostgresModuleRuntimeInterpreter
           return readGroupedSnapshot(
             client,
             entity,
-            request,
+            asked,
             horizon,
             (values, predicates) =>
               appendQueryFilterPredicates(
@@ -1740,11 +1756,13 @@ export class PostgresModuleRuntimeInterpreter
         remaining,
       );
       return Buffer.byteLength(JSON.stringify(snapshot)) <= limits.bytes
-        ? snapshot
+        ? { ...snapshot, ...(Object.keys(moved).length && { moved }) }
         : { kind: 'narrow' };
     }
-    const page = reportPage(view, report, input, snapshot, limits);
-    if (page.kind !== 'page') return page;
+    // Bound to the days that were read: the page's links carry those.
+    const paged = reportPage(view, report, used, snapshot, limits);
+    if (paged.kind !== 'page') return paged;
+    const page = Object.keys(moved).length ? { ...paged, moved } : paged;
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     if (!input.export) {
@@ -1765,7 +1783,8 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
-    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+    const issued = { ...request, input: used };
+    return this.#issueReportCsv(issued, bytes, verifyAuthority, {
       measures: report.revision.body.measures.map((m) => m.measureId),
       horizon: snapshot.horizon,
       facts: snapshot.facts,
@@ -3983,7 +4002,7 @@ export class PostgresModuleRuntimeInterpreter
           if (coming) warnings.push(coming);
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
-            (condition) => condition.kind !== 'creditLimit',
+            ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
           );
           const beside = stockBesideMove(operations, definition.effect);
           const asks = asksNobodyHas(definition);
@@ -4114,7 +4133,7 @@ export class PostgresModuleRuntimeInterpreter
         context,
         () => this.#grantedReads(view, reads, company, null, new Set()),
       );
-      const [figures] = await withModuleRuntimeRole(client, () =>
+      const figures = await withModuleRuntimeRole(client, () =>
         creditFiguresOf(
           client,
           storage,
@@ -4122,11 +4141,15 @@ export class PostgresModuleRuntimeInterpreter
           definition,
           recordId,
           company,
-          creditLimitsOf(definition),
+          creditLimitsOf(definition).filter(({ stops }) => !stops),
           readable,
         ),
       );
-      return figures!;
+      return {
+        sentence:
+          figures.flatMap(({ sentence }) => sentence ?? []).join(' ') || null,
+        seen: figures.map(({ seen }) => seen).join('.'),
+      };
     });
   }
 
@@ -4204,6 +4227,138 @@ export class PostgresModuleRuntimeInterpreter
         throw error;
       }
     });
+  }
+
+  /** GOING-OUT-1: the bills of a record that are in draft or still owe. */
+  previewUnpaid({
+    view,
+    context,
+    entityId,
+    recordId,
+    company,
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['previewUnpaid']>
+  >[0]): Promise<readonly UnpaidBill[]> {
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, {
+        view,
+        context,
+      });
+      const reads = new Map<string, string>();
+      for (const { effect } of parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ))
+        if (
+          effect.kind === 'transitionStateEffect' &&
+          effect.entity.targetId === entityId
+        )
+          for (const one of (effect.conditions ??
+            []) as readonly CompiledMoveCondition[])
+            if (one.kind === 'billsPaid')
+              for (const queryId of [
+                ...one.billReadQueryIds,
+                ...one.heldReadQueryIds,
+              ])
+                reads.set(queryId, queryId);
+      if (!reads.size) return [];
+      const permissions = new Map(
+        [...reads.keys()].flatMap((queryId) => {
+          const get = registeredSemanticQueryFromPinnedView(view, queryId);
+          return get ? [[queryId, get.permissionId] as const] : [];
+        }),
+      );
+      const readable = await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        context,
+        () => this.#grantedReads(view, permissions, company, null, new Set()),
+      );
+      if (![...reads.keys()].every((one) => readable.has(one))) return [];
+      return withModuleRuntimeRole(client, async () => {
+        const { bills } = await readPaid(
+          {
+            client,
+            storage,
+            given: {
+              view,
+              releaseId: view.release.releaseId,
+              principalId: view.principalId,
+              entityId,
+              recordId,
+              company,
+              subject: '',
+            },
+          },
+          false,
+        );
+        const names = recordNames(client, storage, reads, readable, company);
+        return Promise.all(
+          bills
+            .filter((one) => one.draft || one.owes > 0n)
+            .slice(0, 10)
+            .map(async (one) => ({
+              entityId: one.entityId,
+              recordId: one.id,
+              name:
+                one.number?.trim() ||
+                (await names.own(one.entityId, one.id)) ||
+                null,
+              draft: one.draft,
+            })),
+        );
+      });
+    });
+  }
+
+  /** GOING-OUT-1: a hand-over by a step is asked what one by its own button is
+   * asked, once it is written; the refusal undoes the action whole. */
+  async #asksOfHandedOver(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    view: RequestRuntimeView,
+    step: CompiledLinkedStep,
+    runs: readonly LinkedStepRun[],
+    company: string | null,
+    onWriteClient: LinkedMoveHooks['onWriteClient'],
+  ): Promise<void> {
+    const handed = runs.filter(({ outcome }) => outcome === 'handedOver');
+    if (!handed.length) return;
+    const ask = await goingOut(
+      (queryIds) =>
+        onWriteClient(() =>
+          this.#grantedReads(
+            view,
+            new Map(
+              queryIds.flatMap((queryId) => {
+                const get = registeredSemanticQueryFromPinnedView(
+                  view,
+                  queryId,
+                );
+                return get ? [[queryId, get.permissionId] as const] : [];
+              }),
+            ),
+            company,
+            null,
+            new Set(),
+          ),
+        ),
+      view,
+      storage,
+      company,
+      step.targetEntityId,
+    );
+    for (const { targetRecordId, stepId } of ask ? handed : []) {
+      const why = await ask!(
+        client,
+        { entityId: step.targetEntityId, recordId: targetRecordId },
+        true,
+      );
+      if (why)
+        throw new LinkedStepRefusalError('rule', stepId, null, {
+          operationId: step.operationId,
+          message: `${why} Nothing was done.`,
+        });
+    }
   }
 
   /** APPROVE-BY-AMOUNT-1: how the gate reads what a record adds up to. */
@@ -5523,35 +5678,45 @@ export class PostgresModuleRuntimeInterpreter
                     underModule,
                   ),
                 );
-              else if (!isReviewedLinkedAction(prepared.reviewed))
-                runs.push(
-                  ...(await runLinkedSteps(
-                    client,
-                    currentStorage,
-                    request,
-                    linkedDefinition,
-                    { ...linkedPlan, steps: [prepared] },
-                    moved,
-                    actor,
-                    policyVersion,
-                    underModule,
-                    stockRelease === null
-                      ? null
-                      : {
-                          release: {
-                            pool: this.pool,
-                            approvalPool: this.#linkedSteps!.approvalPool,
-                            releaseId: request.view.release.releaseId,
-                            releaseContentHash:
-                              request.view.release.contentHash,
-                            ...stockRelease,
-                            currentInstant: () => new Date().toISOString(),
-                          },
-                          onWriteClient: hooks.onWriteClient,
-                          correlationId: parent.correlationId,
+              else if (!isReviewedLinkedAction(prepared.reviewed)) {
+                const done = await runLinkedSteps(
+                  client,
+                  currentStorage,
+                  request,
+                  linkedDefinition,
+                  { ...linkedPlan, steps: [prepared] },
+                  moved,
+                  actor,
+                  policyVersion,
+                  underModule,
+                  stockRelease === null
+                    ? null
+                    : {
+                        release: {
+                          pool: this.pool,
+                          approvalPool: this.#linkedSteps!.approvalPool,
+                          releaseId: request.view.release.releaseId,
+                          releaseContentHash: request.view.release.contentHash,
+                          ...stockRelease,
+                          currentInstant: () => new Date().toISOString(),
                         },
-                  )),
+                        onWriteClient: hooks.onWriteClient,
+                        correlationId: parent.correlationId,
+                      },
                 );
+                // GOING-OUT-1: what the company asks before it goes out, of the
+                // record whose booking this step handed over.
+                await this.#asksOfHandedOver(
+                  client,
+                  currentStorage,
+                  request.view,
+                  prepared.compiled,
+                  done,
+                  moved,
+                  hooks.onWriteClient,
+                );
+                runs.push(...done);
+              }
             linkedCommands = moves.flatMap((move) =>
               move.command ? [move.command] : [],
             );
@@ -11076,15 +11241,30 @@ export async function readApprovalAmount(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  definition: RegisteredTransitionOperationDefinition,
+  definition: RegisteredOperationDefinition,
   recordId: string,
   company: string | null,
+  /** BILL-CONTROL-1: the move is made now, so lines that count together with
+   * those of other records wait for their turn. */
+  hold = false,
 ): Promise<ApprovalAmountNow> {
-  const { effect } = definition;
-  const declared = effect.approval?.amount;
-  const nothing: ApprovalAmountNow = { amount: null, currency: null };
+  const move = approvedMoveOf(definition);
+  const declared = move?.approval.amount;
+  const over = move?.approval.lines
+    ? {
+        over: await readLinesOver(
+          client,
+          storage,
+          move.approval.lines,
+          recordId,
+          company,
+          hold,
+        ),
+      }
+    : {};
+  const nothing: ApprovalAmountNow = { amount: null, currency: null, ...over };
   if (!declared) return nothing;
-  const entity = requiredEntity(storage, effect.entity.targetId);
+  const entity = requiredEntity(storage, move!.entityId);
   const record = await loadRawRecord(
     client,
     entity,
@@ -11101,7 +11281,13 @@ export async function readApprovalAmount(
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
   if (declared.kind === 'field')
-    return { amount: text(record.values[declared.fieldId]), currency };
+    return { amount: text(record.values[declared.fieldId]), currency, ...over };
+  if (declared.kind === 'lines' && declared.of)
+    return {
+      amount: await sumOfLines(client, storage, declared.of, recordId, company),
+      currency,
+      ...over,
+    };
   if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
       client,
@@ -11111,7 +11297,11 @@ export async function readApprovalAmount(
       recordId,
       company,
     );
-    return { amount: cents === null ? null : formatCents(cents), currency };
+    return {
+      amount: cents === null ? null : formatCents(cents),
+      currency,
+      ...over,
+    };
   }
   const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
   if (query?.queryType !== 'get') return nothing;
@@ -11137,7 +11327,38 @@ export async function readApprovalAmount(
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
-  return { amount: text(values[declared.fieldId]), currency };
+  return { amount: text(values[declared.fieldId]), currency, ...over };
+}
+
+/** What the live lines of a record add up to; null while one has no amount, or
+ * there is none: nothing is a small amount because it is not filled in. */
+async function sumOfLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  of: NonNullable<CompiledApprovalAmount['of']>,
+  recordId: string,
+  company: string | null,
+): Promise<string | null> {
+  const lines = requiredEntity(storage, of.entityId);
+  const parent = storage.relations.find(
+    (one) => one.relationId === of.relationId,
+  );
+  const amount = lines.columns.find(
+    (one) => one.canonicalFieldId === of.fieldId,
+  );
+  if (!parent || !amount) return null;
+  const values: unknown[] = [recordId];
+  const column = `l.${quoted(amount.physicalName)}`;
+  const { rows } = await client.query<{ sum: string | null }>(
+    `SELECT CASE WHEN count(*) = count(${column}) THEN trim_scale(sum(${column}))::text END AS sum
+       FROM north_star_module.${quoted(lines.physicalTableName)} AS l
+      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+        AND l.environment_id = north_star_internal.trusted_environment_id()
+        AND l.${quoted(parent.relationColumn.physicalName)} = $1
+        AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(lines, company, values, 'l.')}`,
+    values,
+  );
+  return rows[0]?.sum ?? null;
 }
 
 /** An order's total from its live lines, taxes and charges, in cents. */
@@ -14200,6 +14421,7 @@ async function prepareMutationBody(
             request.definition as RegisteredTransitionOperationDefinition,
             input.recordId,
             input.editCompany ?? null,
+            true,
           ),
         asksEverybody: verifying,
       },
@@ -18635,13 +18857,14 @@ const creditReadsOfWrite = (
       : [],
   );
 };
-/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
+/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything;
+ * GOING-OUT-1: and whether its bills are paid. */
 const creditLimitsOf = (definition: MoveDefinition) =>
   [
     ...conditionsOf(definition, 'refuse'),
     ...conditionsOf(definition, 'warn'),
   ].flatMap((condition) =>
-    condition.kind === 'creditLimit'
+    condition.kind === 'creditLimit' || condition.kind === 'billsPaid'
       ? [
           {
             stops: condition.otherwise === 'refuse',
@@ -18673,9 +18896,9 @@ async function creditFiguresOf(
       company,
       readable,
     );
-    const answer = await creditLimitAnswer(
+    const answer = await figuresOf(
       { client, storage, given, condition: rule, names },
-      true,
+      false,
     );
     said.push({
       // One that will be stopped is no warning a person may confirm: the
@@ -18767,8 +18990,11 @@ async function requireConditionsMet(
   const conditions = conditionsOf(request.definition, 'refuse');
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
+  // Where an action lets it through two of them, each has its own name.
+  const given_ = isRecord(request.input) ? request.input[FIGURES_SEEN] : null;
+  const seen = typeof given_ === 'string' ? given_.split('.') : [];
   for (const condition of conditionsOf(request.definition, 'warn'))
-    if (condition.kind === 'creditLimit') {
+    if (condition.kind === 'creditLimit' || condition.kind === 'billsPaid') {
       const { given, names } = await conditionSubject(
         client,
         storage,
@@ -18780,7 +19006,7 @@ async function requireConditionsMet(
       );
       const wrong = await throughRefusal(
         { client, storage, given, condition, names },
-        isRecord(request.input) ? request.input[FIGURES_SEEN] : undefined,
+        seen.shift(),
       );
       if (wrong)
         throw failure(

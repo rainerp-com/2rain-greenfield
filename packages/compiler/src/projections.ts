@@ -1,4 +1,8 @@
 import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  LIST_FILE_SURFACE_READER,
+  surfacesWriteFiles,
+} from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
@@ -10,6 +14,10 @@ import {
   bindOwnCompanyBills,
   declaresOwnCompanyBills,
 } from '../../canonical-model/src/own-company-bills.js';
+import {
+  declaresFarDates,
+  farDatesIn,
+} from '../../canonical-model/src/far-dates.js';
 import {
   bindChangeHistories,
   bindLinkChangeTypes,
@@ -1414,6 +1422,16 @@ export function lowerBaseProjectionPayloads(
       changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
+  // GOING-OUT-1: how far ahead a date lies before a form says so.
+  if (declaresFarDates(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      farDates: farDatesIn(verificationPackageRevision),
+    };
+  }
   // LINK-SET-LATER S3: the types whose link may change, with every name what
   // follows from it can need.
   if (declaresLaterLink(verificationPackageRevision)) {
@@ -2213,24 +2231,35 @@ function operationCatalogPayload(
         // so the single state writer never walks the definition.
         effect: withLinkedSteps(
           linkedSteps.get(operation.operationId),
-          approval || args
-            ? {
-                ...(approval
-                  ? { approval }
-                  : { argumentFieldIds: args!.fieldIds }),
-                ...(resolvedEffect(
-                  operation.effect,
-                  packageRevision,
-                  original,
-                ) as object),
+          approval && operation.effect.kind === 'registeredCapabilityEffect'
+            ? // BILL-CONTROL-1: the act of an engine that makes the move itself.
+              {
+                approval,
+                approvedMove: approvals.acts.get(operation.operationId)!,
+                capability: operation.effect.capability,
+                kind: operation.effect.kind,
+                schemaVersion: operation.effect.schemaVersion,
               }
-            : capabilityDeclarations.operations.has(operation.operationId) &&
-                operation.effect.kind === 'registeredCapabilityEffect'
-              ? compiledCapabilityEffect(
-                  operation.effect,
-                  capabilityDeclarations.operations.get(operation.operationId)!,
-                )
-              : resolvedEffect(operation.effect, packageRevision, original),
+            : approval || args
+              ? {
+                  ...(approval
+                    ? { approval }
+                    : { argumentFieldIds: args!.fieldIds }),
+                  ...(resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                  ) as object),
+                }
+              : capabilityDeclarations.operations.has(operation.operationId) &&
+                  operation.effect.kind === 'registeredCapabilityEffect'
+                ? compiledCapabilityEffect(
+                    operation.effect,
+                    capabilityDeclarations.operations.get(
+                      operation.operationId,
+                    )!,
+                  )
+                : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -2739,6 +2768,8 @@ function surfaceManifestPayload(
     surfacesHaveConditions(original.surfaces)
       ? VIEW_CONDITION_SURFACE_READER
       : 0,
+    // BILL-CONTROL-1: likewise a view that is a file.
+    surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
@@ -4024,9 +4055,12 @@ function verificationPlanPayload(
   }
   // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
   // REFUSED without a decision on a fresh record, through the real writer.
-  for (const [operationId, approval] of [
-    ...compiledApprovalBindings(packageRevision).moves,
-  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+  // BILL-CONTROL-1: an engine's act needs books to run at all, so its refusal is
+  // the state writer's, tested on the engine and not witnessed here.
+  const approvalsOf = compiledApprovalBindings(packageRevision);
+  for (const [operationId, approval] of [...approvalsOf.moves]
+    .filter(([operationId]) => !approvalsOf.acts.has(operationId))
+    .sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: approval.deciderResourceId,
       kind: 'moveApprovalRefusal',

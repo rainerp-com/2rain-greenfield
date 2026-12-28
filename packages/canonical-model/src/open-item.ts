@@ -7,6 +7,7 @@ import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { dimensionLinks, postingCounterRole } from './open-item-schema.js';
+import { PAID_AHEAD_ROLES, SUPPLIER_PREPAYMENTS_ROLE } from './recognition.js';
 import { dueTermsProblem, dueTermsSchema } from './due-terms.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -369,19 +370,85 @@ export function openItemPostingReaderFloors(
 export const HELD_MONEY_ROLE =
   'northstar.ledger:role.other_current_liability' as const;
 
-/** The one link that names the record money is held for: the hold type's own
- * "Held for". Any other link the owner adds to the type says nothing here. */
-export const heldForRelationId = (holdEntityId: string) =>
-  holdEntityId.replace(':entity.', ':relation.') + '_held_for';
+export { heldForRelationId } from './held-for.js';
 
-/** DEPOSIT-HOLD-1: a target issue whose only counter is held money. */
+/** DEPOSIT-HOLD-1: a target issue whose only counter is held money.
+ * BILL-CONTROL-1: or money paid to a supplier before the bill. */
 export function holdsMoney(
   binding: Extract<
     OpenItemOperationBinding,
     { bindingVersion: 'openItem.issueApply/v2' }
   >,
 ): boolean {
-  return isHeldMoney(binding.issue.item);
+  const { item } = binding.issue;
+  return (
+    isHeldMoney(item) ||
+    (item.direction === 'payable' &&
+      item.side === 'debit' &&
+      !item.lines &&
+      standsAhead(item.posting?.counterRole.allowedRoleIds))
+  );
+}
+
+/** BILL-CONTROL-1: the one asset account money paid ahead stands on. */
+const standsAhead = (roles: readonly string[] | undefined): boolean =>
+  roles?.length === 1 &&
+  (PAID_AHEAD_ROLES as readonly string[]).includes(roles[0]!);
+
+/** BILL-CONTROL-1: the record types of a design that keep money paid to a
+ * supplier before the bill: a supplier's document that is issued only with one
+ * payment used on it, and books it on an asset account. */
+export function paidAheadTypes(def: {
+  readonly relations: readonly {
+    readonly relationId: string;
+    readonly targetEntity: { readonly targetId: string };
+  }[];
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly direction: string;
+        readonly side: string;
+        readonly lines?: unknown;
+      }[]
+    | undefined;
+  readonly openItemPostings?:
+    | readonly {
+        readonly openItemEntityId: string;
+        readonly counterRole: { readonly allowedRoleIds: readonly string[] };
+      }[]
+    | undefined;
+  readonly openItemApplications?:
+    | readonly {
+        readonly targetRelationId: string;
+        readonly targetIssue?: unknown;
+      }[]
+    | undefined;
+}): ReadonlySet<string> {
+  const funded = new Set(
+    (def.openItemApplications ?? []).flatMap((one) =>
+      one.targetIssue === undefined
+        ? []
+        : def.relations
+            .filter((r) => r.relationId === one.targetRelationId)
+            .map((r) => r.targetEntity.targetId),
+    ),
+  );
+  return new Set(
+    (def.openItems ?? [])
+      .filter(
+        (item) =>
+          funded.has(item.entityId) &&
+          item.direction === 'payable' &&
+          item.side === 'debit' &&
+          !item.lines &&
+          standsAhead(
+            def.openItemPostings?.find(
+              (rule) => rule.openItemEntityId === item.entityId,
+            )?.counterRole.allowedRoleIds,
+          ),
+      )
+      .map((item) => item.entityId),
+  );
 }
 
 /** The document itself records money held: it goes to nobody. */
@@ -1063,6 +1130,7 @@ export function bindOpenItems(
     documentTaxes?: readonly { entityId: string }[];
     postingRules?: readonly { sourceTypeId: string }[];
   };
+  const ahead = paidAheadTypes(v6);
   const seenTypes = new Set<string>();
   const seenRules = new Set<string>();
   for (const rule of postings) {
@@ -1110,6 +1178,8 @@ export function bindOpenItems(
       role.allowedRoleIds.some(
         (id) =>
           !counterRoles.has(id) &&
+          // BILL-CONTROL-1: only money paid to a supplier before the bill.
+          !(id === SUPPLIER_PREPAYMENTS_ROLE && ahead.has(type)) &&
           // SUPPLIER-CREDIT-1: only a credit for goods sent back.
           !(id === PRICE_DIFFERENCE_ROLE && item.returned),
       )

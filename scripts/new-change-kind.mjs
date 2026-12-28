@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  resultMarkKind,\n] as const);',
+      anchor: '  farDatesKind,\n] as const);',
       text: null,
-      replace: `  resultMarkKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  farDatesKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  ResultMarkPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  FarDatesPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  ResultMarkPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  FarDatesPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

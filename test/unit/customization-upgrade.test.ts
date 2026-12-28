@@ -2166,6 +2166,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: becomesBill().invoice,
   },
+  // GOING-OUT-1: a retired record type identifies it.
+  declareFarDates: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFarDates',
+      entity: id('entity.custom_repair_order'),
+      days: '90',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

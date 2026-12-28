@@ -30,7 +30,7 @@ export const POPUP_READER = 40;
 export const ENGINE_ACTION_SURFACE_READER = 272;
 /** SOURCES-MORE-1: one that rests on no operation, or stands beside the rows of
  * an engine's source; a lower runtime refuses the release. */
-export const OWN_RIGHT_ACTION_SURFACE_READER = 281;
+export const OWN_RIGHT_ACTION_SURFACE_READER = 282;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
 const MOST_IN_A_PLACE = 3;

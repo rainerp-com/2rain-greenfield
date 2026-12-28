@@ -144,6 +144,11 @@ const commitment = z.strictObject({
   resourcePlan: BookingResourcePlan.optional(),
   /** On an Overbook Hold only: it may exceed the plan's capacity. */
   overbook: z.literal(true).optional(),
+  /** GOING-OUT-1: on a tracked unit role's Hold and Hand over only: once its
+   * booked end has passed the hand-over names the new end, and the booking moves
+   * to it in the same commit (migration 0396). The Hold says it too, because a
+   * booking keeps the word of its Hold: for how long it may still go out. */
+  lateEnd: z.literal(true).optional(),
 });
 /** RENT-STOPS-1: where a booked thing is, in the company's own words: with the
  * one who has it, on its way back, or where it is kept. */

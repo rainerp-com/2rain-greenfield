@@ -104,6 +104,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_LINK_LATER_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
+  // GOING-OUT-1: another record type or number is all it takes.
+  CUSTOMIZE_FAR_DATES_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,
   CUSTOMIZE_BUDGET_INVALID: true,
   // FIRST-PAGE-1: every refusal names what to choose instead.

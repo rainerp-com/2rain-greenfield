@@ -227,6 +227,34 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // GOING-OUT-1: a hand-over after the booked end, which names a new one.
+    'booking.newEndNotNeeded': {
+      sentence: (w) =>
+        `The booked end of ${w.unit} has not passed, so its hand-over takes no new end. Change the dates of the booking instead, or leave the new end empty.`,
+      returnsToEntry: true,
+    },
+    'booking.newEndOnly': {
+      sentence: () =>
+        'Only the end changes with this hand-over, and it has to be later than the booked one. Nothing was changed.',
+      returnsToEntry: true,
+    },
+    'booking.newEndNotPermitted': {
+      sentence: (w) =>
+        `The booked end of ${w.unit} has passed, and you may not change the dates of its booking. Ask somebody who may. Nothing was changed.`,
+      returnsToEntry: false,
+    },
+    'booking.newEndTaken': {
+      sentence: (w) =>
+        `${w.unit} is promised to somebody else before the new end, so it was not handed over and its dates did not change. Choose an earlier end, or another one.`,
+      returnsToEntry: true,
+    },
+    // GOING-OUT-1: what the company asked before anything goes out; the refusal
+    // carries what this person may read of it.
+    'booking.notPaid': {
+      sentence: (w) =>
+        `${w.because ?? 'The bills of this record are not paid as far as they have to be.'} Nothing was ${w.verb === 'exchange' ? 'exchanged' : 'handed over'}.`,
+      returnsToEntry: false,
+    },
     'booking.capacityTaken': {
       // HIRE-RIGHT-1: a hand-over typed late meets who had it since; the page
       // adds what this person may read of it.
@@ -763,6 +791,7 @@ export function personFacingRefusal(
         pinnedDeadline: null,
         verb: bookingVerb(operation),
         handedOverAt: bookingHandedOverAt(error),
+        because: details.why ?? null,
       },
       context.now ?? Date.now(),
     );

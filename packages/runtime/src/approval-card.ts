@@ -6,6 +6,7 @@
  * card from here, so neither can say less than the other (OWNER-APPROVER-1).
  */
 import { SavedDateTimeSchema } from '@north-star/canonical-model';
+import type { LineOver } from '../../canonical-model/src/approval-lines.js';
 import {
   NAME_NOT_SHOWN,
   NOT_SHOWN_FOR_ROLE,
@@ -190,6 +191,77 @@ export function groupedAmount(value: string): string {
   return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
 }
 
+/* BILL-CONTROL-1: the lines of a record that are above their limit, each with
+ * both figures, in the same words wherever they are told: on the record, before
+ * the action that waits for them, and to whoever lets them through. */
+const overFigure = (
+  value: string | null,
+  currency: string | null,
+  unit?: string | null,
+) =>
+  value === null
+    ? 'None'
+    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? ` ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
+
+/** Exact, with thousands; an amount has its cents. */
+function overGrouped(value: string, money: boolean): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
+  if (!match) return value;
+  const part = (match[3] ?? '').replace(/0+$/u, '');
+  const cents = money ? part.padEnd(2, '0') : part;
+  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}${cents && `.${cents}`}`;
+}
+
+/** Why a line that cannot be compared stands in the list. */
+function overBecause(one: LineOver): string {
+  if (one.value === null) return 'This line has no such figure yet.';
+  if (one.limit === null)
+    return 'It names no such record, or that record has no such figure.';
+  if (one.currency !== one.theirCurrency)
+    return 'The currencies differ, so they are not compared.';
+  if (one.unit === undefined) return '';
+  if (one.unit === null || !one.theirUnit)
+    return 'A unit is missing on one side, so they are not compared.';
+  return one.unit.toLowerCase() !== one.theirUnit.toLowerCase()
+    ? 'Different units, so they are not compared.'
+    : '';
+}
+
+export const linesNotShown = (count: number): string =>
+  `You may not read what these lines are compared with, so the figures are not shown to you: ${String(count)}.`;
+export const linesOverTable = (over: readonly LineOver[]) => ({
+  columns: ['Line', 'What', 'Here', 'Compared with', 'There'],
+  rows: over.map((one) => {
+    const why = overBecause(one);
+    return [
+      one.line,
+      `${one.what}${one.together ? ' (all lines that name the same record)' : ''}`,
+      overFigure(one.value, one.currency, one.unit),
+      `${one.against}${why ? `. ${why}` : ''}`,
+      overFigure(one.limit, one.theirCurrency, one.theirUnit),
+    ];
+  }),
+});
+/** What a yes to this request lets through, or null where no line is over. */
+export function approvalLinesOver({ amountStep }: RecordApprovalRequest): {
+  readonly lead: string;
+  readonly count: number;
+  readonly rows?: readonly LineOver[];
+} | null {
+  if (amountStep?.over)
+    return {
+      lead: 'These lines are above what they may be. A yes lets them through as they are now:',
+      count: amountStep.over.length,
+      rows: amountStep.over,
+    };
+  return amountStep?.overCount
+    ? {
+        lead: 'Lines of this record are above what they may be.',
+        count: amountStep.overCount,
+      }
+    : null;
+}
+
 /** The proposed values by field, in the words of the pages. */
 export function proposedRows(
   values: Readonly<Record<string, unknown>>,
@@ -262,22 +334,27 @@ export function approvalFactRows(
   const { amountStep, amountNow } = request;
   const amount: readonly ApprovalRow[] = amountStep
     ? [
-        amountStep.amount === null
-          ? {
-              label: 'Amount',
-              value:
-                request.amountUnread === 'missing'
-                  ? 'The amount is missing.'
-                  : request.amountUnread
-                    ? 'Not shown: it could not be read just now.'
-                    : 'Not shown: you may not see it.',
-              mark: { name: 'data-approval-amount-hidden' },
-            }
-          : {
-              label: 'Amount',
-              value: `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
-              mark: { name: 'data-approval-amount' },
-            },
+        // BILL-CONTROL-1: an approval that goes by the lines alone has none.
+        ...(amountStep.amount === undefined
+          ? []
+          : [
+              amountStep.amount === null
+                ? {
+                    label: 'Amount',
+                    value:
+                      request.amountUnread === 'missing'
+                        ? 'The amount is missing.'
+                        : request.amountUnread
+                          ? 'Not shown: it could not be read just now.'
+                          : 'Not shown: you may not see it.',
+                    mark: { name: 'data-approval-amount-hidden' },
+                  }
+                : {
+                    label: 'Amount',
+                    value: `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
+                    mark: { name: 'data-approval-amount' },
+                  },
+            ]),
         ...(amountNow
           ? [
               {

@@ -1240,7 +1240,17 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
       ],
     );
     const fee = String(file.length);
-    await w.did('bank_statement', {
+    // Priya prepares: the file and its matches, on the company's page by the
+    // box of her role. What posts, completes or opens again is Nora's.
+    await w.grant(STAFF, { ...PRIYA, ticks: [...PRIYA.ticks, 'prepareMonth'] });
+    const hers = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
+    assert.match(hers.text, /Start bank reconciliation/u);
+    assert.match(hers.text, /Match statement lines/u);
+    assert.doesNotMatch(
+      hers.text,
+      /Complete bank reconciliation|Post bank fee or interest|Reopen bank reconciliation|Deposit receipts/u,
+    );
+    const statement = {
       bank_statement_bank: '1010',
       bank_statement_currency: 'CAD',
       bank_statement_start: day(1),
@@ -1248,13 +1258,18 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
       bank_statement_opening: '0.00',
       bank_statement_closing: '30398.10',
       bank_statement_csv: ['Date,Amount,Description', ...file, ''].join('\r\n'),
-    });
-    await w.did('bank_match', {
+    };
+    await w.did('bank_statement', statement, STAFF);
+    const pairs = {
       bank_match_bank: '1010',
       bank_match_pairs: moved
         .map(({ entry }, at) => `${String(at + 1)}=${entry}`)
         .join(', '),
-    });
+    };
+    await w.did('bank_match', pairs, STAFF);
+    // To prepare books nothing.
+    assert.deepEqual(changes(before, await w.books()), banked);
+    await w.grant(STAFF, PRIYA);
     const complete = async () => {
       await w.did('bank_line_post', {
         bank_line_post_bank: '1010',

@@ -13,10 +13,13 @@ import {
   approvalFieldLabels,
   approvalFieldWords,
   approvalLabel,
+  approvalLinesOver,
   approvalRefusal,
   approvalStepLines,
   approvalTargetRows,
   changeRefusal,
+  linesNotShown,
+  linesOverTable,
   nameApprovalSteps,
   proposedRows,
   recordApprovalWarnings,
@@ -205,6 +208,7 @@ export function approvalCard({
           choiceWords(row, word),
         ),
       ]),
+      ...linesOver(request!),
       ...steps.flatMap(({ sentence, figures }): StepPart[] => [
         { kind: 'withheld', says: sentence },
         ...(figures?.rows.length
@@ -451,6 +455,18 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
     },
   });
   return [engineOf('APPROVED'), engineOf('DECLINED')];
+}
+
+/** BILL-CONTROL-1: the lines above a limit, as the record's page tells them. */
+function linesOver(request: RecordApprovalRequest): StepPart[] {
+  const over = approvalLinesOver(request);
+  if (!over) return [];
+  if (!over.rows)
+    return [
+      { kind: 'withheld', says: `${over.lead} ${linesNotShown(over.count)}` },
+    ];
+  const { columns, rows } = linesOverTable(over.rows);
+  return [tableOf(columns, rows, over.lead)];
 }
 
 const done = (

@@ -3,6 +3,7 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import { tellsProblem } from '../../../canonical-model/src/notice-source.js';
+import { LIST_FILE_ROWS } from '../../../canonical-model/src/list-file.js';
 import {
   CONTEXT_OPERAND_IDS,
   linkedListQueryId,
@@ -642,6 +643,9 @@ export function saveListView(
     : null;
   if (compared && 'refusal' in compared) return compared.refusal;
 
+  // BILL-CONTROL-1: only that view is downloaded; the list reads that many.
+  if (patch.fileDates && !overSource)
+    query!.exportMaximumResultCount ??= LIST_FILE_ROWS;
   // Whether a column can be added up was judged when the change was drafted.
   if (
     patch.totals &&
@@ -699,6 +703,7 @@ export function saveListView(
     ...(compared && { conditions: compared.conditions }),
     ...(patch.totals && { totals: patch.totals }),
     ...(patch.tells !== undefined && { tells: patch.tells }),
+    ...(patch.fileDates && { file: { dates: patch.fileDates } }),
     layout: { columns: shown, sort },
   };
   const telling = tellsProblem(view as never, overSource);

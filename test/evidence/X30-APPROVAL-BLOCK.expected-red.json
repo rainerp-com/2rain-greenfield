@@ -158,8 +158,8 @@
       "name": "x30-state-writer-undeclared",
       "claim": "A capability moves a record only by the transitions its operation declares (X15).",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "    if (!declared && (effect.moves !== undefined || approved.length > 0))\n",
-      "replacement": "    if (false && !declared && (effect.moves !== undefined || approved.length > 0))\n",
+      "original": "      !declared &&\n      (effect.moves",
+      "replacement": "      false &&\n      (effect.moves",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -432,7 +432,7 @@
     {
       "name": "x30-company-history",
       "claim": "The approval history of a company-owned record contains only that company’s decisions.",
-      "file": "db/migrations/0396_engine_rows.sql",
+      "file": "db/migrations/0398_engine_rows.sql",
       "original": "ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)",
       "replacement": "ELSE a.record_id = p_record AND (a.legal_entity_id IS NOT DISTINCT FROM p_company OR true) END)",
       "test": {

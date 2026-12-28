@@ -60,8 +60,8 @@
       "name": "aba-every-step-used",
       "claim": "The action runs only when every step its amount asks for was approved (wrong amount goes through).",
       "file": "packages/postgres-provider/src/move-approval.ts",
-      "original": "  for (let step = 1; step <= needed; step += 1)\n    if (\n      !(await consumeStep(",
-      "replacement": "  for (let step = 1; step <= 1; step += 1)\n    if (\n      !(await consumeStep(",
+      "original": "  for (const step of asked)\n    if (\n      !(await consumeStep(",
+      "replacement": "  for (const step of asked.slice(0, 1))\n    if (\n      !(await consumeStep(",
       "test": {
         "files": ["test/postgres/approve-by-amount.test.ts"],
         "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
@@ -131,7 +131,7 @@
     {
       "name": "aba-closed-database",
       "claim": "The database refuses limits nobody opened, whatever the worker says (wider rights).",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0395_approval_by_lines.sql",
       "original": "      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").steps'))",
       "replacement": "      ('approvalAmount',false)",
       "test": {
@@ -149,9 +149,9 @@
     {
       "name": "aba-owner-seat",
       "claim": "Limits name who approves, so their author holds the owner’s seat (wider rights).",
-      "file": "db/migrations/0300_approve_by_amount.sql",
-      "original": "      WHEN 'requireApproval' THEN (member ? 'steps' OR change->>'kind'='changeSet')",
-      "replacement": "      WHEN 'requireApproval' THEN (change->>'kind'='changeSet')",
+      "file": "db/migrations/0395_approval_by_lines.sql",
+      "original": "      WHEN 'requireApproval' THEN (member ? 'steps' OR member ? 'lines' OR change->>'kind'='changeSet')",
+      "replacement": "      WHEN 'requireApproval' THEN (member ? 'lines' OR change->>'kind'='changeSet')",
       "test": {
         "files": ["test/postgres/owner-clicks-approve-by-amount.test.ts"],
         "namePattern": "an owner sets who approves"
@@ -168,8 +168,8 @@
       "name": "aba-long-order-own-row",
       "claim": "An amount that cannot be read stops its own request only, never the whole list of approvals (nobody could approve or decline).",
       "file": "packages/postgres-provider/src/move-approval-service.ts",
-      "original": "      return error instanceof SemanticQueryPolicyDeniedError\n        ? 'policy'\n        : 'unavailable';",
-      "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) return 'policy';\n      throw error;",
+      "original": "      return typeof value === 'string' && value !== '' ? 'shown' : 'missing';\n    } catch (error) {\n      return error instanceof SemanticQueryPolicyDeniedError\n        ? 'policy'\n        : 'unavailable';",
+      "replacement": "      return typeof value === 'string' && value !== '' ? 'shown' : 'missing';\n    } catch (error) {\n      if (error instanceof SemanticQueryPolicyDeniedError) return 'policy';\n      throw error;",
       "test": {
         "files": ["test/postgres/approve-by-amount.test.ts"],
         "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"

@@ -148,6 +148,11 @@ import {
   type CompiledApprovalAmount,
   type CompiledApprovalStep,
 } from '../../canonical-model/src/approval-amount.js';
+import { CompiledApprovalLines } from '../../canonical-model/src/approval-lines.js';
+import type {
+  CompiledApprovedMove,
+  CompiledMoveApproval,
+} from '../../canonical-model/src/move-approval.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
@@ -472,6 +477,9 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
       readonly fromStateId: string;
       readonly toStateId: string;
     }[];
+    /** BILL-CONTROL-1: this act waits for an approval, and the move it is. */
+    readonly approval?: CompiledMoveApproval;
+    readonly approvedMove?: CompiledApprovedMove;
     /** X30 (X18): the gated fields it writes, with their bound. */
     readonly gatedWrites?: readonly {
       readonly entityId: string;
@@ -507,6 +515,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly requesterMayDecide: boolean;
       /** APPROVE-BY-AMOUNT-1: who approves from which amount, in order. */
       readonly amount?: CompiledApprovalAmount;
+      /** BILL-CONTROL-1: what its lines are compared with; the first step. */
+      readonly lines?: CompiledApprovalLines;
       readonly steps?: readonly CompiledApprovalStep[];
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
@@ -868,6 +878,14 @@ export interface SuggestedLink {
   readonly recordId: string;
   readonly from: string;
 }
+/** GOING-OUT-1: a bill that stands between a record and its going out. */
+export interface UnpaidBill {
+  readonly entityId: string;
+  readonly recordId: string;
+  /** Its number, or its name while it has none. */
+  readonly name: string | null;
+  readonly draft: boolean;
+}
 export interface SemanticOperationExecutor {
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
    * is followed by others. */
@@ -928,6 +946,15 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string;
   }): Promise<string | null>;
+  /** GOING-OUT-1: read-only; the bills of this record that are in draft or
+   * still owe, by what this person may read; none where they may not. */
+  previewUnpaid?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<readonly UnpaidBill[]>;
   /** STEPS-2: whether an approval covers the action and its figures now. */
   ownApprovalStands?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1952,6 +1979,14 @@ export interface RegisteredCapabilityOperationExecutor {
     > & { readonly tells: IssuedFacts },
   ): Promise<IssuedInvoice>;
   /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
+  /** GOING-OUT-1: read-only; why nothing may go out of this record now. */
+  previewGoingOut?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredCapabilityOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<string | null>;
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
@@ -3148,7 +3183,8 @@ export class SemanticOperationGateway {
           ((!only &&
             (one.kind === 'partsBack' ||
               one.kind === 'partsBilled' ||
-              one.kind === 'creditLimit')) ||
+              one.kind === 'creditLimit' ||
+              one.kind === 'billsPaid')) ||
             // SELL-HOME-1: who has it, before the press that would be refused.
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
@@ -4188,6 +4224,80 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /** GOING-OUT-1: the bills to issue or to pay first, where an action or a
+   * hand-over that waits for them was stopped: a page links to each. */
+  async previewUnpaid(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<readonly UnpaidBill[]> {
+    await this.#requireOwn(view, operationId, recordId);
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const entityId =
+      definition?.effect.kind === 'transitionStateEffect'
+        ? definition.effect.conditions?.some(({ kind }) => kind === 'billsPaid')
+          ? definition.effect.entity.targetId
+          : undefined
+        : definition &&
+            isRegisteredCapabilityOperation(definition) &&
+            (definition.booking?.operation === 'start' ||
+              definition.booking?.operation === 'swap')
+          ? definition.booking.ownerEntity
+          : undefined;
+    if (
+      entityId === undefined ||
+      !this.executor?.previewUnpaid ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return [];
+    return this.executor.previewUnpaid({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      entityId,
+      recordId,
+      company,
+    });
+  }
+
+  /** GOING-OUT-1: why this booking may not be handed over now, by what the
+   * company asked of its record; null when it may, or when nothing is asked. */
+  async previewGoingOut(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | null> {
+    await this.#requireOwn(view, operationId, recordId);
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    return (
+      (await executor?.previewGoingOut?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+        company,
+      })) ?? null
+    );
   }
 
   /**
@@ -8999,7 +9109,8 @@ export class SemanticOperationGateway {
                   ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
-            ...(definition.booking?.operation === 'changeInterval'
+            ...(definition.booking?.operation === 'changeInterval' ||
+            (definition.booking && 'lateEnd' in definition.booking)
               ? {
                   editOwnerDates: (
                     ...edit: Parameters<
@@ -10080,6 +10191,10 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       value.effect,
       [
+        ...(Object.hasOwn(value.effect, 'approval') ||
+        Object.hasOwn(value.effect, 'approvedMove')
+          ? ['approval', 'approvedMove']
+          : []),
         'capability',
         ...(Object.hasOwn(value.effect, 'gatedWrites') ? ['gatedWrites'] : []),
         'kind',
@@ -10088,6 +10203,37 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // BILL-CONTROL-1: only Issue of the books' own document waits, and the
+    // move it waits for is that document's, from its draft.
+    if (Object.hasOwn(value.effect, 'approval')) {
+      assertCompiledApproval(value.effect.approval, invalid);
+      const move = value.effect.approvedMove;
+      const issued = OpenItemOperationBinding.safeParse(value.openItem).data;
+      const item =
+        issued && isOpenItemTargetIssue(issued)
+          ? issued.issue.item
+          : issued && isOpenItemIssue(issued)
+            ? issued.item
+            : undefined;
+      if (!isRecord(move)) throw invalid('an approved act names its move');
+      assertExactKeys(
+        move,
+        ['entityId', 'fromStateId', 'stateFieldId', 'transitionId'],
+        invalid,
+      );
+      assertCanonicalId(
+        move.transitionId,
+        'approvedMove.transitionId',
+        invalid,
+      );
+      if (
+        !item ||
+        move.entityId !== item.entityId ||
+        move.stateFieldId !== item.stateFieldId ||
+        move.fromStateId !== item.states.draft
+      )
+        throw invalid('an approved act is Issue of its own document');
+    }
     // X30 (X15, X18): declared moves and gated writes are closed and fully
     // typed; a malformed one refuses the catalog rather than letting the
     // capability move or write undeclared.
@@ -10220,44 +10366,8 @@ export function assertPinnedOperationDefinition(
       for (const id of ids)
         assertCanonicalId(id, 'move argument fieldId', invalid);
     }
-    if (Object.hasOwn(value.effect, 'approval')) {
-      const approval = value.effect.approval;
-      if (!isRecord(approval))
-        throw invalid('a move approval names its decider');
-      assertExactKeys(
-        approval,
-        [
-          ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
-          ...(Object.hasOwn(approval, 'argumentFieldIds')
-            ? ['argumentFieldIds']
-            : []),
-          ...(Object.hasOwn(approval, 'amount') ||
-          Object.hasOwn(approval, 'steps')
-            ? ['amount', 'steps']
-            : []),
-          'deciderPermissionId',
-          'deciderResourceId',
-          'requesterMayDecide',
-        ],
-        invalid,
-      );
-      if (Object.hasOwn(approval, 'approver'))
-        assertCompiledApprover(approval.approver, invalid);
-      assertCanonicalId(
-        approval.deciderPermissionId,
-        'effect.approval.deciderPermissionId',
-        invalid,
-      );
-      assertCanonicalId(
-        approval.deciderResourceId,
-        'effect.approval.deciderResourceId',
-        invalid,
-      );
-      if (typeof approval.requesterMayDecide !== 'boolean')
-        throw invalid('a move approval states whether the requester decides');
-      if (Object.hasOwn(approval, 'steps'))
-        assertCompiledSteps(approval, invalid);
-    }
+    if (Object.hasOwn(value.effect, 'approval'))
+      assertCompiledApproval(value.effect.approval, invalid);
     // Every nested reference is checked to the same depth the record arm
     // below checks its entity. Leaving `schemaVersion` untyped and the two
     // references unshaped admitted `{ ...valid, schemaVersion: 7,
@@ -10998,47 +11108,74 @@ function assertCompiledApprover(
     throw invalid('an approver role names a staff role key');
 }
 
+/** X30-APPROVAL-BLOCK: a declared approval, closed and fully typed. */
+function assertCompiledApproval(
+  approval: unknown,
+  invalid: (message: string) => Error,
+): void {
+  if (!isRecord(approval)) throw invalid('a move approval names its decider');
+  assertExactKeys(
+    approval,
+    [
+      ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
+      ...(Object.hasOwn(approval, 'argumentFieldIds')
+        ? ['argumentFieldIds']
+        : []),
+      ...['amount', 'lines', 'steps'].filter((key) =>
+        Object.hasOwn(approval, key),
+      ),
+      'deciderPermissionId',
+      'deciderResourceId',
+      'requesterMayDecide',
+    ],
+    invalid,
+  );
+  if (Object.hasOwn(approval, 'approver'))
+    assertCompiledApprover(approval.approver, invalid);
+  assertCanonicalId(
+    approval.deciderPermissionId,
+    'effect.approval.deciderPermissionId',
+    invalid,
+  );
+  assertCanonicalId(
+    approval.deciderResourceId,
+    'effect.approval.deciderResourceId',
+    invalid,
+  );
+  if (typeof approval.requesterMayDecide !== 'boolean')
+    throw invalid('a move approval states whether the requester decides');
+  if (['amount', 'lines', 'steps'].some((key) => Object.hasOwn(approval, key)))
+    assertCompiledSteps(approval, invalid);
+}
+
 /** APPROVE-BY-AMOUNT-1: closed and fully typed, or the catalog is refused. */
 function assertCompiledSteps(
   approval: Record<string, unknown>,
   invalid: (message: string) => Error,
 ): void {
-  const { amount, steps } = approval;
+  const { amount, lines, steps } = approval;
+  const byAmount = Array.isArray(steps)
+    ? steps.filter((step) => !(isRecord(step) && step.lines === true)).length
+    : 0;
   if (
     approval.approver !== undefined ||
     approval.requesterMayDecide !== false ||
-    !isRecord(amount) ||
     !Array.isArray(steps) ||
+    (amount !== undefined) !== byAmount > 0 ||
+    (lines !== undefined) !== steps.length > byAmount ||
+    steps.length - byAmount > 1 ||
     steps.length < 1 ||
-    steps.length > 3
+    byAmount > 3
   )
     throw invalid('an approval by amount names its amount and its steps');
-  assertExactKeys(
-    amount,
-    [
-      'kind',
-      'fieldId',
-      'queryId',
-      ...['currencyCode', 'currencyFieldId', 'totalIds'].filter((key) =>
-        Object.hasOwn(amount, key),
-      ),
-    ],
-    invalid,
-  );
-  assertCanonicalId(amount.fieldId, 'approval amount fieldId', invalid);
-  assertCanonicalId(amount.queryId, 'approval amount queryId', invalid);
-  if (
-    !['field', 'total', 'orderTotal'].includes(String(amount.kind)) ||
-    (amount.kind === 'total') !== Array.isArray(amount.totalIds) ||
-    (amount.currencyCode !== undefined &&
-      !/^[A-Z]{3}$/u.test(String(amount.currencyCode))) ||
-    (amount.currencyFieldId !== undefined && amount.currencyCode === undefined)
-  )
-    throw invalid('the amount of an approval is malformed');
+  if (lines !== undefined && !CompiledApprovalLines.safeParse(lines).success)
+    throw invalid('what an approval compares its lines with is malformed');
+  if (amount !== undefined) assertCompiledAmount(amount, invalid);
   for (const step of steps) {
     if (!isRecord(step)) throw invalid('an approval step is malformed');
-    assertExactKeys(step, ['above', 'approver'], invalid);
-    if (!/^(?:0|[1-9]\d{0,14})\.\d{2}$/u.test(String(step.above)))
+    const ofLines = step.lines === true;
+    assertExactKeys(step, [ofLines ? 'lines' : 'above', 'approver'], invalid);
+    if (!ofLines && !/^(?:0|[1-9]\d{0,14})\.\d{2}$/u.test(String(step.above)))
       throw invalid('an approval step states the amount it starts above');
     if (isRecord(step.approver) && step.approver.kind === 'owner')
       assertExactKeys(step.approver, ['kind'], invalid);
@@ -11046,6 +11183,48 @@ function assertCompiledSteps(
   }
   if (approvalStepsProblem(steps as CompiledApprovalStep[]))
     throw invalid('the steps of an approval are out of order');
+}
+
+/** APPROVE-BY-AMOUNT-1: the amount an approval goes by. */
+function assertCompiledAmount(
+  amount: unknown,
+  invalid: (message: string) => Error,
+): void {
+  if (!isRecord(amount))
+    throw invalid('the amount of an approval is malformed');
+  assertExactKeys(
+    amount,
+    [
+      'kind',
+      'fieldId',
+      'queryId',
+      ...['currencyCode', 'currencyFieldId', 'of', 'totalIds'].filter((key) =>
+        Object.hasOwn(amount, key),
+      ),
+    ],
+    invalid,
+  );
+  if (amount.of !== undefined) {
+    if (!isRecord(amount.of)) throw invalid('the lines of an amount are named');
+    assertExactKeys(
+      amount.of,
+      ['entityId', 'fieldId', 'queryId', 'relationId'],
+      invalid,
+    );
+    for (const id of Object.values(amount.of))
+      assertCanonicalId(id, 'approval amount lines', invalid);
+  }
+  assertCanonicalId(amount.fieldId, 'approval amount fieldId', invalid);
+  assertCanonicalId(amount.queryId, 'approval amount queryId', invalid);
+  if (
+    !['field', 'total', 'orderTotal', 'lines'].includes(String(amount.kind)) ||
+    (amount.kind === 'lines') !== (amount.of !== undefined) ||
+    (amount.kind === 'total') !== Array.isArray(amount.totalIds) ||
+    (amount.currencyCode !== undefined &&
+      !/^[A-Z]{3}$/u.test(String(amount.currencyCode))) ||
+    (amount.currencyFieldId !== undefined && amount.currencyCode === undefined)
+  )
+    throw invalid('the amount of an approval is malformed');
 }
 
 function assertExactKeys(

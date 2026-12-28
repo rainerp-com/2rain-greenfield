@@ -19,7 +19,7 @@ import type { SurfaceList } from './schemas.js';
 /** An older reader would list the records of the query under this name. */
 export const SOURCE_LIST_SURFACE_READER = 274;
 /** An older reader refuses how far back such a list goes. */
-export const SOURCE_DAYS_SURFACE_READER = 280;
+export const SOURCE_DAYS_SURFACE_READER = 281;
 /** The columns a new list shows at first; the others can be put on it. */
 export const SOURCE_LIST_COLUMNS = 16;
 

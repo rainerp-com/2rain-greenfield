@@ -77,7 +77,10 @@ test('what follows is read before the yes', { timeout: 600_000 }, (t) =>
           assert.ok((await days.count()) >= 2, await said());
           await days.nth(0).fill(J15);
           await days.nth(1).fill(J15);
+          // GOING-OUT-1: a date years ahead is said once before it is saved.
           let text = await press('Save draft');
+          assert.match(text, /is 2031-06-15, \d+ days from today/u);
+          text = await press('Save draft');
           await shot('form-first');
           assert.match(
             text,
@@ -131,6 +134,11 @@ test('what follows is read before the yes', { timeout: 600_000 }, (t) =>
             .click();
           await page.waitForLoadState('load');
           let text = await said();
+          // GOING-OUT-1: the same on a form that saves at once.
+          assert.match(text, /is 2031-06-15, \d+ days from today/u);
+          await page.locator('main button[type="submit"]').first().click();
+          await page.waitForLoadState('load');
+          text = await said();
           await shot('repair-ask');
           assert.match(
             text,

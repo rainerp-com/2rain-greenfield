@@ -293,7 +293,9 @@ test(
         );
 
         await t.test('who may not read the books reads nothing', async () => {
-          assert.equal((await page(last, inside)).status, 422);
+          // A day that cannot be; one before the first moves it (NEW-YEAR-1).
+          assert.equal((await page('2026-02-30', inside)).status, 422);
+          assert.match((await page(last, inside)).text, /It was moved to/u);
           await w.pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at = transaction_timestamp()
               WHERE tenant_id = $1 AND permission_id = 'northstar.ledger:permission.journal_read' AND revoked_at IS NULL`,

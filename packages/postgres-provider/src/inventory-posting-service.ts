@@ -1103,6 +1103,9 @@ interface EvidenceIds {
 // reselected one by posting role inside `#post`, so the pair-keyed binding was
 // not what executed and the reviewer was right that the key was decorative.
 export interface DocumentStockRequest extends PostingAdmission {
+  /** GOING-OUT-1: what else has to be so, or is written, in this one
+   * transaction, once it is posted; what it throws undoes all of it. */
+  readonly within?: ((client: PoolClient) => Promise<void>) | undefined;
   readonly image: DocumentStockImage;
   readonly operationId: string;
   readonly recordId: string;
@@ -1124,6 +1127,9 @@ export interface DocumentStockRequest extends PostingAdmission {
 export interface UnitTransferRequest extends PostingAdmission {
   /** EXCHANGE-ASKS-1: a review's rehearsal, which nobody has approved yet: the
    * movement whose approval the trial writes and takes back itself (0281). */
+  /** GOING-OUT-1: what else has to be so, or is written, in this one
+   * transaction, once it is posted; what it throws undoes all of it. */
+  readonly within?: ((client: PoolClient) => Promise<void>) | undefined;
   readonly trial?: string;
   readonly image: CustodyImage;
   readonly subject: CustodySubject;
@@ -3733,6 +3739,8 @@ export class PostgresInventoryPostingService {
           ordered,
           leads,
         });
+      if (isDocumentPosting(posting)) await posting.request.within?.(client);
+      if (isUnitTransfer(posting)) await posting.unit.within?.(client);
       await commit();
       return booking ? { ...result, booking } : result;
     } catch (error) {
@@ -3750,6 +3758,8 @@ export class PostgresInventoryPostingService {
           );
         }
       }
+      // GOING-OUT-1: and so is what else had to be so in this transaction.
+      if (error instanceof ExchangeMoveRefused) throw error;
       // The archive's own refusal is said as it is.
       if (isMerge(posting) && error instanceof ModuleRuntimeInterpreterError)
         throw error;
