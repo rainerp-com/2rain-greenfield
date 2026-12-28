@@ -54,7 +54,7 @@ export const WAIT_FROM_MINUTES = 30;
 const WAIT_LIMIT_MINUTES = 90;
 
 // Browser jobs of a few files that need nothing but those files: a red one is
-// repeated by them. Each job stops at 20 minutes, installing included.
+// repeated by them. Each takes 17 minutes at most, installing included.
 const journey = (name) =>
   `apps/web/test/browser/customize-${name}.composed-application.spec.ts`;
 export const BROWSER_JOBS = new Map([
@@ -329,7 +329,9 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
         !steps.some(({ candidate }) => candidate === parents[1])
       ) {
         const at = Date.parse(run.updated_at);
-        if (!answered || !(at <= answered.at)) answered = { at, id: run.id };
+        // A date that cannot be read is never passed over.
+        if (!answered || Number.isNaN(at) || at > answered.at)
+          answered = { at, id: run.id };
         continue;
       }
       queued.set(parents[1], [...(queued.get(parents[1]) ?? []), run]);

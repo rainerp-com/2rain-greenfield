@@ -461,6 +461,9 @@ test('a red queue run of an older head is history once a full run began after it
   const earlier = await at('2026-12-28T09:00:00Z');
   assert.equal(earlier.narrow, false);
   assert.match(earlier.reason!, /did not succeed on another head or main/u);
+  // One without a date is not forgotten for the dated one after it.
+  w.queue.unshift({ ...w.queue[0], id: 89, updated_at: null });
+  assert.equal((await at('2026-12-28T12:00:00Z')).narrow, false);
 });
 
 test('the nearest answer for a job counts, and a red one of the same commit is not outvoted', async (t) => {
