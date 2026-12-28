@@ -42,3 +42,5 @@ The grant: 0393 gives north_star_runtime EXECUTE on platform.time_periods. The r
 Filed ones to do now: the own-records check of approve and take back in SQL too; the page says that moving a time to another day drops its pressed break; End break works though the company took the questions off meanwhile; after a change from weeks to months the message says which approved week is in the way and offers to take it back.
 Whoever may correct time may approve their own hours: asked to the owner; it stays as built until an answer.
 Then merge b3fdd18bcb (0393 is taken: yours goes above it), wide gates, CODE FINAL. The same reader reads the difference since 871f01b6a.
+
+CURES READ (28 Dec, 11:22Z): ACCEPT at cab3499d7; origin/claude/review-TIME-RULES-1-cures. No more code changes. Owed in the record: the one new grant by name (EXECUTE on platform.time_periods(uuid,text,uuid,date,date) to north_star_runtime, read-only; it waits for the owner's yes before the queue), 8 controls, what the cures changed, and the gates on this code. The self-approval of hours stays as built until the owner answers. Then wide gates and CODE FINAL.
