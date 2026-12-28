@@ -1,6 +1,6 @@
 # CI-ONCE-1: what passed is not run a second time
 
-Status: BUILT (lands inside BATCH-283; independent read of the checks owed before it lands)
+Status: BUILT (three independent reads, ACCEPT at bba994ceb; lands inside BATCH-283)
 CI tier: pull request
 Owner, 28 December 2026: "if we dont expect to benefit from a procedure then we dont do it"; "why does the mergue que test again, isnt that repeating the same thing"; "small changes to documentation should not redo whole tests". No page, block, right or grant.
 

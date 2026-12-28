@@ -163,7 +163,7 @@ async function decide(w: World = {}) {
 
 test('the same files on the same main are not run a second time', async () => {
   assert.deepEqual(await decide(), { proven: true, runId: 40, url: null });
-  for (const [name, world] of [
+  const cases: [string, World][] = [
     ['a small run after a full one, Critical', { ...small, critical: true }],
     ['a change that never owed a full run', quick],
     [
@@ -182,7 +182,8 @@ test('the same files on the same main are not run a second time', async () => {
     ],
     ['a cure after a red in the queue', { ...small, ...redQueue(hash('2')) }],
     ['a full run after a red in the queue', redQueue(hash('2'))],
-  ] as const) {
+  ];
+  for (const [name, world] of cases) {
     const decision = await decide(world);
     assert.equal(decision.proven, true, `${name}: ${decision.reason}`);
   }
