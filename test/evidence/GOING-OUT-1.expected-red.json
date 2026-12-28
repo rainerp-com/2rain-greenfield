@@ -88,7 +88,7 @@
     {
       "name": "going-out-late-takes-its-new-days",
       "claim": "A thing that goes out with a new end is taken for the new days too. Written only on the agreed dates, two people have it on the same day.",
-      "file": "db/migrations/0393_going_out.sql",
+      "file": "db/migrations/0394_going_out.sql",
       "original": "UPDATE platform.booking_commitments SET agreed_interval=term.agreed,occupied_interval=term.occupied,entered_interval=input->'interval'\n            WHERE",
       "replacement": "UPDATE platform.booking_commitments SET agreed_interval=term.agreed,entered_interval=input->'interval'\n            WHERE",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "going-out-rule-closed-in-sign-in",
       "claim": "A rule about money, and a hand-over that moves a booked end, wait for their own review in the real sign-in; the database says so too.",
-      "file": "db/migrations/0393_going_out.sql",
+      "file": "db/migrations/0394_going_out.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
       "replacement": "",
       "test": {

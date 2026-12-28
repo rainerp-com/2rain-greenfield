@@ -37,19 +37,56 @@
       ]
     },
     {
-      "name": "b283-links-step-takes-the-lists-time",
-      "claim": "Working out which links can be sent again has a time of its own; what it takes is not taken from the list, which would then say it is too much.",
-      "file": "packages/postgres-provider/src/engine-source-list.ts",
-      "original": "          if (prepared) remaining = clock();\n",
-      "replacement": "",
+      "name": "b283-page-judges-as-one-link",
+      "claim": "A link judged together with its page is told as it is when it is judged by itself: a paper that has changed since is not offered to be sent again.",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "      IF stands='waiting' AND platform.contact_version_allowed_on_page(page,g,link) IS NOT TRUE THEN stands:='changed'; END IF; END IF;\n",
+      "replacement": "      stands:=coalesce(stands,'changed'); END IF;\n",
       "test": {
-        "files": ["test/postgres/customer-link-days.test.ts"]
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
       },
       "kills": [
         {
           "file": "test/postgres/customer-link-days.test.ts",
           "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
-          "expected": "the step before the list took the time of the list"
+          "expected": "a link judged with its page is told otherwise than by itself"
+        }
+      ]
+    },
+    {
+      "name": "b283-page-reads-the-design-once",
+      "claim": "The links of a page are one question: the design they are judged by is read once for all of them, so the list stays within its time.",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "    WHEN release_key IS NULL OR release_key::text=page[1]->>'release' THEN page[6]\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "the design was read "
+        }
+      ]
+    },
+    {
+      "name": "b283-page-cut-to-its-papers",
+      "claim": "The design a page of links is judged by holds every list and field its papers name: one that is cut away makes a paper that stands read as changed, and nobody is offered to send it again.",
+      "file": "db/migrations/0393_links_in_one_question.sql",
+      "original": "      IF NOT named<@ids THEN\n",
+      "replacement": "      IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "name: 'Send a new link'"
         }
       ]
     }

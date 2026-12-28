@@ -111,7 +111,7 @@ export const BOOKING_KIND_OPERATION_READER = 260;
  * unnamed, and could not read that reason in a charge. */
 export const BOOKING_MOMENTS_OPERATION_READER = 262;
 /** GOING-OUT-1: a role that goes out after its booked end with a new one needs
- * migration 0393; an older runtime would refuse the key unnamed. */
+ * migration 0394; an older runtime would refuse the key unnamed. */
 export const BOOKING_LATE_END_OPERATION_READER = 278;
 /** Whether a role of the design does. */
 export const hasLateEnd = (revision: unknown): boolean => {

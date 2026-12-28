@@ -131,6 +131,7 @@ export async function placedWords(
       working: company,
       record: { revision: 1, values: {}, ...at.record },
       query: new URLSearchParams(),
+      placed: new Set(sources),
       beside: {},
       names: {
         own: 'Record',

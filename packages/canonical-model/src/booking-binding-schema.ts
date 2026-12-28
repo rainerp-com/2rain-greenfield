@@ -146,7 +146,7 @@ const commitment = z.strictObject({
   overbook: z.literal(true).optional(),
   /** GOING-OUT-1: on a tracked unit role's Hold and Hand over only: once its
    * booked end has passed the hand-over names the new end, and the booking moves
-   * to it in the same commit (migration 0393). The Hold says it too, because a
+   * to it in the same commit (migration 0394). The Hold says it too, because a
    * booking keeps the word of its Hold: for how long it may still go out. */
   lateEnd: z.literal(true).optional(),
 });

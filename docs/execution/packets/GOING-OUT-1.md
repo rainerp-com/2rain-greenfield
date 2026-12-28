@@ -2,7 +2,7 @@
 
 Status: CODE FINAL
 CI tier: pull request
-Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0393, operation readers 277, 278 and 279, shards 840 to 843.
+Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0394, operation readers 277, 278 and 279, shards 840 to 843.
 
 ## Where this stands
 Finished. Parts 1, 2 and 3 are built and tested, part 4 is a page of design with five questions for an accountant. `packet/BATCH-283` was not on main when this ended, so main is not merged. Nothing waits for the owner to go on; the two choices that stay closed in the real sign-in need their own review.
@@ -25,7 +25,7 @@ Yes, all of it in Customize, on any record type it makes. (1) the rule of an act
 - Extras with bills of their own do not count for the job above them; a bill that covers several records counts whole for each.
 - A record form that saves at once shows the sentence first and saves with the same button; a form with a review says it there.
 - The late price counts from the hand-over: 90.00 for each day that has begun until the new end, as an end moved by hand is billed.
-- The rule about money and the late hand-over stay closed in the real sign-in until their own review, like the credit limit (0393 restates `staff_member_closed_part`).
+- The rule about money and the late hand-over stay closed in the real sign-in until their own review, like the credit limit (0394 restates `staff_member_closed_part`).
 - Three older click tests type dates of 2031: they now read the sentence and press again. No check of theirs was taken away.
 - Found and repaired: the price of planned dates was refused once the agreed start had passed with nothing handed over; the look at who is in the way failed beyond 400 days and stopped the page.
 
@@ -38,14 +38,14 @@ Yes, all of it in Customize, on any record type it makes. (1) the rule of an act
 
 ## Controls (`test/evidence/GOING-OUT-1.expected-red.json`)
 Six, each run red and restored in the sandbox: `going-out-asked-at-the-hand-over`, `going-out-credit-is-no-payment`, `going-out-own-company-bills`, `going-out-figures-only-to-readers`, `going-out-late-takes-its-new-days`, `going-out-rule-closed-in-sign-in`.
-Older ones: 34 name 0393 instead of 0356 and 0392, whose text it restates; five follow a line that moved (`credit-limit-through-unseen`, `hc1-dates-price-of-old-dates`, `hire-right-who-had-it`, `su-billed-unit-never-left-out`, `supplier-return-draft-unstated-untold`). None is deleted; these 39 were checked for their text, not run again. `validate`: 8,544 name live text.
+Older ones: 34 name 0394 instead of 0356 and 0392, whose text it restates; five follow a line that moved (`credit-limit-through-unseen`, `hc1-dates-price-of-old-dates`, `hire-right-who-had-it`, `su-billed-unit-never-left-out`, `supplier-return-draft-unstated-untold`). None is deleted; these 39 were checked for their text, not run again. `validate`: 8,544 name live text.
 
 ## Gates
 - **New, on PostgreSQL:** `going-out-paid` 10 (two at once, a payment taken back between page and yes, a step of another record), `going-out-stock` 4 (slip, credit of 100.00 on 600.00, another company's bill), `going-out-late` 5 (promised to somebody else, two at once, the date fails so nothing goes, the price), `going-out-far-dates` 3. Unit: `bills-paid-customize` 4, `declare-far-dates-customize` 3.
 - **Older PostgreSQL files beside it, all green:** booking-slot-tracked 2, booking-slot-ui-tasks 4, charge-so-far-possession 6, credit-limit 6, -again 10, -clicks 5, -together 12, date-time-field-appointment-form 1, document-stock-issue 13, exchange-asks 8, hire-corrections-dates 1, hire-dates 6, hire-right 8, -delivery 4, line-stock 14, linked-step 14, -move 14, -return 7, money-asks-hire 1, owner-clicks-hire-late 1, owner-clicks-part-for-record 1, proof-hire-stock 21, record-follows-clicks 5, rent-stops-moments 13, staff-open-kinds 1, staff-open-sets 1, ticked-rows-clicks 3.
 - Typecheck of both parts, eslint and prettier on touched files, boundaries, app and demo release check (same bytes), `regen-shared --check`: clean. Compiler 21 of 21 files, integration 30 of 30, architecture all but the tests named below. Unit: all 601 files ran, in parts beside other runs; what was red on the way (a release without a design, the size of a prompt, three lists that name every kind, one time limit on a busy machine) is repaired and ran again green.
 - `company-rule`: both pinned releases stand byte for byte; three pins of what Customize and the assistant OFFER moved, compared line by line with the base: only the three new choices are added.
-- Database snapshot: exactly the three functions of 0393 changed. `check:schema` itself fails here, as before this packet: this sandbox sorts two overloads the other way; the committed order is kept.
+- Database snapshot: exactly the three functions of 0394 changed. `check:schema` itself fails here, as before this packet: this sandbox sorts two overloads the other way; the committed order is kept.
 - **Not possible in this sandbox, one by one:** `repository-hygiene` "matrix lock and legacy-process waits"; `dependency-boundaries` three "matrix ... container" tests (no Docker); `test-lock-observability` "refuses to run when it cannot record its lease" and "the wrapper refuses when it cannot record its own lease" (this sandbox is root); `check:language-coverage` stops at the missing receipt of a CI run, after it accepted the new parts.
 
 ## Not verified
