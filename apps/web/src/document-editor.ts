@@ -3895,7 +3895,7 @@ async function editorResponse(
                 buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
                 statusCode = 422;
               } else if (await farDatesToRead()) {
-                statusCode = 422;
+                // A question, not a refusal: the page stands as it was typed.
               } else {
                 if (listed.size) spreadNumbers();
                 if (beyond) gateways.orderedFor?.agree(beyond);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 250 s)
+// postgres-suite: postgres-843 (estimate 250 s)
 /**
  * GOING-OUT-1 on PostgreSQL: parts leave the shelf for a job only when what was
  * billed is paid. Asked before the slip is confirmed and again when it is: a

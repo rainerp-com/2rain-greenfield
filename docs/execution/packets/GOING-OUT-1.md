@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0393, operation readers 277, 278 and 279, shards 900 to 903.
+Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0393, operation readers 277, 278 and 279, shards 840 to 843.
 
 ## Where this stands
 Parts 1, 2 and 3 are built and tested; part 4 is a page of design. Running now: the last gates and the controls.

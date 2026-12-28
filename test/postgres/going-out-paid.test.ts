@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 150 s)
+// postgres-suite: postgres-840 (estimate 150 s)
 /**
  * GOING-OUT-1 on PostgreSQL: a job of a made-up company goes out only when its
  * bills are paid. What counts and what does not, the same question again at the
