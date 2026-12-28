@@ -215,6 +215,23 @@
           "expected": "deep-equal"
         }
       ]
+    },
+    {
+      "name": "scan-hidden-number",
+      "claim": "A number kept from the person's role is not counted on by a scan, and the page says that it is not shown.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "    if (box && !definition.lineFields.some(({ fieldId }) => fieldId === box)) {",
+      "replacement": "    if (box === '') {",
+      "test": {
+        "files": ["test/postgres/scan-lines-kept-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/scan-lines-kept-clicks.test.ts",
+          "name": "a number kept from the role is neither counted nor told",
+          "expected": "Timeout"
+        }
+      ]
     }
   ]
 }
