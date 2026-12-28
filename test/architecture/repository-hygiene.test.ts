@@ -799,6 +799,7 @@ const suiteDefinitions = [
       'test/architecture/tenant-completeness.test.ts',
       'test/architecture/test-lock-observability.test.ts',
       'test/architecture/test-reachability.test.ts',
+      'test/architecture/type-check-parts.test.ts',
       'test/architecture/ux-grammar-skill.test.ts',
       'test/architecture/write-fence-placement.test.ts',
       'test/architecture/x30-line-writer-header-lock.test.ts',

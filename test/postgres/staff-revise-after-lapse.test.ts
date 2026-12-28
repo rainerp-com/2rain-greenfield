@@ -136,10 +136,10 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
       // 0. BATCH-250C (review R4 / item 5): a record type (a linked
       // document with its lines) whose review lapsed, sent again revised.
       // The worker's admission check stored probe records in the prepared
-      // tables, so they have held rows and are never converged: the same
-      // label is refused at once with its plain next step (measured before
-      // the fix: a database error, retried and finally INTERNAL), and the
-      // record type under another label is prepared and goes live.
+      // tables, so they have held rows and are never converged. Since
+      // ROLLBACK-DRIFT-2 its other lines get an ID of their own, so the same
+      // label is prepared at once and goes live, and so does the record type
+      // under another label.
       const authored = JSON.parse(
         await readFile('apps/web/release/app.authored.json', 'utf8'),
       ) as unknown;
@@ -164,9 +164,10 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
       await request(palletAgain.patchId);
       assert.deepEqual(
         await pass(),
-        ['STORAGE_REFUSED'],
-        'a refused record type that held rows was not refused with its plain next step',
+        ['PREPARED'],
+        'a record type whose review lapsed was refused when sent again with other lines',
       );
+      await goesLive(palletAgain.patchId);
       const relabelled = await drafted(palletMove('Pallet transfer', 'Count'));
       await request(relabelled.patchId);
       assert.deepEqual(await pass(), ['PREPARED']);

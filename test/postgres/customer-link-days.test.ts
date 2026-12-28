@@ -1134,6 +1134,29 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                   .read('All', companyId)
                   .then((links) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
+              // Each link is judged as it may be sent, which takes its time; that
+              // step has a time of its own and leaves the list its five seconds.
+              const quick = 'platform.contact_links_ended(uuid,text,uuid)';
+              await f.pool.query(
+                `ALTER FUNCTION ${quick} RENAME TO contact_links_ended_quick;
+                 CREATE FUNCTION platform.contact_links_ended(co uuid,entity text,after uuid)
+                 RETURNS TABLE(grant_id uuid,record_id uuid,record_label text,recipient text,definition_id text,label text,version_id uuid,lapsed text,again text)
+                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+                   PERFORM pg_sleep(5.1);
+                   RETURN QUERY SELECT * FROM platform.contact_links_ended_quick(co,entity,after); END $$;
+                 GRANT EXECUTE ON FUNCTION ${quick} TO north_star_runtime;`,
+              );
+              try {
+                await assert.doesNotReject(
+                  listed(),
+                  'the step before the list took the time of the list',
+                );
+              } finally {
+                await f.pool.query(
+                  `DROP FUNCTION ${quick};
+                   ALTER FUNCTION platform.contact_links_ended_quick(uuid,text,uuid) RENAME TO contact_links_ended;`,
+                );
+              }
               const { asked } = await oneListAway({
                 admin: f.pool,
                 gateway: f.app.runtime.queryGateway,

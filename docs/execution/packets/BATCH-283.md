@@ -1,41 +1,55 @@
 # BATCH-283 — the general blocks: lists over an engine, ticked rows, reports, rows from a file, parts of a record page
 
-Status: BUILDING (pieces are being joined)
+Status: BUILDING (all pieces are joined; the joined gates run)
 CI tier: pull request
-Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7. Integrator lane: no new feature. Critical: rights, company separation, money and stock read by blocks.
+Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7; main 8cbfe2c74 (batch 282) is merged. Integrator lane: no new feature. Critical: rights, company separation, money and stock read by blocks.
 
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type.
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type. `general-blocks-together-clicks` does it by clicking alone.
 
 ## Where this stands
-Joined: SMART-LIST-1, BOOKS-REPORT-1, TICK-ACT-1, RECORD-PARTS-1, WRITTEN-AT-APPLY-1, IMPORT-BOOKS-1, ROLLBACK-DRIFT-2 with its open point cured (note 67).
-Next: BATCH-282 `4740b4b0b` or main, then the joined gates, the joint proof and note 48. All seven pieces are in the branch; the gates of the join are not run yet.
+All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b`. The full run 52211352259 on `d11d42a25` was red (note 74). Its cures are on `claude/cure-BATCH-283`:
+- **(a) type check, cured:** plain growth. Main: 1,970,341 types, 5,153 MB; here 2,034,942 types (+3.3 %), 5,404 MB. No type explodes. The limit stays 5,120 MB: `typecheck` runs in two parts (4,150 and 4,257 MB), `type-check-parts` proves they hold every file.
+- **(b) cured:** `ledgerFile` says what it shows. **(c) cured:** both list refusals have their reason declared.
+- **(d) cured, a fault of the page:** "Show prices" is a line of its own and covers no button, at 1,200 and at 390 pixels. `pause-rent-clicks` 5/5.
+- **(e) a ruled block took the place of each, nothing was lost:** put-back-part, take-quantity (`northstar.outstanding`), due-again-pages (`northstar.service`), batch-273-direct (the plan is a list), batch-271-opening (a tick box), step-buttons-clicks (a part of the page). The refusal "Take or discard it first" is still said.
+- **(f) cured, a fault of WRITTEN-AT-APPLY-1:** a stored design is written out again with its defaults (`stored-design.ts`), so a set-up that was right is not refused.
+- **(g) cured, a fault:** no kind was closed. The key the server gives a line table no longer makes an approved change look like another one (`linked-document-draft.ts`).
+- **(h) cured:** the rewording helper and the order 0390, 0391. **(i) cured:** the type stands beside a stage only when two stages share a name.
+- **(j) cured, a fault of the join:** each link is judged for about 0.2 s, on main as here, but the list took that time from its own five seconds and then said "too much". The step before a list now has a time of its own (`engine-source-list.ts`); no limit changed. `customer-link-days` 10/10, control `b283-links-step-takes-the-lists-time`. Left open: with more than 50 ended links in one company a slow machine can still say "too much", where main read them 50 at a time.
+Then the files of the shards not seen run here.
 
-## Pieces
-| Piece | Joined at | Migration, reader |
-|---|---|---|
-| SMART-LIST-1 | `096b5d556`, then `c1122b140` (accepted at `7573d72eb`, after it records only) | 0386, pages 273 and 274 |
-| BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 |
-| WRITTEN-AT-APPLY-1 | `a0f514cd9` (accepted at `e4ba7fdd9`; after it its record) | 0390, none |
-| IMPORT-BOOKS-1 | `5b6a4ff0d` (accepted there) | 0391, operation 276 |
-| ROLLBACK-DRIFT-2 | `48c0e17d9`, its one blocking point cured here in a commit of its own | none |
-| RECORD-PARTS-1 | `74adb784b` (accepted at `51b597b45`; after it its record) | 0389, page 276 |
-| TICK-ACT-1 | `aafc649e1` (accepted at `f39663eb3`, its last cures read at `5d0eb0549`) | 0388, operation 275 |
+## Pieces, and what each means for the owner
+| Piece | Joined at | Migration, reader | In plain words |
+|---|---|---|---|
+| SMART-LIST-1 | `7a56d4a35` (accepted `7573d72eb`) | 0386, pages 273, 274 | A list can keep only what is late, waiting or above an amount. A company names it, chooses its columns and changes it itself. |
+| BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 | A company makes a report on its books, its stock or its own records by choosing lines and columns. What a person may not see says so, and is never another figure. |
+| TICK-ACT-1 | `aafc649e1` (accepted `5d0eb0549`) | 0388, operation 275 | Tick rows, read once what will happen, say yes once. A row that cannot be done is named with the reason. |
+| RECORD-PARTS-1 | `74adb784b` (accepted `51b597b45`) | 0389, page 276 | What the system knows of a record, such as its costs or what is due, is a part the company places, names and takes off. A missing right is said, never shown as nothing. |
+| WRITTEN-AT-APPLY-1 | `a0f514cd9` (accepted `e4ba7fdd9`) | 0390 | A change goes live as it was approved, also after an upgrade reworded things. An old saved change can always be read. |
+| IMPORT-BOOKS-1 | `655118fce` (accepted `5b6a4ff0d`) | 0391, operation 276 | Rows from a spreadsheet become records, and a step such as Issue can follow on each. Everything is read before the yes, and a whole import can be taken back. |
+| ROLLBACK-DRIFT-2 | `303656df0` (read at `48c0e17d9`, its open point cured here) | none | After a change is taken back, the next one goes live. Old values never show up as other ones. |
 
-## Closed parts
-`closed_parts_together` is the last text and stays last: 282's rows and each lane's. `closed-parts-kept.test.ts` names each lane's rows one by one.
+`0392_closed_parts_together` states the closed parts of a change once more and last, 282's rows and every lane's; `closed-parts-kept` names each lane's rows one by one.
 
-## What the join changed
-- The gateway's file may not say "source" (`semantic-gateways`): it asks `asksAnEngine` of the list's language; the test stands as it was.
-- `read-link` and `batch-279-limit-and-waits` of 282 read what is waiting the way the lists do now; their claims are the same.
-- An engine may refuse with its own words (BOOKS-REPORT-1); a figure beside records and the second look at a page then stop, never an empty value.
-- `keptWithTheirUnits` holds SMART-LIST-1's fuller rule: a currency all of whose amounts are kept goes with them (note 55). `mayDo` reaches lists, figures and reports by one way (notes 46, 55); no source rests on an act yet.
-- **A role's tick and the ticked reminder** (READ THIS FIRST in the join review). ROLE-SEND-1 of 282 lets a role send papers without seeing the address; TICK-ACT-1 took away the page where it sent reminders and knew the older right alone. The engine now asks both, as the email's page does: the address of the record only, a typed one refused, never shown. Test: `role-sends-email`.
-- **A leak that only the join had, closed**: the list "Reminders that are due" told a customer's address to a role that opens customers by a tick alone. `engine-rests.ts` asks what such a tick keeps back, once for lists, reports and figures. A name or address that is kept says "not shown to you", not a dash.
-- Note 59: cured in TICK-ACT-1 itself since; the join's own text is out.
-- **Note 67, for the join review:** whose lines a receipt settles is asked of the lines' parent link (definition, then operation catalog), never first of their ID, so goods can be received and billed on an order whose lines are called "Order lines". `mainLinesOf` is always the lines with the lowest order. Tests in `customization` and `label-key`, seen red first.
-- Note 66: what two engines say of the rows of one type is joined (`rowsTakenOf`, one unit case); `engine-sources.ts` names `rows-taken.ts` as part of the step catalogue.
-- **What an engine declares never stands in a release, also for a part** (ruling 32): RECORD-PARTS-1 still pinned it; `engines-in-use.ts` adds what the parts name when a release is loaded.
-- Two pairs of engines had one name (`northstar.reminders`, `northstar.stock`): what is due on one record is `northstar.service`, what stock a record still has out is `northstar.outstanding`. A test holds every default part to an engine there is.
-- **A list is offered only over what is known now, and never over what answers for one record** (`listable`): the books' lines and the movements of stock speak of a period no list asks for, so such a list would have failed when opened. Reports keep them.
-- `askRests` is asked of the release a page is on. The stock engine's lists are read without one list, each in turn (`source-rights-everywhere`), the list's half of note 54.
-- Note 56: the second question of "credit expected" is asked only where the part was placed.
+## What the join changed (product code that no lane wrote)
+- **Point 68, rights:** a report over a company's own list told a role that opens customers or items by a tick what the company had added to them, and where an added link leads. A column now names its own list and the links on its way (`EngineRests.links`), asked in the one asker. `role-choices-source-report`, red first.
+- **A role's tick and the ticked reminder:** ROLE-SEND-1 lets a role send papers without seeing the address; the ticked reminder now asks both rights, uses the address of the record only and never shows it (`role-sends-email`). The list "Reminders that are due" keeps the address back too.
+- **Point 67:** whose lines a receipt settles is asked of their link, not of their ID, so goods arrive on an order whose lines are called "Order lines". `mainLinesOf` is always the lines with the lowest order.
+- **Point 48:** "Whole ledger as a file" is one act of the catalogue (`ledgerFile`, `readsOnly`) for any record page. It asks the right to the reports of the books itself, when it is offered, read and pressed; an act can answer with a file. One file at a time for each person. `ledger-file-button`.
+- `mayDo` is wired (points 46, 55, 68); a report asks whether the company is still open, as a list does. `rowsTakenOf` joins two engines on one type (66). The gateway's file does not say "source" (63).
+- What an engine declares never stands in a release, also for a part (`engines-in-use.ts`). Two pairs of engines had one name: `northstar.service` and `northstar.outstanding` are the new ones.
+- A list is offered only over what is known now and never over what answers for one record (`listable`). Reports keep the others.
+- After the last read (`67c97ae1b`): one sentence for "not everything is shown to you" in `engine-sources.ts`, used by lists, cards, files, parts and reports (`3895dba5a`). Nothing else in `packages/` or `apps/`.
+
+## The notes
+- **46, 55:** one sentence, one asker (`restsAsker`), one rule for amounts and currencies. **47:** the assistant's Today figure asks the list's source (`sl1-the-assistant-asks-the-source`). **48:** above; a file of a report holds the report's own limit, the ledger's file 50,000 lines, each said in its own words.
+- **54:** `source-rights-everywhere` and `engine-one-list-away`: every column of every source, each list taken away in turn. **56, 59:** cured in the lanes; the design is asked only where the part stands. **61, 65, 71:** in main.
+- **58:** see Speed. **60:** the wide runs of WRITTEN-AT-APPLY-1 are those of this tree. **69, 70:** answered; `change-kinds.json` got `declareOwnCompanyBills` alone, every other kind kept its bytes; the assistant's first call has room again by shorter words of three kinds.
+- **21, the joint proof:** `general-blocks-together-clicks`, one made-up type, all by clicking: 120 rows from two files, a view by a day and an amount with its page 2, a button over ticked rows, a report, a part.
+
+## Hand-made pages
+Gone (9): Ready to check, Order from this list, Reminders to send, Due, Late, Links to send again, Open bills at the start day, Paste rows of a budget, the choice of the pick list. Page headings typed by hand: 122 before, 91 now.
+Left (18, each with its successor in `general-blocks.baseline.json`): Journals that repeat, Order for a record, Ready to bill, pick list, Expiry dates of lots, Who owes us, Tax report, Sales tax, Merge duplicate, Where did this number go (2), My time, Approvals (2), My result, Change a link, Statement of an account (2).
+
+## Shards and parts
+839 database shards, all within their budget. The unit suite runs as eight parts (seven passed 1,900 s); each is about 1,770 s.

@@ -35,6 +35,23 @@
           "expected": "a report told what the tick keeps back"
         }
       ]
+    },
+    {
+      "name": "b283-links-step-takes-the-lists-time",
+      "claim": "Working out which links can be sent again has a time of its own; what it takes is not taken from the list, which would then say it is too much.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "          if (prepared) remaining = clock();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "the step before the list took the time of the list"
+        }
+      ]
     }
   ]
 }

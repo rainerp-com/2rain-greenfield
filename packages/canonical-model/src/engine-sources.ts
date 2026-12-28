@@ -390,9 +390,12 @@ export function keptWithTheirUnits(
   return all;
 }
 
-/** Said wherever a person may read only some parts of a source. */
-export const NOT_ALL_COUNTED =
-  'Something else can count here too, but it is not shown: you may not see all it is worked out from.';
+/** The one sentence for every list, report, card, file and page that tells a
+ * person only a part of the whole, because the rest is not theirs to see. It
+ * never says what is left out. */
+export const NOT_ALL_SHOWN = 'Not everything is shown to you';
+/** The same where figures are added up. */
+export const NOT_ALL_COUNTED = `${NOT_ALL_SHOWN}. Something else can count here too: you may not see all it is worked out from.`;
 
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
