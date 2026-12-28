@@ -33,3 +33,10 @@ THEN slice 2 (form, "For which company?", Tasks), 3 (this name is there already)
 Both questions to the owner in the record are UNANSWERED: build the narrower answer (contacts only; a field the company added stays closed to such a role, to see and to fill). No right wider than the record's list. RULE ZERO: no word of contacts in a page file; the first version was refused for a hand-made form.
 Critical: permissions and company separation; the controls of OWNER-RULES-1225.md apply.
 NOTE (28 Dec, 03:30Z): the full run of batch 283 on d11d42a25 is red in 17 jobs; the cures come on packet/BATCH-283 (every red by name: lane-briefs/BATCH-283-NOTES.md, point 74). Start on d11d42a25 all the same. A red named there is not yours: do not cure it, do not count it as yours. Merge packet/BATCH-283 once more when its record says BUILT.
+
+CODE REVIEW (28 Dec, 06:48Z): ACCEPT at 5a4981b2b, nothing blocking; origin/claude/review-ROLE-SHARED-2-code. Before the join:
+1. pressRows (current-policy.ts): a restriction of an action for a role holds against a tick too, here and for the bank and month ticks (add the test for excluded that liveRows makes; SQL must agree). Tests: a restricted role on the form and on the Task. Do it now, though that kind is closed in the real sign-in.
+2. The record: all four slices, the three newest controls, and what ran on which commit with counts.
+3. Filed ones that are a few lines: only companies whose name the person may see go on into taskCompanyOf; 20 hidden matches say "not made", not "none"; "Ask for the same name" is not offered where it asks nothing.
+The two questions stay with the owner; the narrow answer stays built.
+Then CODE FINAL with the range since 5a4981b2b.
