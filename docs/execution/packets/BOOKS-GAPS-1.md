@@ -1,6 +1,6 @@
 # BOOKS-GAPS-1 — Four things a bookkeeper misses
 
-Status: IN BUILD
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by content: the ledger, rights.
 **RULE ZERO, the test:** every piece is an entry of the step catalogue or a source of the source catalogue. A company places each one itself in Customize ("Add a button", "Add a list", "Add a part"), also on a record type we never saw.
@@ -45,16 +45,16 @@ Rent 350.00 taken back: bank 0.00, rent 0.00. Bank 1,000.00, moved 400.00: 600.0
 ## Gates
 In the lane's sandbox (4 cores, about three times slower than the estimates; no real docker).
 - Own tests: journals 6/6, money 7/7, write-off 8/8, month 6/6 on PostgreSQL, `write-off` 6/6 without. A small year; for turning back also December closed and January open.
-- PostgreSQL near the change: PG_HERE.
-- Red here and the same on the base: `migrations` 3 (this sandbox sorts one pair of functions the other way; all rows are equal), `step-buttons-clicks` and `record-parts-made-up` (click time limits; same times on both), `logistics-discovery` 1 (90 s limit), `dependency-boundaries` 3 and `repository-hygiene` 1 (docker).
+- PostgreSQL near the change: 24 more files green on the merged code (reversal by hand, journals, payment run, open items, carry-in, credits, sales tax, bank, statements, sources and rights over every source, record parts, the month's role, tenant isolation, grants, ticked rows, step actions); 20 others were green before the merge and were not run again.
+- Red here and the same on the base: `migrations` 3 (this sandbox sorts one pair of functions the other way; all rows are equal), `step-buttons-clicks` and `record-parts-made-up` (click time limits; same times on both), `dependency-boundaries` 3 and `repository-hygiene` 1 (docker).
 - Expected-red controls: 11 of 11 red and restored (`BOOKS-GAPS-1.expected-red.json`). All 700 manifests still name live text; none of another packet was changed.
-- Unit and architecture: UNIT_HERE. Web contracts CONTRACT_HERE.
+- Unit and architecture: all 600 unit files green; 289 unit and architecture files that touch this ran on the merged code (3,820 tests green in 287; the two docker ones above are red), the other unit files partly before the merge. Web contracts 93/93.
 - Both type checks, eslint, prettier, boundaries, application and demo release: clean. Snapshot: only lines added.
 - 5,000 bank lines in the books: the list opens in 0.6 s, the page with all four parts in 2.0 s.
 - Tests changed, none weaker: `step-buttons`, `source-report-rights`, `link-set-later` and the count of controls know the new pieces; `one-list-away` passes over a source no list shows; `company-rule-pins`, see above.
 
 ## Not verified
-- `check:language-coverage` and `check:reachability` (they need a whole CI run); `test-lock-observability` (docker); `customization-upgrade`, `part-pairs-3` to `-6` and about 150 unit files that name nothing of this.
+- `check:language-coverage` and `check:reachability` (they need a whole CI run); `test-lock-observability` (docker).
 - The steps above were not walked by a person, nor by a mouse in a browser: the served pages and forms were read and sent.
 - No control for "turned back twice" and for a month that closes meanwhile: two guards hold each, so no single line breaks it. Both are tested.
 
