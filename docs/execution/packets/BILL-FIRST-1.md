@@ -4,9 +4,7 @@ Status: DESIGN
 CI tier: pull request
 Branch `packet/BILL-FIRST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, rights. Migration 0410 and the readers are provisional. No PR, no full run. Invented names and amounts only.
 
-**A YES IS NEEDED, for one database function that the accepted design does not name.** `bill_claim_posted` (0174) looks at every supplier's bill when a transaction ends, and refuses each one that shares its transaction with any stock posting. A bill beside its own arrival is exactly that, so the last step (Issue in the same press) is refused today.
-Asked: it refuses such a bill still, except where every stock posting of that transaction is an arrival which this very bill clears, and the bill's entry is its own and not the stock's. No grant, no right, no new reader. In one plain sentence: *a supplier's bill may be booked in the same press as the goods it is for, and with no other goods.*
-Tried in a throwaway copy on a throwaway database, not in this branch: with that one change the example goes whole (stock 120.00 / owed without a bill 120.00 on the day the goods came; owed 120.00 / payable 120.00 on the day of the bill), and nothing else beyond the list is needed. Until the yes a list goes up to the drafted bill, and its own button issues it.
+**The owner should know:** *a supplier's bill may be booked in the same press as the goods it is for, and with no other goods.* The check at the end of the transaction (`bill_claim_posted`) is stated again for it, as the reader worded it.
 
 **For the owner first: no new role, right, table, table grant or function grant.** One new column: `platform.bill_clearing_claims.movements`, which arrivals a bill clears, written before its entry. It holds IDs only and nobody reads it but the database's own functions. If the build finds that more is needed, it stops and it stands here.
 

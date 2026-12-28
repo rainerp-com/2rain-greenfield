@@ -615,6 +615,7 @@ export const reachabilityProducers = [
     'test/unit/stored-release-proof.test.ts',
     'test/unit/tax-report-page.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/same-record.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
