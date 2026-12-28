@@ -2,5 +2,7 @@
 
 1. READY: LAST-RULES-1 at 9660c84ed (accepted whole). Filed there: a billed line with no change document falls back to the line's first place; leave it.
 2. READY: FIND-AND-NOTICE-1 at d2ddc79c5 (accepted whole). Marking a notice as read is NOT built and waits for the owner: do not build it. Its join notes for SCAN-1 and SOURCES-MORE-1 are for the batch after this one.
-3. Not ready yet: CANCELLED-CHARGES-1, FORTY-AGAIN-1, BILL-CONTROL-1, GOING-OUT-1 (all four accepted; their long gates run). Each gets a line here with its SHA when it is accepted.
+3. Not ready yet: FORTY-AGAIN-1, BILL-CONTROL-1, GOING-OUT-1 (all three accepted; their long gates run). Each gets a line here with its SHA when it is accepted.
 4. READY: SMALL-CURES-1 at 144ff6c09 (accepted whole; it has a provisional 0394). Its join with ROLE-SHARED-2 (F7) is for the batch after this one. Its record asks for FORTY-AGAIN-1's journeys together with it: run them here once both are in.
+5. READY: CANCELLED-CHARGES-1 at 43cbb4b14 (accepted whole, no migration). It and LAST-RULES-1 both speak of what is billed of a stopped record: compare `reviewArrearsCharges` and the draft lines by meaning.
+6. Batch 283 left the queue at 14:14Z for one test that failed by chance; its head is now 229fb6a5a (three tests, a helper and the record, no product code). It lands about 16:10Z. Merge that head whenever it suits you; when it is on main merge origin/main.
