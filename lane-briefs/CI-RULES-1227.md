@@ -13,3 +13,10 @@ CI-ONCE-1, in packet/BATCH-283 from 309b48101:
 - Documents (Markdown) after a full run get the quick jobs only.
 - Before an OPTIONAL run, read or round, name what it could still catch. Nothing to name: leave it out. Do not run again what passed on the same files. A small fix: its own tests, and a few important ones where it matters.
 - Not loosened: one full run and one read for money, stock, permissions, company separation and migrations. A required check is never skipped or bypassed; one that asks for more than it finds is REPORTED to the orchestrator, who has it changed.
+
+CI-ONCE-2 (accepted; it reaches main with the screens batch, take it with your next merge of main):
+- A full run starts only when docs/execution/packets/<ID>.md says `Status: BUILT` or `Status: CODE FINAL`. Until then keep STOP or BUILDING.
+- A push of tests, records or documents waits for a full run that is 30 minutes old or more and repeats only what was not green. A fix of the program itself always runs full.
+- A red that looks like chance is repeated ONCE, by the orchestrator. A note or an empty commit does not start the count again. The same test red by chance a second time is a defect: cure it.
+- After a landing main runs the security scans only; main runs full once a night.
+- Before every push run `bash scripts/check-expected-red.sh` (under two minutes): it finds a control that quotes a line you changed. It cost batch 283 a full run on 28 December.
