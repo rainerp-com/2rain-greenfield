@@ -57,7 +57,6 @@ export interface DeclaredListState {
   readonly page: number;
   readonly search: string;
   /** MARK-SENT-1: only issued documents nobody marked as sent. */
-  readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
@@ -148,9 +147,6 @@ export function readDeclaredListState(
     page:
       Number.isSafeInteger(page) && page >= 1 && page <= 1_000_000 ? page : 1,
     search: url.searchParams.get('q') ?? '',
-    ...(url.searchParams.get('sending') === 'notSent'
-      ? { sending: 'notSent' as const }
-      : {}),
     sort: Object.freeze(
       requestedSort
         ? [
@@ -186,8 +182,6 @@ export function declaredListParameters(
   }
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
-  if (next.sending) parameters.set('sending', next.sending);
-  else parameters.delete('sending');
   if (next.sortIsExplicit && next.sort[0]) {
     parameters.set('sort', next.sort[0].columnId);
     parameters.set(
@@ -602,7 +596,6 @@ export function declaredListArguments(
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(state.sending ? { sending: state.sending } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
@@ -632,7 +625,6 @@ export function declaredListArguments(
       ...(options.sumField ? { sumField: options.sumField } : {}),
       ...(progress ? { progress } : {}),
       ...(figures ? { figures } : {}),
-      ...(state.sending ? { sending: state.sending } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
@@ -1067,12 +1059,14 @@ export function declaredListCsv(
   {
     onePage = NO_LABELS,
     partly = false,
+    untold,
     reaches,
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: boolean;
+    readonly untold?: string | undefined;
     /** Its rows go back only so far. */
     readonly reaches?: SharedListCoverage['reaches'] | undefined;
   } = {},
@@ -1145,6 +1139,7 @@ export function declaredListCsv(
   ];
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
+  if (untold) rows.push(csvCell(untold));
   if (reaches) rows.push(csvCell(`${reachWords(reaches)}.`));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }

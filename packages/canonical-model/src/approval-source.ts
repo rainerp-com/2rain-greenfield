@@ -30,6 +30,10 @@ export const APPROVAL_SOURCES = {
   decided: `${P}:source.decided`,
 } as const;
 export const APPROVALS_LIMIT = 50_000;
+export const APPROVALS_UNTOLD = {
+  one: 'more request waits on a record you may not open',
+  many: 'more requests wait on records you may not open',
+} as const;
 export const APPROVALS = {
   record: `${P}:column.record`,
   title: `${P}:column.title`,
@@ -249,6 +253,7 @@ registerEngineSourceProvider({
         row: 'One request on a record that waits for a yes, or whose yes no longer counts.',
         columns: [...columns, state, ...who],
         actsWhen: { columnId: APPROVALS.can },
+        untold: APPROVALS_UNTOLD,
         order: [{ columnId: APPROVALS.since, direction: 'ascending' }],
         ready: [
           {

@@ -5,6 +5,7 @@
  * does the rest in the database: condition, search, order, page, the count of
  * each tab and the totals, all over the same rows, before a page is cut.
  */
+import { untoldWords } from '../../canonical-model/src/engine-sources.js';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -86,6 +87,7 @@ interface AllowedSource {
   readonly partIds: readonly string[];
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
   readonly hidden: ReadonlySet<string>;
+  readonly untold?: string;
 }
 
 export function createSourceListReader(options: {
@@ -96,6 +98,14 @@ export function createSourceListReader(options: {
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
   readonly mayDo?: RestsAsker['mayDo'];
+  /** By a source that says `untold`: how many of its rows this person may act on
+   * in the company and not see, of the types whose lists are not theirs. */
+  readonly untold?: Readonly<
+    Record<
+      string,
+      (view: RequestRuntimeView, company: string) => Promise<number>
+    >
+  >;
   /** The monotonic clock the read is held to. */
   readonly now?: () => number;
 }): SourceListReader {
@@ -160,7 +170,15 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
-    if (partIds.length === 0) return null;
+    // Asked only where a list is not this person's to open.
+    const untold =
+      source.untold && partIds.length < source.parts.length
+        ? untoldWords(
+            source.untold,
+            (await options.untold?.[sourceId]?.(view, company)) ?? 0,
+          )
+        : null;
+    if (partIds.length === 0 && !untold) return null;
     const withheld = new Set<string>();
     for (const { columnId, rests } of source.columns)
       if (rests && !(await ask(rests))) withheld.add(columnId);
@@ -194,6 +212,7 @@ export function createSourceListReader(options: {
       partIds,
       own,
       hidden,
+      ...(untold && { untold }),
     };
   };
 
@@ -405,7 +424,7 @@ async function listRows(
     readonly company: string;
     readonly query: SharedListQueryRequest;
   },
-  { source, columns: allowed, partIds, own, hidden }: AllowedSource,
+  { source, columns: allowed, partIds, own, hidden, untold }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
 ): Promise<SemanticQueryResultEnvelope> {
@@ -716,6 +735,7 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(untold ? { untold } : {}),
     ...(back && since ? { reaches: { days: back, since } } : {}),
     ...(query.viewCounts
       ? {

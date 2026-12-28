@@ -2,6 +2,8 @@
  * SOURCES-MORE-1: a person's own time as the lists a company makes tell it. The
  * tests of the page "My time", which is such a list now, read it here.
  */
+import assert from 'node:assert/strict';
+
 import {
   TIME,
   TIME_SOURCES,
@@ -9,9 +11,11 @@ import {
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { applied } from './line-host-fixture.js';
 import { readSourceView, readyList } from './source-lists.js';
 
 type Row = Record<string, unknown>;
@@ -22,10 +26,13 @@ export const withTimeLists = (
   sources: readonly (keyof typeof TIME_SOURCES)[] = ['entries', 'shifts'],
 ): Row => {
   let design = authored;
-  for (const source of sources)
-    design = applied(design as never, [
+  for (const source of sources) {
+    const made = applyCustomizationPatches(design, [
       readyList(TIME_SOURCES[source])(design) as unknown as CustomizationPatch,
-    ]) as unknown as Row;
+    ]);
+    assert.ok(made.status === 'applied', JSON.stringify(made));
+    design = made.authored as Row;
+  }
   return { ...design, package: authored.package };
 };
 

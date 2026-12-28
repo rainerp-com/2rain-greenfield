@@ -270,12 +270,6 @@ export interface SharedListQueryRequest {
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
-  /**
-   * MARK-SENT-1: keep only issued documents nobody has marked as sent, ahead
-   * of the count and the page window. The type's own Issue says which states
-   * are issued; a type nobody sends refuses the filter.
-   */
-  readonly sending?: 'notSent';
   /** Per-row figures the statement computes before the count and the page. */
   readonly figures?: SharedListFigures;
   readonly relatedFilter?: SharedListRelatedFilter;
@@ -395,6 +389,9 @@ export interface SharedListCoverage {
   /** Something this list can show is left out: the person may not have all of
    * what it comes from. What it is, is not said. */
   readonly partly?: true;
+  /** What waits for this person on records they may not open: how many, in the
+   * words of the source, and nothing else. It is part of no count and no sum. */
+  readonly untold?: string;
   /** The rows go back only so far: always said beside them. */
   readonly reaches?: { readonly days: number; readonly since: string };
   /** The company's own day the rows of a source were worked out for. */
@@ -411,8 +408,6 @@ export interface SharedListCoverage {
     readonly totalCount: number;
   })[];
   readonly progress?: SharedListProgress;
-  /** Echoed and REQUIRED to match: ignored, it would count sent ones too. */
-  readonly sending?: 'notSent';
   /** Echoed and REQUIRED to match, as progress is: a band kept is a count. */
   readonly figures?: SharedListFigures;
   /**
@@ -486,7 +481,6 @@ export function parseSharedListArguments(
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
-    sending,
     searchChildren: searchChildrenValue,
     ...closedList
   } = list;
@@ -544,8 +538,6 @@ export function parseSharedListArguments(
       : parseSharedListFigures(figuresValue);
   if (progress && figures)
     throw malformed('a list reads progress or figures, not both');
-  if (sending !== undefined && sending !== 'notSent')
-    throw malformed('list sending must be notSent');
   const beforeFilters =
     beforeFiltersValue === undefined
       ? undefined
@@ -677,7 +669,6 @@ export function parseSharedListArguments(
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
@@ -708,7 +699,6 @@ export function parseSharedListArguments(
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
@@ -914,11 +904,6 @@ export function requireSharedListEcho(
       'the list result did not apply the requested view counts',
     );
   }
-  if (query.sending !== listCoverage.sending)
-    throw new SharedListContractError(
-      'LIST_RESULT_MALFORMED',
-      'the list result did not keep only the documents not sent',
-    );
   if (
     !same(
       query.progress as ImmutableJsonValue | undefined,

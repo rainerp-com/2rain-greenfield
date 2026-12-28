@@ -201,12 +201,7 @@ import {
 import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
-import {
-  recordedBy,
-  renderSendingFilter,
-  withSentColumn,
-  type ListSending,
-} from './document-send.js';
+import { recordedBy } from './document-send.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -668,7 +663,6 @@ export interface DeclaredListRenderData {
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
-  readonly sending?: ListSending;
   readonly state: DeclaredListState;
   /** Where the staff sign-in is served. */
   readonly staffOrigin?: string;
@@ -1874,16 +1868,11 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
     };
-    const sent = withSentColumn(
+    const totalled = withListTotals(
       context.surface.list,
       engine.length
         ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
         : data.records,
-      data.declaredList.sending,
-    );
-    const totalled = withListTotals(
-      sent.list,
-      sent.records,
       data.declaredList.totals,
     );
     return slotPanel(
@@ -1993,9 +1982,6 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                     data.ticks?.rows,
                   )
               : null,
-          ...(data.declaredList.sending
-            ? { sending: data.declaredList.sending }
-            : {}),
           state: data.declaredList.state,
         },
       )}${renderBookedStock(data.bookedStock)}`,
@@ -9949,8 +9935,6 @@ export function withListTotals(
 
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
-  /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
-  readonly sending?: ListSending;
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
@@ -10374,18 +10358,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
-  const sendingFilter = renderSendingFilter(
-    input.sending,
-    (change) => `/?${declaredListParameters(state, base, change).toString()}`,
-  );
   const notes =
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
-    undeclaredPins ||
-    sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+    undeclaredPins
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut = input.engine?.day
@@ -10397,13 +10376,16 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const partly = coverage.partly
     ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
     : '';
+  const untold = coverage.untold
+    ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
+    : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
   const reaches = coverage.reaches
     ? `<p class="muted" data-list-reaches>${escapeHtml(reachWords(coverage.reaches))}. Customize, this list, says how far back it goes.</p>`
     : '';
-  const controlBar = `${workedOut}${explains}${reaches}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10605,7 +10587,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
+    narrowed || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =

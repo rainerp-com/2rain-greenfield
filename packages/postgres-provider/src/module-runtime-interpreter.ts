@@ -861,7 +861,6 @@ import {
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
 import { actsOnTarget } from '../../canonical-model/src/step-catalog.js';
-import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import {
   carryFault,
   passingCauseOf,
@@ -19533,9 +19532,6 @@ async function executeQueryOnClient(
           figuresPlan,
           searchChildPlans,
           storage,
-          list.query.sending
-            ? notSentPlan(request.view, entity, definition)
-            : null,
           list.query.search.trim() === ''
             ? undefined
             : await mergedRecords(client, entity),
@@ -24179,44 +24175,6 @@ function withinSearchKeyCut(
   );
 }
 
-interface NotSentPlan {
-  readonly stateColumn: string;
-  readonly issued: readonly string[];
-}
-
-/**
- * MARK-SENT-1: what "issued" means for this record type, from its own
- * released Issue, never from the request. A type nobody sends, and a list
- * that does not show the document's state, refuse the filter.
- */
-function notSentPlan(
-  view: SemanticQueryExecutionRequest['view'],
-  entity: StorageEntity,
-  definition: RegisteredQueryDefinition,
-): NotSentPlan {
-  const send = documentSendOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    entity.entityId,
-  )?.documentSend;
-  const column = entity.columns.find(
-    (candidate) => candidate.canonicalFieldId === send?.stateFieldId,
-  );
-  if (
-    !send ||
-    !column ||
-    !definition.selections.some(({ fieldId }) => fieldId === send.stateFieldId)
-  )
-    throw new SharedListContractError(
-      'LIST_FIELD_NOT_AUTHORIZED',
-      'only a list that shows the state of documents we send can be narrowed to those not sent',
-      entity.entityId,
-    );
-  return Object.freeze({
-    stateColumn: column.physicalName,
-    issued: send.states.issued,
-  });
-}
-
 async function listSharedRecords(
   client: PoolClient,
   entity: StorageEntity,
@@ -24231,7 +24189,6 @@ async function listSharedRecords(
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
   storage: StorageTargetPayloadV1 | null = null,
-  notSent: NotSentPlan | null = null,
   merged: ReadonlyMap<string, string> = new Map(),
   /** SMART-LIST-1: figures of the catalogue beside each record. */
   engine: EngineFigurePlan | null = null,
@@ -24494,13 +24451,6 @@ async function listSharedRecords(
       `${band.value} = ANY(${parameter(values, [...kept.values])}::text[])`,
     );
   }
-  // MARK-SENT-1: issued, standing, and still waiting (0243 decides). The
-  // row's own company scope above is the only company this reads in.
-  if (notSent)
-    predicates.push(
-      `${qualified(sourceAlias, notSent.stateColumn)} = ANY(${parameter(values, [...notSent.issued])}::text[])`,
-      `NOT EXISTS (SELECT 1 FROM north_star_internal.open_items_not_waiting(${parameter(values, entity.entityId)}) done WHERE done.record_id = ${qualified(sourceAlias, 'record_id')})`,
-    );
   appendListBeforePredicates(
     selectedColumns,
     sourceAlias,
@@ -24667,7 +24617,6 @@ async function listSharedRecords(
       ? { progress: list.query.progress }
       : {}),
     ...(figures && list.query.figures ? { figures: list.query.figures } : {}),
-    ...(notSent && list.query.sending ? { sending: list.query.sending } : {}),
     // Echoed when applied, and when there was no text to apply them to.
     ...(list.query.searchChildren &&
     (searchChildren !== null || list.query.search.trim() === '')

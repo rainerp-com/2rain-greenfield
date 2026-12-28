@@ -23,18 +23,21 @@ import {
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { documentSendOf } from '../../packages/runtime/src/document-send-operations.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  issuedPapersApplication,
+  NOTES_WITH_SENDING,
+  papersNotSent,
+} from '../helpers/issued-papers.js';
 import {
   line,
   NOTE,
   note,
   NOTE_ACCOUNT,
   NOTE_LINES_PARENT,
-  openItemApplication,
   receipt,
   RECEIPT,
   RECEIPT_ACCOUNT,
@@ -49,7 +52,6 @@ const NS = 'northstar.app:';
 const ISSUE = 'custom_fee_note_action_issue';
 const SENT = ISSUE + DOCUMENT_SEND_SUFFIX.sent;
 const NOT_SENT = ISSUE + DOCUMENT_SEND_SUFFIX.notSent;
-const LIST_QUERY = `${NS}query.custom_fee_note_list`;
 const LIST_SCOPE = `${NS}parameter.custom_fee_note_list_legal_entity_scope`;
 const GET_SCOPE = `${NS}parameter.custom_fee_note_get_legal_entity_scope`;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -79,7 +81,7 @@ test(
       'document-sends',
       async ({ connection, pool }) => {
         const app = await startComposedApplication({
-          compiledApplication: openItemApplication(),
+          compiledApplication: issuedPapersApplication(),
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'document-sends',
           port: 0,
@@ -263,31 +265,9 @@ test(
             ).rows;
           /** The list as the page asks it. */
           const notSent = (company: string = COMPANY) =>
-            runtime.entry.run(MANAGER, async (view) => {
-              const result = await runtime.queryGateway.invoke(view, {
-                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                queryId: LIST_QUERY,
-                arguments: {
-                  includeArchived: false,
-                  [LIST_SCOPE]: company,
-                  list: {
-                    cursor: null,
-                    matchMode: 'substring',
-                    pageSize: 100,
-                    relationLabels: [],
-                    schemaVersion: SHARED_LIST_QUERY_VERSION,
-                    search: '',
-                    sending: 'notSent',
-                    sort: [],
-                  },
-                },
-              });
-              assert.equal(
-                result.listCoverage!.totalCount,
-                result.records.length,
-              );
-              return result.records.map(({ recordId }) => recordId);
-            });
+            runtime.entry.run(MANAGER, (view) =>
+              papersNotSent(runtime, view, company),
+            );
 
           await t.test(
             'two people at once make one fact; the document does not change',
@@ -921,26 +901,20 @@ test(
                   },
                 ]);
                 const page = await context.newPage();
-                const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY }).toString()}`;
+                const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, view: NOTES_WITH_SENDING }).toString()}`;
                 const record = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_detail`, record: id, [GET_SCOPE]: COMPANY }).toString()}`;
                 const waiting = (await notSent()).length;
-                await page.goto(list);
-                await page
-                  .getByRole('link', {
-                    name: `Issued, not sent (${String(waiting)})`,
-                  })
-                  .click();
+                // The address the old filter had leads to the list, in its company.
+                await page.goto(`${list}&sending=notSent`);
+                assert.match(page.url(), /custom_issued_papers_list/u);
+                assert.ok(page.url().includes(COMPANY), page.url());
                 assert.equal(
                   await page.locator('tr[data-record-id]').count(),
                   waiting,
                 );
-                assert.equal(
-                  await page
-                    .locator(
-                      `tr[data-record-id="${id}"] td[data-column-id="sent"]`,
-                    )
-                    .innerText(),
-                  'Not sent yet',
+                assert.match(
+                  await page.locator(`tr[data-record-id="${id}"]`).innerText(),
+                  /Not sent yet/u,
                 );
                 await page
                   .locator(`tr[data-record-id="${id}"] a.record-link`)
@@ -967,12 +941,8 @@ test(
                 );
                 await page.goto(list);
                 assert.match(
-                  await page
-                    .locator(
-                      `tr[data-record-id="${id}"] td[data-column-id="sent"]`,
-                    )
-                    .innerText(),
-                  /^2026-06-03, by post$/u,
+                  await page.locator(`tr[data-record-id="${id}"]`).innerText(),
+                  /Sent[\s\S]*2026-06-03, by post/u,
                 );
                 await page.goto(record);
                 await panel
@@ -1033,7 +1003,7 @@ test(
                 await mark(id, { ...FACT, sentTo: to }),
                 'succeeded',
               );
-              const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, view: 'all' }).toString()}`;
+              const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, view: NOTES_WITH_SENDING }).toString()}`;
               const whole = await page(recordPath(id));
               assert.ok(whole.html.includes(to));
               assert.ok(whole.html.includes('Harbour, first try'));

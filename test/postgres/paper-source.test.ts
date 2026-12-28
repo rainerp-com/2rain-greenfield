@@ -18,63 +18,40 @@ import {
   openItemLineSetDigest,
   PAPER_STATES,
   PAPERS,
-  PAPERS_SOURCE,
-  paperFigureId,
 } from '../../packages/canonical-model/src/index.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import { applied } from '../helpers/line-host-fixture.js';
+import {
+  issuedPapersApplication,
+  NOTE_SENT,
+  PAPERS_LIST,
+} from '../helpers/issued-papers.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import {
-  applicationFromFixture,
   line,
   NOTE,
   note,
   NOTE_ACCOUNT,
   NOTE_LINES_PARENT,
-  openItemAuthored,
 } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { readSourceView } from '../helpers/source-lists.js';
 
 const NS = 'northstar.app:';
 const ISSUE = 'custom_fee_note_action_issue';
-const LIST = `${NS}surface.custom_issued_papers_list`;
-const SENT = paperFigureId(NOTE);
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
-
-function design() {
-  const fixture = openItemAuthored();
-  const base = fixture.authored as Record<string, unknown>;
-  const listed = applied(base, [
-    readyList(PAPERS_SOURCE)(base) as unknown as CustomizationPatch,
-    {
-      kind: 'saveListView',
-      surface: `${NS}surface.custom_fee_note_list`,
-      label: 'With sending',
-      columns: [`${NS}list_column.custom_fee_note_list_name`, SENT],
-      sort: [],
-      filters: [],
-    } as unknown as CustomizationPatch,
-  ]);
-  return applicationFromFixture({
-    ...fixture,
-    authored: { ...listed, package: base.package } as never,
-  });
-}
 
 test('issued papers as rows of any list', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'paper-source',
     async ({ connection, pool }) => {
       const app = await startComposedApplication({
-        compiledApplication: design() as never,
+        compiledApplication: issuedPapersApplication() as never,
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         tenantSlug: 'paper-source',
         port: 0,
@@ -172,7 +149,13 @@ test('issued papers as rows of any list', { timeout: 900_000 }, async (t) => {
           );
         const read = (label: string, company: string = COMPANY) =>
           runtime.entry.run(MANAGER, (view) =>
-            readSourceView(runtime.queryGateway, view, LIST, label, company),
+            readSourceView(
+              runtime.queryGateway,
+              view,
+              PAPERS_LIST,
+              label,
+              company,
+            ),
           );
         const said = (
           { rows }: Awaited<ReturnType<typeof read>>,
@@ -236,7 +219,7 @@ test('issued papers as rows of any list', { timeout: 900_000 }, async (t) => {
                   schemaVersion: SHARED_LIST_QUERY_VERSION,
                   search: '',
                   sort: [],
-                  engine: [SENT],
+                  engine: [NOTE_SENT],
                 },
               },
             } as never),
@@ -245,7 +228,7 @@ test('issued papers as rows of any list', { timeout: 900_000 }, async (t) => {
             records
               .map(({ values }) => [
                 values[note('name')],
-                values[SENT] ?? null,
+                values[NOTE_SENT] ?? null,
                 values[PAPERS.note] ?? null,
               ])
               .sort(),
@@ -277,7 +260,10 @@ test('issued papers as rows of any list', { timeout: 900_000 }, async (t) => {
               runtime.entry.run(MANAGER, (view) => work(view as never)),
             company: COMPANY,
           });
-          assert.deepEqual(asked, ['northstar.papers:source.issued', SENT]);
+          assert.deepEqual(asked, [
+            'northstar.papers:source.issued',
+            NOTE_SENT,
+          ]);
         });
       } finally {
         await app.close();

@@ -103,6 +103,15 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
     stage: string,
     columns: readonly string[],
   ) => ({ form: 'card', on, label, stage, columns }) as const;
+  /** What is dated in the last days, the same way. */
+  const week = <const T extends object>(on: T, label: string) =>
+    ({
+      form: 'card',
+      on,
+      label,
+      since: { field: 'Document date', days: 7 },
+      columns: OWED,
+    }) as const;
   const limit = {
     kind: 'guardMove',
     entity: type(orders),
@@ -415,6 +424,35 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           ['Name', 'Currency'],
           ['Description', buy.quantity, 'Unit', buy.price, buy.amount],
         ),
+      ],
+    },
+    {
+      id: 'approvals-list',
+      kind: 'parts',
+      name: 'What waits for an approval',
+      about: `Adds the list “Approvals” with its buttons “Approve” and “Send back”: whoever may say yes to a change of ${sell.one} finds it there, and answers one or several at once, with a reason. Everybody sees only what they may open.`,
+      needs: ['approve-changes'],
+      parts: [
+        { form: 'readyList', source: 'northstar.approvals:source.waiting' },
+      ],
+    },
+    {
+      id: 'sent-papers',
+      kind: 'parts',
+      name: 'Which papers you sent',
+      about: `Adds the list “Issued papers”: every one of ${sell.invoices} that was issued, whether it was sent, on which day and how, as people recorded it. Its first view shows those that were not sent.`,
+      needs: [sell.step],
+      parts: [{ form: 'readyList', source: 'northstar.papers:source.issued' }],
+    },
+    {
+      id: 'this-week',
+      kind: 'parts',
+      name: 'What came in and went out this week',
+      about: `Two numbers on Today, each opening its list: ${sell.invoices} and ${bill.name} with a document date of today or the last 7 days.`,
+      needs: [sell.step, bill.step],
+      parts: [
+        week(invoices, `This week: ${sell.invoices}`),
+        week(bills, `This week: ${bill.name}`),
       ],
     },
     {

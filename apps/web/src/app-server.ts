@@ -1,5 +1,9 @@
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
-import { APPROVAL_SOURCES } from '../../../packages/canonical-model/src/approval-source.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_UNTOLD,
+} from '../../../packages/canonical-model/src/approval-source.js';
+import { untoldWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   APPROVAL_OUTCOMES,
   approvalLabel,
@@ -1847,14 +1851,17 @@ async function handleRequest(
                 (decision === 'APPROVED' || decision === 'DECLINED') &&
                 reason &&
                 reason.length <= 1000
-              ? await approvalGateway
-                  .decide(view, id, decision, reason)
-                  .then((answer) => APPROVAL_OUTCOMES[answer])
-                  .catch((error: unknown) => {
-                    const said = changeRefusal(error);
-                    if (said === null) throw error;
-                    return said;
-                  })
+              ? // Nobody answers a request they may not read.
+                asked?.valuesHidden
+                ? APPROVAL_OUTCOMES.notDecidable
+                : await approvalGateway
+                    .decide(view, id, decision, reason)
+                    .then((answer) => APPROVAL_OUTCOMES[answer])
+                    .catch((error: unknown) => {
+                      const said = changeRefusal(error);
+                      if (said === null) throw error;
+                      return said;
+                    })
               : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
           if (outcome !== null)
@@ -1864,8 +1871,11 @@ async function handleRequest(
           );
           return renderListAddress(view, APPROVAL_SOURCES.waiting, {
             title: 'Approvals',
-            unopened: waiting.filter(
-              (one) => one.valuesHidden && approvalFormOffered(one),
+            untold: untoldWords(
+              APPROVALS_UNTOLD,
+              waiting.filter(
+                (one) => one.valuesHidden && approvalFormOffered(one),
+              ).length,
             ),
             waits: waiting
               .filter((one) => !one.valuesHidden && approvalFormOffered(one))

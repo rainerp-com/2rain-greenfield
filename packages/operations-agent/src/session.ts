@@ -1544,10 +1544,11 @@ export class OperationsAgentSession {
       label: metric.label,
       outcome: 'exact',
       value,
-      ...((coverage?.partly || coverage?.reaches) && {
+      ...((coverage?.partly || coverage?.reaches || coverage?.untold) && {
         note: [
           coverage.partly &&
             'Not everything is shown to this person: say so beside the figure.',
+          coverage.untold && `${coverage.untold} Say so beside the figure.`,
           coverage.reaches &&
             `${reachWords(coverage.reaches)}: say so beside the figure.`,
         ]

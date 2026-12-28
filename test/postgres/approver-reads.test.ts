@@ -172,13 +172,10 @@ test('R1: a person with the bookings right but no right to read the visit does n
   assert.doesNotMatch(html, PROPOSED_SHOWN);
   assert.equal(request.valuesHidden, true);
   assert.equal(request.readRefused, 'policy');
-  assert.match(html, /You may not read this record/u);
-  // Who can change it, and that the request is not lost.
-  assert.match(
-    html,
-    /the owner adds the permission to read the record to your staff role in Customize, and then gives you that role again\. The request waits until somebody decides it\./u,
-  );
-  assert.deepEqual([approve, sendBack], [false, true]);
+  // It is no row of any list: the list says how many wait, and nothing else of
+  // them (`approval-answers.test.ts`), so there is no act on it either.
+  assert.doesNotMatch(html, /Requested by|What was asked/u);
+  assert.deepEqual([approve, sendBack], [false, false]);
 });
 
 test('R2: their direct request to approve it is refused, and the request waits', async () => {

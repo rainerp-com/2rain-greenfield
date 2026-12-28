@@ -11,6 +11,14 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  declaredListArguments,
+  readDeclaredListState,
+} from '../../apps/web/src/list-declaration.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
+import {
   APPROVALS,
   APPROVAL_SOURCES,
 } from '../../packages/canonical-model/src/index.js';
@@ -401,6 +409,119 @@ test(
           assert.equal(await tickRun.may(view, COMPANY, action), false);
         });
       });
+
+      await t.test(
+        'who may decide but not open the record reads how many wait, and no word more',
+        async () => {
+          const read = (label: string, more: Record<string, string> = {}) =>
+            lea(async (view) => {
+              const surface = readCompiledSurfaceManifest(view).surfaces.find(
+                ({ surfaceId }) => surfaceId === LIST,
+              )!;
+              const { queryId, legalEntityScope } =
+                readCompiledSurfaceDataBinding(view, surface).query;
+              const url = new URL('http://list.local/');
+              url.searchParams.set(
+                'view',
+                surface.list!.views.find((one) => one.label === label)!.viewId,
+              );
+              for (const [name, value] of Object.entries(more))
+                url.searchParams.set(name, value);
+              const { records, listCoverage } =
+                await c.app.runtime.queryGateway.invoke(view as never, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId,
+                  arguments: declaredListArguments(
+                    surface.list!,
+                    readDeclaredListState(surface.list!, url),
+                    {
+                      mode: 'page',
+                      now: new Date(),
+                      queryId,
+                      scopeArguments: {
+                        [legalEntityScope!.operand.parameterId]: COMPANY,
+                      },
+                    },
+                  ),
+                });
+              return {
+                types: new Set(
+                  records.map(({ values }) => String(values[APPROVALS.type])),
+                ),
+                count: listCoverage!.totalCount,
+                untold: listCoverage!.untold,
+              };
+            });
+          const [first, second] = [
+            await c.claim('1300'),
+            await c.claim('1400'),
+          ];
+          await c.ask(first);
+          await c.ask(second);
+          const hers = (await c.list(lea)).filter(
+            ({ recordType, status }) =>
+              recordType.endsWith('custom_claim') && status === 'PENDING',
+          ).length;
+          assert.ok(hers >= 2);
+          assert.equal((await read('Mine to decide')).untold, undefined);
+          // Test only: a released role never changes in place.
+          const grants = async (sql: string, values: readonly unknown[]) => {
+            await c.pool.query(
+              'ALTER TABLE platform.current_policy_permission_grants DISABLE TRIGGER USER',
+            );
+            try {
+              return await c.pool.query<{ id: string }>(sql, [...values]);
+            } finally {
+              await c.pool.query(
+                'ALTER TABLE platform.current_policy_permission_grants ENABLE TRIGGER USER',
+              );
+            }
+          };
+          const { rows } = await grants(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = statement_timestamp()
+              WHERE permission_id = $1 AND revoked_at IS NULL AND role_id IN (
+                SELECT m.role_id FROM platform.current_policy_memberships m WHERE m.principal_id = $2 AND m.revoked_at IS NULL)
+              RETURNING role_id AS id`,
+            [
+              `${NS}:permission.custom_claim_read`,
+              await lea((view) => Promise.resolve(view.principalId)),
+            ],
+          );
+          assert.ok(rows.length, 'the lead’s right was not taken away');
+          try {
+            const says = `${String(hers)} more requests wait on records you may not open.`;
+            for (const [label, more] of [
+              ['Mine to decide', {}],
+              ['All that wait', {}],
+              ['All that wait', { q: 'C' }],
+              ['Mine to decide', { q: first.recordId }],
+            ] as const) {
+              const told = await read(label, more);
+              assert.equal(
+                told.untold,
+                says,
+                `${label} ${JSON.stringify(more)}`,
+              );
+              assert.ok(
+                ![...told.types].some((type) => type.endsWith('custom_claim')),
+                'a claim is told to somebody who may not open it',
+              );
+            }
+            // Neither answer is theirs, and the request is not told apart from
+            // one that is not there.
+            for (const does of ['approve', 'send_back'] as const)
+              assert.deepEqual(
+                said(await look(lea, does, await waitingId(first))),
+                said(await look(lea, does, randomUUID())),
+              );
+          } finally {
+            await grants(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL WHERE permission_id = $1 AND role_id = ANY($2)`,
+              [`${NS}:permission.custom_claim_read`, rows.map(({ id }) => id)],
+            );
+          }
+        },
+      );
 
       await t.test(
         'the buttons are there for who approves, for nobody else',

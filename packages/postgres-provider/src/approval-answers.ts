@@ -337,7 +337,8 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
     },
     async read(view, thing, { reason = '' }, { filled }) {
       const request = await requestOf(view, thing);
-      if (!request) return refused('notFound');
+      // Nobody answers a request they may not read; the list says how many wait.
+      if (!request || request.valuesHidden) return refused('notFound');
       if (!waits(request)) return refused('alreadyDecided');
       if (!approvalFormOffered(request)) {
         if (request.requestedBy !== view.principalId)

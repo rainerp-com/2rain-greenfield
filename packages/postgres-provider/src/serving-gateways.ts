@@ -97,6 +97,8 @@ import {
   approvalAnswerEngines,
   planAnswerEngines,
 } from './approval-answers.js';
+import { APPROVAL_SOURCES } from '../../canonical-model/src/approval-source.js';
+import { approvalFormOffered } from '../../runtime/src/record-approvals.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -882,6 +884,16 @@ export function composeServingGateways(
       queryGateway,
       policy: async (view) => (await servingFor(view.release.releaseId)).policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storage,
+      // The same worklist and right as the record's page asks.
+      untold: {
+        [APPROVAL_SOURCES.waiting]: async (view, company) =>
+          (await recordApprovals.worklist(view)).filter(
+            (one) =>
+              one.companyId === company &&
+              one.valuesHidden === true &&
+              approvalFormOffered(one),
+          ).length,
+      },
     }),
   );
   // FIRST-PAGE-1: which roles a person holds.

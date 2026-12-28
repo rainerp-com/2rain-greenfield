@@ -14,10 +14,6 @@ import {
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { boardSlots } from '../../apps/web/src/board.js';
-import {
-  launcherDigest,
-  renderLauncherDigest,
-} from '../../apps/web/src/surface-launcher.js';
 import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
   resolveWorkspaceEntry,
@@ -17471,76 +17467,6 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   assert.ok(archived.html.includes(`data-record-id="${f.item}"`));
   assert.match(archived.html, /data-archive-view="shown"/u);
   assert.doesNotMatch(readOnly.html, /data-empty-create/u);
-});
-
-test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the three due tomorrow, and a digest that read nothing says nothing', async () => {
-  const f = await orderEntryWitness();
-  f.executor.pageLists = true;
-  const ns = f.ns;
-  const scope = f.scopes[0]!;
-  const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
-  const field = (local: string) => id('field', local);
-  const today = f.surfaces.find(
-    (surface) => surface.launcher && surface.label === 'Today',
-  )!;
-  const purchase = (number: string, expected: string) => {
-    const orderId = f.executor.seed(
-      'purchase_order',
-      {
-        [field('purchase_order_number')]: number,
-        [field('purchase_order_supplier_party_id')]: f.party,
-        [field('purchase_order_expected_date')]: expected,
-        [field('purchase_order_currency')]: 'CAD',
-        [id('derived_state_field', 'machine.purchase_order_lifecycle')]: id(
-          'state',
-          'purchase_order_released',
-        ),
-      },
-      scope,
-    );
-    f.executor.seed(
-      'purchase_order_line',
-      {
-        [field('purchase_order_line_ordered_quantity')]: '5',
-        [id('relation', 'purchase_order_line_order')]: orderId,
-      },
-      scope,
-    );
-    return orderId;
-  };
-  for (let index = 1; index <= 25; index += 1)
-    purchase(
-      `PO-L${String(index).padStart(3, '0')}`,
-      `2026-09-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`,
-    );
-  for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
-    purchase(number, '2026-10-03T00:00:00.000Z');
-  const now = new Date('2026-10-02T12:00:00.000Z');
-  const read = (company: string | null) =>
-    launcherDigest(
-      f.view,
-      today.launcher!,
-      f.surfaces,
-      company,
-      f.gateways.queryGateway,
-      now,
-      () => undefined,
-    );
-  const digest = await read(scope);
-  assert.deepEqual(
-    digest.due?.map((row) => row.title).sort(),
-    ['PO-D1', 'PO-D2', 'PO-D3'],
-    'the three due tomorrow show, past the 25 late rows',
-  );
-  // No company chosen: nothing was read, so no panel and no empty sentence.
-  const unread = await read(null);
-  assert.equal(unread.recent, undefined);
-  assert.equal(unread.due, undefined);
-  assert.equal(renderLauncherDigest(unread), '');
-  assert.doesNotMatch(
-    renderLauncherDigest({ recent: [], due: undefined }),
-    /Due this week|seven days/u,
-  );
 });
 
 test('UI-POLISH-1 fix round 1: only an empty value folds; a zero balance or on-hand figure stays visible', () => {

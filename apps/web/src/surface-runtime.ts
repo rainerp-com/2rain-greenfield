@@ -1,4 +1,5 @@
 import { AUTOMATIONS_SOURCE } from '../../../packages/canonical-model/src/automation-source.js';
+import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { WORKFLOW_READ_REFUSALS } from '../../../packages/runtime/src/workflow-plans.js';
 import {
   compiledTickActions,
@@ -245,18 +246,15 @@ import {
   documentDay,
   howSent,
   NO_SENDING,
-  NOT_SENT_STATE,
   readSendForm,
   recordedBy,
   sendOperation,
   sendingState,
   sendReview,
-  sentTexts,
   sentTo,
   standingSend,
   takeBack,
   type DocumentSendGateway,
-  type ListSending,
   type SendingState,
 } from './document-send.js';
 import {
@@ -465,12 +463,8 @@ import {
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
-  recordApprovalDecider,
-  recordApprovalFacts,
   recordApprovalFieldLabels,
   stepFieldLabels,
-  recordApprovalForm,
-  recordApprovalLabel,
   lineRecordOf,
   recordDisplayName,
   recordTypeLabel,
@@ -494,7 +488,7 @@ import {
   companyParameterFor,
   launcherMetrics,
   type FirstPageShown,
-  launcherDigest,
+  nothingEntered,
   firstListRecord,
   launcherTiles,
   loadDeclaredListCounts,
@@ -2191,6 +2185,16 @@ async function renderSurfaceRuntimeWithDataInContext(
 
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const legalEntitySelection = legalEntitySelectionForSurface(binding, url);
+  // Which papers were not sent is told by a list of the company's own now.
+  if (
+    url.searchParams.get('sending') === 'notSent' &&
+    selection.selected.list &&
+    !selection.selected.list.source
+  )
+    return renderListAddress(view, PAPERS_SOURCE, {
+      title: 'Issued papers',
+      company: legalEntitySelection,
+    });
   if (
     building &&
     (!url.searchParams.get('record') ||
@@ -2504,34 +2508,23 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
       true,
     );
-    // UI-POLISH-1: Today is never blank -- when no queue has work waiting,
-    // the newest documents and the work due this week, from its tiles' own
-    // Lists. A Today with work waiting reads nothing more.
     const landing =
       landingSurface(selection.navigation, selection.surfaces)?.surfaceId ===
       selection.selected.surfaceId;
     const nothingWaits =
       tiles.length > 0 && tiles.every((tile) => tile.count === 0);
-    const digest =
-      landing && nothingWaits
-        ? await launcherDigest(
-            view,
-            launcher,
-            selection.surfaces,
-            company,
-            gateways.queryGateway,
-            now,
-            (list) =>
-              findRelatedSurface(view, list, selection.surfaces, 'record'),
-            (record, fieldId, value) =>
-              displayFieldValue(view, record, fieldId, value),
-          )
-        : undefined;
     const starter =
       gateways.starterInvite &&
-      digest &&
-      digest.recent !== null &&
-      !digest.recent?.length
+      landing &&
+      nothingWaits &&
+      (await nothingEntered(
+        view,
+        launcher,
+        selection.surfaces,
+        company,
+        gateways.queryGateway,
+        now,
+      ).catch(() => false))
         ? // Optional: Today opens without the link when it cannot be read.
           await starterInvitation(
             view,
@@ -2567,7 +2560,6 @@ async function renderSurfaceRuntimeWithDataInContext(
                 : null,
             tiles,
             ...(metrics ? { metrics } : {}),
-            ...(digest ? { digest } : {}),
             ...(starter ? { starter } : {}),
             ...(reversals?.total ? { reversals } : {}),
           },
@@ -3116,7 +3108,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.queryGateway,
         declaredList.now,
         selection.selected.surfaceId,
-        gateways.documentSends,
       );
       if (
         data.status === 'READY' &&
@@ -5333,22 +5324,7 @@ async function declaredListData(
   queryGateway: SemanticQueryGateway,
   now: Date,
   surfaceId: string,
-  documentSends?: DocumentSendGateway,
 ): Promise<SurfaceDataRenderState> {
-  // MARK-SENT-1: only a list that shows the state of documents we send.
-  const send =
-    documentSends && !list.source
-      ? sendOperation(view, binding.query.sourceEntityId)?.documentSend
-      : undefined;
-  const sendable =
-    send &&
-    binding.query.queryType === 'list' &&
-    binding.query.selections.some(
-      ({ fieldId }) => fieldId === send.stateFieldId,
-    )
-      ? send
-      : null;
-  if (!sendable && state.sending) state = { ...state, sending: undefined };
   if (sourceOfList(view, list) === null)
     return { code: 'LIST_SOURCE_GONE', status: 'DIAGNOSTIC' };
   const scopeArguments = legalEntityScopeArguments(binding, url);
@@ -5417,7 +5393,6 @@ async function declaredListData(
     const unfiltered =
       !state.search &&
       !state.includeArchived &&
-      !state.sending &&
       Object.keys(state.filterValues).length === 0;
     const cachedViews = new Set<string>();
     for (const listView of list.views) {
@@ -5558,29 +5533,6 @@ async function declaredListData(
           counts,
           now,
           ...withheldRenderData(withheld),
-          ...(sendable && documentSends
-            ? {
-                sending: await listSending(
-                  view,
-                  documentSends,
-                  sendable,
-                  result.records,
-                  legalEntitySelectionForSurface(binding, url),
-                  state.sending === 'notSent',
-                  () =>
-                    loadDeclaredListCounts(
-                      view,
-                      queryGateway,
-                      binding.query.queryId,
-                      argumentsFor(
-                        'count',
-                        { ...state, ...NOT_SENT_STATE },
-                        withheld,
-                      ),
-                    ).then((counted) => counted?.totalCount ?? null),
-                ),
-              }
-            : {}),
           ...(await listTotals(
             view,
             binding,
@@ -5593,37 +5545,6 @@ async function declaredListData(
         },
       }
     : data;
-}
-
-/**
- * MARK-SENT-1: the list's own answer about sending. The count is of every
- * issued document of the company not marked as sent, whatever else the page is
- * narrowed by, because that is what its link opens. What cannot be read is
- * said, never guessed.
- */
-async function listSending(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateway: DocumentSendGateway,
-  send: Parameters<typeof sentTexts>[0],
-  records: readonly SemanticRecordDto[],
-  companies: readonly string[],
-  active: boolean,
-  count: () => Promise<number | null>,
-): Promise<ListSending> {
-  return {
-    active,
-    after: send.stateFieldId,
-    notSent: await count().catch(() => null),
-    texts: await gateway(
-      view,
-      send.entityId,
-      companies,
-      records.map(({ recordId }) => recordId),
-    ).then(
-      (sends) => sentTexts(send, records, sends),
-      () => null,
-    ),
-  };
 }
 
 export function documentSendPanel(input: {
@@ -9336,6 +9257,7 @@ async function exportDeclaredList(
             ),
           ),
           partly: coverage.partly === true,
+          untold: coverage.untold,
           reaches: coverage.reaches,
         },
       ),
@@ -20042,13 +19964,15 @@ export function renderListAddress(
   sourceId: string,
   {
     title,
+    company = [],
     waits = [],
-    unopened = [],
+    untold = null,
   }: {
     readonly title: string;
-    /** Requests this person may answer on a record they may not open: a list
-     * has no row for them, and they may still say no. */
-    readonly unopened?: readonly RecordApprovalRequest[];
+    /** The company the address names, which the list opens in too. */
+    readonly company?: readonly string[];
+    /** What the list would say of rows this person may not see. */
+    readonly untold?: string | null;
     readonly waits?: readonly {
       readonly label: string;
       readonly entityId: string;
@@ -20060,18 +19984,16 @@ export function renderListAddress(
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   const list = listOver(selection.surfaces, sourceId);
-  const location =
-    list && `/?${new URLSearchParams({ surface: list.surfaceId }).toString()}`;
-  if (location && !unopened.length)
-    return { statusCode: 303, html: '', location };
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const labels = recordApprovalFieldLabels(view);
-  const cards = unopened.map(
-    (request) =>
-      `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${escapeHtml(recordTypeLabel(view, request.recordType))}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Every company')}</dd></div>${recordApprovalFacts(request, labels)}</dl>${recordApprovalDecider(request)}${recordApprovalForm(operations, request)}</article>`,
-  );
+  if (list) {
+    const to = new URLSearchParams({ surface: list.surfaceId });
+    const scope = company.length
+      ? registeredSemanticQueryFromPinnedView(view, list.dataSourceQueryId)
+          ?.legalEntityScope
+      : undefined;
+    if (scope)
+      for (const one of company) to.append(scope.operand.parameterId, one);
+    return { statusCode: 303, html: '', location: `/?${to.toString()}` };
+  }
   const rows = waits.map(({ label, company, ...record }) => {
     const href = recordPageHref(view, selection.surfaces, record, company);
     return `<li>${href ? `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
@@ -20083,7 +20005,7 @@ export function renderListAddress(
       selection.surfaces,
       selection.navigation,
       null,
-      `<h1>${escapeHtml(title)}</h1>${cards.length ? `<p>You may not open the records of these, so they are on no list of yours.</p>${cards.join('')}` : ''}${location ? `<p><a href="${escapeHtml(location)}">Open “${escapeHtml(list.label)}”</a></p>` : ''}${location ? '' : `<section class="panel" data-no-list-yet><p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>${rows.length ? `<p>These wait for you. Open one to read and answer it:</p><ul data-waits>${rows.join('')}</ul>` : ''}</section>`}`,
+      `<h1>${escapeHtml(title)}</h1><section class="panel" data-no-list-yet><p>This is a list that your company makes itself, and it has none yet. Whoever may change the application adds it in Customize, under “Lists that are ready for you”.</p>${rows.length ? `<p>These wait for you. Open one to read and answer it:</p><ul data-waits>${rows.join('')}</ul>` : ''}${untold ? `<p data-list-untold>${escapeHtml(untold)}</p>` : ''}</section>`,
       null,
       false,
       null,
@@ -20125,7 +20047,6 @@ export function renderApprovalAnswer(
   };
 }
 
-/** TIME-NOTES-1: My time, the viewer's own entries across record types. */
 /** A record's own page in its company, when the release has one. */
 function recordPageHref(
   view: RuntimeViewContract.RequestRuntimeView,

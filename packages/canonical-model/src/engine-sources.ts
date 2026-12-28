@@ -203,12 +203,23 @@ export interface ReadySourceList {
   }[];
 }
 
+/** The sentence of `untold`; none where there is nothing to say. */
+export const untoldWords = (
+  { one, many }: NonNullable<EngineSourceDeclaration['untold']>,
+  count: number,
+): string | null =>
+  count === 0 ? null : `${String(count)} ${count === 1 ? one : many}.`;
+
 /** Rows of an engine's own. */
 export interface EngineSourceDeclaration {
   readonly sourceId: string;
   readonly label: string;
   /** What ONE row is, as a sentence ("One line of a posted entry."). */
   readonly row: string;
+  /** SOURCES-MORE-1: rows this person may act on, but not see, because they may
+   * not open what the row stands for. The list says how many, in these words,
+   * and nothing else of them; whoever reads the source counts them. */
+  readonly untold?: { readonly one: string; readonly many: string };
   /** TICK-ACT-1: how its figures come about and what they leave out, for whoever
    * reads a list over it. */
   readonly explains?: string;
