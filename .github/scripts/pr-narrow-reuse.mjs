@@ -53,6 +53,21 @@ const SECONDS_WITHOUT_ESTIMATE = 180;
 export const WAIT_FROM_MINUTES = 30;
 const WAIT_LIMIT_MINUTES = 90;
 
+// Browser jobs of a few files that need nothing but those files: a red one is
+// repeated by them. Each job stops at 20 minutes, installing included.
+const journey = (name) =>
+  `apps/web/test/browser/customize-${name}.composed-application.spec.ts`;
+export const BROWSER_JOBS = new Map([
+  ['Customization browser runner', [journey('journey-screens')]],
+  ['Customization fields browser runner', [journey('journey-fields')]],
+  ['Customization orders browser runner', [journey('journey-orders')]],
+  [
+    'Customization rules browser runner',
+    ['rules', 'formulas', 'inspection'].map(journey),
+  ],
+]);
+const BROWSER_JOB_SECONDS = 1000;
+
 const isTest = (path) =>
   path !== PERFORMANCE &&
   (nodeFile.test(path) || browserFile.test(path) || path === CONTRACT);
@@ -297,6 +312,9 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   // CI-ONCE-1: a red queue entry ran everything on the same files as the head it
   // merged, so it counts as a full run of that head, reds and greens alike.
   const queued = new Map();
+  // CI-ONCE-2: a red queue entry of an older head or main asks for a full run
+  // after it. One that began later ran everything, so the red is history.
+  let answered = null;
   const queueBranch = `gh-readonly-queue/main/pr-${number}-${baseSha}`;
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
@@ -309,10 +327,11 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       if (
         parents[0] !== baseSha ||
         !steps.some(({ candidate }) => candidate === parents[1])
-      )
-        return no(
-          `queue run ${run.id} did not succeed on another head or main`,
-        );
+      ) {
+        const at = Date.parse(run.updated_at);
+        if (!answered || !(at <= answered.at)) answered = { at, id: run.id };
+        continue;
+      }
       queued.set(parents[1], [...(queued.get(parents[1]) ?? []), run]);
     }
   const fromBase = await dispatched(baseSha);
@@ -360,6 +379,10 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       const jobs = await readJobs(run, get);
       // CI-ONCE-2: replaced before its first job began, it says nothing.
       if (run.conclusion === 'cancelled' && !jobs.length) continue;
+      if (answered && !(Date.parse(run.created_at) > answered.at))
+        return no(
+          `queue run ${answered.id} did not succeed on another head or main, and full run ${run.id} is no later one`,
+        );
       source ??= run.id;
       const rollUp = jobs.find(({ name }) => name.startsWith(ROLL_UP));
       const others = jobs.some(
@@ -409,7 +432,12 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const again = [...red, ...open];
   const own = shardsWithOwnSteps(workflowText);
   const shards = new Set();
+  const browser = new Set();
   for (const name of again) {
+    if (BROWSER_JOBS.has(name)) {
+      for (const path of BROWSER_JOBS.get(name)) browser.add(path);
+      continue;
+    }
     const shard = SHARD.exec(name)?.[1];
     if (!shard || own.has(shard))
       return no(`"${name}" was not green and cannot be repeated alone`);
@@ -421,15 +449,22 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   if (reached.tests.includes(PERFORMANCE))
     return no('a changed helper reaches the performance budget');
   const tags = shardTags(git);
-  const files = new Set([...oldest.changed.filter(isTest), ...reached.tests]);
+  const files = new Set([
+    ...oldest.changed.filter(isTest),
+    ...reached.tests,
+    ...browser,
+  ]);
   for (const [prefix, tests] of documentReaders)
     if (oldest.changed.some((path) => path.startsWith(prefix)))
       for (const path of tests) files.add(path);
   for (const [path, { suite }] of tags) if (shards.has(suite)) files.add(path);
   const extra = [...files].filter((path) => !alwaysRuns(path));
   const seconds = extra.reduce(
-    (sum, path) => sum + (tags.get(path)?.seconds || SECONDS_WITHOUT_ESTIMATE),
-    0,
+    (sum, path) =>
+      browser.has(path)
+        ? sum
+        : sum + (tags.get(path)?.seconds || SECONDS_WITHOUT_ESTIMATE),
+    again.filter((name) => BROWSER_JOBS.has(name)).length * BROWSER_JOB_SECONDS,
   );
   if (seconds > SECONDS_LIMIT)
     return no(

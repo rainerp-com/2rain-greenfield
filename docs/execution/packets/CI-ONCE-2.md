@@ -17,6 +17,8 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 | Every ready pull request got a full run at each push | A packet gets one only when its record says `Status: BUILT` or `CODE FINAL` |
 | A red by chance in the queue made that queue entry run full for good | One later green repeat of its red parts settles it; a second red without a changed test since, in the queue or in the repeat, runs full |
 | A full run replaced before its first job began blocked the small run after it (283 today) | It says nothing and is passed over |
+| A queue entry that was red once, on an older head, forbade every small run of that pull request (283, 28 December) | It is history once a full run began after it |
+| A red browser job always meant a full run | The four Customize browser jobs, one to three files each, are repeated by those files |
 | After a landing main ran types, build, unit and architecture tests again (22 minutes) | The security scans only, also after a landing of documents; the changed controls run as before |
 | No regular full run of main | One each night, not repeated on a commit that had its green one |
 
@@ -35,4 +37,4 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 The night run is a net only if its red is read: the orchestrator's watcher reports it. GitHub may start it late or drop it.
 
 ## Reviews
-Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed. Review 2: REVISE at 35c9bf569, a push of a note started the count of repeats again; closed. Review 3: ACCEPT at 0ab823e42; its two filed points only refuse more and are in as well.
+Review 1: REVISE at 60a149e1b, three points: the files of words, the tests they reach, and a red that could be repeated until green. The first two are gone with the list; the third is closed. Review 2: REVISE at 35c9bf569, a push of a note started the count of repeats again; closed. Review 3: ACCEPT at 0ab823e42; its two filed points only refuse more and are in as well. After it, two rows more (older queue red, Customize browser jobs): read as a difference.

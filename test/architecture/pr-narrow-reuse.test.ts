@@ -33,6 +33,7 @@ const narrow = () =>
     decideNarrow: (input: object) => Promise<Decision>;
     narrowOutputs: (decision: object) => string;
     patiently: (get: Get, wait?: () => Promise<void>) => Get;
+    BROWSER_JOBS: Map<string, string[]>;
   }>('pr-narrow-reuse.mjs');
 
 const full =
@@ -66,6 +67,9 @@ jobs:
   browser:
     ${full}
     name: Browser
+  browser-customization:
+    ${full}
+    name: Customization browser runner
   reachability:
     name: Executed-file reachability (\${{ needs.select.outputs.tier }} \${{ inputs.merge_sha || github.sha }})
     if: \${{ !cancelled() && needs.select.outputs.promote != 'true' }}
@@ -157,6 +161,7 @@ function world(t: TestContext) {
       'Compiler, integration, agent and selected tests',
       ...[1, 2, 3, 4].map(shard),
       'Browser',
+      'Customization browser runner',
     ];
     jobs[id] = names.map((name) => ({
       name,
@@ -167,6 +172,17 @@ function world(t: TestContext) {
       conclusion: rollUp,
     });
     return id;
+  };
+  // GitHub also knows a merge that no run of `ran` made.
+  const tell = (sha: string) => {
+    commits[sha] = {
+      sha,
+      tree: { sha: raw('rev-parse', `${sha}^{tree}`) },
+      parents: raw('rev-list', '--parents', '-n', '1', sha)
+        .split(' ')
+        .slice(1)
+        .map((parent) => ({ sha: parent })),
+    };
   };
   const get: Get = (path) => {
     const listing = (all: object[]) =>
@@ -228,6 +244,7 @@ function world(t: TestContext) {
     commit,
     merge,
     ran,
+    tell,
     decide,
     queue,
     runs,
@@ -374,6 +391,76 @@ test('a red or unfinished job that is not a plain shard runs full', async (t) =>
     assert.equal(decision.narrow, false, name);
     assert.match(decision.reason!, /cannot be repeated alone/u);
   }
+});
+
+test('a red Customize browser job is repeated by its own files', async (t) => {
+  const { BROWSER_JOBS } = await narrow();
+  const w = world(t);
+  w.ran(w.previous, { 'Customization browser runner': 'failure' });
+  const decision = await w.decide(w.commit({}));
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(
+    decision.files,
+    BROWSER_JOBS.get('Customization browser runner'),
+  );
+  // With a shard of 1,450 seconds beside it, it is too long.
+  const both = world(t);
+  both.ran(both.previous, {
+    'Customization browser runner': 'failure',
+    [shard(4)]: 'failure',
+  });
+  assert.match((await both.decide(both.commit({}))).reason!, /more than/u);
+  // The list is what each job really runs, no file more or less.
+  const read = (path: string) => readFileSync(resolve(path), 'utf8');
+  const workflow = read('.github/workflows/ci.yml');
+  const scripts = (
+    JSON.parse(read('package.json')) as { scripts: Record<string, string> }
+  ).scripts;
+  const selectors = read('apps/web/playwright.shared.ts');
+  const specs = execFileSync('git', ['ls-files', 'apps/web/test/browser'], {
+    encoding: 'utf8',
+  }).split('\n');
+  for (const [name, files] of BROWSER_JOBS) {
+    const job = workflow.slice(workflow.indexOf(`    name: ${name}\n`));
+    const script = /run: corepack pnpm (test:browser:[\w-]+)/u.exec(job)![1]!;
+    const config = /--config (\S+)$/u.exec(scripts[script]!)![1]!;
+    const own = /testMatch: (\w+),/u.exec(read(config))![1]!;
+    assert.doesNotMatch(read(config), /testIgnore/u);
+    const pattern = new RegExp(`export const ${own} =\\s+/(.+)/u;`, 'u').exec(
+      selectors,
+    )![1]!;
+    assert.deepEqual(
+      specs.filter((path) => new RegExp(pattern, 'u').test(path)).sort(),
+      [...files].sort(),
+      name,
+    );
+  }
+});
+
+test('a red queue run of an older head is history once a full run began after it', async (t) => {
+  const w = world(t);
+  const sha = w.merge(w.base, w.commit({ 'src/b.ts': 'export {};\n' }));
+  const at = (created_at: string) => {
+    const head = w.commit({ 'src/a.ts': `// ${created_at}\n` });
+    w.ran(head, { [shard(2)]: 'failure' }, { created_at });
+    return w.decide(w.commit({ [pg('second')]: w.tagged(2, 100, '// c\n') }));
+  };
+  w.queue.push({
+    id: 90,
+    run_attempt: 1,
+    event: 'merge_group',
+    head_sha: sha,
+    head_branch: `gh-readonly-queue/main/pr-7-${w.base}`,
+    status: 'completed',
+    conclusion: 'failure',
+    updated_at: '2026-12-28T10:00:00Z',
+  });
+  w.tell(sha);
+  const later = await at('2026-12-28T11:00:00Z');
+  assert.equal(later.narrow, true, later.reason);
+  const earlier = await at('2026-12-28T09:00:00Z');
+  assert.equal(earlier.narrow, false);
+  assert.match(earlier.reason!, /did not succeed on another head or main/u);
 });
 
 test('the nearest answer for a job counts, and a red one of the same commit is not outvoted', async (t) => {
