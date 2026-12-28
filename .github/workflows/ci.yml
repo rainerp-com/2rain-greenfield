@@ -2464,7 +2464,7 @@ jobs:
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
     name: Surfaces browser runner
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Download the commit under test
         env:

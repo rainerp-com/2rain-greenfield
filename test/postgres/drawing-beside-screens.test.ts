@@ -33,8 +33,10 @@ import {
 import { withHistoryWorld } from '../helpers/change-history-world.js';
 import { startedDrawing } from '../helpers/drawing-start.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { scriptElements } from '../helpers/visible-text.js';
 
 type Row = Record<string, unknown>;
+type Asked = Record<string, string>;
 const TYPE = 'custom_mooring';
 const of = (kind: string, local: string) => `${NS}:${kind}.${TYPE}_${local}`;
 const MOORING = `${NS}:entity.${TYPE}`;
@@ -154,13 +156,14 @@ test(
           headers: { cookie: 'northstar-demo-actor=manager', ...headers },
         });
         // The page's own script names the marks it looks for; it is no tool.
-        const html = (await answer.text()).replaceAll(
-          /<script\b[^]*?<\/script>/gu,
-          '<script></script>',
+        const page = await answer.text();
+        const html = scriptElements(page).reduce(
+          (rest, { body }) => (body ? rest.replace(body, () => '') : rest),
+          page,
         );
         return { status: answer.status, html };
       };
-      const address = (asked: Readonly<Record<string, string>>) =>
+      const address = (asked: Asked) =>
         `/?${new URLSearchParams({ [scope]: f.scope, ...asked }).toString()}`;
       const OURS = {
         'sec-fetch-dest': 'iframe',
@@ -225,7 +228,7 @@ test(
 
       await t.test('no other screen draws, whatever is asked', async () => {
         const getScope = scope.replace('_list_', '_get_');
-        const screens: Record<string, Row> = {
+        const screens: Record<string, Asked> = {
           board: { surface: at.board },
           timeline: { surface: at.timeline, date: '2031-05-05' },
           form: { surface: of('surface', 'form'), [getScope]: f.scope },
