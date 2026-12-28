@@ -626,11 +626,11 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
             (await stored('party', added.id)).values[field('party_name')],
             'Held Back',
           );
-          role = await w.giveRole(north, RIGHTS, TICKS);
         },
       );
 
       await t.test('taken off while the form is open', async () => {
+        role = await w.giveRole(north, RIGHTS, TICKS);
         const opened = await w.page(PRIYA, at('party_form'));
         const form = {
           ...formWith(opened.html, SAVE),
