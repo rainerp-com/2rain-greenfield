@@ -18,8 +18,8 @@
  *   refused (`fence`).
  * - A yes counts for exactly the plan that was shown, and each deed of that
  *   plan is begun under it once: no second time after a restart either.
- * - Helpers look and prepare; only the lead writes. Their money is taken out
- *   of the lead's.
+ * - Helpers may do what the lead may, unless a limit says that they only look.
+ *   Their money is taken out of the lead's.
  * - A run is not done while a line of its work list is open, a helper works,
  *   an answer is awaited or something a person said is unread.
  */
@@ -97,6 +97,7 @@ export interface RunState {
   /** The lead's run, for a helper. */
   readonly leadId: string | null;
   readonly status: RunStatus;
+  readonly mayWrite: boolean;
   /** Millionths of a US dollar. */
   readonly limit: number;
   readonly spent: number;
@@ -132,6 +133,8 @@ type OutsideEvent =
       readonly runId: string;
       readonly leadId: string | null;
       readonly limit: number;
+      /** `false` only where a limit of the company says so (`run-rights.ts`). */
+      readonly mayWrite: boolean;
     })
   | (Base & { readonly kind: 'taken'; readonly workerId: string })
   | (Base & { readonly kind: 'said' })
@@ -169,7 +172,7 @@ type WorkerEvent =
       readonly tool: string;
       readonly input: string;
       readonly writes: boolean;
-      /** For a write: the yes it rests on, or `null` for a setting of the owner. */
+      /** For a write: the yes it rests on, or `null` when nothing asked for one. */
       readonly yes: RunYes | null;
     })
   | (ByWorker & {
@@ -236,7 +239,7 @@ export type RunRefusalCode =
   | 'badStep'
   | 'writeUnderWay'
   | 'lookUpFirst'
-  | 'helperWrites'
+  | 'onlyLooks'
   | 'noYes'
   | 'otherPlan'
   | 'deedDone'
@@ -302,6 +305,7 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
       runId: event.runId,
       leadId: event.leadId,
       status: 'open',
+      mayWrite: event.mayWrite,
       limit: event.limit,
       spent: 0,
       steps: [],
@@ -591,7 +595,7 @@ function stepBegan(
       refuse('badStep');
   } else if (event.no !== run.steps.length + 1) refuse('badStep');
   if (event.writes) {
-    if (run.leadId !== null) refuse('helperWrites');
+    if (!run.mayWrite) refuse('onlyLooks');
     // One write at a time, and none past a deed of which nobody knows.
     if (run.steps.some((s) => s.writes && s.state === 'underWay'))
       refuse('writeUnderWay');

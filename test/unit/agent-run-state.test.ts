@@ -44,6 +44,7 @@ const BEGUN = {
   runId: 'r1',
   leadId: null,
   limit: 1000,
+  mayWrite: true,
 } as const;
 const TAKEN = { kind: 'taken', workerId: 'w1' } as const;
 const begun = (...more: Loose[]) => play([BEGUN, TAKEN, ...more]);
@@ -214,9 +215,12 @@ test('asleep it needs no worker; a word from a person wakes it, and it stays up'
   refused(begun(), { kind: 'slept', until: 'one' }, 'nothingToWaitFor');
 });
 
-test("helpers look and never write, and their money is the lead's", () => {
+test("helpers may do what the lead may, unless told to look only; their money is the lead's", () => {
   const helper = play([{ ...BEGUN, leadId: 'r0' }, TAKEN]);
-  refused(helper, write(1), 'helperWrites');
+  assert.equal(play([write(1)], helper).steps.length, 1);
+  const looks = play([{ ...BEGUN, leadId: 'r0', mayWrite: false }, TAKEN]);
+  refused(looks, write(1), 'onlyLooks');
+  assert.equal(play([step(1)], looks).steps.length, 1);
   refused(helper, { kind: 'helperBegan', runId: 'h', limit: 1 }, 'badHelper');
   const start = (runId: string, limit: number): Loose => ({
     kind: 'helperBegan',
