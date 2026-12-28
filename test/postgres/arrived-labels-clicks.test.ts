@@ -1,4 +1,4 @@
-// postgres-suite: postgres-844 (estimate 150 s)
+// postgres-suite: postgres-843 (estimate 350 s)
 /**
  * SCAN-1 slice 3 in Chromium: goods come in by batch and by unit. The company
  * makes a list of what came in, by clicking, ticks its rows, makes their codes

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 200 s)
+// postgres-suite: postgres-655 (estimate 200 s)
 /**
  * SCAN-1 slice 2 in Chromium: a scan never loses what somebody typed and never
  * says a number that is not saved. A pop-up over a form keeps the scan to
