@@ -98,12 +98,13 @@ jobs:
     outputs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
-      tier: ${{ steps.reuse.outputs.tier || steps.records_reuse.outputs.tier || steps.narrow_reuse.outputs.tier || steps.select.outputs.tier }}
-      promote: ${{ steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
+      tier: ${{ steps.reuse.outputs.tier || steps.proven.outputs.tier || steps.records_reuse.outputs.tier || steps.narrow_reuse.outputs.tier || steps.select.outputs.tier }}
+      promote: ${{ steps.proven.outputs.promote || steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
       withheld: ${{ steps.select.outputs.withheld }}
-      files: ${{ steps.reuse.outputs.files || steps.records_reuse.outputs.files || steps.narrow_reuse.outputs.files || steps.select.outputs.files }}
-      browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.narrow_reuse.outputs.browser || steps.select.outputs.browser }}
-      reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}
+      files: ${{ steps.reuse.outputs.files || steps.proven.outputs.files || steps.records_reuse.outputs.files || steps.narrow_reuse.outputs.files || steps.select.outputs.files }}
+      browser: ${{ steps.reuse.outputs.browser || steps.proven.outputs.browser || steps.records_reuse.outputs.browser || steps.narrow_reuse.outputs.browser || steps.select.outputs.browser }}
+      reused_run: ${{ steps.reuse.outputs.reused_run || steps.proven.outputs.reused_run || steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}
+      proven: ${{ steps.proven.outputs.proven }}
     steps:
       - name: Download the commit under test
         env:
@@ -127,6 +128,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
         run: node .github/scripts/main-push-reuse.mjs
+      # CI-ONCE-1: the queue's commit, and main after it, holds exactly the files
+      # that the pull request passed on, on the same main: not run again. A main
+      # that moved, a red of the same files or any doubt runs normally.
+      - id: proven
+        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused_run == '')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAN_TIER: ${{ steps.select.outputs.tier }}
+        run: node .github/scripts/proven-reuse.mjs
       # CI-SPEED-3: a same-repository PR whose newest commits change only
       # regular packet records reuses the successful full dispatch of an
       # earlier head on the same base and workflow, downgrading to quick with
@@ -142,7 +152,8 @@ jobs:
       # CI-SMALL-CHANGES-1: when only tests, test helpers, controls and records
       # changed since a full run on the same base, run the quick jobs with the
       # changed tests and the database shards that were not green, not all of
-      # full again. Any doubt runs full. Queue and main never take this step.
+      # full again. A red queue run on this base counts as such a full run. Any
+      # doubt runs full. Queue and main never take this step.
       - id: narrow_reuse
         if: github.event_name == 'pull_request' && steps.records_reuse.outputs.reused_run == ''
         env:
@@ -150,11 +161,15 @@ jobs:
           PLAN_TIER: ${{ steps.select.outputs.tier }}
           PLAN_PROMOTE: ${{ steps.select.outputs.promote }}
         run: node .github/scripts/pr-narrow-reuse.mjs
+      # Read by proven-reuse.mjs from the job listing: keep the name.
+      - name: An earlier full run is reused
+        if: steps.records_reuse.outputs.reused_run != '' || steps.narrow_reuse.outputs.reused_run != ''
+        run: echo "run ${{ steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}"
 
   promote:
     name: Run full CI on the selected commit
     needs: select
-    if: needs.select.outputs.promote == 'true'
+    if: needs.select.outputs.promote == 'true' && needs.select.outputs.proven == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -527,6 +542,60 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain --untracked-files=all)"
 
+  # BATCH-283: the upgrade replays keep three cores busy for five minutes. Beside
+  # them the isolated compiles of the walkthroughs, held to 90 s, went from 37-58
+  # to 76-81 s, and one timed out. So they run on a machine of their own.
+  unit-upgrade:
+    needs: select
+    if: needs.select.outputs.promote == 'false'
+    name: Unit upgrade replays
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 1
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-upgrade
+      - name: Run the upgrade replays
+        run: corepack pnpm test:unit:upgrade
+      - name: Retain upgrade replay executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-unit-upgrade-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/unit-upgrade.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain language coverage receipts (unit-upgrade)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: language-coverage-receipts-unit-upgrade-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/language-coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
   node-suites:
     needs: select
     if: needs.select.outputs.promote == 'false'
@@ -615,7 +684,7 @@ jobs:
   # run in three jobs. It runs after all three, on the downloaded evidence, in the
   # same run token the roll-up uses.
   language-coverage:
-    needs: [select, unit, unit-walkthroughs, node-suites]
+    needs: [select, unit, unit-walkthroughs, unit-upgrade, node-suites]
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
     name: Language coverage obligations
     runs-on: ubuntu-24.04
@@ -650,6 +719,11 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: reachability-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+      - name: Download upgrade replay executed-file evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reachability-unit-upgrade-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
       - name: Download compiler, integration and agent executed-file evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -2720,6 +2794,7 @@ jobs:
       - quality
       - unit
       - unit-walkthroughs
+      - unit-upgrade
       - node-suites
       - language-coverage
       - architecture
