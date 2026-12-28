@@ -23,7 +23,7 @@ import {
   calledOffSpans,
   openedAgain,
   useWithoutCalledOff,
-} from './called-off.js';
+} from '../../../canonical-model/src/called-off.js';
 import {
   occurrences,
   openedOccurrences,

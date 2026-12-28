@@ -26,7 +26,7 @@ import {
   type CalendarPin,
   type Span,
 } from './calendar.js';
-import { calledOffSpans } from './called-off.js';
+import { calledOffSpans } from '../../../canonical-model/src/called-off.js';
 import {
   capValue,
   daysIn,

@@ -16,7 +16,7 @@ Branch `packet/CANCELLED-CHARGES-1` from `d11d42a25` (packet/BATCH-283). Critica
 - Nothing left out the time between a cancelling and an opening again.
 ## What was built
 - `called-off-times.ts`: when the billed record, or the one it is a line of, was cancelled and opened again. One read for a page. A type without a cancelled stage is not asked.
-- `calledOff` in the evidence of a review; `domain/billing/called-off.ts` cuts that time out before any price, fee or allowance is counted. Without it the evidence has the same bytes.
+- `calledOff` in the evidence of a review; `canonical-model/called-off.ts` cuts that time out before any price, fee or allowance is counted. Without it the evidence has the same bytes.
 - One sentence at the charge so far: "Cancelled on 16 May 2026, 09:00, and its charges stopped then: CAD 1,300.00 for the time before is still to bill." A record with lines says it once.
 - The words beside "this action cancels the record" in Customize say what it does to charges. ADR-0083, one paragraph.
 

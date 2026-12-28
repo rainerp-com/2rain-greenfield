@@ -1,6 +1,12 @@
-import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
-import type { ServiceUseSnapshot } from '../../../canonical-model/src/service-evidence.js';
-import { exclude, instant, iso, type Span } from './calendar.js';
+import type { BillingQuoteEvidence } from './billing-evidence.js';
+import { instant } from './billing-selection.js';
+import type { ServiceUseSnapshot } from './service-evidence.js';
+
+interface Span {
+  start: number;
+  end: number;
+}
+const iso = (at: number) => new Date(at).toISOString();
 
 /**
  * CANCELLED-CHARGES-1: the time in which the billed record was cancelled is no
@@ -40,7 +46,17 @@ function without<
       start: instant(one.start),
       end: one.end === null ? Infinity : instant(one.end),
     };
-    return exclude([whole], off).map((part) => ({
+    const left = off.reduce<Span[]>(
+      (parts, gap) =>
+        parts
+          .flatMap(({ start, end }) => [
+            { start, end: Math.min(end, gap.start) },
+            { start: Math.max(start, gap.end), end },
+          ])
+          .filter(({ start, end }) => start < end),
+      [whole],
+    );
+    return left.map((part) => ({
       ...one,
       ...(part.start !== whole.start && {
         id: `${one.id}@${iso(part.start)}`,

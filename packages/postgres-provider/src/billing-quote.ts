@@ -100,7 +100,7 @@ import {
   bandsWithoutCalledOff,
   calledOffSince,
   calledOffSpans,
-} from '../../domain/src/billing/called-off.js';
+} from '../../canonical-model/src/called-off.js';
 import {
   withTrustedRequestCheck,
   withTrustedRequestRead,
