@@ -35,6 +35,8 @@ export interface StaffRoleTerms {
     readonly tick: RoleChoice;
     readonly sentence: string;
   }[];
+  /** ROLE-SHARED-1: rights that do nothing for a role of one company. */
+  readonly idle?: readonly StaffRolePermission[];
   readonly revises?: {
     /** The existing role this changes, by its current name. */
     readonly priorLabel: string;

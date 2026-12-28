@@ -1,7 +1,7 @@
 # RENT-STOPS-1 — Four moments of a booking: out, stopped, collected, back
 
 Status: BUILT (accepted by the code review at 212e007a6; full CI rides the batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money, bookings. No new role, permission, ledger role, account or tax rule. No question to the owner. Trades: hire of machines; a workshop that lends a replacement; tools sent out to a site.
 
 ## Looked first: what exists and is reused

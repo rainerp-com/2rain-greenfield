@@ -1616,7 +1616,7 @@ export function priceRuleSentences(
       : `Its charges go onto a draft ${invoice}.`,
     ...(choice.prepared
       ? [
-          `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one under “Ready to check” and issues it. Nothing is issued or sent by itself.`,
+          `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one in the list “Ready to check”, which you add under “Save a list view”, and issues it. Nothing is issued or sent by itself.`,
         ]
       : []),
     within === undefined

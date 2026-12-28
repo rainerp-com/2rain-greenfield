@@ -30,7 +30,7 @@ import {
   relation,
   SHEET,
   TECHNICIAN,
-} from '../helpers/role-papers.js';
+} from '../helpers/role-papers-design.js';
 
 type Authored = Parameters<typeof applyCustomizationPatches>[0];
 const base = JSON.parse(

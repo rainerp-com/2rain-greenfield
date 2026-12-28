@@ -625,6 +625,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 
 /* ---------- composition (documents) ---------- */
 .composition-header{display:contents}
+.surface-title-slot>h1{grid-column:1/-1}
 .composed-record-body{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr);min-width:0;gap:var(--gap)}
 .composed-record-body>.composition-progression{order:0}
 .composition-title{grid-column:1/-1;order:-2}
@@ -1350,6 +1351,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
 main :is(button,.button,.primary-action,.secondary-action,.link-action):not(.sr-only){min-width:44px;min-height:44px}
 main :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+main input[type=file]{min-width:0;max-width:100%}
 main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,[data-composition-dataset]) a:not(.record-link),main .composition-collection td[data-cell-role=actions] :is(a,button,a.button),main a:is(.button,.composition-back,.secondary-action){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 main .composition-task-header button{width:44px}
 main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}

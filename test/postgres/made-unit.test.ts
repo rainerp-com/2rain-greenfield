@@ -1,4 +1,4 @@
-// postgres-suite: postgres-627 (estimate 118 s)
+// postgres-suite: postgres-628 (estimate 118 s)
 /**
  * MADE-UNIT-1, MAKE 41: a finished piece becomes a record of its own, once.
  * Each piece takes parts of 80.00; a record of it posts nothing.

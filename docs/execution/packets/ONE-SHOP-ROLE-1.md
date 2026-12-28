@@ -1,7 +1,7 @@
 # ONE-SHOP-ROLE-1 — A role may read the result of its own shop only
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, company separation, money read; one migration (0365), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built (below).
 
 ## For the orchestrator to confirm
@@ -33,6 +33,7 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 - **Real sign-in:** a yes of its own, `ownResult`, for the tick and for the link, alone or in a set, also where `roleChoices` and "Result by..." are open.
 - **Company B:** release, prompt, offers and approver's text the same bytes. In the assistant's schemas: `person`, the eighth tick, and `sources` may be empty (both texts compared; two pins moved).
 - Speed, 200,000 lines, two years: page 523 ms, entries 545 ms. The first text took 34 s; the speed test found it.
+- Speed again, 27 December: the merge queue read 1,031 and 1,627 ms on a busy machine. The lines themselves take 85 ms. The rest was one question asked eight times: `ledger_own_results` worked out each record once for every use of it (now once, 0365), and menu and page each asked for it (now once for a request, `own-result-read.ts`). `read` and `entries` ask for the right as before.
 
 ## Tests
 `own-result` 14 (amounts, entries, database, moved, two companies, wages, renamed, archived, who may change the list, costs, tick off, sign-in), `-doors` 4 (the bookkeeper walks 130 addresses over the wire and meets every foreign figure; the same addresses with the person's session tell none; the assistant neither), `-goods` 3, unit `own-result-customize` 7, `result-report-speed` with the own page.

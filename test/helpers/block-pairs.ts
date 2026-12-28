@@ -113,6 +113,7 @@ export const BLOCKS = {
       'declareOpenItem',
       'declareOpenItemApplication',
       'declareOpenItemCarryIn',
+      'declareOwnCompanyBills',
       'declareHeldMoney',
       'declareDueTerms',
     ],
@@ -2040,9 +2041,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'One Due page for all types, linked from each type’s list. Limit: no column, filter, board or report has it.',
+      'One list “Due again” of any type, made in Customize with one press, with its own views, columns and conditions. Limit: a board, calendar or map does not go by it.',
       T + 'due-again-pages.test.ts',
-      'the Due page, its link and its choices',
+      'the list of what is due, its place and its views',
     ],
     [
       'role',

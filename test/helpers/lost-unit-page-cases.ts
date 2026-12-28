@@ -333,7 +333,7 @@ export const PAGE_CASES: readonly LostCase[] = [
         const rows = async () =>
           [
             ...(await p.send(RENTAL, rental)).html.matchAll(
-              /<tr role="row" data-record-change>([\s\S]*?)<\/tr>/gu,
+              /<tr role="row" data-known-row="[^"]*">([\s\S]*?)<\/tr>/gu,
             ),
           ]
             .map(([, row]) => pageWords(row!).trim())

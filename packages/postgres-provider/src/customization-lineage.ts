@@ -1,5 +1,6 @@
 import { verifiedGenerationsSql } from './verified-release-generation.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
+import type { ApprovedChange } from './stored-release-proof.js';
 import type { Pool, PoolClient } from 'pg';
 
 export interface CustomizationLineageStep {
@@ -12,6 +13,10 @@ export interface CustomizationLineageStep {
   /** The upgrade crossed to reach this step, if any. */
   readonly via_upgrade: MintedUuid | null;
   readonly fence_limit: string | null;
+  /** WRITTEN-AT-APPLY-1: of the approval that put this release live: its root
+   * and its changes (0380). Null at the first-party base the lineage ends at. */
+  readonly approved_root: string | null;
+  readonly approved_changes: readonly ApprovedChange[] | null;
   readonly cycle: boolean;
   readonly ambiguous: boolean;
 }
@@ -39,18 +44,18 @@ export async function readCustomizationLineage(
   },
 ): Promise<readonly CustomizationLineageStep[]> {
   const result = await client.query<CustomizationLineageStep>(
-    `WITH RECURSIVE chain(release_id, via_upgrade, via_staff_patch, fence_limit, depth, ambiguous) AS (
-       SELECT $3::uuid, NULL::uuid, NULL::uuid, $4::bigint, 0, false
+    `WITH RECURSIVE chain(release_id, via_upgrade, via_staff_patch, via_root, via_changes, fence_limit, depth, ambiguous) AS (
+       SELECT $3::uuid, NULL::uuid, NULL::uuid, NULL::bytea, NULL::jsonb, $4::bigint, 0, false
        UNION ALL
        SELECT COALESCE(u.base_release_id, forward.previous_release_id),
-              forward.customization_upgrade_id, forward.staff_review_patch_id, forward.fence, chain.depth + 1, forward.customization_reconciliation_required
+              forward.customization_upgrade_id, forward.staff_review_patch_id, forward.target_manifest_root, forward.approved_changes, forward.fence, chain.depth + 1, forward.customization_reconciliation_required
          FROM chain
          JOIN platform.tenant_releases AS r
            ON r.tenant_id = $1 AND r.environment_id = $2 AND r.release_id = chain.release_id
          JOIN platform.app_package_revisions AS revision
            ON revision.tenant_id = r.tenant_id AND revision.revision_id = r.app_package_revision_id
          JOIN LATERAL (
-           SELECT swap.previous_release_id, approval.customization_upgrade_id, approval.customization_reconciliation_required, prep.staff_review_patch_id, swap.fence
+           SELECT swap.previous_release_id, approval.customization_upgrade_id, approval.customization_reconciliation_required, prep.staff_review_patch_id, approval.target_manifest_root, approval.approved_changes, swap.fence
              FROM ${verifiedGenerationsSql} AS swap
              JOIN platform.release_approvals AS approval
                ON approval.tenant_id = swap.tenant_id AND approval.environment_id = swap.environment_id
@@ -74,6 +79,8 @@ export async function readCustomizationLineage(
      ) CYCLE release_id SET cycle USING path
      SELECT chain.release_id, chain.via_upgrade, chain.fence_limit, chain.cycle, chain.ambiguous,
             LEAD(chain.via_staff_patch) OVER (ORDER BY chain.depth) AS staff_review_patch_id,
+            encode(LEAD(chain.via_root) OVER (ORDER BY chain.depth), 'hex') AS approved_root,
+            LEAD(chain.via_changes) OVER (ORDER BY chain.depth) AS approved_changes,
             r.app_package_revision_id AS revision_id, r.content_hash, revision.provenance
        FROM chain JOIN platform.tenant_releases AS r
          ON r.tenant_id = $1 AND r.environment_id = $2 AND r.release_id = chain.release_id

@@ -4,9 +4,11 @@ import {
   OWN_RESULT_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
+  PRESS_TICK_NAMES,
   canonicalize,
   choiceOfRecordMark,
   parseNormalizedApplicationPackageJson,
+  pressTickGrant,
   roleChoiceGrants,
   type RoleChoice,
 } from '@north-star/canonical-model';
@@ -32,6 +34,7 @@ import type {
   StaffRoleWaiting,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import { ROLE_TICK_PARTS } from './staff-review-kinds.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
@@ -194,26 +197,32 @@ function lossesOfTicks(
   readonly people: number;
   readonly label?: string;
 }[] {
+  const pressed = (id: string) =>
+    PRESS_TICK_NAMES.find((tick) => pressTickGrant(tick)[0] === id);
   const words = (id: string) =>
-    id === STOCK_COST_UNSEEN_PERMISSION_ID
-      ? ROLE_CHOICE_LABELS.takeStock
-      : id === OWN_RESULT_GRANT[0]
-        ? ROLE_CHOICE_LABELS.ownResult
-        : choiceOfRecordMark(id)
-          ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
-          : id.includes(':permission.document_paper_')
-            ? ROLE_CHOICE_LABELS.makePapers
-            : id.startsWith('northstar.documents:permission.')
-              ? ROLE_CHOICE_LABELS[
-                  id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-                ]
-              : id.includes(':permission.document_attach_')
-                ? ROLE_CHOICE_LABELS.addFiles
-                : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                      id,
-                    )
-                  ? ROLE_CHOICE_LABELS.reportFigures
-                  : undefined;
+    pressed(id)
+      ? ROLE_CHOICE_LABELS[pressed(id)!]
+      : id === STOCK_COST_UNSEEN_PERMISSION_ID
+        ? ROLE_CHOICE_LABELS.takeStock
+        : id === OWN_RESULT_GRANT[0]
+          ? ROLE_CHOICE_LABELS.ownResult
+          : choiceOfRecordMark(id)
+            ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
+            : id.includes(':permission.document_paper_')
+              ? ROLE_CHOICE_LABELS.makePapers
+              : id.includes(':permission.document_send_')
+                ? ROLE_CHOICE_LABELS.sendPapers
+                : id.startsWith('northstar.documents:permission.')
+                  ? ROLE_CHOICE_LABELS[
+                      id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                    ]
+                  : id.includes(':permission.document_attach_')
+                    ? ROLE_CHOICE_LABELS.addFiles
+                    : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                          id,
+                        )
+                      ? ROLE_CHOICE_LABELS.reportFigures
+                      : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -353,18 +362,16 @@ export function staffRoleDraft(
     // drafted here with a tick while they are closed.
     const opened = await drafts.openedKinds?.(context);
     const ticksOpen = opened?.has('roleChoices') === true;
-    // ROLE-PDF-1 and ONE-SHOP-ROLE-1: two boxes wait for a yes of their own
-    // beside theirs, each by its own name.
-    const ownYes: Partial<Record<RoleChoice, string>> = {
-      makePapers: 'rolePapers',
-      ownResult: 'ownResult',
+    // A box may wait for a yes of its own beside theirs, each by its own name.
+    const waits = (tick: RoleChoice): boolean => {
+      const part = ROLE_TICK_PARTS[tick];
+      return (
+        !ticksOpen ||
+        (part !== undefined && opened?.has(part) !== true) ||
+        // ROLE-SEND-1: nothing is sent where no paper is made.
+        (tick === 'sendPapers' && waits('makePapers'))
+      );
     };
-    const shut = (tick: RoleChoice) =>
-      ownYes[tick] !== undefined && opened?.has(ownYes[tick]) !== true;
-    const waits = (ticks: readonly RoleChoice[] | undefined) =>
-      ticks !== undefined &&
-      ticks.length > 0 &&
-      (!ticksOpen || ticks.some(shut));
     const ticked = new Set(
       (
         (
@@ -377,7 +384,7 @@ export function staffRoleDraft(
     const beside = {
       ticksOpen,
       ticksOffered: offeredRoleChoices(definition).filter(
-        (tick) => !shut(tick),
+        (tick) => !waits(tick),
       ),
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
@@ -390,7 +397,7 @@ export function staffRoleDraft(
           )
         : [],
     };
-    if (waits(request?.ticks))
+    if (request?.ticks?.some(waits))
       return {
         status: 'invalid',
         entityLabel: paired.label,
@@ -424,7 +431,7 @@ export function staffRoleDraft(
             ticks: role.choices as RoleChoice[],
           }),
         };
-        if (waits(choice.ticks)) continue;
+        if (choice.ticks?.some(waits)) continue;
         const rebuilt = composeStaffRole(
           definition,
           source.held.within(choice.permissionIds, choice.sharedNames === true),

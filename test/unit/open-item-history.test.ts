@@ -11,6 +11,7 @@ import {
   bindOpenItemLedger,
   compareWithLedger,
   openItemsAt,
+  openOf,
   parseAgeingDays,
   stateOpenItems,
   type DatedOpenItem,
@@ -317,4 +318,34 @@ test('the page keeps its words apart from its data', () => {
       new RegExp(`data-open-accounts="${kind}">[A-Z][^<]{20,}`, 'u'),
       'a refusal has no words',
     );
+});
+
+test('what linked papers have open is never more than their party owes', () => {
+  const linked = item('linked', { total: 31400n });
+  const loose = (total: bigint, partyId = 'aspen', currency = 'CAD') =>
+    item(`loose-${partyId}-${currency}`, {
+      side: 'credit',
+      dueDate: null,
+      total,
+      partyId,
+      currency,
+    });
+  const open = (...others: DatedOpenItem[]) =>
+    openOf(
+      { scale: 2, items: [linked, ...others], applications: [] },
+      '2026-03-31',
+      new Set(['linked']),
+    );
+  assert.deepEqual(open(), [{ currency: 'CAD', amount: '314.00' }]);
+  // Paid or credited, and not put on the paper yet.
+  assert.deepEqual(open(loose(1400n)), [{ currency: 'CAD', amount: '300.00' }]);
+  assert.deepEqual(open(loose(31400n)), [{ currency: 'CAD', amount: '0.00' }]);
+  assert.deepEqual(open(loose(50000n)), [{ currency: 'CAD', amount: '0.00' }]);
+  // Another paper of theirs takes the credit; a stranger or a currency does not.
+  assert.deepEqual(open(loose(1400n), item('more', { total: 10000n })), [
+    { currency: 'CAD', amount: '314.00' },
+  ]);
+  assert.deepEqual(open(loose(1400n, 'birch'), loose(1400n, 'aspen', 'USD')), [
+    { currency: 'CAD', amount: '314.00' },
+  ]);
 });

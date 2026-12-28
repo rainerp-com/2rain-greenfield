@@ -6,6 +6,12 @@
  * the page's lines). The writer, the grant chokepoint and the engine are
  * pinned in test/postgres/linked-step.test.ts.
  */
+import { named, row } from '../../apps/web/src/engine-answers/rows.js';
+import {
+  LINKED_STEPS_SOURCE,
+  SAID_COLUMNS,
+} from '../../packages/canonical-model/src/pressed-facts-source.js';
+import { drawnByDefault } from '../helpers/record-part-pages.js';
 import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -18,7 +24,6 @@ import {
   linkedStepRefusalReason,
   linkedStepRunLine,
 } from '../../apps/web/src/linked-step-review.js';
-import { renderLinkedStepRuns } from '../../apps/web/src/surface-runtime.js';
 import { linkedFollowUpDoor } from '../../apps/web/src/document-editor.js';
 import { linkedStepDoorForms } from '../../apps/web/src/surface-composition.js';
 import { workflowDraftOperationIds } from '../../packages/postgres-provider/src/workflow-sdk.js';
@@ -800,10 +805,17 @@ test("B's record shows each linked run: which record moved, who and when", () =>
     ),
     /already handed over by someone at /u,
   );
-  assert.equal(renderLinkedStepRuns([]), '');
+  // What a record is called is never markup.
   assert.match(
-    renderLinkedStepRuns(['a <b>']),
-    /data-linked-step-runs[^>]*><h2>Linked steps<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
+    drawnByDefault([
+      {
+        source: LINKED_STEPS_SOURCE,
+        columns: named(SAID_COLUMNS),
+        rows: [row(SAID_COLUMNS, '0', ['a <b>'])],
+        say: [],
+      },
+    ]),
+    /<h2>Linked steps<\/h2>.*a &lt;b&gt;/u,
   );
 });
 

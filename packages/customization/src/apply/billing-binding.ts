@@ -942,6 +942,7 @@ export function bindRatePlan(
         .find(
           (p) =>
             p.status !== 'retired' &&
+            (p.target as Json | undefined)?.kind !== 'tickedRows' &&
             (p.target as Json | undefined)?.operationId === sharedGenerateId,
         );
       if (placed)

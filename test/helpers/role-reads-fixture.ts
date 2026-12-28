@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   applyCustomizationPatches,
+  withEngineButtons,
   bookableResourceTargets,
   bookingOwnerTargets,
   draftBookableResource,
@@ -284,7 +285,15 @@ export function shopOf(
     done = applyCustomizationPatches(shipped, chain);
     if (done.status !== 'applied')
       return { authored, said: (done as { message: string }).message };
-    authored = done.authored as Row;
+    // As Save does: the buttons an engine brings are written into the change.
+    const plain = chain.at(-1)!;
+    const written = withEngineButtons(plain, authored, done.authored);
+    if (written !== plain) {
+      chain.splice(-1, 1, written);
+      done = applyCustomizationPatches(shipped, chain);
+      assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 900));
+    }
+    authored = (done as unknown as { authored: Row }).authored;
   }
   return { authored, said: null };
 }

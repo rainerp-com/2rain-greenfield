@@ -8,10 +8,9 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import pg from 'pg';
 
-import { pickListRead } from '../../packages/postgres-provider/src/pick-list-read.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { takesFromStock, takesOf } from '../helpers/daily-stock-world.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import {
   CUSTOMER_BILL,
@@ -205,44 +204,17 @@ test(
                 ],
                 [2, 0],
               );
-              const reader = new pg.Pool({
-                ...pool.options,
-                user: 'north_star_runtime',
-              });
-              try {
-                const rows = await w.runtime.entry.run(
-                  w.manager,
-                  async (view) => {
-                    const read = pickListRead(reader, w.runtime.queryGateway);
-                    const type = (await read.types(view, COMPANY)).find(
-                      ({ entityId }) => entityId === entity(JOB),
-                    )!;
-                    const found = await read.list(view, COMPANY, {
-                      type,
-                      dayField: null,
-                      day: null,
-                      recordIds: [other.recordId, one.recordId],
-                    });
-                    return found.rows;
-                  },
-                );
-                assert.deepEqual(
-                  rows
-                    .map((row) => [
-                      row.record.name,
-                      row.take,
-                      row.here,
-                      row.short,
-                    ])
-                    .toSorted(),
-                  [
-                    ['Has none', '2', '0', '2'],
-                    ['Holds two', '5', '2', '3'],
-                  ],
-                );
-              } finally {
-                await reader.end();
-              }
+              await takesFromStock({ app: w } as never, pool, entity(JOB));
+              assert.deepEqual(
+                await takesOf({ app: w } as never, [
+                  other.recordId,
+                  one.recordId,
+                ]),
+                [
+                  ['Has none', '2', '0', '2'],
+                  ['Holds two', '5', '2', '3'],
+                ],
+              );
             },
           );
         } finally {

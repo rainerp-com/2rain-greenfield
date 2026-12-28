@@ -14,12 +14,16 @@
  * added itself, which could hold a bank account.
  */
 import { compareCodeUnits } from './diagnostics.js';
-import { documentPaperPermission } from './documents.js';
+import {
+  documentPaperPermission,
+  documentSendPermission,
+} from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
 type Json = unknown;
 
+/** What a company may tick. */
 export const ROLE_CHOICES = [
   'addFiles',
   'customers',
@@ -28,15 +32,26 @@ export const ROLE_CHOICES = [
   'makePapers',
   'openFiles',
   'ownResult',
+  'prepareMonth',
   'reportFigures',
+  'sendPapers',
   'takeStock',
 ] as const;
-export type RoleChoice = (typeof ROLE_CHOICES)[number];
+/**
+ * ROLE-SHARED-1: a tick whose wall stands and which no company can choose yet:
+ * the ordinary form of a contact cannot be pressed by it. No role of a release
+ * can carry it, so nobody holds it.
+ */
+export const NOT_OFFERED_CHOICE = 'addParties';
+export type RoleChoice =
+  (typeof ROLE_CHOICES)[number] | typeof NOT_OFFERED_CHOICE;
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
 /** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
 export const ROLE_PAPERS_OPERATION_READER = 268;
+/** ROLE-SEND-1: nor the tick for sending them to customers. */
+export const ROLE_SENDS_OPERATION_READER = 273;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
@@ -50,6 +65,18 @@ export const OWN_RESULT_GRANT = [
   'northstar.ledger:permission.own_result_read',
   'northstar.ledger:capability.own_result',
 ] as const;
+
+/** What the company's own page shows to who prepares its month. */
+const OWN_COMPANY_FIELDS = [
+  'legal_entity_code',
+  'legal_entity_name',
+  'legal_entity_status',
+] as const;
+export const isCompanyEntity = (entityId: string): boolean =>
+  entityId.split(':entity.')[1] === 'legal_entity';
+
+/** An older runtime would drop these ticks from a role it reviews. */
+export const PRESS_TICKS_OPERATION_READER = 272;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -117,6 +144,142 @@ const SHARED_LISTS = {
 } as const satisfies Partial<
   Record<RoleChoice, Readonly<Record<string, readonly string[]>>>
 >;
+/** What a tick may write of each shared type: adding one, correcting one. */
+const CONTACT_PRESSES = {
+  party: {
+    create: ['party_number', 'party_name', 'party_contact_summary'],
+    update: ['party_name', 'party_contact_summary'],
+  },
+  party_role: { create: ['party_role_kind', 'party_role_status'] },
+  party_address: {
+    create: SHARED_LISTS.customers.party_address,
+    update: SHARED_LISTS.customers.party_address,
+  },
+} as const satisfies {
+  readonly [Type in keyof typeof SHARED_LISTS.customers]: Readonly<
+    Partial<Record<'create' | 'update', readonly string[]>>
+  >;
+};
+/** A record type's own operations bear its name and what they do. */
+const ownPresses = (
+  types: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>,
+): Readonly<Record<string, readonly string[]>> =>
+  Object.fromEntries(
+    Object.entries(types).flatMap(([type, presses]) =>
+      Object.entries(presses).map(([verb, fields]) => [
+        `${type}_${verb}`,
+        fields,
+      ]),
+    ),
+  );
+
+/**
+ * ROLE-SHARED-1: a role is held in one company, and the policy asks which
+ * company a press is for. A press on a record every company shares, or on the
+ * company itself, names none, so it is denied to such a role. These are the
+ * only presses a tick opens, each by its operation; migration 0378 holds the
+ * same list and asks again in the transaction that writes. Whatever is not
+ * here stays denied.
+ */
+const PRESS_TICKS = {
+  addParties: {
+    mark: 'adds_parties',
+    presses: ownPresses(CONTACT_PRESSES),
+  },
+  prepareMonth: {
+    mark: 'prepares_month',
+    // These write no field: their arguments are the ledger's to judge.
+    presses: {
+      bookkeeping_recognition_run: null,
+      bookkeeping_bank_statement: null,
+      bookkeeping_bank_match: null,
+    },
+  },
+} as const satisfies Partial<
+  Record<
+    RoleChoice,
+    {
+      readonly mark: string;
+      readonly presses: Readonly<Record<string, readonly string[] | null>>;
+    }
+  >
+>;
+export type PressTick = keyof typeof PRESS_TICKS;
+export const PRESS_TICK_NAMES = Object.freeze(
+  Object.keys(PRESS_TICKS),
+) as readonly PressTick[];
+
+/** The right a press tick brings: held in one company, on nothing else. */
+export const pressTickGrant = (tick: PressTick) =>
+  [
+    `${MARK}${PRESS_TICKS[tick].mark}`,
+    `northstar.roles:scope.${PRESS_TICKS[tick].mark}`,
+  ] as const;
+
+/** The tick that opens this very operation; null: none does. */
+export function pressTickOf(operationId: string): PressTick | null {
+  const local = operationId.split(':operation.')[1] ?? '';
+  return (
+    PRESS_TICK_NAMES.find((tick) =>
+      Object.hasOwn(PRESS_TICKS[tick].presses, local),
+    ) ?? null
+  );
+}
+
+/**
+ * Whether the input of such a press holds only what its tick may write: the
+ * closed list of fields, the link to the contact it belongs to, and no kind of
+ * contact but a customer or a supplier (a worker can be linked to a sign-in).
+ * Everything not listed is refused, a field the company added with it.
+ */
+export function pressTickAllows(operationId: string, input: Json): boolean {
+  const tick = pressTickOf(operationId);
+  const local = operationId.split(':operation.')[1] ?? '';
+  const fields =
+    tick &&
+    (PRESS_TICKS[tick].presses as Record<string, readonly string[] | null>)[
+      local
+    ];
+  if (!tick || fields === undefined) return false;
+  if (!fields) return true;
+  const record = (value: Json): Record<string, Json> | null =>
+    value === undefined
+      ? {}
+      : typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, Json>)
+        : null;
+  const given = record(input);
+  const values = given && record(given.values);
+  const patch = given && record(given.patch);
+  const links = given && record(given.relations);
+  if (!given || !values || !patch || !links) return false;
+  const child = /^(party_role|party_address)_create$/u.exec(local)?.[1];
+  const known = [
+    'recordId',
+    'expectedRevision',
+    'values',
+    'patch',
+    'relations',
+  ];
+  return (
+    Object.keys(given).every((key) => known.includes(key)) &&
+    [...Object.keys(values), ...Object.keys(patch)].every((id) =>
+      fields.includes(id.split(':field.')[1] ?? ''),
+    ) &&
+    Object.keys(links).every(
+      (id) =>
+        child !== undefined && id.split(':relation.')[1] === `${child}_party`,
+    ) &&
+    Object.entries(values).every(([id, value]) =>
+      id.endsWith(':field.party_role_kind')
+        ? /:option\.(?:customer|supplier)$/u.test(String(value))
+        : id.endsWith(':field.party_role_status')
+          ? /:option\.active$/u.test(String(value))
+          : true,
+    )
+  );
+}
+
 type ListChoice = keyof typeof SHARED_LISTS;
 const LISTS = Object.keys(SHARED_LISTS) as readonly ListChoice[];
 export const isListChoice = (choice: RoleChoice): choice is ListChoice =>
@@ -162,6 +325,13 @@ export function choiceOfRecordMark(permissionId: string): RoleChoice | null {
 
 /** The only fields such a record shows. Empty: no tick opens the type. */
 export function sharedRecordFieldIds(entityId: string): ReadonlySet<string> {
+  // ROLE-SHARED-1: the company's own record, only ever the one asked for.
+  if (isCompanyEntity(entityId))
+    return new Set(
+      OWN_COMPANY_FIELDS.map(
+        (field) => `${entityId.split(':entity.')[0]!}:field.${field}`,
+      ),
+    );
   return new Set(listed(entityId)?.fieldIds ?? []);
 }
 
@@ -215,6 +385,23 @@ export function declaresRolePapers(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
     (role) =>
       Array.isArray(role.choices) && role.choices.includes('makePapers'),
+  );
+}
+
+/** True when any staff role of the package has one of the press ticks. */
+export function declaresPressTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      PRESS_TICK_NAMES.some((tick) => choices.includes(tick)),
+  );
+}
+
+/** ROLE-SEND-1: true when any staff role may send papers by a tick. */
+export function declaresRoleSends(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('sendPapers'),
   );
 }
 
@@ -293,6 +480,10 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  // A role that may not see contacts whole adds none.
+  for (const tick of PRESS_TICK_NAMES)
+    if (has(tick) && (tick !== 'addParties' || has('customers')))
+      grants.push(pressTickGrant(tick));
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);
@@ -307,6 +498,9 @@ export function roleChoiceGrants(
   if (has('makePapers'))
     for (const entityId of reads)
       grants.push([documentPaperPermission(entityId), entityId]);
+  if (has('sendPapers'))
+    for (const entityId of reads)
+      grants.push([documentSendPermission(entityId), entityId]);
   if (has('reportFigures')) {
     const shown = new Set(
       opened.flatMap((entityId) => [...sharedRecordFieldIds(entityId)]),

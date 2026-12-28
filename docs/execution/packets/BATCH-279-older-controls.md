@@ -1,7 +1,7 @@
 # BATCH-279: the 114 older controls that batch 279 re-pointed
 
 Status: BUILT (a list beside BATCH-279.md)
-CI tier: pending full
+CI tier: pull request
 
 Compared with batch 278 (`461ffdd88`), entry by entry. Their claims stay; none is weaker. `batch-262-bill-taken-as-step` alone is gone: STAGE-BILLS-1 lets such a button be a step, and says so in its record.
 

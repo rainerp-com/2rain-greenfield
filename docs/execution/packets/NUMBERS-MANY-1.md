@@ -1,7 +1,7 @@
 # NUMBERS-MANY-1 — several units with their own numbers, or several lots, come into stock in one press
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/NUMBERS-MANY-1` from `packet/BATCH-277` 13bc904ac4. Critical: money, stock, `db/migrations`. Trades: a workshop that makes 40 brackets with numbers, a tool or pump repair shop that puts rebuilt units back on the shelf, any shop that receives or counts numbered goods. No question to the owner: no new account, ledger role, right or tax rule. **Joined in BATCH-281: 0353 is `0376_numbers_many`.**
 
 ## What a person does

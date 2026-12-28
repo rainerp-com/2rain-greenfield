@@ -12,7 +12,7 @@ import { recordReadQuery } from './record-read-query.js';
  */
 
 /** A lower runtime does not know the key and would find nothing by a code. */
-export const RECORD_CODE_OPERATION_READER = 272;
+export const RECORD_CODE_OPERATION_READER = 277;
 export const MAX_RECORD_CODE_TYPES = 128;
 
 export const recordCodeSchemas = (id: z.ZodType<string>) => ({

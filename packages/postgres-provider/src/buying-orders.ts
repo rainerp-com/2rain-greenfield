@@ -83,7 +83,7 @@ import {
 } from './made-plan-read.js';
 import {
   withRecordWrite,
-  withRecordWriterChildRequest,
+  withConfirmedStepRequest,
   writeTogether,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -464,6 +464,7 @@ export function buyingOrders(
       return (
         shape && {
           entityId: shape.entityId,
+          itemEntityId: storedTarget(target, shape.flow.itemRelationId),
           supplierEntityId: storedTarget(target, shape.supplier),
           placeEntityId: shape.place ? storedTarget(target, shape.place) : null,
           priced: shape.price !== undefined,
@@ -812,21 +813,26 @@ export function buyingOrders(
         part: string,
         input: ImmutableJsonValue,
       ) =>
-        withRecordWriterChildRequest(view, async (child) => {
-          const done = await operations.invoke(
-            child,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId,
-              input,
-              idempotencyKey: openedRecordKey(key, part),
-              confirmationGrant: null,
-            },
-            mediation.issueInvocation(child, 'UI', company),
-          );
-          if (done.outcome !== 'succeeded')
-            throw new OrderNotMade('An order could not be made.');
-        });
+        withConfirmedStepRequest(
+          view,
+          openedRecordKey(key, `${part} request`),
+          async (step) => {
+            const child = step as Parameters<typeof operations.invoke>[0];
+            const done = await operations.invoke(
+              child,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input,
+                idempotencyKey: openedRecordKey(key, part),
+                confirmationGrant: null,
+              },
+              mediation.issueInvocation(child, 'UI', company),
+            );
+            if (done.outcome !== 'succeeded')
+              throw new OrderNotMade('An order could not be made.');
+          },
+        );
       const lineHolds = (id: string | undefined) =>
         id !== undefined &&
         (target.relations.find((r) => r.relationId === id)?.sourceEntityId ??
@@ -1071,7 +1077,7 @@ export function buyingOrders(
           (l) => exactUnits(l.counted) < exactUnits(l.quantity),
         ),
       ];
-      return tooMany.length ? [{ item, lines: tooMany }] : [];
+      return tooMany.length ? [{ itemId: id, item, lines: tooMany }] : [];
     });
   }
 

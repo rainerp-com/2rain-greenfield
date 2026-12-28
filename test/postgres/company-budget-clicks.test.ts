@@ -1,8 +1,10 @@
 // postgres-suite: postgres-307 (estimate 120 s)
 /**
  * BUDGET-CHARTS-1, clicked in a real browser: an owner names a type of their
- * own as the budget; a person pastes rows, reads them, adds it, and finds Budget and Difference on the income statement, also
- * on a phone; a second paste of the same rows adds nothing.
+ * own as the budget, which writes the page “Paste rows” (IMPORT-BOOKS-1: the
+ * block “Records from a file”); a person pastes rows, reads them, adds them,
+ * and finds Budget and Difference on the income statement, also on a phone; a
+ * second paste of the same rows adds nothing, and another amount replaces.
  */
 import { existsSync } from 'node:fs';
 import test from 'node:test';
@@ -54,32 +56,43 @@ test(
           const main = page.locator('main');
           const inside = async () =>
             expect(
-              await page.evaluate(
-                () =>
-                  document.documentElement.scrollWidth <=
-                  document.documentElement.clientWidth,
-              ),
+              await page.evaluate(() => {
+                const { clientWidth, scrollWidth } = document.documentElement;
+                return scrollWidth <= clientWidth
+                  ? []
+                  : [...document.querySelectorAll('main *')]
+                      .filter(
+                        (one) =>
+                          one.getBoundingClientRect().right > clientWidth + 1,
+                      )
+                      .map((one) => one.outerHTML.slice(0, 120));
+              }),
               'the page is wider than the phone',
-            ).toBe(true);
+            ).toEqual([]);
           const openPaste = async () => {
             await page.goto(
               `${baseUrl}/?surface=${encodeURIComponent(`${NS}:surface.custom_budget_row_list`)}&legalEntity=${w.f.scope}`,
             );
-            await page.locator('[data-budget-paste-link]').click();
+            await page.getByRole('link', { name: 'Paste rows' }).click();
             await expect(
               page.getByRole('heading', { name: 'Paste rows' }),
             ).toBeVisible();
           };
+          const paste = page.locator('[data-import-paste]');
           const check = async (text: string) => {
-            await page.getByLabel('Rows copied from a spreadsheet').fill(text);
-            await page.getByRole('button', { name: 'Check the rows' }).click();
+            await paste.getByLabel('Currency of Amount').selectOption('CAD');
+            await paste.getByLabel('Rows copied from a spreadsheet').fill(text);
+            await paste.getByRole('button', { name: 'Check the rows' }).click();
           };
+          const mayAdd = page.locator('[name="confirmToken"]');
 
           // The owner names the type as the budget; until then nothing offers it.
           await page.goto(
             `${baseUrl}/?surface=${encodeURIComponent(`${NS}:surface.custom_budget_row_list`)}`,
           );
-          await expect(page.locator('[data-budget-paste-link]')).toHaveCount(0);
+          await expect(
+            page.getByRole('link', { name: 'Paste rows' }),
+          ).toHaveCount(0);
           await page.goto(`${baseUrl}/?customize`);
           const form = page
             .locator('form')
@@ -104,23 +117,45 @@ test(
           await openPaste();
           await check('4000\tJan-27\t1.00');
           await expect(main).toContainText('can be read two ways');
-          await expect(page.locator('[data-budget-add]')).toHaveCount(0);
+          await expect(mayAdd).toHaveCount(0);
 
-          await check(ROWS);
-          await expect(page.locator('[data-budget-row]')).toHaveCount(3);
-          await expect(main).toContainText('Nothing is added yet');
+          await openPaste();
           await inside();
-          await page.getByRole('button', { name: 'Add 3 amounts' }).click();
-          await expect(page.locator('[data-budget-added="3"]')).toBeVisible();
+          await check(ROWS);
+          await expect(page.locator('[data-import-read] tbody tr')).toHaveCount(
+            3,
+          );
+          await expect(main).toContainText('Nothing has been saved');
+          await expect(main).toContainText(
+            'nothing is saved for: row 3 (6000), 2026-05',
+          );
+          await inside();
+          await page.getByRole('button', { name: /^Add 3 records/u }).click();
+          await expect(main).toContainText('Added 3 records');
+          // The answer of the same press, asked for once more.
           await page.reload();
-          await expect(page.locator('[data-budget-added="3"]')).toBeVisible();
+          await expect(main).toContainText('This press added nothing more');
 
           await openPaste();
           await check(ROWS);
-          await expect(main).toContainText(
-            'account 4000, 2026-04: 12000.00 stands already; 12000 was not saved',
+          await expect(main).toContainText('Nothing to add');
+          await expect(mayAdd).toHaveCount(0);
+
+          // Another amount for April: both are read before the yes.
+          await openPaste();
+          await check('4000\tApril 2026\t11,000.00');
+          await expect(page.locator('[data-import-changes]')).toContainText(
+            'Amount 12,000.00',
           );
-          await expect(page.locator('[data-budget-add]')).toHaveCount(0);
+          await expect(page.locator('[data-import-changes]')).toContainText(
+            'Amount 11,000.00',
+          );
+          await page.getByRole('button', { name: /^Save 1 row/u }).click();
+          await expect(main).toContainText('Changed 1 record');
+          await openPaste();
+          await check('4000\tApril 2026\t12,000.00');
+          await page.getByRole('button', { name: /^Save 1 row/u }).click();
+          await expect(main).toContainText('Changed 1 record');
 
           const statement = new URLSearchParams({
             surface: `${NS}:surface.legal_entity_detail`,

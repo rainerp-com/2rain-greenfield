@@ -113,9 +113,9 @@
     {
       "name": "rb1-one-sum-of-two-currencies",
       "claim": "The review gives a total for each currency (silent harm: CAD and USD added into one figure a person says yes to).",
-      "file": "apps/web/src/ready-to-check.ts",
-      "original": "    totals.set(currency, (totals.get(currency) ?? 0n) + BigInt(cents));",
-      "replacement": "    totals.set('CAD', (totals.get('CAD') ?? 0n) + BigInt(cents));",
+      "file": "apps/web/src/tick-actions.ts",
+      "original": "    const key = JSON.stringify([amount.unit, amount.money]);",
+      "replacement": "    const key = JSON.stringify([amount.money]);",
       "test": {
         "files": ["test/unit/ready-to-check.test.ts"]
       },
@@ -264,9 +264,9 @@
     {
       "name": "rb1-later-period-first",
       "claim": "A later period of a record is not issued when an earlier one was refused (harm: March in the books, January not).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "records.some((record) => stopped.has(record))",
-      "replacement": "records.some((record) => stopped.has(record)) && false",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "turn !== undefined && stopped.has(turn)",
+      "replacement": "turn !== undefined && stopped.has(turn) && false",
       "test": {
         "files": ["test/postgres/ready-to-check.test.ts"]
       },
@@ -274,7 +274,17 @@
         {
           "file": "test/postgres/ready-to-check.test.ts",
           "name": "a person prepares what is due: one draft for each period, once, whoever presses again",
-          "expected": "An earlier period of the same record was not issued"
+          "expected": "0 !== 2"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "an earlier month that cannot be reviewed holds back the later one of its record",
+          "expected": "a later month goes before one that was left out"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "an earlier month that changed after it was read holds back the later one at the press",
+          "expected": "An earlier row of the same record was not done"
         }
       ]
     },
@@ -290,7 +300,7 @@
       "kills": [
         {
           "file": "test/postgres/ready-to-check.test.ts",
-          "name": "nothing ticked, a made up field, another company",
+          "name": "nothing ticked, a made up record, another company",
           "expected": "somebody without the prices reads the prepared drafts"
         }
       ]
@@ -371,9 +381,9 @@
     {
       "name": "rb1-stale-draft-ticked",
       "claim": "A draft whose record changed since is not offered for a yes (harm: a person checks figures that cannot be issued).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "!later && !draft.stale;",
-      "replacement": "!later;",
+      "file": "packages/postgres-provider/src/prepared-source-read.ts",
+      "original": "String(!draft.stale && !later)",
+      "replacement": "String(!later)",
       "test": {
         "files": ["test/postgres/ready-to-check.test.ts"]
       },

@@ -9,16 +9,14 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type Browser } from '@playwright/test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   firstOf,
-  NS,
-  paysBills,
+  ticksToPay,
   repeats,
-  showsCashFlow,
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { cashFlowReport } from '../helpers/source-report-designs.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
 
 test(
@@ -27,7 +25,7 @@ test(
   async () => {
     await withMonthlyBooks(
       'monthly-books-clicks',
-      [supplierTypes(), repeats(), paysBills(), showsCashFlow()],
+      [supplierTypes(), repeats(), ticksToPay(), cashFlowReport()],
       async (w) => {
         let browser: Browser | undefined;
         try {
@@ -84,28 +82,25 @@ test(
           );
 
           // Two bills, one supplier, one yes.
-          await o.visit(w.listUrl('custom_office_payment'));
-          await link('Pay several bills');
-          assert.equal(await o.heading(), 'Pay several bills');
+          await o.visit(w.listUrl('custom_office_bill'));
           for (const box of await main.getByRole('checkbox').all())
             await box.check();
-          await o.press('Read the payments');
-          assert.equal(await o.heading(), 'Choose the account');
+          await o.press('Pay the ticked bills');
+          assert.equal(await o.heading(), 'Pay the ticked bills');
+          await o.press('Read what will happen');
+          assert.match(await o.text(), /more than one cash account/u);
           await main.getByLabel('1010 Bank').check();
-          await o.press('Read the payments');
-          assert.equal(await o.heading(), 'Read the payments');
-          assert.match(await o.text(), /1 payment, CAD 150\.00/u);
+          await o.press('Read what will happen');
+          assert.match(await o.text(), /2 rows, CAD 150\.00/u);
           await shot('pay-review');
-          await o.press('Confirm: pay CAD 150.00');
-          assert.equal(await o.heading(), 'Paid');
-          await link(/Supplier A: CAD 150\.00/u);
+          await o.press('Confirm: Pay the ticked bills, CAD 150.00');
+          assert.match(await o.text(), /Done: 2 rows, CAD 150\.00/u);
+          await link(/^Pay the ticked bills \d/u);
           assert.match(await o.text(), /Settled/u);
           assert.equal((await w.books())['1010'], '-15000');
 
-          // The statement, from the company's page.
-          await o.visit(
-            `${origin}/?surface=${NS}:surface.legal_entity_detail&record=${COMPANY}`,
-          );
+          // The statement, from the list of journals it stands beside.
+          await o.visit(w.listUrl('bookkeeping_draft'));
           await link('Cash flow statement');
           assert.equal(await o.heading(), 'Cash flow statement');
           assert.match(
@@ -116,7 +111,10 @@ test(
           await main.getByLabel('Through').fill(firstOf(-1));
           await main.getByLabel('From').fill(firstOf(-1));
           await o.press('Show');
-          assert.match(await o.text(), /No money moved/u);
+          assert.match(
+            await o.text(),
+            /0\.00 at the start, plus 0\.00 of movement|There is nothing to list/u,
+          );
           await shot('cash');
         } finally {
           await browser?.close();

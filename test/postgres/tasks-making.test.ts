@@ -1,4 +1,4 @@
-// postgres-suite: postgres-829 (estimate 510 s)
+// postgres-suite: postgres-829 (estimate 700 s)
 /**
  * TASKS-MAKING: ten of the forty everyday tasks (11, 12, 13, 16, 22, 25, 32 to
  * 35), one after the other in one fabrication shop that starts blank. Each is

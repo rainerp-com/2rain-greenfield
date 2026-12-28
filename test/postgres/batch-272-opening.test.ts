@@ -78,19 +78,19 @@ test(
                     type === INVOICE ? 'Customer' : 'Supplier',
                     'Number',
                     'Date',
-                    'Due',
-                    'Open',
+                    'Due date',
+                    'Amount left',
                   ],
                   [who, number, '2025-11-20', '2025-12-20', amount],
                 ]);
                 assert.equal(read.status, 200, read.text.slice(0, 900));
                 assert.match(
                   read.text,
-                  /Tax inside an open bill is not worked out/u,
+                  /Tax inside an open one is not worked out/u,
                 );
                 const done = await w.confirm(type, read);
                 assert.equal(done.status, 200, done.text.slice(0, 900));
-                assert.match(done.text, /Brought in: 1 bill/u);
+                assert.match(done.text, /Added 1 record/u);
               }
               assert.deepEqual(await w.net(), {
                 1100: 150_000,

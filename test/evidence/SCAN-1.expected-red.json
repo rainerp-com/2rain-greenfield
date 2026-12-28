@@ -22,7 +22,7 @@
     {
       "name": "scan-right-in-database",
       "claim": "The database asks for the right to change a record before it puts a code on it.",
-      "file": "db/migrations/0378_record_codes.sql",
+      "file": "db/migrations/0393_record_codes.sql",
       "original": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN",
       "replacement": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF permission IS NULL THEN",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "scan-sister-company",
       "claim": "Adding a code to a shared record never tells that another company has it.",
-      "file": "db/migrations/0378_record_codes.sql",
+      "file": "db/migrations/0393_record_codes.sql",
       "original": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1;",
       "replacement": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NULL OR c.company_id=company) LIMIT 1;",
       "test": {

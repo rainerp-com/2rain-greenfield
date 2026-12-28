@@ -305,7 +305,7 @@ test('the PostgreSQL Invoice candidate probe uses the named date index and stops
               body: {
                 ...report.revision.body,
                 dimensions: [{ kind: 'direct', fieldId: date }],
-              },
+              } as typeof report.revision.body,
             },
           },
           remaining: () => 5000,

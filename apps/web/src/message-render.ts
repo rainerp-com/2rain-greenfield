@@ -33,6 +33,19 @@ export function diagnosticEyebrow(): string {
   return 'Something went wrong';
 }
 
+/**
+ * CLOSED-WORDS-1: a listed refusal's own sentence, only where the catalog has
+ * nothing but general words for it. A message that says itself what happened
+ * keeps its heading, its reason and its way on.
+ */
+export const saidForGeneral = (
+  ref: SurfaceMessageRef,
+  sentence: string | undefined,
+): string | undefined =>
+  ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
+    ? sentence
+    : undefined;
+
 export function messageBody(
   ref: SurfaceMessageRef,
   eyebrow: string,

@@ -103,11 +103,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
           nullif(current_setting('north_star.principal_id',true),'')::uuid)
         AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id='northstar.ledger:permission.own_result_read'
-  )
-  SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'kind',one-'record') ORDER BY one->>'name',company_id,one->>'id'),'[]') FROM (
+  ), found AS MATERIALIZED (
+    -- Worked out once for each: read in place, it was asked again for every use below.
     SELECT h.company_id,north_star_internal.ledger_own_result(h.company_id,released,pinned_fence,epoch,k->>'dimensionId') AS one
       FROM held h CROSS JOIN LATERAL jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
-        'northstar.compiler:projection-family.query-catalog')#>'{ledgerDimensions,kinds}','[]')) k) x WHERE one IS NOT NULL
+        'northstar.compiler:projection-family.query-catalog')#>'{ledgerDimensions,kinds}','[]')) k
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'kind',one-'record') ORDER BY one->>'name',company_id,one->>'id'),'[]')
+    FROM found WHERE one IS NOT NULL
 $$;
 
 -- The one column. An account whose amount holds what items cost has none for who may not

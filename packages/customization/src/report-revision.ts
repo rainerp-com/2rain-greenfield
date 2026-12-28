@@ -13,12 +13,24 @@ import {
   resolveAnyReportChoices,
   reportDigest,
   reportBindingProblem,
+  sourceReportHost,
   type ReportCatalogSource,
 } from '../../canonical-model/src/declared-report.js';
 import {
   reportOfferV2,
   type ReportOfferV2,
 } from '../../canonical-model/src/declared-report-v2.js';
+import {
+  boundSourceReport,
+  SOURCE_REPORT_VERSION,
+  SourceReportChoicesSchema,
+  type SourceReportChoices,
+} from '../../canonical-model/src/source-report.js';
+import {
+  engineSourceIndex,
+  type EngineSourceIndex,
+} from '../../canonical-model/src/engine-sources.js';
+import { resolveSourceReport } from '../../canonical-model/src/source-report-body.js';
 import {
   isRaisedFrom,
   raisedFromEntity,
@@ -33,6 +45,7 @@ export const AddReportRevisionSchema = ReportRevisionSchema.extend({
     'report-revision/v2',
     'report-revision/v3',
     'report-revision/v4',
+    'report-revision/v5',
   ]),
   label: z.string().trim().min(1).max(240),
   status: z.enum(['active', 'retired']),
@@ -47,6 +60,19 @@ export interface ReportTarget extends ReportOfferV2 {
     lifecycle: string;
   }[];
 }
+const reportsBeside = (def: ReportCatalogSource, listSurfaceId: string) =>
+  def.surfaces.flatMap((row) => {
+    const revision = row.report as ReportRevision | undefined;
+    return revision?.body.source.listSurfaceId === listSurfaceId
+      ? [
+          {
+            revision,
+            label: String(row.label),
+            lifecycle: String(row.lifecycle ?? 'active'),
+          },
+        ]
+      : [];
+  });
 export function reportTargets(def: ReportCatalogSource): ReportTarget[] {
   return def.surfaces.flatMap((s) => {
     const offer = reportOfferV2(def, String(s.surfaceId));
@@ -56,18 +82,9 @@ export function reportTargets(def: ReportCatalogSource): ReportTarget[] {
     return [
       {
         ...offer,
-        reports: def.surfaces.flatMap((row) => {
-          const revision = row.report as ReportRevision | undefined;
-          return revision && on(revision.body)
-            ? [
-                {
-                  revision,
-                  label: String(row.label),
-                  lifecycle: String(row.lifecycle ?? 'active'),
-                },
-              ]
-            : [];
-        }),
+        reports: reportsBeside(def, String(s.surfaceId)).filter(
+          (r) => r.revision.body.version !== SOURCE_REPORT_VERSION,
+        ),
         namedMeasures: def.surfaces.flatMap((row) => {
           const revision = row.measure as MeasureRevision | undefined;
           return revision && on(revision.body)
@@ -91,6 +108,8 @@ export const ReportDraftSchema = z.strictObject({
   status: z.enum(['active', 'retired']),
   reportId: z.string().optional(),
   choices: ReportChoicesSchema.optional(),
+  /** Instead of the choices: a report over what an engine lists. */
+  engine: SourceReportChoicesSchema.optional(),
 });
 export function draftReport(
   target: ReportTarget,
@@ -115,20 +134,94 @@ export function draftReport(
     throw new Error(
       body ? offeredWords(target, body) : 'Choose what the report shows.',
     );
+  return nextRevision(target, previous?.revision, label, status, body);
+}
+function nextRevision(
+  { source }: Pick<ReportTarget, 'source'>,
+  previous: ReportRevision | undefined,
+  label: string,
+  status: ReportPatch['status'],
+  body: ReportRevision['body'],
+): ReportPatch {
   return AddReportRevisionSchema.parse({
     kind: 'addReportRevision',
     schemaVersion: 'v6',
     version: revisionVersion(body),
     reportId:
-      reportId ??
-      target.source.entityId.split(':')[0] + ':report.custom_' + randomUUID(),
+      previous?.reportId ??
+      source.entityId.split(':')[0] + ':report.custom_' + randomUUID(),
     label,
     status,
     revisionId: randomUUID(),
-    predecessorDigest: previous ? predecessorOf(previous.revision) : null,
+    predecessorDigest: previous ? predecessorOf(previous) : null,
     contractDigest: reportDigest(body),
     body,
   });
+}
+
+/** BOOKS-REPORT-1: a list a report over an engine's source can stand beside. */
+export type SourceReportHost = Pick<
+  ReportTarget,
+  'source' | 'label' | 'reports'
+>;
+export interface SourceReportTargets {
+  /** Every source by name; one is worked out when it is chosen. */
+  readonly sources: EngineSourceIndex;
+  readonly hosts: readonly SourceReportHost[];
+}
+/** Worked out when a form or the assistant asks, not at every change. */
+export function sourceReportTargets(
+  def: ReportCatalogSource,
+): SourceReportTargets {
+  let hosts: readonly SourceReportHost[] | undefined;
+  return {
+    sources: engineSourceIndex(def),
+    get hosts() {
+      return (hosts ??= def.surfaces.flatMap((s) => {
+        const source = sourceReportHost(def, String(s.surfaceId));
+        return source
+          ? [
+              {
+                source,
+                label: String(s.label),
+                reports: reportsBeside(def, String(s.surfaceId)).filter(
+                  (r) => r.revision.body.version === SOURCE_REPORT_VERSION,
+                ),
+              },
+            ]
+          : [];
+      }));
+    },
+  };
+}
+export function draftSourceReport(
+  { sources, hosts }: SourceReportTargets,
+  listSurfaceId: string,
+  label: string,
+  choices: SourceReportChoices | undefined,
+  reportId?: string,
+  status: ReportPatch['status'] = 'active',
+): ReportPatch {
+  const host = hosts.find((h) => h.source.listSurfaceId === listSurfaceId);
+  const previous = host?.reports.find(
+    (r) => r.revision.reportId === reportId && r.lifecycle !== 'retired',
+  )?.revision;
+  if (!host || (reportId && !previous) || (!previous && status === 'retired'))
+    throw new Error('This report revision is unavailable.');
+  const source = choices && sources.of(choices.sourceId);
+  const body =
+    status === 'retired'
+      ? previous!.body
+      : choices
+        ? resolveSourceReport(
+            sources,
+            host.source,
+            source ? boundSourceReport(source, choices) : choices,
+          )
+        : previous?.body;
+  if (!body || typeof body === 'string')
+    throw new Error(body || 'Choose what the report shows.');
+  return nextRevision(host, previous, label, status, body);
 }
 /** The resolver's answer to an author, with the names the form shows. */
 export function offeredWords(
@@ -158,6 +251,7 @@ export function offeredWords(
     : 'A chosen field is not offered on this list. Open the form again and choose one that is.';
 }
 function revisionVersion(body: ReportRevision['body']): ReportPatch['version'] {
+  if (body.version === SOURCE_REPORT_VERSION) return 'report-revision/v5';
   if (body.version === 'grouped-report/v4') return 'report-revision/v4';
   if (body.version === 'grouped-report/v3') return 'report-revision/v3';
   return body.version === 'grouped-report/v2'
@@ -306,7 +400,8 @@ export function applyReportRevision(
   // R5: the member version names the body vocabulary it carries.
   if (
     patch.version !== revisionVersion(patch.body) ||
-    patch.body.dimensions.length === 0
+    (patch.body.dimensions.length === 0 &&
+      patch.body.version !== SOURCE_REPORT_VERSION)
   )
     return patch.reportId;
   const surfaceId = reportSurfaceId(patch.reportId);

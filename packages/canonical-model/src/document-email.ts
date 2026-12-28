@@ -25,6 +25,8 @@ export * from './document-email-schema.js';
 export const DOCUMENT_EMAIL_OPERATION_READER = 203;
 /** Fixed here and in 0284, which finds the gating action without the suffix. */
 export const DOCUMENT_EMAIL_SUFFIX = '.send_email';
+/** ROLE-SEND-1: the action of a role that may send papers; 0379 knows it. */
+export const PAPER_EMAIL_SUFFIX = '.send_paper';
 export const DOCUMENT_EMAIL_LABEL = 'Send by email';
 
 /** What the starting words may name; each is filled from the document. */
@@ -450,15 +452,31 @@ export const DocumentEmailArguments = z.strictObject({
 export type DocumentEmailArguments = z.infer<typeof DocumentEmailArguments>;
 
 /**
+ * ROLE-SEND-1: the same by the tick of a role. The address is always the one
+ * on the customer's record, so its field is named; `to` is null where the
+ * person may not see it, and the database takes it from the record.
+ */
+export const DocumentPaperEmailArguments = DocumentEmailArguments.extend({
+  to: DocumentEmailArguments.shape.to.nullable(),
+  toFieldId: DocumentEmailArguments.shape.toFieldId.unwrap(),
+  /** Where `to` is null: the customer's record as it stood when the person
+   * read the page, so a change of the address is refused and never told. */
+  customerRevision: z.int().min(1).nullable(),
+});
+export type DocumentPaperEmailArguments = z.infer<
+  typeof DocumentPaperEmailArguments
+>;
+
+/**
  * What the confirmation keeps for good instead of address, subject and words:
  * those stand in the outbox alone. The first two have no line break, so no
  * other three texts have the same digest. 0284 works it out again.
  */
 export const emailSaidDigest = (
-  said: Pick<DocumentEmailArguments, 'to' | 'subject' | 'words'>,
+  said: Pick<DocumentPaperEmailArguments, 'to' | 'subject' | 'words'>,
 ): string =>
   createHash('sha256')
-    .update(`${said.to}\n${said.subject}\n${said.words}`, 'utf8')
+    .update(`${said.to ?? ''}\n${said.subject}\n${said.words}`, 'utf8')
     .digest('hex');
 
 /** What became of one email. */
@@ -515,7 +533,8 @@ export interface DocumentEmailRecord {
   readonly fileName: string;
   /** Null: not for this person, who may not see the document's customer. */
   readonly said: {
-    readonly to: string;
+    /** Null: the customer's address is not shown to this person. */
+    readonly to: string | null;
     readonly subject: string;
     readonly words: string;
   } | null;
@@ -548,6 +567,18 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'This email says what is still to pay. That amount changed after you opened this page, or it is not shown to you. Open the document again and start from there.',
     'openItem.emailWaiting':
       'An email of this document is still on its way. Open the document to see what becomes of it before you send another.',
+    'openItem.emailTyped':
+      'Your role sends papers only to the address on the customer’s record, not to one that is typed. Correct the address there, or ask somebody who may send to another.',
+    'openItem.emailNoAddress':
+      'The customer’s record holds no single email address, so nothing was sent. Ask somebody who may change the customer to enter it.',
+    'openItem.emailPaperNotShown':
+      'This paper shows something you may not see, so you cannot send it.',
+    'openItem.emailCustomerChanged':
+      'The customer’s record changed after you opened this page. Start again and read it once more.',
+    'openItem.emailRightsChanged':
+      'Rights or the app changed after you read this paper. Start again and read it once more.',
+    'openItem.emailLimit':
+      'You approved five emails in the last 15 minutes. Wait a few minutes, then send the next one.',
     'openItem.emailPerson':
       'Only a person can say yes to an email, on the page that shows it.',
     'openItem.emailCustomerNotShown':

@@ -52,9 +52,6 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
-  renderBudgetPaste,
-  renderGiveNumbers,
-  renderLineMove,
   renderLinkChange,
   renderRecordMerge,
   returnShown,
@@ -65,20 +62,15 @@ import {
 } from './surface-runtime.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
-import { DUE_PARAMETER } from './due-again.js';
 import {
   LOT_EXPIRY_PARAMETER,
   PICK_LIST_PARAMETER,
   pickChoiceFor,
 } from './daily-stock.js';
-import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
-import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
-import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -138,17 +130,14 @@ import {
   renderApplicationDiagnostic,
   loadStaffNames,
   renderSurfaceRuntime,
-  renderDue,
   renderTaxReport,
   renderDailyStock,
-  renderLate,
   renderTaxSettings,
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
   renderMyTime,
   clockInNamed,
-  timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -1676,42 +1665,6 @@ async function handleRequest(
       );
       return;
     }
-    // PARTS-BY-SECTION-1: choose, read what moves and say yes (the POST).
-    if (
-      gateways?.lineCostMoves &&
-      url.searchParams.has(LINE_MOVE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.lineMoveToken ||
-          !submission.lineMoveDigest ||
-          !submission.lineMoveKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLineMove(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
     if (
       gateways?.linkChanges &&
@@ -1795,39 +1748,6 @@ async function handleRequest(
       );
       return;
     }
-    // BUDGET-CHARTS-1: rows pasted into the budget, read and then added.
-    if (
-      gateways &&
-      url.searchParams.has(BUDGET_PASTE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) || !submission.budgetKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderBudgetPaste(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // SHOP-STOCK-1: the pick list and the expiry dates of lots.
     if (
       gateways?.dailyStock &&
@@ -1846,79 +1766,6 @@ async function handleRequest(
       // PICK-LIST-1: lines, stock and lots of one list are of one moment.
       const page =
         readSnapshot && !submission ? await readSnapshot(daily) : await daily();
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // NUMBER-OWN-1: what a press gives, and the press itself.
-    if (
-      gateways?.recordNumbers &&
-      url.searchParams.has(GIVE_NUMBERS_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) || !submission.numbersKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderGiveNumbers(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    if (
-      gateways?.dueAgain &&
-      request.method === 'GET' &&
-      url.searchParams.has(DUE_PARAMETER)
-    ) {
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderDue(view, url, gateways),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    if (
-      gateways?.stepLate &&
-      request.method === 'GET' &&
-      url.searchParams.has(LATE_PARAMETER)
-    ) {
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLate(view, url, gateways),
-      );
       writeHtml(
         response,
         withLocalDemoIdentity(
@@ -2043,30 +1890,6 @@ async function handleRequest(
         ),
       );
       return;
-    }
-    // CLOCK-FIX-1: correct or remove one time entry; only on the page's own
-    // form, and only for a person named for it.
-    if (gateways?.timeClock && url.searchParams.has('correctTime')) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      if (!submission || !Object.hasOwn(submission, 'localDemoActAs')) {
-        const result = await entry.run({ headers: request.headers }, (view) =>
-          timeCorrectionPage(view, gateways, url, submission ?? null),
-        );
-        writeHtml(
-          response,
-          withLocalDemoIdentity(
-            result,
-            demoActors,
-            (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-              'buyer',
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-          ),
-        );
-        return;
-      }
     }
     // LOT-SERIAL-2 part C: where one lot or serial number went.
     if (
@@ -3334,19 +3157,32 @@ async function readFormSubmission(
       headers: { 'content-type': contentType },
     }).formData();
     const file = form.get('artifact');
+    // What a page of a company's own asks beside the file (IMPORT-BOOKS-1).
+    const asked = [...form.entries()].filter(
+      ([key]) =>
+        maximumBytes === FILE_IMPORT_FORM_BYTES &&
+        /^(?:currency|total):./u.test(key),
+    );
     if (
       typeof file !== 'object' ||
       !file ||
       file.size > 1024 * 1024 ||
       form.get('importAction') !== 'upload' ||
-      [...form.keys()].some(
-        (key) =>
-          !['artifact', 'importAction', '_csrf'].includes(key) ||
-          form.getAll(key).length !== 1,
+      asked.length > 64 ||
+      [...form.entries()].some(
+        ([key, value]) =>
+          !(
+            ['artifact', 'importAction', '_csrf'].includes(key) ||
+            (asked.some(([one]) => one === key) &&
+              typeof value === 'string' &&
+              key.length <= 300 &&
+              value.length <= 200)
+          ) || form.getAll(key).length !== 1,
       )
     )
       throw new Error('Invalid import upload.');
     return {
+      ...(Object.fromEntries(asked) as Record<string, string>),
       importAction: 'upload',
       artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
       ...(maximumBytes === FILE_IMPORT_FORM_BYTES && { fileName: file.name }),

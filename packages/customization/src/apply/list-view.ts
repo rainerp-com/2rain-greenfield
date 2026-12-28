@@ -7,12 +7,25 @@ import {
   linkedListQueryId,
   type LinkedViewFilter,
   MAXIMUM_LINKED_FILTERS,
+  bindCondition,
+  comparedFieldIds,
+  linkedReadsOf,
+  listConditionProblem,
+  listConditionValues,
+  hasSource,
+  SOURCE_LIST_COLUMNS,
+  SURFACE_SLOTS,
   RUNNING_CHARGE_PAGE_LIMIT,
+  ofTheDesign,
+  type BoundCondition,
+  type Condition,
   isViewerOperand,
 } from '@north-star/canonical-model';
-import type { CustomizationPatch } from '../patch.js';
+import type { CustomizationPatch, EngineWritten } from '../patch.js';
 import { unsupported } from '../patch.js';
 import { declareDefaultList, listColumn, listColumnId } from './editor.js';
+import { sourceListSurfaceId } from './source-list-id.js';
+import { ownRecordsGroup } from './own-records-group.js';
 import {
   type Json,
   type Outcome,
@@ -22,6 +35,7 @@ import {
   localOf,
   namespaceOf,
   nextOrder,
+  push,
   refusal,
   slug,
   tierBoundary,
@@ -112,13 +126,14 @@ export function arrangeLayout(
       'This layout change arranges list columns. For a form, choose which added fields to show up front.',
     );
   }
+  const source = hasSource(surface.list);
   const query = list(authored, 'queries').find(
     (candidate) => candidate.queryId === (surface.dataSource as Json).targetId,
   );
   const entityId = String(
     ((query?.sourceEntity as Json | undefined)?.targetId as string) ?? '',
   );
-  const boundary = tierBoundary(entityId);
+  const boundary = source ? null : tierBoundary(entityId);
   if (boundary) return boundary;
   const declared =
     (surface.list as Json | undefined) ??
@@ -133,7 +148,14 @@ export function arrangeLayout(
   const selected = new Set(
     (query!.selections as Json[]).map((s) => (s.field as Json).targetId),
   );
-  for (const field of list(authored, 'fields')) {
+  // SMART-LIST-1: what an engine declares, as it was written into the change.
+  for (const column of patch.written?.columns ?? [])
+    if (!byField.has(column.columnId))
+      byField.set(
+        column.columnId,
+        writtenColumn({ ...column, title: undefined }, columns.length, !source),
+      );
+  for (const field of source ? [] : list(authored, 'fields')) {
     const id = String(field.fieldId);
     if ((field.entity as Json).targetId === entityId && !byField.has(id))
       byField.set(
@@ -168,6 +190,19 @@ export function arrangeLayout(
       (column) => !(patch.order ?? []).includes(String(column.field)),
     ),
   ].filter((column) => !hidden.has(String(column.field)));
+  if (
+    ordered.some((column) => column.figure) &&
+    (query!.legalEntityScope as Json | undefined)?.cardinality !== 'exactlyOne'
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ONE_COMPANY);
+  if (
+    (source || ordered.some((column) => column.figure)) &&
+    ordered.length > SOURCE_LIST_COLUMNS
+  )
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      `A list shows at most ${String(SOURCE_LIST_COLUMNS)} columns. Hide one first.`,
+    );
   if (ordered.length === 0) {
     return refusal(
       'CUSTOMIZE_FIELD_NOT_ON_LIST',
@@ -248,26 +283,199 @@ export function arrangeLayout(
   declared.defaultSort = (declared.defaultSort as Json[]).filter((sort) =>
     keptIds.has(String(sort.columnId)),
   );
+  if (patch.written?.page !== undefined)
+    declared.pageSize = Math.min(Number(declared.pageSize), patch.written.page);
   return null;
+}
+
+/** A column an engine declares, as the change that brings it holds it. */
+const writtenColumn = (
+  {
+    columnId,
+    label,
+    title,
+    sortable,
+    format,
+  }: Omit<WrittenColumn, 'title'> & { readonly title?: true | undefined },
+  index: number,
+  figure: boolean,
+): Json => ({
+  columnId,
+  field: columnId,
+  ...(figure && { figure: true }),
+  label,
+  orderKey: (index + 1) * 10,
+  role: title ? 'title' : 'value',
+  priority: index,
+  sortable,
+  ...(format && { format }),
+});
+type WrittenColumn = NonNullable<EngineWritten['columns']>[number];
+
+/** Whether a query can say in which company a list of its own is. */
+export const saysWhichCompany = (query: Json): boolean =>
+  query.queryType === 'list' &&
+  query.lifecycle !== 'retired' &&
+  (query.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne';
+
+/** What a view may add up. */
+export const ADDS =
+  'Add up only columns this view shows and that can be added up.';
+
+/** A list of its own over a source: the ordinary List page, listed beside the
+ * company's own record types. */
+function sourceListPage(
+  authored: Json,
+  sourceId: string,
+  name: string,
+  written: EngineWritten,
+): { readonly surface: Json } | { readonly refusal: Outcome } {
+  const namespace = namespaceOf(authored);
+  const surfaceId = sourceListSurfaceId(namespace, name);
+  const surfaces = list(authored, 'surfaces');
+  const prior = surfaces.find((one) => one.surfaceId === surfaceId);
+  if (
+    surfaces.some(
+      (one) =>
+        one.lifecycle !== 'retired' &&
+        one.surfaceRole === 'list' &&
+        (one === prior ||
+          String(one.label).toLowerCase() === name.toLowerCase()),
+    ) ||
+    (prior && !hasSource(prior.list))
+  )
+    return {
+      refusal: refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `There is already a list called “${name}”. Choose another name.`,
+      ),
+    };
+  // The query only says in which company the page is.
+  const query = list(authored, 'queries').find(
+    (one) => one.queryId === written.query && saysWhichCompany(one),
+  );
+  const columns = written.columns ?? [];
+  if (!query || columns.length === 0)
+    return {
+      refusal: refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'Choose an existing list.',
+      ),
+    };
+  const local = surfaceId.split(':surface.')[1]!;
+  const surface: Json = {
+    kind: 'surfaceDefinition',
+    schemaVersion: version,
+    archetype: 'list',
+    surfaceId,
+    surfaceRole: 'list',
+    label: name,
+    module: query.module,
+    dataSource: {
+      kind: 'queryReference',
+      schemaVersion: version,
+      targetId: query.queryId,
+    },
+    workspace: {
+      membership: 'operational',
+      entry: {
+        companyQueryId: `${namespace}:query.legal_entity_list`,
+        companyNameFieldId: `${namespace}:field.legal_entity_name`,
+        companyStateFieldId: `${namespace}:field.legal_entity_status`,
+        activeStateId: `${namespace}:option.legal_entity_status_active`,
+        policy: 'authorizedSingleOrPreference',
+        authorizationQueryId: query.queryId,
+      },
+      ...((query.module as Json).targetId !== ownRecordsGroup(authored) && {
+        navigationModuleId: ownRecordsGroup(authored),
+      }),
+    },
+    slots: SURFACE_SLOTS.list.map((slot, index) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: version,
+      slot,
+      slotId: `${namespace}:slot.${local}_${slot.replaceAll(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`,
+      orderKey: (index + 1) * 10,
+      content: {
+        kind: 'opaqueSurfaceContentReference',
+        schemaVersion: version,
+        targetId: `${namespace}:capability.standard_surface_content`,
+      },
+    })),
+    statusRoles: [],
+    list: {
+      kind: 'surfaceList',
+      schemaVersion: version,
+      source: { sourceId },
+      pageSize: 50,
+      columns: columns.map((column, index) =>
+        writtenColumn(column, index, false),
+      ),
+      defaultSort: [],
+      filters: [],
+      views: [],
+      export: { format: 'csv' },
+    },
+  };
+  if (prior) surfaces[surfaces.indexOf(prior)] = surface;
+  else push(authored, 'surfaces', surface);
+  return { surface };
 }
 
 export function saveListView(
   authored: Json,
   patch: Extract<CustomizationPatch, { kind: 'saveListView' }>,
 ): Outcome | null {
-  const surface = list(authored, 'surfaces').find(
-    (candidate) =>
-      candidate.surfaceId === patch.surface && candidate.surfaceRole === 'list',
-  );
+  const { written = {} } = patch;
+  const name = patch.listLabel?.trim();
+  const from = patch.surface.includes(':source.');
+  if (from && (patch.view || patch.off))
+    return refusal('CUSTOMIZE_TARGET_NOT_FOUND', 'Choose an existing list.');
+  const made = from
+    ? sourceListPage(authored, patch.surface, name ?? patch.label, written)
+    : null;
+  if (made && 'refusal' in made) return made.refusal;
+  const surface =
+    made?.surface ??
+    list(authored, 'surfaces').find(
+      (candidate) =>
+        candidate.surfaceId === patch.surface &&
+        candidate.surfaceRole === 'list' &&
+        candidate.lifecycle !== 'retired',
+    );
   if (!surface)
     return refusal('CUSTOMIZE_TARGET_NOT_FOUND', 'Choose an existing list.');
+  const overSource = hasSource(surface.list);
+  if (name && !overSource)
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      'This list has the name of its record type.',
+    );
+  if (name && !made) {
+    if (
+      list(authored, 'surfaces').some(
+        (one) =>
+          one !== surface &&
+          one.lifecycle !== 'retired' &&
+          one.surfaceRole === 'list' &&
+          String(one.label).toLowerCase() === name.toLowerCase(),
+      )
+    )
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `There is already a list called “${name}”. Choose another name.`,
+      );
+    surface.label = name;
+  }
 
   const query = list(authored, 'queries').find(
     (candidate) => candidate.queryId === (surface.dataSource as Json).targetId,
   );
-  const boundary = tierBoundary(
-    String((query?.sourceEntity as Json | undefined)?.targetId ?? ''),
-  );
+  const boundary = overSource
+    ? null
+    : tierBoundary(
+        String((query?.sourceEntity as Json | undefined)?.targetId ?? ''),
+      );
   if (boundary) return boundary;
   if (!surface.list) {
     const arranged = arrangeLayout(authored, {
@@ -279,7 +487,24 @@ export function saveListView(
   const declared = surface.list as Json;
   const views = declared.views as Json[];
   const namespace = namespaceOf(authored);
-  const local = localOf(patch.surface);
+  const local = localOf(String(surface.surfaceId));
+  const changed = patch.view
+    ? views.find((view) => view.viewId === patch.view && view.layout)
+    : undefined;
+  if ((patch.view || patch.off) && !changed)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'Choose a saved view of this list.',
+    );
+  if (patch.off) {
+    views.splice(views.indexOf(changed!), 1);
+    if (overSource && views.length === 0) {
+      // Its last view keeps the list whole for the history of the design.
+      views.push(changed!);
+      surface.lifecycle = 'retired';
+    }
+    return null;
+  }
   const charge = patch.chargeSoFar
     ? runningChargeColumn(authored, declared, query!)
     : undefined;
@@ -288,16 +513,17 @@ export function saveListView(
   if (
     views.some(
       (view) =>
-        view.viewId === viewId ||
-        String(view.label).toLowerCase() === patch.label.toLowerCase(),
+        view !== changed &&
+        (view.viewId === viewId ||
+          String(view.label).toLowerCase() === patch.label.toLowerCase()),
     ) ||
-    (views.length === 0 && patch.label.toLowerCase() === 'all')
+    (!overSource && views.length === 0 && patch.label.toLowerCase() === 'all')
   )
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       'This list already has a view with that name.',
     );
-  if (views.filter((view) => view.layout).length >= 8)
+  if (!changed && views.filter((view) => view.layout).length >= 8)
     return refusal(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       'This list already has eight saved views.',
@@ -309,6 +535,31 @@ export function saveListView(
       column,
     ]),
   );
+  // SMART-LIST-1: a view shows a figure an engine declares of these records;
+  // the list then has it as one more column.
+  const figures = from
+    ? []
+    : (written.columns ?? []).filter(({ columnId }) => !columns.has(columnId));
+  if (
+    figures.length &&
+    (query!.legalEntityScope as Json | undefined)?.cardinality !== 'exactlyOne'
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ONE_COMPANY);
+  if (figures.length && columns.size + figures.length > SOURCE_LIST_COLUMNS)
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      `This list already has ${String(columns.size)} columns, and it shows at most ${String(SOURCE_LIST_COLUMNS)}. Hide one first.`,
+    );
+  const last = Math.max(
+    0,
+    ...(declared.columns as Json[]).map((one) => Number(one.orderKey)),
+  );
+  const added = figures.map((figure, index): Json => ({
+    ...writtenColumn(figure, columns.size + index, true),
+    role: 'value',
+    orderKey: last + (index + 1) * 10,
+  }));
+  for (const column of added) columns.set(String(column.columnId), column);
   // The charge column follows the chosen ones, unless they already name it.
   const shown =
     charge && !patch.columns.includes(String(charge.column.columnId))
@@ -363,8 +614,29 @@ export function saveListView(
   );
   if ('refusal' in resolved) return resolved.refusal;
   const { filters, linked } = resolved;
+  const compared = patch.conditions
+    ? boundConditions(
+        authored,
+        query!,
+        surface,
+        patch.conditions,
+        written.currencies ?? [],
+      )
+    : null;
+  if (compared && 'refusal' in compared) return compared.refusal;
 
-  if (views.length === 0) {
+  // Whether a column can be added up was judged when the change was drafted.
+  if (
+    patch.totals &&
+    (firstDuplicate(patch.totals) ||
+      patch.totals.some(
+        (id) => !shown.includes(id) || !(overSource || columns.get(id)?.figure),
+      ))
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ADDS);
+
+  // Without a condition there is nothing a list over a source starts with.
+  if (views.length === 0 && !overSource) {
     views.push({
       viewId: `${namespace}:list_view.${local}_all`,
       label: 'All',
@@ -384,6 +656,10 @@ export function saveListView(
       },
     });
   }
+  (declared.columns as Json[]).push(...added);
+  // Where a figure costs a read for each row, a page stays small.
+  if (figures.length && written.page !== undefined)
+    declared.pageSize = Math.min(Number(declared.pageSize), written.page);
   if (
     charge &&
     !(declared.columns as Json[]).some(
@@ -397,26 +673,102 @@ export function saveListView(
       RUNNING_CHARGE_PAGE_LIMIT,
     );
   }
-  views.push({
-    viewId,
+  const view = {
+    viewId: changed?.viewId ?? viewId,
     label: patch.label,
-    orderKey: nextOrder(views),
+    orderKey: changed?.orderKey ?? nextOrder(views),
     filters,
     ...(linked.length && { linked }),
+    ...(compared && { conditions: compared.conditions }),
+    ...(patch.totals && { totals: patch.totals }),
     layout: { columns: shown, sort },
-  });
+  };
+  if (changed) views[views.indexOf(changed)] = view;
+  else views.push(view);
   return null;
 }
 
+/**
+ * SMART-LIST-1: the view's comparisons as they are stored, and what they read
+ * among what the list's query reads. Every refusal is a sentence. What goes by a
+ * value of an engine was judged when the change was drafted.
+ */
+function boundConditions(
+  authored: Json,
+  query: Json,
+  surface: Json,
+  where: Condition,
+  written: NonNullable<EngineWritten['currencies']>,
+): { conditions: BoundCondition } | { refusal: Outcome } {
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const overSource = hasSource(surface.list);
+  const values = overSource
+    ? []
+    : listConditionValues(
+        authored as unknown as Parameters<typeof listConditionValues>[0],
+        entityId,
+        (surface.list as { columns: never }).columns,
+        undefined,
+        // Of a record type the owner may change, its list can be made to read
+        // it.
+        (linked) => tierBoundary(linked) === null,
+      );
+  const bound = bindCondition(where, values);
+  const currencies = [...(bound.currencies ?? []), ...written];
+  const conditions = {
+    ...bound,
+    ...(currencies.length && { currencies }),
+  } as BoundCondition;
+  const own = ofTheDesign(conditions);
+  const problem =
+    own &&
+    listConditionProblem(values, own, {
+      rowLabel: String(
+        (overSource
+          ? undefined
+          : list(authored, 'entities').find((e) => e.entityId === entityId)
+              ?.label) ?? surface.label,
+      ),
+      ofCompany: query.legalEntityScope !== undefined,
+    });
+  if (problem)
+    return { refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', problem) };
+  for (const field of comparedFieldIds(conditions))
+    readByList(authored, query, field);
+  for (const { queryId, fieldId } of linkedReadsOf(conditions))
+    readByList(
+      authored,
+      list(authored, 'queries').find((one) => one.queryId === queryId)!,
+      fieldId,
+    );
+  return { conditions };
+}
+
+/** Adds a field to what a list's query reads, once. */
+function readByList(authored: Json, query: Json, field: string): void {
+  const selections = query.selections as Json[];
+  if (selections.some((s) => (s.field as Json).targetId === field)) return;
+  selections.push({
+    kind: 'querySelection',
+    schemaVersion: version,
+    selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(field)}`,
+    field: { kind: 'fieldReference', schemaVersion: version, targetId: field },
+    orderKey: nextOrder(selections),
+  });
+}
+
+const ONE_COMPANY =
+  'A figure is worked out in one company, and these records are not kept for each company.';
+
 /** The label every charge so far column carries (BILLING-BINDINGS Q7). */
-export const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
+const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
 
 /**
  * RUNNING-CHARGE-2: the price rules one Generate drafts for a record type, by
  * plan ID; empty when nothing bills it onto an invoice. The column names the
  * first rule's quote and reads them all, so a rule added later counts too.
  */
-export function draftingQuotes(authored: Json, entityId: string): string[] {
+function draftingQuotes(authored: Json, entityId: string): string[] {
   const queries = list(authored, 'queries');
   // A package with no price rule has no `billingPlans` key at all.
   return ((authored.billingPlans as Json[] | undefined) ?? [])
@@ -661,7 +1013,6 @@ function resolveViewFilters(
           : [],
     };
   };
-  const selections = query.selections as Json[];
   const out: { field: string; value: string }[] = [];
   const linked: LinkedViewFilter[] = [];
   for (const entry of entries) {
@@ -739,22 +1090,7 @@ function resolveViewFilters(
         `'${value}' is not ${choice.kind === 'status' ? 'a status' : `an option of ${choice.label}`} of ${recordLabel}. Choose one of: ${choice.options.map((option) => option.label).join(', ')}.`,
       );
     // The compared field must be one the list's query reads.
-    if (
-      !selections.some(
-        (selection) => (selection.field as Json).targetId === field,
-      )
-    )
-      selections.push({
-        kind: 'querySelection',
-        schemaVersion: version,
-        selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(field)}`,
-        field: {
-          kind: 'fieldReference',
-          schemaVersion: version,
-          targetId: field,
-        },
-        orderKey: nextOrder(selections),
-      });
+    readByList(authored, query, field);
     out.push({ field, value: match.value });
   }
   if (linked.length > MAXIMUM_LINKED_FILTERS)
@@ -816,19 +1152,7 @@ function linkedViewFilter(
         entry.link,
       ),
   )!;
-  const selections = query.selections as Json[];
-  if (!selections.some((s) => (s.field as Json).targetId === entry.field))
-    selections.push({
-      kind: 'querySelection',
-      schemaVersion: version,
-      selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(entry.field)}`,
-      field: {
-        kind: 'fieldReference',
-        schemaVersion: version,
-        targetId: entry.field,
-      },
-      orderKey: nextOrder(selections),
-    });
+  readByList(authored, query, entry.field);
   return {
     linked: {
       relation: entry.link,

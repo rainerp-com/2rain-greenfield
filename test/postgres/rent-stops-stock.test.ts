@@ -23,6 +23,10 @@ import {
   draftResourceRowsRevision,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  STEP_DUE,
+  STEP_DUE_SOURCE,
+} from '../../packages/canonical-model/src/step-deadline-source.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -39,6 +43,7 @@ import {
 } from '../helpers/hire-correct-world.js';
 import { pressFollowed } from '../helpers/press-followed.js';
 import { words } from '../helpers/rate-hires.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import { fetchJob } from '../helpers/stop-jobs.js';
 import { TYPES } from '../helpers/three-in-one-setup.js';
 
@@ -69,6 +74,26 @@ test(
         entity: `${NS}:entity.${RENTAL}`,
         state: `${NS}:state.${RENTAL}_agreed`,
         days: '1',
+      } as CustomizationPatch,
+      {
+        kind: 'saveListView',
+        surface: STEP_DUE_SOURCE,
+        listLabel: 'Late',
+        label: 'Late',
+        columns: [STEP_DUE.title, STEP_DUE.due, STEP_DUE.late, STEP_DUE.place],
+        sort: [{ column: STEP_DUE.due, direction: 'ascending' }],
+        filters: [],
+        conditions: {
+          kind: 'comparison',
+          schemaVersion: 'v6',
+          operator: 'lessThan',
+          left: {
+            kind: 'engine',
+            schemaVersion: 'v6',
+            valueId: STEP_DUE.due,
+          },
+          right: { kind: 'today', schemaVersion: 'v6', of: 'day', add: 0 },
+        },
       } as CustomizationPatch,
       draftResourceRowsRevision(authored as never, {
         kind: 'addCalendarResourceRowsRevision',
@@ -360,14 +385,17 @@ test(
             client.release();
           }
           const late = await world.runtime.entry.run(manager, (view) =>
-            world.runtime.stepLate.read(view, { company: COMPANY }),
+            readSourceView(
+              world.runtime.queryGateway,
+              view,
+              `${NS}:surface.custom_late_list`,
+              'Late',
+              COMPANY,
+            ),
           );
-          assert.ok(late.kind === 'late', JSON.stringify(late));
-          assert.match(
-            late.late.find(({ recordId }) => recordId === on.rental)?.place ??
-              '',
-            /^On its way back/u,
-          );
+          const row = late.rows.find(({ recordId }) => recordId === on.rental);
+          assert.equal(row?.text[STEP_DUE.late], '4');
+          assert.match(row?.text[STEP_DUE.place] ?? '', /^On its way back/u);
           // The calendar with a row for each unit.
           const calendar = await world.runtime.entry.run(manager, (view) => {
             const surface = readCompiledSurfaceManifest(view).surfaces.find(

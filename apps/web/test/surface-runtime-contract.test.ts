@@ -3010,7 +3010,9 @@ test('the message catalog honours the vocabulary it declares', () => {
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
   // HELD-SESSION-2 adds the wait for another change that was ended.
   // SCAN-1 adds the question when a scan names several records.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 74);
+  // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
+  // rows nothing gives any more.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 76);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

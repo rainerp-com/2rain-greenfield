@@ -415,8 +415,9 @@ const document = (type: string) =>
   may(type, 'read', 'create', 'update', 'action_issue', 'action_void');
 export const DESK = {
   name: 'Hire desk',
-  /** He is shown customers and suppliers (ROLE-CHOICES-1). */
-  ticks: ['customers'],
+  /** He is shown customers and suppliers (ROLE-CHOICES-1), makes the papers of
+   * what he reads whole (ROLE-PDF-1) and sends them (ROLE-SEND-1). */
+  ticks: ['customers', 'makePapers', 'sendPapers'],
   permissions: [
     ...may('legal_entity', 'read'),
     ...may('party', 'read', 'create'),

@@ -48,6 +48,7 @@ export {
   ownFieldsNotShown,
   roleChoiceOpens,
   roleChoicesOpen,
+  IDLE_RIGHTS_SENTENCE,
   offeredRoleChoices,
 } from './role-choice-words.js';
 export {
@@ -65,10 +66,12 @@ export {
   type MoveApprovalTarget,
 } from './move-approval-draft.js';
 export { authoredFromStored, recordsAsStored } from './stored-set-replay.js';
+export { recordedChange, withoutWritten } from './recorded-change.js';
 export { plainWords, refusedWords } from './refused-words.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';
+export * from './returning.js';
 export * from './record-type-reuse.js';
 export * from './record-type-reuse-schema.js';
 export * from './signature-slot-draft.js';
@@ -101,6 +104,7 @@ export * from './patch.js';
 export * from './release-envelope.js';
 export * from './render.js';
 export * from './sandbox.js';
+export * from './stored-design.js';
 export * from './sandbox-step-cache.js';
 export * from './release-authored.js';
 export * from './targets.js';
@@ -113,6 +117,16 @@ export {
   draftReport,
   ReportDraftSchema,
   type ReportTarget,
+} from './report-revision.js';
+export {
+  READY_SOURCE_REPORTS,
+  type ReadySourceReport,
+} from './ready-source-reports.js';
+export {
+  draftSourceReport,
+  sourceReportTargets,
+  type SourceReportHost,
+  type SourceReportTargets,
 } from './report-revision.js';
 export {
   draftMeasure,
@@ -245,6 +259,14 @@ export * from './billing-binding.js';
 export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './structure.js';
+export {
+  actsWithoutButton,
+  addPlainButtons,
+  engineButtonsProblem,
+  withEngineButtons,
+  withoutEngineButtons,
+} from './engine-button-draft.js';
+export { fileImportDraftProblem } from './apply/declare-file-import.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
 export {
   draftedRoleMissingRead,

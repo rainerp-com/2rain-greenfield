@@ -60,6 +60,8 @@ const WITHHELD: readonly RegExp[] = [
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
   /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
+  // SMART-LIST-1: such a view goes whole, and the gateway refuses its condition.
+  /^surfaces\[\]\.list\.views\[\]\.conditions\.(?:where\..*fieldId|currencies\[\]\.(?:of|by))$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
@@ -72,7 +74,11 @@ const WITHHELD: readonly RegExp[] = [
   /^orderedCosts\[\]\.quantity\.(?:billed\[\]\.)?(?:unitF|f)ieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
-  /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  /^surfaces\[\]\.report\.body\.(?:(?:dimensions|operands|filters)\[\]|measures\[\]\.operator)\.fieldId$/u,
+  // BOOKS-REPORT-1: over the rows of a source each column is asked for by
+  // itself: a figure reads "Not shown to you", and a report that sorts, counts
+  // or is timed by one is refused in words.
+  /^surfaces\[\]\.report\.body\.engine\./u,
   // JOB-GAPS-276: an amount a fill copies is asked for at the press, and
   // whoever may not see it adds the lines without it. What it is copied into
   // must be hidden as well (`copiedInto`).
@@ -306,6 +312,30 @@ export function papersBesideRoleReads(definition: unknown): boolean {
     )
   );
 }
+
+/**
+ * ROLE-SEND-1: whether this part only sends a paper of the record itself to
+ * its customer: the email of it, or a link to read it. Who sends is asked
+ * whose the record is, by the database (`paper_kept_from_roles`, 0379).
+ */
+const sendsItsPaper = (section: string, row: Json): boolean =>
+  section === 'documentEmails' ||
+  (section === 'customerLinks' &&
+    isObject(row.purpose) &&
+    row.purpose.kind === 'view');
+
+/** Whether a type of which some role sees only its own records is sent so. An
+ * older runtime would not ask whose the record is. */
+export const sendsBesideOwnRecords = (definition: unknown): boolean =>
+  roleReadsOf(definition).some(
+    ({ entityId, ownRelationId }) =>
+      ownRelationId !== undefined &&
+      ['documentEmails', 'customerLinks'].some((section) =>
+        rowsOf(definition, section).some(
+          (row) => row.entityId === entityId && sendsItsPaper(section, row),
+        ),
+      ),
+  );
 
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
@@ -927,6 +957,7 @@ function ownRecordsProblem(
         continue;
       if (section === 'documentTemplateRevisions' && printsOnlyOwn(row))
         continue;
+      if (sendsItsPaper(section, row)) continue;
     } else if (OWN_NAMED_BY_OTHERS.some((allowed) => allowed.test(path)))
       continue;
     return ownRefusal(definition, mention, type, role);

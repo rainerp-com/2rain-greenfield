@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { draftId } from './change-kinds/draft-ids.js';
 
 /**
@@ -11,6 +12,9 @@ export const TimeCorrectionsPatch = z.strictObject({
   entity: draftId,
   /** Where the credit for time corrected after it was invoiced is drafted. */
   credit: draftId.optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 
 export const DayClockPatch = z.strictObject({

@@ -1,7 +1,7 @@
 # LINES-MOVE-1 — move chosen lines to another open record, or into a new one
 
 Status: BUILT (slice 1; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/LINES-MOVE-1` from `packet/BATCH-276` 0b441ccf4. Critical: stock held, bookings of cost, rights, company separation. No new role, permission, ledger role, account or tax rule. No question is open.
 **A partly delivered line stays where it is.** It is not cut in two: its open rest cannot be moved onto a second delivery yet. That is slice 2, which waits for the next batch.
 Two trades: a workshop's work orders (tasks with their parts and hours), a wholesaler's order lines moved onto a second delivery.

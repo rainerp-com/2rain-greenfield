@@ -78,7 +78,10 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
   assert.equal(await page.locator('[data-first-page-choice]').count(), 0);
   // Two of the three jobs are this person's; one of them is late.
   assert.match(await part(PART.jobs).innerText(), /Jobs\s+2/u);
-  assert.match(await part('late').innerText(), /Late\s+1\s+Due today: 1/u);
+  assert.match(
+    await part(PART.late).innerText(),
+    /Late, Late\s+1\s+Not everything is shown to you/u,
+  );
   assert.match(await part(PART.jobsList).innerText(), /Pump of Ben/u);
   // Each value has its name beside it, though the heads are not on a phone.
   assert.match(
@@ -105,19 +108,20 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
       .evaluateAll((all) =>
         all.map((one) => one.getAttribute('data-first-page-part')),
       ),
-    ['late', PART.jobs, PART.jobsList, PART.newJob],
+    [PART.late, PART.jobs, PART.jobsList, PART.newJob],
   );
-  await part('late').click();
+  await part(PART.late).click();
   await page.waitForLoadState('load');
-  assert.match(
-    await page.locator('[data-late-part="late"]').innerText(),
-    /Pump of Ben[\s\S]*2026-12-07[\s\S]*3 days late/u,
-  );
-  assert.match(
-    await page.locator('[data-late-part="today"]').innerText(),
-    /Gate of Ben[\s\S]*due today/u,
-  );
-  assert.equal(await page.locator('[data-late-withheld]').count(), 1);
+  const listed = async () =>
+    (await page.locator('main table tbody').innerText()).replace(/\s+/gu, ' ');
+  assert.match(await listed(), /Pump of Ben.*Dec 7, 2026.*\b3\b/u);
+  assert.doesNotMatch(await listed(), /Gate of Ben/u);
+  // Something else can be late too, and it is not said what.
+  assert.equal(await page.locator('[data-list-partly]').count(), 1);
+  await page.getByRole('link', { name: /^Due today/u }).click();
+  await page.waitForLoadState('load');
+  assert.match(await listed(), /Gate of Ben.*Dec 10, 2026/u);
+  assert.doesNotMatch(await listed(), /Pump of Ben/u);
   assert.doesNotMatch(await page.content(), /Fence of Ana|North round/u);
   assert.ok(
     await page.evaluate(
@@ -127,9 +131,12 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
     ),
     'Late scrolls sideways',
   );
-  await page.getByRole('link', { name: 'Pump of Ben' }).click();
+  await page
+    .getByRole('link', { name: /Gate of Ben/u })
+    .first()
+    .click();
   await page.waitForLoadState('load');
-  assert.match(await o.text(), /Pump of Ben/u);
+  assert.match(await o.text(), /Gate of Ben/u);
   await o.visit(app.baseUrl);
   await part(PART.newJob).click();
   await page.waitForLoadState('load');
@@ -207,7 +214,7 @@ test('two roles: both pages are named, one press changes, and the last one opens
       .evaluateAll((shown) =>
         shown.map((one) => one.getAttribute('data-first-page-part')),
       ),
-    [PART.machines, 'late'],
+    [PART.machines, PART.late],
   );
   assert.doesNotMatch(
     await page.locator('main').innerHTML(),
@@ -282,13 +289,13 @@ test('the company says by when, and makes a page, in Customize', async () => {
   const place = (n: number) =>
     page.locator(`select[name="parts:${String(n)}"]`);
   assert.equal(await place(1).inputValue(), PART.newRound);
-  await place(1).selectOption('late');
+  await place(1).selectOption(PART.late);
   await place(2).selectOption(PART.roundsList);
   await place(3).selectOption('');
   await place(4).selectOption('');
   await place(5).selectOption('');
   await publish(
-    /Who has the role “Office” first meets this page, in this order: 1\. Late: what is late and what is due today; 2\. List: Rounds\./u,
+    /Who has the role “Office” first meets this page, in this order: 1\. Number of records: Late, Late; 2\. List: Rounds\./u,
   );
   await w.holdsOnly(w.ben, { key: OFFICE, may: () => true });
   await signIn('buyer');
@@ -299,13 +306,15 @@ test('the company says by when, and makes a page, in Customize', async () => {
       .evaluateAll((all) =>
         all.map((one) => one.getAttribute('data-first-page-part')),
       ),
-    ['late', PART.roundsList],
+    [PART.late, PART.roundsList],
   );
   // Monday 7 and three working days: Thursday 10, so it is due today.
-  await part('late').click();
+  await part(PART.late).click();
+  await page.waitForLoadState('load');
+  await page.getByRole('link', { name: /^Due today/u }).click();
   await page.waitForLoadState('load');
   assert.match(
-    await page.locator('[data-late-part="today"]').innerText(),
-    /North round[\s\S]*2026-12-10/u,
+    (await page.locator('main table tbody').innerText()).replace(/\s+/gu, ' '),
+    /North round.*Dec 10, 2026/u,
   );
 });

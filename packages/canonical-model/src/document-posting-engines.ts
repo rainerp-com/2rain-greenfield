@@ -1,3 +1,7 @@
+import {
+  declaresTickActions,
+  TICK_ACTIONS_OPERATION_READER,
+} from './tick-actions.js';
 import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
 import {
@@ -8,6 +12,10 @@ import {
   declaresMonthlyBooks,
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
+import {
+  declaresOwnCompanyBills,
+  OWN_COMPANY_BILLS_OPERATION_READER,
+} from './own-company-bills.js';
 import {
   declaresMarkedUpValues,
   declaresPricedStarts,
@@ -27,6 +35,8 @@ import {
   declaresChangeHistory,
 } from './change-history.js';
 import {
+  declaresFileImportDesign,
+  FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
   declaresFileImport,
 } from './file-import.js';
@@ -353,12 +363,16 @@ import {
   declaresSharedNames,
 } from './shared-names.js';
 import {
+  PRESS_TICKS_OPERATION_READER,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  declaresPressTicks,
+  ROLE_SENDS_OPERATION_READER,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads } from './role-reads.js';
+import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -737,6 +751,11 @@ export function postingOperationReaderFloors(
   // nor that a paper asks what a role does not see.
   if (declaresRolePapers(revision) || papersBesideRoleReads(revision))
     declared.push(ROLE_PAPERS_OPERATION_READER);
+  // ROLE-SHARED-1: nor the ticks that open a press of its own.
+  if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
+  // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
+  if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
+    declared.push(ROLE_SENDS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
@@ -780,11 +799,19 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  if (declaresFileImportDesign(revision))
+    declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
   if (companyBudgetOf(revision)) declared.push(COMPANY_BUDGET_OPERATION_READER);
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
+  // INTERCO-BILL-1: nor the bills between our own companies.
+  if (declaresOwnCompanyBills(revision))
+    declared.push(OWN_COMPANY_BILLS_OPERATION_READER);
+  // TICK-ACT-1: a runtime below this rung shows no button for ticked rows.
+  if (declaresTickActions(revision))
+    declared.push(TICK_ACTIONS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   // SMALL-GAPS-275: a lower runtime would give the number at the create.
   if (declaresMoveNumbering(revision))

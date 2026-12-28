@@ -6,6 +6,11 @@
  *
  * Hires, pumps and their kinds are a test case only (rule 17).
  */
+import {
+  PREPARED_DRAFTS_SOURCE,
+  PREPARED_LEFT_SOURCE,
+} from '../../packages/canonical-model/src/prepared-source.js';
+import { readyList } from './source-lists.js';
 import assert from 'node:assert/strict';
 
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
@@ -330,6 +335,9 @@ export const RHYTHM_STEPS: readonly Step[] = [
       price(REACHED, { percentages: ['Protection', 'Environment'] }),
     ],
   ),
+  // TICK-ACT-1: the drafts are read, and prepared by hand, on a list.
+  { name: 'Ready to check', draft: readyList(PREPARED_DRAFTS_SOURCE) },
+  { name: 'Not prepared', draft: readyList(PREPARED_LEFT_SOURCE) },
   // S43: two boxes on the customer, and a rule of the owner for each.
   {
     name: 'A customer can have ended, and may buy without hiring',

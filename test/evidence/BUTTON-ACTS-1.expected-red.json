@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "packet": "BUTTON-ACTS-1",
+  "entries": [
+    {
+      "name": "ba1-right-of-its-operations",
+      "claim": "A button gives nobody a right: the operations its act rests on are asked when it is drawn, read and pressed.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        )) === 'eligible'\n      )\n        return engine.may(",
+      "replacement": "        )) !== null\n      )\n        return engine.may(",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveLine: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "correctTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "removeTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "giveNumbers: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a yes: the right, then what this form did already, then what was shown, then the engine",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "the rights of an act that asks for a company are asked in the one answered, on a record no company owns too",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "an act in parts that ends early says what the parts before did, whatever ended it",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-right-of-its-engine",
+      "claim": "The whole right of an act, in another company or on this very record, is the engine’s to say, and it is asked every time.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        return engine.may(view, thing, answers);\n    return false;",
+      "replacement": "        return true;\n    return false;",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveLine: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "correctTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "removeTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "giveNumbers: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "an invented act of two companies: every kind of ask, lines, a choice that hangs on another, and a company filled in by its name",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a row is named by its source, and may stand for no record",
+          "expected": "reading 'rowId'"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-right-in-the-company-answered",
+      "claim": "Where an act asks for a company, the rights are asked in the one that was answered.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        ? [answers[company.ask]!]",
+      "replacement": "        ? await engine.companies!(view)",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "the rights of an act that asks for a company are asked in the one answered, on a record no company owns too",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "ba1-only-what-was-shown",
+      "claim": "What changed since the review does nothing: everything read is compared at the press.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "if (!sameAs(seen.agreed))",
+      "replacement": "if (!sameAs(seen.agreed) && yes.digest === '')",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveLine: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "correctTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "removeTime: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "giveNumbers: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a yes: the right, then what this form did already, then what was shown, then the engine",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "ba1-lost-answer-does-it-twice",
+      "claim": "A form that is sent again because its answer was lost says what it did, and does nothing a second time.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        if (told) return told;\n        const answer",
+      "replacement": "        if (told && yes.digest === '') return told;\n        const answer",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a form sent again is not done again, also where nothing it showed has changed",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a yes: the right, then what this form did already, then what was shown, then the engine",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a fault while asking whether it was done is never a “no”",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-same-moment-says-not-done",
+      "claim": "One form pressed twice at the same moment: the later press says that it was done, never that nothing was, so that nobody does it again with a new form.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "          return (await already(view, press, yes)) ?? answer;",
+      "replacement": "          return answer;",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "one form pressed twice at the same moment: the later one says it was done, not that something changed",
+          "expected": "\"reason\":\"changed\""
+        }
+      ]
+    },
+    {
+      "name": "ba1-not-known-under-a-new-key",
+      "claim": "Where nobody can say yet whether a yes was done, the page gives back the same yes under the same key: pressed again it is done once, whichever press ends first.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        return notKnown(revision, yes, before());",
+      "replacement": "        return notKnown(\n          revision,\n          { ...yes, requestKey: crypto.randomUUID() },\n          before(),\n        );",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a wait that ran out or a broken connection is “not known yet”, with the same yes under the same key; then it is done once",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-fault-taken-for-a-no",
+      "claim": "Where only the engine knows whether a form did its work, a fault while asking it is 'not known yet', never 'nothing was done'.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        if (entry?.button.keys !== 'form') throw notSettled(error);",
+      "replacement": "        if (entry?.button.keys === undefined) throw notSettled(error);",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a fault while asking whether it was done is never a “no”",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-another-button-same-yes",
+      "claim": "A yes is given to one button as it read: a changed one is read again.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "      button: [revision.revisionId, buttonContract(entry)],",
+      "replacement": "      button: [],",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "ba1-changed-act-old-button",
+      "claim": "A button agreed to when its act asked for less starts nothing once the act changed.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "      return entry && buttonStands(revision) && engines.of(entry.kind)",
+      "replacement": "      return entry && engines.of(entry.kind)",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-closed-for-staff",
+      "claim": "A button that starts an engine’s act stays closed in the real sign-in until its own review.",
+      "file": "db/migrations/0392_closed_parts_together.sql",
+      "original": "      ('addPopupActionRevision','$.**.kind ? (@ == \"engineAction\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "what the owner keeps closed"
+        }
+      ]
+    },
+    {
+      "name": "ba1-forged-button-stored",
+      "claim": "The buttons an engine's change brings are the platform's to write: a stored change with any other button in it is not taken for review.",
+      "file": "packages/customization/src/stored-set-replay.ts",
+      "original": "pinned && parent ? withEngineButtons(pinned, parent, candidate) : pinned;",
+      "replacement": "pinned;",
+      "test": {
+        "files": ["test/unit/engine-buttons-stored.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "numbers: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "corrections of time: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "parts by section: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-posts-without-a-word",
+      "claim": "Whoever presses reads that the act posts, pays, sends, books or moves stock, whatever the company calls its button.",
+      "file": "apps/web/src/step-button.ts",
+      "original": "${effects.length ? ` <strong",
+      "replacement": "${effects.length > 9 ? ` <strong",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "an invented act of two companies: every kind of ask, lines, a choice that hangs on another, and a company filled in by its name",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

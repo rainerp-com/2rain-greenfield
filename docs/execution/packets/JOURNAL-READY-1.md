@@ -1,7 +1,7 @@
 # JOURNAL-READY-1 — A journal that repeats is prepared as a draft on its day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/JOURNAL-READY-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, books. Owner's yes, 26 December: "the daily run may prepare a repeating journal as a draft". Nothing wider. No question is open: no new role, permission, ledger role, account or tax rule.
 
 ## What a person gets

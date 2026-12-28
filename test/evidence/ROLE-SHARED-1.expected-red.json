@@ -1,0 +1,432 @@
+{
+  "version": 1,
+  "packet": "ROLE-SHARED-1",
+  "entries": [
+    {
+      "name": "role-shared-company-of-the-press",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A tick opens a press only in the company where it is held. Were any company the person has enough, the same role would add for, and book in, the other company.",
+      "original": "            row.legal_entity_id?.toLowerCase() === asked.companyId,\n",
+      "replacement": "            row.legal_entity_id !== null,\n",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the wall: only the doors of the tick",
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-only-the-page-presses",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "Only a page's own press goes by a tick. Were the company of any press taken for it, an import, the assistant and a step inside another press would write by the tick.",
+      "original": "          ? invocation.tickCompanyId\n          : undefined;",
+      "replacement": "          ? (invocation.tickCompanyId ?? invocation.recordCompanyId)\n          : undefined;",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the wall: only the doors of the tick",
+          "expected": "'done'"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-closed-list-of-fields",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The gateway refuses every field the tick does not name, before anything is written.",
+      "original": "              : pressTickAllows(definition.operationId, request.input)));",
+      "replacement": "              : pressTickAllows(definition.operationId, {})));",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the wall: only the doors of the tick",
+          "expected": "party_credit_limit"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-never-a-worker",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "A role never makes a worker of a contact: a sign-in can be linked to one.",
+      "original": "/:option\\.(?:customer|supplier)$/u",
+      "replacement": "/:option\\.(?:customer|supplier|worker)$/u",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "the input of a press holds only what its tick may write"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the input of a press holds only what its tick may write",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-reverse-stays-closed",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "Taking back a booked month is not in the tick, though the same right names both.",
+      "original": "      bookkeeping_recognition_run: null,\n",
+      "replacement": "      bookkeeping_recognition_run: null,\n      bookkeeping_recognition_reverse: null,\n",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "a tick opens exactly its own presses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "a tick opens exactly its own presses",
+          "expected": "bookkeeping_recognition_reverse"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-complete-stays-closed",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "Completing a reconciliation is not in the tick, though the same right names it.",
+      "original": "      bookkeeping_bank_match: null,\n",
+      "replacement": "      bookkeeping_bank_match: null,\n      bookkeeping_bank_complete: null,\n",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "a tick opens exactly its own presses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "a tick opens exactly its own presses",
+          "expected": "bookkeeping_bank_complete"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-database-asks-the-tick",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "The database asks the tick again in the transaction that writes a contact.",
+      "original": "  IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "Missing expected rejection."
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "taken off: the next press is refused",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "role-shared-database-fields",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "The database refuses a field outside the closed list, whatever the gateway let through.",
+      "original": "  IF EXISTS (SELECT FROM unnest(fields) f WHERE split_part(f,':field.',2)<>ALL(may)) THEN RAISE EXCEPTION 'rolePress.field'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "role-shared-database-kind",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "The database refuses to make a worker of a contact.",
+      "original": " IF type='party_role' AND coalesce(",
+      "replacement": " IF false AND coalesce(",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "rolePress.usedElsewhere"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-other-company-uses-it",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "A contact another company uses is not changed: all companies read one record, so it would change there at once.",
+      "original": "  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "as soon as the other company uses it, it stays as it is",
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "one added for the other company is theirs to correct, not used or used",
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "role-shared-nobody-uses-it-yet",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "A contact the owner added and nobody uses yet may be meant for any company, so it stays the owner's.",
+      "original": "  RETURN NOT elsewhere AND (ours OR here);",
+      "replacement": "  RETURN NOT elsewhere;",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "one added for the other company is theirs to correct, not used or used",
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-one-lock",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "A correction waits for another company's first order for the same contact, and then sees it.",
+      "original": "  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.record.merge:'",
+      "replacement": "  PERFORM pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the database holds the same list, and one lock with the other company",
+          "expected": "'done' !== 'waits'"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-email-address-kept",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "Who may send papers cannot first change where they go: a field the design sends emails to is filled once, when the contact is added.",
+      "original": "  IF type='party' AND NOT adds AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "where the design sends emails to the contact text, it is filled once",
+          "expected": "rolePress.email"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-bank-two-steps",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "The head every bank step shares lets the tick through for a statement and a match alone.",
+      "original": "     AND NOT (capability IN ('northstar.ledger:capability.bank_statement', 'northstar.ledger:capability.bank_match')\n       AND north_star_internal",
+      "replacement": "     AND NOT (capability LIKE '%bank%'\n       AND north_star_internal",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "the database refuses the rest to the tick, without the gateway",
+          "expected": "bank_complete: the head of the apply"
+        },
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "taken off: refused between the review and the yes, and after",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-own-match-only",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "By the tick a person takes back only what they matched themselves, never a line whose fee is in the books.",
+      "original": "    WHERE ticked AND (EXISTS (SELECT FROM platform.bank_line_posts p",
+      "replacement": "    WHERE false AND (EXISTS (SELECT FROM platform.bank_line_posts p",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "the statement, its proposals and ten matched lines",
+          "expected": "Statement line 10 was matched by somebody else"
+        },
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "no fee, no completing, no closing, no account: Nora does those",
+          "expected": "its fee or interest is in the books"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-no-month-before-its-day",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "By the tick no cost is ended early: that books months that are not due.",
+      "original": "  IF plan ? 'ends' THEN RAISE EXCEPTION 'rolePress.costEnd'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "no month that is not due, and nothing back",
+          "expected": "Ending a cost early books months that are not due yet"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-no-revenue",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "By the tick no revenue is shown or booked: a run with one row of it is refused before any figure.",
+      "original": "     WHERE NOT north_star_internal.ledger_recognition_is_cost(s.role_id)) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF;",
+      "replacement": "     WHERE false) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF;",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "revenue in the same run is the owner’s to book",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "role-shared-adding-needs-seeing",
+      "file": "db/migrations/0379_role_sends.sql",
+      "claim": "The tick to add contacts brings nothing to a role that may not see them.",
+      "original": "FROM ticks WHERE t ? 'addParties' AND t ? 'customers'",
+      "replacement": "FROM ticks WHERE t ? 'addParties'",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "the tick without seeing contacts brings nothing",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-waits-in-sql",
+      "file": "db/migrations/0379_role_sends.sql",
+      "claim": "Where people sign in, the database keeps each of the two ticks closed until its own name is opened.",
+      "original": "      ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"addParties\")')),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-shared-parties.test.ts"],
+        "namePattern": "a role adds customers and suppliers for its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "where people sign in, the database keeps each tick closed by its own name",
+          "expected": "'open' !== 'waits'"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-waits-in-the-worker",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "The worker that puts a reviewed role live keeps the month closed until its own name is opened.",
+      "original": "    ...tickParts(change),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "the month waits for a name of its own where people sign in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the month waits for a name of its own where people sign in",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-what-is-left-unseen",
+      "file": "db/migrations/0378_role_shared.sql",
+      "claim": "The tick shows no spread cost that is not booked now: what is left of every bill is for who may end one early.",
+      "original": "      'spreads', CASE WHEN north_star_internal.role_press_only(",
+      "replacement": "      'spreads', CASE WHEN false AND north_star_internal.role_press_only(",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "January’s 120.00 of insurance, on her page",
+          "expected": "1 !== 0"
+        },
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "nothing due: she reads that, and no bill that is still spread",
+          "expected": "No month is due to be booked now"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-adding-not-offered",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "No role of a release can carry the tick for adding contacts while its form is not built: no form, assistant or import of a design gives it.",
+      "original": "  'addFiles',\n  'customers',\n",
+      "replacement": "  'addFiles',\n  'addParties' as never,\n  'customers',\n",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "the words say what each tick does, and what it never does"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the words say what each tick does, and what it never does",
+          "expected": "RoleChoicesSchema"
+        }
+      ]
+    }
+  ]
+}

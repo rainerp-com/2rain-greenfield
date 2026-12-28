@@ -44,7 +44,7 @@
     {
       "name": "b272-income-months-open-in-sql",
       "claim": "Rights: income over months waits for its own review in the real sign-in, and the database asks for itself.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").recognizeOverTime')\n",
       "replacement": "",
       "test": {
@@ -121,7 +121,7 @@
       "kills": [
         {
           "file": "test/postgres/batch-272-menu.test.ts",
-          "name": "open: the owner’s menu leads to both at once",
+          "name": "open: the owner’s menu leads there at once",
           "expected": "Expected values to be strictly deep-equal"
         },
         {

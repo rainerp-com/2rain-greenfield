@@ -559,6 +559,25 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Export limit exceeded',
     subject: null,
   },
+  // SMART-LIST-1.
+  LIST_TOO_MUCH: {
+    consequence: 'blocking',
+    detail:
+      'There is too much to work this out at once, so nothing is shown. A part is never shown as the whole.',
+    nextAction: 'Open the list of the records instead.',
+    placements: ['page', 'slot'],
+    sentence: 'Too much to work out at once',
+    subject: null,
+  },
+  LIST_SOURCE_GONE: {
+    consequence: 'blocking',
+    detail: 'Nothing gives the rows of this list any more.',
+    nextAction:
+      'Take the list off in Customize, or put back the part of the design that gives them.',
+    placements: ['page', 'slot'],
+    sentence: 'This list has nothing to show',
+    subject: null,
+  },
   WORKSPACE_COMPANY_UNAVAILABLE: {
     consequence: 'blocking',
     detail:
@@ -779,6 +798,8 @@ export const SURFACE_MESSAGE_CODES: readonly SurfaceMessageCode[] =
  * the contract test asserts rather than trusting this comment.
  */
 export const QUERY_DIAGNOSTIC_CODES = Object.freeze([
+  'LIST_SOURCE_GONE',
+  'LIST_TOO_MUCH',
   'WORKSPACE_COMPANY_UNAVAILABLE',
   'QUERY_AMBIGUOUS',
   'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED',

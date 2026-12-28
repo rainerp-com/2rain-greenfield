@@ -903,6 +903,8 @@ export function bookingDiary(
 ): {
   readonly row: NonNullable<ReturnType<typeof resourceSource>>;
   readonly queryId: string;
+  /** Both reads `ensure` adds: the owner's bookings and the diary. */
+  readonly queryIds: readonly string[];
   /** Adds what is missing; the ID of a read that is there but differs. */
   readonly ensure: () => string | null;
 } | null {
@@ -926,6 +928,10 @@ export function bookingDiary(
   return {
     row,
     queryId: bookingWindowIds(owner, resourceEntity).queryId,
+    queryIds: [
+      bookingDetailIds(owner).queryId,
+      bookingWindowIds(owner, resourceEntity).queryId,
+    ],
     ensure: () => {
       const queries = source.queries as Row[];
       const permissions = (source.permissions ?? []) as Row[];
@@ -942,6 +948,47 @@ export function bookingDiary(
       return requireBookingWindow(source);
     },
   };
+}
+/**
+ * WRITTEN-AT-APPLY-1: the reads a plan had added and no plan needs any more,
+ * once it is retired or plans something else. What a rows calendar recorded
+ * stays. Where the chain is made again the earlier plan added none.
+ */
+export function takeOffDiaries(
+  source: Catalog,
+  had: readonly string[],
+  needed: ReadonlySet<string>,
+  previous: readonly SingleCustomizationPatch[],
+): void {
+  const off = new Set(
+    had.filter(
+      (queryId) =>
+        !needed.has(queryId) &&
+        !previous.some(
+          (p) =>
+            p.kind === 'addCalendarResourceRowsRevision' &&
+            (p.minted.detail.queryId === queryId ||
+              p.minted.windows.some((w) => w.queryId === queryId)),
+        ),
+    ),
+  );
+  if (!off.size) return;
+  const design = source as unknown as {
+    queries: Row[];
+    capabilityRequirements?: Row[];
+  };
+  design.queries = design.queries.filter((q) => !off.has(String(q.queryId)));
+  const asked = design.queries.some(
+    (q) =>
+      (
+        (q.readModel as Row | undefined)?.capability as
+          { targetId?: string } | undefined
+      )?.targetId === BOOKING_WINDOW_CAPABILITY,
+  );
+  if (!asked && design.capabilityRequirements)
+    design.capabilityRequirements = design.capabilityRequirements.filter(
+      (r) => r.capabilityId !== BOOKING_WINDOW_CAPABILITY,
+    );
 }
 /** The app reads booking diaries, or the ID that stands in the way. */
 function requireBookingWindow(source: Catalog): string | null {

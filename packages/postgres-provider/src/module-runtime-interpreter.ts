@@ -1,3 +1,8 @@
+import {
+  engineFigurePlan,
+  engineTotals,
+  type EngineFigurePlan,
+} from './engine-figures.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { askingStagesIn } from './first-stage.js';
@@ -237,6 +242,8 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import { hasCondition } from '../../canonical-model/src/list-conditions.js';
+import { listConditions } from './list-condition-sql.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
@@ -375,6 +382,13 @@ import {
   type ReportRecordsResult,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
+import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  runSourceReport,
+  sourceReadable,
+  type SourceRun,
+} from './source-report-run.js';
 import {
   activeReportCompany,
   readGroupedSnapshot,
@@ -1456,6 +1470,99 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  #sourceRun(
+    view: GroupedExecution['view'],
+    company: string,
+    queries: GroupedExecution['queries'],
+    remaining: () => number,
+    { groups }: ReportLimits,
+  ): SourceRun {
+    const context = trustedContextForRequestRuntimeView(view);
+    return {
+      pool: this.pool,
+      view,
+      company,
+      storage: (client) =>
+        this.#loadPinnedStorageTarget(client, { view, context }),
+      ask: queries.askRests(view, company),
+      queries,
+      remaining,
+      groups,
+    };
+  }
+
+  /** BOOKS-REPORT-1: over what an engine lists, under the engine's own right. */
+  async #executeSourceReport(
+    request: GroupedExecution,
+    engine: SourceReport,
+    limits: ReportLimits,
+  ): Promise<ReportResult> {
+    const { view, input, report, remaining, queries } = request;
+    const verifyAuthority = (client: PoolClient) =>
+      verifyReportAuthority(client, view, remaining);
+    const answer = await runSourceReport(
+      this.#sourceRun(view, input.company, queries, remaining, limits),
+      engine,
+      input.parameters,
+    );
+    if (answer.kind !== 'source') return answer;
+    // The minute it was made is no part of what it says: a file asked for a
+    // little later holds the same.
+    const resultDigest = reportHash([
+      view.principalId,
+      view.tenantId,
+      view.environmentId,
+      input.company,
+      view.release.releaseId,
+      view.pointer.fence,
+      view.entryPolicyVersion,
+      report.revision.revisionId,
+      input.parameters,
+      { ...answer, made: null },
+    ]);
+    const page = { ...answer, resultDigest };
+    if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
+      return { kind: 'narrow' };
+    if (!input.export) {
+      await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        verifyAuthority,
+        remaining,
+      );
+      return page;
+    }
+    // The file holds what the page showed; when that changed, look again.
+    if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
+    const bytes = sourceReportCsv(engine, page, input.company);
+    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      source: engine.source.sourceId,
+      times: page.times,
+      today: page.today,
+      rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
+    });
+  }
+
+  /** Whether the engine shows this person anything here (menus, links). */
+  sourceReportReadable(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean> {
+    return sourceReadable(
+      this.#sourceRun(
+        request.view,
+        request.company,
+        request.queries,
+        () => this.#reportLimits.deadlineMs,
+        this.#reportLimits,
+      ),
+      request.reads,
+    );
+  }
+
   /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
   async executeReportRecords(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
@@ -1492,6 +1599,12 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
+    const { reads: engine } = request;
+    if (engine === null) return { kind: 'gone' };
+    if (engine)
+      return open
+        ? { kind: 'unavailable' }
+        : this.#executeSourceReport(request, engine, limits);
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1650,6 +1763,23 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      measures: report.revision.body.measures.map((m) => m.measureId),
+      horizon: snapshot.horizon,
+      facts: snapshot.facts,
+      groups: snapshot.groups.length,
+      totals: snapshot.totals.length,
+    });
+  }
+
+  /** The file is handed over only once its receipt is stored. */
+  async #issueReportCsv(
+    { view, input, report, remaining }: GroupedExecution,
+    bytes: string,
+    verifyAuthority: (client: PoolClient) => Promise<void>,
+    counted: Readonly<Record<string, unknown>>,
+  ): Promise<ReportResult> {
+    const context = trustedContextForRequestRuntimeView(view);
     const actor = await this.actorIssuer.issue(context);
     const receiptId = randomUUID();
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -1659,17 +1789,13 @@ export class PostgresModuleRuntimeInterpreter
         fence: view.pointer.fence,
         reportId: report.revision.reportId,
         revisionId: report.revision.revisionId,
-        measures: report.revision.body.measures.map((m) => m.measureId),
         parameterDigest: reportHash(
           input.voidPapers
             ? [input.parameters, input.voidPapers]
             : input.parameters,
         ),
-        horizon: snapshot.horizon,
+        ...counted,
         format: 'csv',
-        facts: snapshot.facts,
-        groups: snapshot.groups.length,
-        totals: snapshot.totals.length,
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),
@@ -4476,6 +4602,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.#workflowRunId,
             );
+          await askRolePress(client, request, parsedInput);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -14136,6 +14263,17 @@ async function prepareMutationBody(
         'This record was raised again from the same source line; archive the one raised since before restoring it.',
         input.recordId,
       );
+    // INTERCO-BILL-1: nor beside the bill that replaced it.
+    const back = await client.query<{ back: boolean }>(
+      'SELECT north_star_internal.intercompany_bill_back($1,$2) AS back',
+      [entity.entityId, input.recordId],
+    );
+    if (back.rows[0]?.back !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'Another bill was made in its place since, so it cannot come back.',
+        input.recordId,
+      );
   }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
@@ -15508,11 +15646,14 @@ function acceptedCommand(
   // the record's: stored and locked, or the one a create is bound to.
   const owner =
     preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  // ROLE-SHARED-1: a tick's press on a record no company owns keeps the company
+  // it was made for; another company's role leaves such a contact alone.
+  const pressedFor = request.rolePress?.()?.companyId;
   const decidedOn: EvidenceMetadataInput =
-    owner && standingAuthorityOf(request.context)
+    pressedFor || (owner && standingAuthorityOf(request.context))
       ? Object.freeze({
           ...metadata,
-          legalEntityId: classified('INTERNAL', owner),
+          legalEntityId: classified('INTERNAL', pressedFor ?? owner!),
         })
       : metadata;
   return Object.freeze({
@@ -19182,6 +19323,47 @@ async function assertWorkflowWriteFence(
     );
 }
 
+/**
+ * ROLE-SHARED-1: a press only a tick allows. The database asks the tick again
+ * for the company the press names, which fields it touches, and that no other
+ * company uses the contact it changes; all before anything is written.
+ */
+async function askRolePress(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  input: ReturnType<typeof parseMutationInput>,
+): Promise<void> {
+  const press = request.rolePress?.();
+  if (!press) return;
+  const value = (local: string) =>
+    Object.entries(input.patch).find(([id]) =>
+      id.endsWith(`:field.${local}`),
+    )?.[1];
+  const parents = Object.values(input.relations);
+  const kind = value('party_role_kind');
+  await client
+    .query('SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)', [
+      press.companyId,
+      request.definition.operationId,
+      input.recordId,
+      parents.length === 1 ? parents[0] : null,
+      Object.keys(input.patch),
+      typeof kind === 'string' ? kind : null,
+    ])
+    .catch((error: unknown) => {
+      const code = /^rolePress\.\w+$/u.exec(
+        error instanceof Error ? error.message : '',
+      )?.[0];
+      throw code
+        ? failure(
+            'MODULE_ROLE_PRESS_REFUSED',
+            code,
+            request.definition.operationId,
+          )
+        : error;
+    });
+}
+
 async function lockedPolicyVersion(
   client: PoolClient,
   request: Pick<SemanticOperationExecutionRequest, 'context'>,
@@ -19532,6 +19714,7 @@ async function executeQueryOnClient(
           list.query.search.trim() === ''
             ? undefined
             : await mergedRecords(client, entity),
+          await engineFigurePlan(client, request.view, storage, list),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -21849,6 +22032,7 @@ async function readMapCandidates(
             viewId: string;
             filters?: readonly { field: string; value: string }[];
             linked?: readonly unknown[];
+            conditions?: unknown;
           }[];
         }
       | undefined;
@@ -21859,7 +22043,7 @@ async function readMapCandidates(
         'Saved Map filter is unavailable.',
       );
     // SMALL-GAPS-271: nor does it read the records its rows link to.
-    if (readsLinkedRecords(saved))
+    if (readsLinkedRecords(saved) || hasCondition(saved))
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Open this saved view on the List.',
@@ -24224,6 +24408,8 @@ async function listSharedRecords(
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
   merged: ReadonlyMap<string, string> = new Map(),
+  /** SMART-LIST-1: figures of the catalogue beside each record. */
+  engine: EngineFigurePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -24259,6 +24445,14 @@ async function listSharedRecords(
       : []),
     ...(figures
       ? [listFiguresFromSql(entity, sourceAlias, figures, readScope, values)]
+      : []),
+    ...(engine
+      ? [
+          engine.from(
+            qualified(sourceAlias, entity.recordIdentity.column),
+            (value) => parameter(values, value),
+          ),
+        ]
       : []),
   ].join('\n');
   const figureColumns = figures ? listFigureColumns(figures) : [];
@@ -24417,6 +24611,36 @@ async function listSharedRecords(
     );
   for (const filter of list.query.linkedFilters ?? [])
     predicates.push(linkedFilter(filter, values));
+  // SMART-LIST-1: each company's day is read once, for the page and its counts.
+  const compared = await listConditions(client, list, {
+    entity,
+    storage,
+    selected: selectedColumns,
+    column: (physicalName) => qualified(sourceAlias, physicalName),
+    companies: readScope?.legalEntityIds ?? [],
+    ...(engine && { engine: engine.value }),
+    linked: (relationId, target, fieldId, operands) => {
+      const linked = linkedRecordSql(
+        storage,
+        entity,
+        sourceAlias,
+        { relationId, fieldId },
+        target,
+        readScope,
+        operands,
+      );
+      return {
+        entity: linked.target,
+        column: linked.column,
+        value: (physicalName) =>
+          `(SELECT ${qualified(linked.alias, physicalName)} ${linked.from})`,
+      };
+    },
+  });
+  const kept = list.query.conditions
+    ? compared.predicate(list.query.conditions, values)
+    : null;
+  if (kept !== null) predicates.push(kept);
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -24464,7 +24688,7 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
+    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}${(engine?.selected ?? []).map(({ sql, as }) => `, ${sql} AS ${quoted(as)}`).join('')}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${listOrderBy(
@@ -24473,6 +24697,7 @@ async function listSharedRecords(
         selectedColumns,
         relationPlans,
         list,
+        engine,
       )}
       LIMIT ${limitSql} OFFSET ${offsetSql}`,
     pageValues,
@@ -24501,7 +24726,7 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters, linkedFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters, conditions }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
@@ -24510,6 +24735,7 @@ async function listSharedRecords(
         ...(linkedFilters ?? []).map((filter) =>
           linkedFilter(filter, countValues),
         ),
+        ...(conditions ? [compared.predicate(conditions, countValues)] : []),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
     },
@@ -24541,24 +24767,64 @@ async function listSharedRecords(
     );
   }
   const pageRows = rows.rows.slice(0, list.query.effectivePageSize);
-  const records = pageRows.map((row) =>
-    toListDto(
+  const records = pageRows.map((row) => {
+    const dto = toListDto(
       entity,
       row,
       selectedColumns,
       relationPlans,
       progress,
       figureColumns,
-    ),
-  );
+    );
+    return engine
+      ? Object.freeze({
+          ...dto,
+          values: Object.freeze({
+            ...dto.values,
+            ...Object.fromEntries(
+              engine.selected.map(({ as, valueId }) => [
+                valueId,
+                (row[as] as string | null | undefined) ?? null,
+              ]),
+            ),
+          }),
+        })
+      : dto;
+  });
+  const totals = await engineTotals(client, engine, list.query.totals, {
+    from: fromSql,
+    where: whereSql,
+    values,
+  });
   const nextOffset = list.query.pageOffset + records.length;
+  const otherCurrency =
+    kept === null || !list.query.conditions
+      ? null
+      : await (async (operands: unknown[]) => {
+          const left = compared.notCompared(list.query.conditions!, operands);
+          if (left === null) return null;
+          // Every bound value stays in the text, so each keeps its place.
+          const others = predicates.map((one) =>
+            one === kept ? `(${one} OR true)` : one,
+          );
+          const { rows: counted } = await client.query<{ count: string }>(
+            `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${kept}`, left].join(' AND ')}`,
+            operands,
+          );
+          return Number(counted[0]?.count ?? '0');
+        })([...values]);
   const listCoverage: SharedListCoverage = Object.freeze({
     effectivePageSize: list.query.effectivePageSize,
     hasMore,
     includeArchived: list.query.includeArchived,
     matchMode: list.query.matchMode,
     nextCursor: hasMore
-      ? encodeSharedListCursor(definition.queryId, list.query, nextOffset)
+      ? encodeSharedListCursor(
+          definition.queryId,
+          list.query,
+          nextOffset,
+          compared.asOf,
+        )
       : null,
     pageOffset: list.query.pageOffset,
     parentScope: list.query.parentScope,
@@ -24595,6 +24861,10 @@ async function listSharedRecords(
     ...(list.query.linkedFilters
       ? { linkedFilters: list.query.linkedFilters }
       : {}),
+    ...(list.query.conditions ? { conditions: list.query.conditions } : {}),
+    ...(otherCurrency ? { notCompared: otherCurrency } : {}),
+    ...(list.query.engine ? { engine: list.query.engine } : {}),
+    ...(totals ? { totals } : {}),
     ...(viewCounts
       ? {
           viewCounts: Object.freeze(
@@ -24786,39 +25056,68 @@ function linkedFilterPredicate(
   source: StorageEntity,
   sourceAlias: string,
   filter: SharedListLinkedFilter,
-  authorized:
-    | NonNullable<AuthorizedSharedListRequest['linkedTargets']>[string]
-    | undefined,
+  authorized: AuthorizedLinkedTarget | undefined,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
 ): string {
+  const { alias, column, from } = linkedRecordSql(
+    storage,
+    source,
+    sourceAlias,
+    filter,
+    authorized,
+    readScope,
+    values,
+  );
+  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 ${from}
+          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+}
+
+type AuthorizedLinkedTarget = NonNullable<
+  AuthorizedSharedListRequest['linkedTargets']
+>[string];
+
+/** The one record a link of the row names, as this person may read it. */
+function linkedRecordSql(
+  storage: StorageTargetPayloadV1 | null,
+  source: StorageEntity,
+  sourceAlias: string,
+  read: { readonly relationId: string; readonly fieldId: string },
+  authorized: AuthorizedLinkedTarget | undefined,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+) {
   const relation = storage?.relations.find(
     (candidate) =>
-      candidate.relationId === filter.relationId &&
+      candidate.relationId === read.relationId &&
       candidate.sourceEntityId === source.entityId &&
       candidate.targetEntityId === authorized?.targetEntityId,
   );
   const target =
     storage && relation && requiredEntity(storage, relation.targetEntityId);
   const column = target?.columns.find(
-    (candidate) => candidate.canonicalFieldId === filter.fieldId,
+    (candidate) => candidate.canonicalFieldId === read.fieldId,
   );
   if (!storage || !relation || !target || !column)
     throw new SharedListContractError(
       'LIST_FIELD_NOT_AUTHORIZED',
       'a condition on a linked record does not match the compiled storage',
-      filter.fieldId,
+      read.fieldId,
     );
   const alias = 'table_linked_filter';
   const own = (authorized?.own ?? []).map(
     (plan) =>
       `\n          AND ${ownRecordsPredicate(target, resolveOwnRecords(storage, plan), values, alias)}`,
   );
-  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+  return {
+    alias,
+    target,
+    column,
+    from: `FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}
-          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
+  };
 }
 
 function listArchivePredicates(
@@ -24907,6 +25206,7 @@ function listOrderBy(
   selectedColumns: readonly StorageEntity['columns'][number][],
   relations: readonly ListRelationPlan[],
   list: AuthorizedSharedListRequest,
+  engine: EngineFigurePlan | null = null,
 ): string {
   const selectedById = new Map(
     selectedColumns.map((column) => [column.canonicalFieldId, column] as const),
@@ -24921,7 +25221,7 @@ function listOrderBy(
       ? listSortExpression(column, sourceAlias)
       : relation
         ? relationLabelSql(relation)
-        : null;
+        : (engine?.value(sort.fieldId)?.sql ?? null);
     if (!expression) {
       throw new SharedListContractError(
         'LIST_FIELD_NOT_AUTHORIZED',

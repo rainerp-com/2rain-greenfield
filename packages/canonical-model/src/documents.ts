@@ -41,7 +41,7 @@ export const customerLinksEndSentence = (
         : `${String(open.links)} open links to customers end`;
   return `${ends} when this goes live. Nothing is sent by itself.${
     open?.ofDays
-      ? ' Those that were open for days and wait for an answer, or are only to read, then stand under “Links to send again” on their list.'
+      ? ' Those that were open for days and wait for an answer, or are only to read, then stand under “Links to send again”, a list you make in Customize with one press.'
       : ''
   }`;
 };
@@ -124,6 +124,12 @@ export function documentAttachPermission(entityId: string): string {
 export function documentPaperPermission(entityId: string): string {
   const [namespace, local] = entityId.split(':entity.');
   return `${namespace}:permission.document_paper_${local}`;
+}
+
+/** ROLE-SEND-1: a role sends customers papers of this type, by its tick alone. */
+export function documentSendPermission(entityId: string): string {
+  const [namespace, local] = entityId.split(':entity.');
+  return `${namespace}:permission.document_send_${local}`;
 }
 
 export function documentAttachOperation(entityId: string): string {

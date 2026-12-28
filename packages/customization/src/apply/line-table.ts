@@ -97,6 +97,7 @@ export function addLineTable(
   const entityId = lineTableEntityId(
     patch.entity,
     childRelations.length ? patch.label : undefined,
+    patch.key,
   );
   if (entities.some((entity) => entity.entityId === entityId))
     return refusal(
