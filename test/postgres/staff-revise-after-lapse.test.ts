@@ -10,9 +10,9 @@
 //     CONFLICT, because the lapsed preparation was still a live root);
 //  2. the same with a withdrawn review;
 //  0. BATCH-250C (review R4): a record type revised after a lapse, through
-//     the staff worker: its tables held the admission probes, so the same
-//     label is refused at once with the plain next step and another label
-//     goes live;
+//     the staff worker: with other lines it goes live; with another link of
+//     its own its table held the admission probes, so the same label is
+//     refused at once with the plain next step and another label goes live;
 // The race of an approval against a lapse is staff-review-lapse-race.test.ts.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -143,13 +143,13 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
       const authored = JSON.parse(
         await readFile('apps/web/release/app.authored.json', 'utf8'),
       ) as unknown;
-      const palletMove = (label: string, valueLabel: string) =>
+      const palletMove = (label: string, valueLabel: string, more = {}) =>
         draftLinkedDocument(
           authored,
           ns + 'entity.location',
           label,
           'exactDecimal',
-          { valueLabel, linesLabel: 'Pallets' },
+          { valueLabel, linesLabel: 'Pallets', ...more },
         );
       const pallet = await drafted(palletMove('Pallet move', 'Weight'));
       await request(pallet.patchId);
@@ -172,6 +172,29 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
       await request(relabelled.patchId);
       assert.deepEqual(await pass(), ['PREPARED']);
       await goesLive(relabelled.patchId);
+      // Its own table keeps its ID: with another link of its own the table that
+      // held the probes lacks a column, and it is never converged. Measured
+      // before the fix: a database error, retried, finally INTERNAL.
+      const crates = await drafted(palletMove('Crate move', 'Weight'));
+      await request(crates.patchId);
+      assert.deepEqual(await pass(), ['PREPARED']);
+      await lapse(crates.patchId);
+      assert.deepEqual(await pass(), []);
+      const cratesFor = (label: string) =>
+        palletMove(label, 'Weight', {
+          headerReference: { target: ns + 'entity.party', label: 'Haulier' },
+        });
+      const cratesAgain = await drafted(cratesFor('Crate move'));
+      await request(cratesAgain.patchId);
+      assert.deepEqual(
+        await pass(),
+        ['STORAGE_REFUSED'],
+        'a refused record type that held rows was not refused with its plain next step',
+      );
+      const cratesElse = await drafted(cratesFor('Crate transfer'));
+      await request(cratesElse.patchId);
+      assert.deepEqual(await pass(), ['PREPARED']);
+      await goesLive(cratesElse.patchId);
 
       // 1. Lapsed. "Dock state" (Open, On hold) is prepared; nobody decides.
       const first = await drafted(
