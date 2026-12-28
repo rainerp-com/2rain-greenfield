@@ -113,8 +113,8 @@
       "name": "scan-form-of-another",
       "claim": "What a form did is told only to the person who sent it.",
       "file": "db/migrations/0393_record_codes.sql",
-      "original": "      AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid\n$$;",
-      "replacement": "\n$$;",
+      "original": "      AND c.added_by=nullif(current_setting('north_star.principal_id',true),'')::uuid",
+      "replacement": "      AND c.added_by IS NOT NULL",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
