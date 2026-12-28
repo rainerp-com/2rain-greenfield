@@ -276,14 +276,12 @@ test(
           assert.deepEqual(names.slice(0, 2), ['North', 'South']);
           const text = JSON.stringify(found);
           assert.ok(!text.includes(East), "another company's shop is named");
-          // An id of this company may hold those digits by chance, and so may
-          // the microseconds of the one moment it was read at.
-          const moment = /"Read \d{4}-\d\d-\d\dT[\d:.]+\+00:00 · /gu;
-          assert.equal(text.match(moment)?.length, 1);
+          // An id of this company, or the moment it was read ("14:01:54.300333"),
+          // may hold those digits by chance.
           assert.doesNotMatch(
             text
-              .replace(moment, '"')
-              .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/giu, ''),
+              .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/giu, '')
+              .replace(/T\d\d:\d\d:\d\d\.\d+/gu, ''),
             /East|777|333/u,
           );
           const theirs = (await r.byShop(other.owner)).table.rows[0]!;

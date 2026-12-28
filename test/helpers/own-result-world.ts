@@ -151,5 +151,7 @@ export const words = (html: string) =>
   )
     .replaceAll(/<\/(?:td|th|h1|h2|p|li)>/gu, ' | ')
     .replaceAll(/<[^>]*>/gu, '')
+    // The parts of a second it was read at, whose digits are chance.
+    .replaceAll(/(T\d\d:\d\d:\d\d)\.\d+/gu, '$1')
     .replaceAll(/\s+/gu, ' ')
     .trim();
