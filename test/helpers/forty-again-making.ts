@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 
 import { SHOP_FLOOR } from './forty-again-design.js';
-import { balances, shelf } from './forty-again-ten.js';
+import { balances, nextMinute, shelf } from './forty-again-ten.js';
 import {
   companyTask,
   companyToday,
@@ -80,11 +80,6 @@ export async function openMakingShop(shop: Shop): Promise<Maker> {
   return { omar, page };
 }
 
-/** Waits until the clock on the wall shows another minute. */
-const nextMinute = async () => {
-  const now = wall(0);
-  while (wall(0) === now) await new Promise((done) => setTimeout(done, 500));
-};
 const stillComing = async ({ o }: Shop, item: string) => {
   await o.sidebar('Stock by item');
   const { columns, rows } = await o.table();

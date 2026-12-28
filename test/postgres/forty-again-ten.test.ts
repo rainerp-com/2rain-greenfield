@@ -75,13 +75,12 @@ test('the first ten tasks in a row', { timeout: 1_500_000 }, async (t) => {
         await task('7 a job is Draft, Open and Closed', () =>
           ran(ten.trialJob(shop)),
         );
-        await task('8 rent, a year of insurance and its first month', () =>
-          ran(
-            ten
-              .rentAndInsurance(shop, priya)
-              .then(() => ten.monthOfInsurance(shop, priya)),
-          ),
-        );
+        await task('8 rent and a year of insurance', async () => {
+          await ten.rentAndInsurance(shop, priya);
+          // Its 120.00 is booked when the month is over (forty-again-month).
+          assert.match(await ten.monthNotOver(shop, priya), /./u);
+          return true;
+        });
         await task('9 quoted, approved, signed and booked once', async () => {
           await ten.approved(shop, theo, h1);
           // Undo before the signature: a quote again, and approved again.
@@ -111,11 +110,10 @@ test('the first ten tasks in a row', { timeout: 1_500_000 }, async (t) => {
             // 60,000.00 less 28,800.00, 850.00 and 1,440.00.
             '1010': '28910.00',
             '1050': '400.00',
-            '1400': '1320.00',
+            '1400': '1440.00',
             '1500': '28800.00',
             '2500': '-400.00',
             '3000': '-60000.00',
-            '6000': '120.00',
             '6050': '850.00',
           });
           assert.equal(

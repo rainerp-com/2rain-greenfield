@@ -32,6 +32,7 @@ import {
   ownList,
   stockOf,
   task,
+  wall,
   move,
   newItem,
   type Shop,
@@ -68,6 +69,11 @@ export async function shelf({ o }: Shop, item: string) {
   return `${String(onHand)} / ${String(value).replace(/^CAD /u, '')}`;
 }
 
+/** Waits until the clock on the wall shows another minute. */
+export const nextMinute = async () => {
+  const now = wall(0);
+  while (wall(0) === now) await new Promise((done) => setTimeout(done, 500));
+};
 const account = (code: string, kind: string, name: string) => ({
   'Account code': code,
   'Kind (a core role name, such as cash)': kind,
@@ -298,6 +304,7 @@ interface BillLine {
   readonly role?: string;
   readonly account?: string;
   readonly months?: string;
+  readonly from?: string;
 }
 export async function officeBill(
   o: OwnerClicks,
@@ -320,7 +327,7 @@ export async function officeBill(
     if (line.role) await o.fill(at + 'posting role', line.role);
     if (line.account) await o.fill(at + 'account number', line.account);
     if (line.months) {
-      await o.fill(at + 'cost from', day(1));
+      await o.fill(at + 'cost from', line.from ?? day(1));
       await o.fill(at + 'number of months', line.months);
     }
   }
@@ -335,13 +342,14 @@ export async function pay(
   supplier: string,
   name: string,
   uses: readonly (readonly [document: string, amount: string])[],
+  on = day(2),
 ) {
   await o.sidebar('Office payment');
   await o.press('New');
   await o.fill('Supplier', supplier);
   await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
-  await o.fill('Document date', day(2));
+  await o.fill('Document date', on);
   await o.fill(
     'Amount',
     uses.reduce((sum, [, amount]) => sum + Number(amount), 0).toFixed(2),
@@ -771,27 +779,15 @@ export async function trialJob(shop: Shop) {
   assert.deepEqual(await balances(shop), before);
 }
 
-/** 8, its end: the month's 120.00 of the insurance, by the office. */
-export async function monthOfInsurance(shop: Shop, priya: OwnerClicks) {
-  const { o } = shop;
+/** 8, its end: the month's 120.00 waits until the month is over. */
+export async function monthNotOver(shop: Shop, priya: OwnerClicks) {
   const before = await balances(shop);
   await priya.home();
-  const BOOK = 'Book the months that are due';
-  const booked = async () => {
-    await companyPage(priya);
-    await priya.press('Review ' + BOOK);
-    assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
-    await priya.press('Confirm ' + BOOK);
-    assert.deepEqual(await balances(shop), {
-      ...before,
-      '1400': '1320.00',
-      '6000': '120.00',
-    });
-  };
-  await booked();
-  await companyPage(o);
-  await o.press('Review Reverse last recognition');
-  await o.press('Confirm Reverse last recognition');
+  await companyPage(priya);
+  await priya.press('Review Book the months that are due');
+  assert.ok(!(await priya.offers('Confirm Book the months that are due')));
+  const said = await priya.text();
+  await priya.home();
   assert.deepEqual(await balances(shop), before);
-  await booked();
+  return said;
 }

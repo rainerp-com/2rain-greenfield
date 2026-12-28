@@ -17,7 +17,7 @@ import {
 import { REPAIR_OFFICE as OFFICE } from './forty-again-design.js';
 import { setStaffPart } from './staff-parts.js';
 import { TECHNICIAN } from './tasks-repair-steps.js';
-import { balances, shelf, unpaid } from './forty-again-ten.js';
+import { balances, nextMinute, shelf, unpaid } from './forty-again-ten.js';
 import {
   applyTo,
   invitePerson,
@@ -194,7 +194,7 @@ export async function pumpsForTheJob(
     await priya.press('New');
     await priya.fill('Name', 'Arrival of ' + name);
     await priya.fill('Currency', 'CAD');
-    await priya.fill('Received at', wall(-1));
+    await priya.fill('Received at', wall(0));
     await priya.choose('Location', 'North', 'North depot');
     await priya.choose('Purchase order', 'Pumps', name);
     await priya.fill('Line 1 description', 'Arrived, ' + name);
@@ -259,6 +259,8 @@ export async function pumpsForTheJob(
   // again from there.
   await priya.visit(first.order);
   await move(priya, 'Close');
+  // Stock moves in the order of its moments, and the form takes minutes.
+  await nextMinute();
   await bought('Pumps for J-1 again');
   assert.deepEqual(await balances(shop), PAID);
   assert.equal(await shelf(shop, 'Fuel pump'), '2 / 104.00');

@@ -16,6 +16,7 @@ import {
   ROLE_STEPS as BOOK_ROLES,
 } from './tasks-books-company.js';
 import {
+  billedBy,
   DESK as HIRE_DESK,
   FEE,
   HIRE,
@@ -33,6 +34,8 @@ const HIRES = new Set([
   FEE,
   // The deposit: money of a customer held against a hire.
   'Deposits held',
+  // Task 37: what each machine earned.
+  'An invoice says which machine it is for',
 ]);
 /** What the hire desk may do for tasks 9 and 10, beside its work on bills. */
 const HIRE_WORK = HIRE_DESK.permissions.filter((one) =>
@@ -59,10 +62,13 @@ export const OFFICE = {
 } as const;
 export { HIRE, ILSE, OMAR };
 
+/** Task 37 on invoices typed by hand: by the machine the desk wrote on them. */
+export const EARNED = 'Hire income by machine';
 export const TEN_STEPS = (): readonly Step[] => [
   ...readyMade(),
   ...OFFICE_STEPS,
   ...RENTAL_STEPS.filter(({ name }) => HIRES.has(name)),
+  billedBy(EARNED, 'Machine'),
   ...BOOK_ROLES.filter(
     ({ name }) => !name.includes(THEO.name) && !name.includes(PRIYA.name),
   ),

@@ -30,6 +30,7 @@ import {
   REFUND,
   RENT,
   RENTAL_STEPS,
+  BOOKED_REPORT,
   REPORT,
   YARD,
   YARD_INVOICE,
@@ -1104,34 +1105,39 @@ export async function laterPrice(r: Rental, d: Days) {
   ok(await theo.voided(INVOICE, invoice));
 }
 
+/** A report of the hire invoices for the month, as Nora opens it. */
+async function reportRead(r: Rental, name: string) {
+  const { w, nora } = r;
+  const list = await nora.page(listOf(r, INVOICE));
+  const href = [
+    ...list.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
+  ].find((one) => words(one[2]!).trim() === name)?.[1];
+  assert.ok(href, 'the invoices do not offer the report');
+  const url = new URL(href.replaceAll('&amp;', '&'), w.app.baseUrl);
+  const day = `${N}field.${INVOICE}_document_date`;
+  url.searchParams.set(`${day}.from`, date(1));
+  url.searchParams.set(`${day}.until`, '2027-08-01');
+  const html = await nora.page(url);
+  const table = /class="grouped-report-table[\s\S]*?<\/table>/u.exec(html)?.[0];
+  assert.ok(table, words(html).slice(-900));
+  const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+    .slice(1)
+    .map(([, row]) =>
+      [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
+        // Beside a figure stands how many records have no such amount.
+        words(cell!.replace(/<small>[\s\S]*?<\/small>/gu, '')).trim(),
+      ),
+    );
+  return { url, html, table, cells };
+}
+
 /** 37. What each machine earned. */
 export async function machineIncome(r: Rental) {
   const { w, clock, nora, theo } = r;
   await clock(moment(31, '17:00'));
   await r.onlyTheDesk();
   await noEntry(r, async () => {
-    const list = await nora.page(listOf(r, INVOICE));
-    const href = [
-      ...list.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
-    ].find((one) => one[2]!.includes(REPORT))?.[1];
-    assert.ok(href, 'the invoices do not offer the report');
-    const url = new URL(href.replaceAll('&amp;', '&'), w.app.baseUrl);
-    const day = `${N}field.${INVOICE}_document_date`;
-    url.searchParams.set(`${day}.from`, date(1));
-    url.searchParams.set(`${day}.until`, '2027-08-01');
-    const html = await nora.page(url);
-    const table = /class="grouped-report-table[\s\S]*?<\/table>/u.exec(
-      html,
-    )?.[0];
-    assert.ok(table, words(html).slice(-900));
-    const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
-      .slice(1)
-      .map(([, row]) =>
-        [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
-          // Beside a figure stands how many records have no such amount.
-          words(cell!.replace(/<small>[\s\S]*?<\/small>/gu, '')).trim(),
-        ),
-      );
+    const { url, html, table, cells } = await reportRead(r, REPORT);
     // The yard place, 160.00, has an invoice of its own kind and is not in it.
     assert.deepEqual(cells, [
       ['l-1', 'CAD', '540.00', '0.00'],
@@ -1162,6 +1168,29 @@ export async function machineIncome(r: Rental) {
     );
     assert.match(words(await theo.page(url)), /not available/u);
   });
+  // By the machine that was booked: nobody typed it on an invoice.
+  const booked = await reportRead(r, BOOKED_REPORT);
+  assert.deepEqual(
+    booked.cells.toSorted(([a], [b]) => (a! < b! ? -1 : 1)),
+    [
+      ['All groups', 'CAD', '1770.00'],
+      ['L-1', 'CAD', '540.00'],
+      ['L-2', 'CAD', '1230.00'],
+    ],
+  );
+  assert.match(
+    words(/data-report-chart[\s\S]*?<\/figure>/u.exec(booked.html)?.[0] ?? ''),
+    /L-2 1230\.00 L-1 540\.00/u,
+  );
+  const figure = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(
+    booked.table,
+  )?.[1];
+  assert.ok(figure, 'no figure of the booked machine opens');
+  const papers = words(
+    await nora.page(new URL(figure.replaceAll('&amp;', '&'), w.app.baseUrl)),
+  );
+  assert.match(papers, /270\.00/u);
+  assert.doesNotMatch(papers, /1,?230\.00/u);
   // The books say the same, with the yard place beside it.
   assert.equal((await r.accounts())['4000'], '-1930.00');
   // What the form offers can be saved: the report by the State of its invoices.
@@ -1193,6 +1222,7 @@ const CLOSED = {
   ],
   'Yard rent': ['declarePreparedBills'],
   'Hire income by machine': ['addReportRevision'],
+  'Hire income by booked machine': ['addReportRevision'],
 };
 /** Which parts of the design are closed in the real sign-in, by its steps. */
 export async function closedParts(r: Rental) {
