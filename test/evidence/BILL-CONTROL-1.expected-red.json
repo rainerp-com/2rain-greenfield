@@ -211,7 +211,7 @@
         {
           "file": "test/postgres/bank-file.test.ts",
           "name": "who pays and does not approve: no yes to give, no unapproved bill to pay, no account number",
-          "expected": "did not match"
+          "expected": "strictly equal"
         }
       ]
     },
