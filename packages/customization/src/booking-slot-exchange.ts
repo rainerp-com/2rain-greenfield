@@ -1,3 +1,4 @@
+import { asHandedOver } from './booking-slot-late.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -582,7 +583,7 @@ export function applySlotExchange(
     label: 'Exchange ' + name,
     permission: ref('permissionReference', ids.permissionId),
     booking: {
-      ...structuredClone(b),
+      ...asHandedOver(b),
       operation: 'swap',
       ...(asks ? { asks: structuredClone(asks) } : {}),
     },

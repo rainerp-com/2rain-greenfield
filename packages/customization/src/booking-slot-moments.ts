@@ -1,3 +1,4 @@
+import { asHandedOver } from './booking-slot-late.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -311,7 +312,7 @@ export function applySlotMoments(
     operations.splice(operations.indexOf(op), 1);
   }
   // Neither moves the unit in stock: it is still out until its return.
-  const { stock: _stock, ...plain } = structuredClone(b);
+  const { stock: _stock, ...plain } = asHandedOver(b);
   void _stock;
   // Whoever may take it back may say that it was collected: a driver who only
   // brings things home needs no right to hand any over.

@@ -38,6 +38,13 @@ const rows = (source: unknown, key: string): Row[] => {
   return Array.isArray(value) ? (value as Row[]) : [];
 };
 const bookingOf = (op: Row) => op.booking as Row | undefined;
+/** What the other actions of a role take from its hand-over: a new end is a
+ * matter of the hand-over alone, whichever of them was chosen first. */
+export const asHandedOver = (booking: Row): Row => {
+  const { lateEnd: _late, ...rest } = structuredClone(booking);
+  void _late;
+  return rest;
+};
 
 export function slotLateRevision(slotId: string, c: SlotLateChoices) {
   return (

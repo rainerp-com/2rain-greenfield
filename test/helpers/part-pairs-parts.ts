@@ -561,7 +561,7 @@ part(
   'An order finishes, and lets go of what it books, when its bills are paid',
   'guardMove',
   waits(ORDER, 'Finish', { kind: 'billsPaid', atOut: true }),
-  { needs: ['stages', 'raise.lines', 'books.bill'] },
+  { needs: ['stages', 'raise.billTaken', 'books.bill'] },
 );
 part(
   'rule.creditLimit',
