@@ -1645,6 +1645,7 @@ function withGuidedChoices<T>(
   } = targets;
   void _ignored;
   void _held;
+  void _supplierMoney;
   void _planted;
   void _receipts;
   void _credits;

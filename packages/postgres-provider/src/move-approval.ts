@@ -43,7 +43,6 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type {
   RegisteredOperationDefinition,
   RegisteredRecordOperationDefinition,
-  RegisteredTransitionOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';

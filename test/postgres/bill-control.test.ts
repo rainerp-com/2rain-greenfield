@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 150 s)
+// postgres-suite: postgres-840 (estimate 150 s)
 /**
  * BILL-CONTROL-1, point 1, through the pages: a company's own supplier bills
  * name its own loom agreements. A price may be 5 % or 0.50 above the agreed one,
