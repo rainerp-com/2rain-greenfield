@@ -40,6 +40,7 @@ import { engineButtonSentences } from '../../packages/customization/src/engine-b
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  draftTimeEntries,
   engineButtonsProblem,
   withEngineButtons,
 } from '../../packages/customization/src/index.js';
@@ -122,6 +123,23 @@ const applied = (authored: Row, ...members: unknown[]) => {
   );
   return (outcome as { authored: Row }).authored;
 };
+
+/** The kilns with a clock that asks, takes a break off and is approved; its
+ * buttons are not written, so each has room (TIME-RULES-1). */
+const clocked = [
+  ...draftTimeEntries(kilns as never, { entityId: `${N}entity.${KILN}` }),
+  { kind: 'declareTimeCorrections', entity: `${N}entity.${KILN}` },
+  {
+    kind: 'declareClockAsks',
+    entity: `${N}entity.${KILN}`,
+    atEnd: [`${N}field.${KILN}_kiln`],
+    breakAfter: '5.00',
+    breakOff: '0.50',
+    approveEvery: 'week',
+    approveFrom: '2025-01-06',
+  },
+];
+DESIGNS.push(applied(kilns, ...clocked));
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',

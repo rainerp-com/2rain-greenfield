@@ -280,6 +280,8 @@ export interface DesignIndex {
   /** Live operations of a type with an effect (`createRecordEffect`, ...). */
   readonly operationsOf: (entityId: string, effect: string) => readonly Row[];
   readonly fieldsOf: (entityId: string) => readonly Row[];
+  /** Live operations that carry a binding of this name (`timeClock`). */
+  readonly bound: (binding: string) => readonly Row[];
   /** A live operation by its ID. */
   readonly operation: (operationId: string) => Row | undefined;
   /** Another part of the design by its name (`ownCompanyBills`); empty where
@@ -437,17 +439,15 @@ const TIME_REFUSALS = {
   changed: 'This entry was changed. Check it and try again.',
   refused: 'Time could not be recorded. Try again.',
 } as const;
-/** TIME-RULES-1: the types whose clock asks something of this sort
- * (`clock-asks.ts`), and the operation of their clock the act rests on. */
+/** TIME-RULES-1: the types whose clock asks something of this sort (`clock-asks.ts`), and the
+ * operation of their clock the act rests on. */
 const whereAsked =
   (operation: 'clockOut' | 'correct', asks: (chosen: Row) => boolean) =>
-  ({ part }: DesignIndex): readonly StepOffer[] => {
-    const clocks = part('operations').flatMap((one) => {
-      const clock = one.timeClock as Row | undefined;
-      return one.lifecycle !== 'retired' && clock
-        ? [{ clock, operationId: String(one.operationId) }]
-        : [];
-    });
+  ({ bound }: DesignIndex): readonly StepOffer[] => {
+    const clocks = bound('timeClock').map((one) => ({
+      clock: one.timeClock as Row,
+      operationId: String(one.operationId),
+    }));
     return clocks.flatMap(({ clock }) => {
       const rests = clocks.find(
         (one) =>
@@ -977,7 +977,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
-  approveHours: engine('approveHours', ['person', 'hours'], {
+  approveHours: engine('approveHours', ['record', 'person', 'hours'], {
     notAStep: BY_NAME,
     button: {
       version: 1,
@@ -1024,7 +1024,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
-  takeHoursBack: engine('takeHoursBack', ['person', 'hours'], {
+  takeHoursBack: engine('takeHoursBack', ['record', 'person', 'hours'], {
     notAStep: BY_NAME,
     button: {
       version: 1,
@@ -1680,6 +1680,7 @@ export function buttonOffers(
   );
   const operations = new Map<string, Row[]>();
   const byId = new Map<string, Row>();
+  const bindings = new Map<string, Row[]>();
   const found = new Map<StepKind, Map<string, StepOffer>>(
     entries.map(({ kind }) => [kind, new Map()]),
   );
@@ -1696,6 +1697,9 @@ export function buttonOffers(
   for (const operation of rows('operations')) {
     if (operation.lifecycle === 'retired') continue;
     byId.set(String(operation.operationId), operation);
+    for (const key of Object.keys(operation))
+      if (operation[key] && typeof operation[key] === 'object')
+        add(bindings, key, operation);
     const effect = operation.effect as Row | undefined;
     const of = (effect?.entity as Row | undefined)?.targetId;
     if (of) add(operations, `${String(effect!.kind)} ${String(of)}`, operation);
@@ -1722,6 +1726,7 @@ export function buttonOffers(
   const index: DesignIndex = {
     operationsOf,
     fieldsOf: (entityId) => fields.get(entityId) ?? [],
+    bound: (binding) => bindings.get(binding) ?? [],
     operation: (operationId) => byId.get(operationId),
     part: rows,
   };
