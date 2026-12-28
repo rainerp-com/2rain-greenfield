@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "packet": "LAST-RULES-1",
+  "entries": [
+    {
+      "name": "lr-billed-counts-by-itself",
+      "claim": "What the supplier billed is what a line did cost where nobody typed it; the mutant bills no difference.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "    ? { actual: bought.cents }\n",
+      "replacement": "    ? { actual: null }\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "two bills for one line, in part, and a credit",
+          "expected": "null !== 'CAD 6\\.00'"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "a bill that is taken back is charged to nobody",
+          "expected": "CAD 18"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "a figure a person typed wins, and says so",
+          "expected": "CAD 18"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "an own price, or less than expected, is said",
+          "expected": "Look at it by hand"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "what ends on the request is not waited for",
+          "expected": "CAD 66"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "who may not read suppliers’ bills is told none",
+          "expected": "came in higher than expected"
+        }
+      ]
+    },
+    {
+      "name": "lr-typed-wins",
+      "claim": "A figure a person typed is charged on, never the supplier’s beside or in place of it.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "  if (typed !== null)\n    return bought",
+      "replacement": "  if (typed !== null && !bought)\n    return bought",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "a figure a person typed wins, and says so",
+          "expected": "CAD 18\\.00 more is billed"
+        }
+      ]
+    },
+    {
+      "name": "lr-credit-lowers",
+      "claim": "What a supplier credited of a bill lowers what is charged on.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "            units -= decimalUnits(credit.amount);\n",
+      "replacement": "            units -= 0n;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "two bills for one line, in part, and a credit",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "lr-rest-at-the-order",
+      "claim": "What is not billed yet counts at the price of the order; the mutant leaves it out and charges nothing.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "      units += rest;\n",
+      "replacement": "      units += 0n;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "two bills for one line, in part, and a credit",
+          "expected": "CAD 6\\.00"
+        }
+      ]
+    },
+    {
+      "name": "lr-ended-is-not-to-come",
+      "claim": "What an order that ended never brings is not counted as still to come.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "        pair.counts && pair.amount !== null\n",
+      "replacement": "        pair.amount !== null\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "what ends on the request is not waited for",
+          "expected": "CAD 6\\.00 more is billed"
+        }
+      ]
+    },
+    {
+      "name": "lr-void-bills-nothing",
+      "claim": "A supplier’s bill that is void is charged to nobody.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "        AND NOT h.${columnOf(storage, head, paper.stateFieldId)}::text = ANY($2::text[])\n",
+      "replacement": "        AND $2::text[] IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "a bill that is taken back is charged to nobody",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "lr-one-bill-one-line",
+      "claim": "One bought line that two lines name is not charged on twice.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "        shared ||= pair.others;\n",
+      "replacement": "        shared ||= false;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "what nobody can work out is left to a person",
+          "expected": "CAD 18\\.00 more is billed"
+        }
+      ]
+    },
+    {
+      "name": "lr-one-price-stays",
+      "claim": "A line that is agreed as one total does not grow by what a supplier billed.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "    line.agreed ? undefined : line.bought,\n",
+      "replacement": "    line.bought,\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "one total price does not grow by it",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lr-asked-again-at-issue",
+      "claim": "A drafted difference is not issued once the supplier’s side of it changed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (movedTime.has(row.line_id) || movedCosts.has(row.line_id))\n",
+      "replacement": "      if (movedTime.has(row.line_id) || movedCosts.has(''))\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "two bills for one line, in part, and a credit",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "a bill that is taken back is charged to nobody",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "lr-cost-not-told",
+      "claim": "Permissions: who may not read suppliers’ bills reads no figure that comes from one.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "    ? [...told, ...boughtReads({ storage, view: r.view }, boughtRule)]\n",
+      "replacement": "    ? told\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-bill.test.ts",
+          "name": "who may not read suppliers’ bills is told none",
+          "expected": "CAD 18\\.00 more is billed"
+        }
+      ]
+    }
+  ]
+}
