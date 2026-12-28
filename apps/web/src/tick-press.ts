@@ -33,7 +33,7 @@ type Reads = SemanticQueryGateway;
 
 /** The form's field that names the company, beside `value:` and `relation:`. */
 export const PRESS_COMPANY = 'pressCompany';
-const ASKED = 'For which company?';
+export const ASKED_COMPANY = 'For which company?';
 const CHOOSE = 'Choose for which company this is.';
 
 /** What these companies are called, for who may read them. */
@@ -196,24 +196,6 @@ export async function tickedForm(
       ),
     ),
   });
-}
-
-/** "For which company?": written out where there is one, chosen where there are
- * several, and nothing chosen before the person does. */
-export function pressCompanyPart(
-  { companies }: TickedForm,
-  chosen = '',
-): string {
-  const [only, ...more] = companies;
-  if (!only) return '';
-  if (!more.length)
-    return `<p class="form-field form-field--wide" data-press-company>${h(`For ${only.label}`)}<input type="hidden" name="${PRESS_COMPANY}" value="${h(only.companyId)}"></p>`;
-  return `<div class="form-field form-field--wide" data-press-company><label><span>${ASKED}<span class="form-field__required" aria-hidden="true"></span></span><select name="${PRESS_COMPANY}" required><option value="">Choose</option>${companies
-    .map(
-      ({ companyId, label }) =>
-        `<option value="${h(companyId)}"${companyId === chosen ? ' selected' : ''}>${h(label)}</option>`,
-    )
-    .join('')}</select></label></div>`;
 }
 
 /** The company the form was sent for; a sentence where it names none of those
@@ -415,7 +397,7 @@ export function taskForCompany({ action, companies }: TickedTask): {
       inputs: [
         {
           inputId: PRESS_COMPANY,
-          label: ASKED,
+          label: ASKED_COMPANY,
           orderKey: Number.MIN_SAFE_INTEGER,
           type: 'text',
           required: true,

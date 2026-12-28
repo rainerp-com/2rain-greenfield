@@ -13,7 +13,6 @@ import type {
 } from '../../../packages/postgres-provider/src/record-merge.js';
 import type { RecordMergePageGateway } from './record-merge.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { escapeHtml as h } from './html.js';
 
 /** What the person has read, sent with the second Save. */
 export const SAME_NAME_SEEN = 'sameNameSeen';
@@ -56,23 +55,4 @@ export async function askSameName(
         ? 'Nothing was saved yet. A record that is called the same is there already: look at it first. If this is another one, save again.'
         : 'Nothing was saved yet. Whether a record of this name is there already could not be checked. Look for it on the list, or save again without the check.',
   };
-}
-
-/** What the form shows of it, above its fields. */
-export function sameNamePart(
-  { answer, seen }: SameNameAsked,
-  hrefOf: (recordId: string) => string | null,
-): string {
-  const found =
-    answer.status === 'found'
-      ? `<ul>${answer.records
-          .map(({ recordId, label }) => {
-            const href = hrefOf(recordId);
-            return `<li>${href ? `<a href="${h(href)}" target="_blank" rel="noopener">${h(label)}</a>` : h(label)}</li>`;
-          })
-          .join(
-            '',
-          )}</ul>${answer.more ? '<p class="muted">There are more of them.</p>' : ''}`
-      : '';
-  return `<div class="form-field form-field--wide" data-same-name="${answer.status}">${found}<input type="hidden" name="${SAME_NAME_SEEN}" value="${h(seen)}"></div>`;
 }

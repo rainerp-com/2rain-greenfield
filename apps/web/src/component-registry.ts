@@ -419,8 +419,8 @@ import {
   type CompiledNavigationEntry,
   type TickedForm,
 } from './surface-contract.js';
-import { sameNamePart, type SameNameAsked } from './same-name.js';
-import { absentNamed, pressCompanyPart } from './tick-press.js';
+import { SAME_NAME_SEEN, type SameNameAsked } from './same-name.js';
+import { absentNamed, ASKED_COMPANY, PRESS_COMPANY } from './tick-press.js';
 import type {
   CompiledFieldOption,
   CompiledSurfaceDefinition,
@@ -7088,6 +7088,40 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
       ? renderRecordInquirySection(data.inquirySection) +
         (data.documentsSection ?? '')
       : '';
+}
+
+/** "For which company?": written out where there is one, chosen where there are
+ * several, and nothing chosen before the person does. */
+function pressCompanyPart({ companies }: TickedForm, chosen = ''): string {
+  const [only, ...more] = companies;
+  if (!only) return '';
+  if (!more.length)
+    return `<p class="form-field form-field--wide" data-press-company>${escapeHtml(`For ${only.label}`)}<input type="hidden" name="${PRESS_COMPANY}" value="${escapeHtml(only.companyId)}"></p>`;
+  return `<div class="form-field form-field--wide" data-press-company><label><span>${ASKED_COMPANY}<span class="form-field__required" aria-hidden="true"></span></span><select name="${PRESS_COMPANY}" required><option value="">Choose</option>${companies
+    .map(
+      ({ companyId, label }) =>
+        `<option value="${escapeHtml(companyId)}"${companyId === chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('')}</select></label></div>`;
+}
+
+/** What the form shows of it, above its fields. */
+function sameNamePart(
+  { answer, seen }: SameNameAsked,
+  hrefOf: (recordId: string) => string | null,
+): string {
+  const found =
+    answer.status === 'found'
+      ? `<ul>${answer.records
+          .map(({ recordId, label }) => {
+            const href = hrefOf(recordId);
+            return `<li>${href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
+          })
+          .join(
+            '',
+          )}</ul>${answer.more ? '<p class="muted">There are more of them.</p>' : ''}`
+      : '';
+  return `<div class="form-field form-field--wide" data-same-name="${answer.status}">${found}<input type="hidden" name="${SAME_NAME_SEEN}" value="${escapeHtml(seen)}"></div>`;
 }
 
 function renderSections(context: SurfaceComponentContext): string {
