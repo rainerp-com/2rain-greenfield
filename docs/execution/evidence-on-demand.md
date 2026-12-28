@@ -120,22 +120,44 @@ not push a commit only to cite it. A record on the fallback train
 ### A small change after a full run (CI-SMALL-CHANGES-1)
 
 When everything that changed since a full run on the same base is tests, test
-helpers, expected-red controls or packet records, the next push of the pull
+helpers, expected-red controls, packet records or documents (Markdown), the next push of the pull
 request, or marking it ready or reopening it, does not run full again. It runs the quick jobs, the changed tests, the
 tests that reach a changed helper, and every file of each database shard that was
 red or never finished. The `Select CI tier` job prints the decision and the reason.
 
 It still runs full when any other file changed, main moved, a red or unfinished
 job is not a plain database shard, a helper is named in a script or a workflow,
-the files take more than 25 minutes, or anything is unclear. The merge queue
-always runs everything on the exact commit.
+the files take more than 25 minutes, or anything is unclear. A red run in the
+merge queue counts as a full run: cure its reds the same way.
+
+CI-ONCE-2 adds two things:
+
+- A small push while a full run of 30 minutes or more is going waits for it and then
+  repeats only what was not green. A younger run is replaced, as before.
+- A pull request from `packet/<ID>` gets its full run only when the Status line of
+  `docs/execution/packets/<ID>.md` says BUILT or CODE FINAL. Until then it is treated as a draft.
+
+A red that looks like chance (a timeout, a crash, a lost download) is repeated once:
+close and reopen the pull request, and only its red parts run. If that repeat is red
+too, the queue runs everything. The same test red by
+chance a second time, in any batch, is a defect: cure it, do not repeat it.
+
+### The merge queue does not repeat what passed (CI-ONCE-1)
+
+When main has not moved since the pull request's own green CI, the queue's commit
+holds the same files on the same main. Its gate then says yes at once and names the
+run; after the landing main runs the security scans only (CI-ONCE-2). Every night at
+10:17 UTC main runs full once, unless that commit had its green night run. The
+orchestrator's watcher reports a red night run; it is read the same morning and cured before the next landing. The queue runs full when main moved,
+when these files were red in the queue and no later run repeated them green, when a Critical change had only a quick
+run, or on any doubt. So let one pull request land before the next starts its full run.
 
 So, after a red full run:
 
 1. Let the run finish. Stopped early, it leaves jobs without an answer, and the
    next push is full again.
 2. Cure every red, test the cures in files mode, and push them once.
-3. Do not merge main only to be up to date; the queue does that.
+3. Do not merge main only to be up to date; the queue runs full when main moved.
 
 Open a pull request as a draft while it is still being worked on. A draft gets the
 quick jobs at each push and no full run, and its `CI gate` stays red when it needs

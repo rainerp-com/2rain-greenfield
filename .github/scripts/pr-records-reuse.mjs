@@ -14,7 +14,7 @@ import {
 // CI-SPEED-3: a same-repository pull request whose newest commits change only
 // packet records reuses the green full run of an earlier head. Every condition
 // below must hold; any doubt or lookup error runs the normal full CI. The merge
-// queue and main are never affected: they run full on their exact commit.
+// queue and main ask proven-reuse.mjs instead.
 
 const SHA = /^[0-9a-f]{40}$/u;
 // Condition 2: one regular Markdown file directly under the packet directory.
@@ -219,12 +219,29 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   ))
-    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
+    if (
+      run?.head_branch !== queueBranch ||
+      run.conclusion !== 'success' ||
+      (run.run_attempt ?? 1) !== 1
+    )
       return {
         reuse: false,
         reason: `queue run ${run?.id} of this pull request on this base did not succeed`,
       };
   const fromBase = await dispatched(baseSha);
+  // CI-ONCE-2: a full run of the head itself that was not green is not passed
+  // over (a reopened pull request); pr-narrow-reuse.mjs then repeats its reds.
+  for (const run of await dispatched(head)) {
+    const tested = fullTitle(run)?.[1];
+    if (!tested || (run.conclusion === 'success' && run.run_attempt === 1))
+      continue;
+    const { parents } = await mergeCommit(tested);
+    if (parents[0] === baseSha && parents[1] === head)
+      return {
+        reuse: false,
+        reason: `full run ${run.id} of this head did not succeed`,
+      };
+  }
   // Every head on the walk holds the same code, so every full run of any of
   // them counts: a red, cancelled or partial one is not outvoted.
   let source = null;
