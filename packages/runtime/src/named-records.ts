@@ -50,6 +50,11 @@ interface Ask {
   readonly company: string | null;
   readonly queries: Queries;
   readonly codes?: Pick<RecordCodesGateway, 'find'> | undefined;
+  /** Of several companies, one after the other: `codes` alone, which is one read
+   * for each, or the `numbers`. */
+  readonly only?: 'codes' | 'numbers';
+  /** False: types every company shares were asked already, in another one. */
+  readonly shared?: boolean;
   /** One read after the other: they share the connection of a transaction. */
   readonly inOrder?: boolean;
 }
@@ -170,17 +175,19 @@ export async function recordsNamed(
     }
   };
 
-  for (const coded of (await ask.codes?.find(view, company, text)) ?? []) {
-    const read = await readOne(coded.entityId, coded.recordId);
+  const coded =
+    ask.only === 'numbers' ? [] : await ask.codes?.find(view, company, text);
+  for (const one of coded ?? []) {
+    const read = await readOne(one.entityId, one.recordId);
     keep({
-      entityId: coded.entityId,
-      recordId: coded.recordId,
-      trackingNumber: coded.trackingNumber,
-      label: labelOf(read, resolveOf(coded.entityId)),
+      ...one,
+      label: labelOf(read, resolveOf(one.entityId)),
       archived: read?.archived === true,
     });
   }
 
+  if (ask.only === 'codes')
+    return { records: [...found.values()], nameOnly: false };
   let nameOnly = false;
   const one = async (query: RegisteredQueryDefinition) => {
     const scope = query.legalEntityScope?.operand.parameterId;
@@ -222,7 +229,8 @@ export async function recordsNamed(
   };
   const asked = resolves.filter(
     (query) =>
-      pages.has(query.sourceEntityId) || nameOf.has(query.sourceEntityId),
+      (pages.has(query.sourceEntityId) || nameOf.has(query.sourceEntityId)) &&
+      (ask.shared !== false || query.legalEntityScope !== undefined),
   );
   const atOnce = ask.inOrder ? 1 : AT_ONCE;
   for (let at = 0; at < asked.length; at += atOnce) {

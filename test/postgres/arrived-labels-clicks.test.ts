@@ -82,6 +82,10 @@ test(
             ['O-1', '5'],
             ['O-2', '5'],
           ]);
+          // Another batch, that came in on two days.
+          const wax = await make('batch', 'WAX');
+          for (const quantity of ['3', '4'])
+            await comesIn(w.world, wax, w.van, [['W-1', quantity]]);
           await comesIn(w.world, drill, w.van, [['D-7', '1']]);
           page.setDefaultTimeout(30_000);
           const said = async () =>
@@ -177,6 +181,31 @@ test(
                 trackingNumber,
               })),
             );
+          await t.test(
+            'two receipts of one batch, ticked together, make one code',
+            async () => {
+              await openList();
+              const rows = page.locator('tr[data-record-id]', {
+                hasText: 'WAX, W-1',
+              });
+              assert.equal(await rows.count(), 2);
+              for (const row of await rows.all())
+                await row.getByRole('checkbox').check();
+              await o.press('Make their codes');
+              await o.press('Confirm: Make their codes, 2 rows');
+              const answer = await said();
+              assert.match(answer, /has a code already/u);
+              const { codes } = (await w.app.runtime.entry.run(
+                MANAGER,
+                (view) =>
+                  w.app.runtime.recordCodes.codesOf(view, COMPANY, {
+                    entityId: ITEM,
+                    recordId: wax,
+                  }),
+              ))!;
+              assert.equal(codes.length, 1, answer);
+            },
+          );
           let paper = '';
           await t.test(
             'their labels open with no yes; what has no code is named',

@@ -452,6 +452,43 @@ test('a code names one record, for whoever may open it', async (t) => {
       },
     );
 
+    await t.test(
+      'a tag of the last of 22 companies opens its record; an unknown one says where it was looked for',
+      async () => {
+        let last = '';
+        for (let at = 0; at < 20; at += 1) {
+          last = randomUUID();
+          const opened = await invoke('legal_entity_create', {
+            recordId: last,
+            relations: {},
+            values: {
+              [`${NS}:field.legal_entity_name`]: `Works ${String(at)}`,
+              [`${NS}:field.legal_entity_code`]: `ZZ-${String(at)}`,
+              [`${NS}:field.legal_entity_is_default`]: false,
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+            },
+          });
+          assert.equal(opened.outcome, 'succeeded');
+        }
+        const far = await make('kettle', 'Far kettle', last);
+        await add(far, 'FAR-1', 'manager', last);
+        const tag = (code: string) =>
+          fetch(`${w.f.app.baseUrl}/?code=${code}`, {
+            headers: { cookie: 'northstar-demo-actor=manager' },
+            redirect: 'manual',
+          });
+        const found = await tag('FAR-1');
+        assert.equal(found.status, 303);
+        assert.ok(found.headers.get('location')!.includes(far.recordId));
+        const none = await tag('NOBODY-9');
+        assert.equal(none.status, 404);
+        assert.match(
+          said(await none.text()),
+          /Codes were looked for in all your companies, and numbers in 20 of the 22/u,
+        );
+      },
+    );
+
     const buyer = await w.rolesFor('buyer');
     // Made while the manager still has every right.
     const frame = { entityId: ITEM, recordId: randomUUID() };

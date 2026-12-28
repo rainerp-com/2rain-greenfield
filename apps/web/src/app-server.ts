@@ -343,6 +343,8 @@ export function createSurfaceRuntimeServer(
   const origins = options.mapDisplay;
   const frames = options.mapFrames ?? {};
   return createServer((request, response) => {
+    // SCAN-1: the camera is for the one page that scans (`scan-camera.ts`).
+    response.setHeader('permissions-policy', NO_CAMERA);
     if (origins && request.headers.host === origins.maps.host) {
       const name = /^\/basemap\/([a-z0-9-]{1,64})$/u.exec(
         request.url ?? '',
@@ -508,8 +510,6 @@ async function handleRequest(
     `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
-  // SCAN-1: the camera is for the one page that scans (`scan-camera.ts`).
-  response.setHeader('permissions-policy', NO_CAMERA);
 
   if (request.method !== 'GET' && (request.method !== 'POST' || !gateways)) {
     // One code had two sentences here, branching on whether gateways are

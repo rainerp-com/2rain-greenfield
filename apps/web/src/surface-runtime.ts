@@ -2286,17 +2286,35 @@ async function answerCode(
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   const { surfaces, navigation, selected } = selection;
-  const companies = (await openAccountsCompanies(view, gateways.queryGateway))
-    .map(({ recordId }) => recordId)
-    .slice(0, MOST_COMPANIES_OF_CODE);
+  const companies = (
+    await openAccountsCompanies(view, gateways.queryGateway)
+  ).map(({ recordId }) => recordId);
   const found = new Map<string, readonly ScanStarted[]>();
-  for (const company of companies.length ? companies : [null]) {
+  // A tag says a code nearly always, and that is one read for each company. Only
+  // where none has it are the numbers of every type looked through.
+  const looks = [
+    ...(companies.length ? companies : [null]).map((company) => ({
+      company,
+      only: 'codes' as const,
+    })),
+    ...(companies.length
+      ? companies.slice(0, MOST_COMPANIES_OF_CODE)
+      : [null]
+    ).map((company, at) => ({
+      company,
+      only: 'numbers' as const,
+      shared: at === 0,
+    })),
+  ];
+  for (const { company, ...look } of looks) {
+    if (look.only === 'numbers' && look.shared && found.size) break;
     const { records } = await recordsNamed(
       {
         view,
         company,
         queries: gateways.queryGateway,
         codes: gateways.recordCodes,
+        ...look,
       },
       code,
     );
@@ -2338,14 +2356,16 @@ async function answerCode(
       `<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}${
         all.length
           ? `<ul>${all.map(({ href, label }) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('')}</ul>`
-          : ''
+          : companies.length > MOST_COMPANIES_OF_CODE
+            ? `<p>Codes were looked for in all your companies, and numbers in ${String(MOST_COMPANIES_OF_CODE)} of the ${String(companies.length)}. Open the company you mean and search there.</p>`
+            : ''
       }</section>`,
       null,
     ),
     statusCode: all.length ? 200 : 404,
   };
 }
-/** A person with more companies than these scans inside one of them. */
+/** Numbers are looked through in so many companies of a person, for one tag. */
 const MOST_COMPANIES_OF_CODE = 20;
 /**
  * SCAN-1: the page's own script asks what a scanned code names here, in the
