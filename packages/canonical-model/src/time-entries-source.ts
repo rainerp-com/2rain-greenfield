@@ -1,5 +1,5 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
-import { registerEngineSourceProvider } from './engine-sources.js';
+import type { EngineSourceDeclaration } from './engine-sources.js';
 import { clockAsksOf } from './clock-asks.js';
 import { active, rows, type Json } from './record-fact.js';
 
@@ -33,41 +33,42 @@ export const CORRECTED_COLUMNS = toldColumns('northstar.time', [
   ['reason', 'Reason'],
 ]);
 
-registerEngineSourceProvider({
-  provider: 'northstar.time',
-  sources: (revision) => {
-    const typeIds = rows(revision, 'operations').flatMap((operation) => {
-      const clock = operation.timeClock as Json | undefined;
-      return active(operation) && clock?.operation === 'clockIn'
-        ? [String(clock.entityId)]
-        : [];
-    });
-    const asking = new Set(
-      typeIds.filter((id) => clockAsksOf(revision, id) !== null),
-    );
-    return [
-      ...sourceOfOneRecord(revision, {
-        sourceId: TIME_SOURCE,
-        label: 'Time',
-        row: 'One time entry on this record.',
-        columns: TIME_COLUMNS,
-        typeIds: typeIds.filter((id) => !asking.has(id)),
-      }),
-      // A type whose clock asks nothing keeps the columns it had.
-      ...sourceOfOneRecord(revision, {
-        sourceId: TIME_SOURCE,
-        label: 'Time',
-        row: 'One time entry on this record.',
-        columns: [...TIME_COLUMNS, ...TIME_RULE_COLUMNS],
-        typeIds: typeIds.filter((id) => asking.has(id)),
-      }),
-      ...sourceOfOneRecord(revision, {
-        sourceId: CORRECTED_SOURCE,
-        label: 'Time that was put right',
-        row: 'One version of an entry that was corrected, added or removed.',
-        columns: CORRECTED_COLUMNS,
-        typeIds,
-      }),
-    ];
-  },
-});
+/** SOURCES-MORE-1: the time engine declares these beside its lists of the whole
+ * company, in `time-source.ts`: one engine, one provider. */
+export const recordTimeSources = (
+  revision: unknown,
+): readonly EngineSourceDeclaration[] => {
+  const typeIds = rows(revision, 'operations').flatMap((operation) => {
+    const clock = operation.timeClock as Json | undefined;
+    return active(operation) && clock?.operation === 'clockIn'
+      ? [String(clock.entityId)]
+      : [];
+  });
+  const asking = new Set(
+    typeIds.filter((id) => clockAsksOf(revision, id) !== null),
+  );
+  return [
+    ...sourceOfOneRecord(revision, {
+      sourceId: TIME_SOURCE,
+      label: 'Time',
+      row: 'One time entry on this record.',
+      columns: TIME_COLUMNS,
+      typeIds: typeIds.filter((id) => !asking.has(id)),
+    }),
+    // A type whose clock asks nothing keeps the columns it had.
+    ...sourceOfOneRecord(revision, {
+      sourceId: TIME_SOURCE,
+      label: 'Time',
+      row: 'One time entry on this record.',
+      columns: [...TIME_COLUMNS, ...TIME_RULE_COLUMNS],
+      typeIds: typeIds.filter((id) => asking.has(id)),
+    }),
+    ...sourceOfOneRecord(revision, {
+      sourceId: CORRECTED_SOURCE,
+      label: 'Time that was put right',
+      row: 'One version of an entry that was corrected, added or removed.',
+      columns: CORRECTED_COLUMNS,
+      typeIds,
+    }),
+  ];
+};

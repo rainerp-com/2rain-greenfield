@@ -36,6 +36,8 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
+import { customizationTargets } from '../../packages/customization/src/targets.js';
 import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
 import {
   applyCustomizationPatches,
@@ -97,8 +99,50 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
+/** Lists over what waits for a yes: of requests on a firing, and of the plans
+ * of an automation that makes one. */
+const answering = (): Row => {
+  const type = `${N}entity.${KILN}`;
+  const list = (source: string, listLabel: string) => ({
+    kind: 'saveListView',
+    surface: `northstar.${source}:source.waiting`,
+    listLabel,
+    label: 'All',
+    columns: [`northstar.${source}:column.title`],
+    sort: [],
+    filters: [],
+  });
+  return design([
+    ...firings,
+    {
+      kind: 'declareLifecycle',
+      entity: type,
+      initial: 'Cold',
+      states: [{ label: 'Cold' }, { label: 'Hot' }],
+      transitions: [{ label: 'Light', from: 'Cold', to: 'Hot' }],
+    },
+    { kind: 'requireApproval', entity: type, action: 'Light' },
+    {
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId: 'fire-again',
+        trigger: {
+          kind: 'recordCreated',
+          triggerVersion: 'v1',
+          recordTypeId: type,
+        },
+        bodyDigest: 'a'.repeat(64),
+        grants: { queries: [], operations: [`${N}operation.${KILN}_create`] },
+      },
+    },
+    list('approvals', 'To answer'),
+    list('automations', 'Plans'),
+  ]);
+};
 const DESIGNS = [
   kilns,
+  answering(),
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
   composeSteps([
@@ -108,6 +152,42 @@ const DESIGNS = [
   preparedAuthored(),
   remindersAuthored(),
 ];
+test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
+  const authored = answering();
+  for (const [source, wanted] of [
+    ['northstar.approvals:source.waiting', ['row', 'row', 'each', 'each']],
+    ['northstar.automations:source.waiting', ['row', 'row']],
+  ] as const) {
+    const ready = customizationTargets(defOf(authored) as never).lists.find(
+      ({ surfaceId }) => surfaceId === source,
+    )!.ofSource!.ready![0]!;
+    const after = applied(authored, ...ready.patches);
+    const page = (after.surfaces as Row[]).find(
+      ({ label, list }) =>
+        label === ready.label &&
+        (list as { source?: { sourceId: string } })?.source?.sourceId ===
+          source,
+    )!;
+    const buttons = page.popupActions as PopupRevision[];
+    assert.deepEqual(
+      buttons.map(({ place, target }) =>
+        target.kind === 'tickedRows' ? target.together : place,
+      ),
+      wanted,
+    );
+    // Nothing under them is idle, and the design still holds.
+    assert.doesNotThrow(() =>
+      normalizeApplicationPackage({
+        ...after,
+        package: authored.package,
+      } as never),
+    );
+    assert.equal(
+      bindTickActions(after).length,
+      wanted.filter((one) => one === 'each').length,
+    );
+  }
+});
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>
   (authored.surfaces as Row[]).find((one) => one.surfaceId === surfaceId)!;
@@ -364,17 +444,32 @@ for (const entry of entries)
     // However the company words it: what it really is, and that it posts.
     assert.ok(said.includes(`Behind it is “${entry.button.label}”.`));
     for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
-    assert.match(
-      said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
-    );
+    // One that rests on no operation says itself who may, and its engine alone
+    // is asked; any other names the permission.
+    const own =
+      option.target.kind === 'engineAction' &&
+      option.target.operationIds.length === 0;
+    if (own)
+      assert.ok(
+        entry.button.whoMay &&
+          said.includes(
+            `The button gives nobody a right. Only ${entry.button.whoMay}`,
+          ),
+      );
+    else
+      assert.match(
+        said,
+        /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      );
     const press = pressOf(option, revision);
     const view = viewOf(after);
     const did: string[] = [];
+    // Keys that are not the form's own: its engine says what a form did.
     const engine = engineOf(entry, did, {
-      ...(entry.button.keys === 'derived' && {
-        did: () => Promise.resolve(null),
-      }),
+      ...(entry.button.keys === 'derived' &&
+        !entry.button.inParts && {
+          did: () => Promise.resolve(null),
+        }),
       ...(entry.button.company && {
         companies: () => Promise.resolve([COMPANY]),
       }),
@@ -387,7 +482,7 @@ for (const entry of entries)
     });
     // No operation carries the right of an act that only reads: its engine alone
     // says no (`ledger-file-button` takes that right away in the database).
-    for (const gateway of entry.button.readsOnly
+    for (const gateway of own || entry.button.readsOnly
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -1617,7 +1712,9 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
       return operations;
     },
   };
-  assert.equal(buttonOffers(def).size, 100);
+  // What acts on the rows of an engine is there for every design.
+  const always = buttonOffers({}).size;
+  assert.equal(buttonOffers(def).size, always + 100);
   assert.equal(walks, 1);
   // An act that offers itself by the whole design walks nothing more: it looks
   // things up in what the one walk found, and may stand on two types.
@@ -1640,7 +1737,7 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
     }),
     () => {
       const offers = buttonOffers(def);
-      assert.equal(offers.size, 101);
+      assert.equal(offers.size, always + 101);
       assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
       assert.equal(offers.get('made.up:source.rows')!.length, 1);
     },
@@ -1730,7 +1827,7 @@ test('every entry says truly what it does, compared with what its operations and
       );
       continue;
     }
-    assert.ok(rests.length, entry.kind);
+    assert.ok(rests.length || button.button.whoMay, entry.kind);
     for (const operation of rests) {
       if (operation.documentPosting || operation.openItem)
         assert.ok(says('posts'), entry.kind);

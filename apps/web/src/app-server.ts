@@ -1,3 +1,20 @@
+import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_UNTOLD,
+} from '../../../packages/canonical-model/src/approval-source.js';
+import {
+  APPROVAL_OUTCOMES,
+  approvalLabel,
+  changeRefusal,
+} from '../../../packages/runtime/src/approval-card.js';
+import {
+  approvalFormOffered,
+  waitsForReader,
+  type RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { planAsRead } from '../../../packages/runtime/src/workflow-plans.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -136,11 +153,10 @@ import {
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
-  renderMyTime,
   clockInNamed,
-  recordApprovalWarnings,
   renderStockNumberPage,
-  renderRecordApprovals,
+  plansOnList,
+  renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
   renderWorkflowApprovals,
@@ -324,6 +340,21 @@ export function createSurfaceRuntimeServer(
   ) => Promise<CustomizeScreenService | null>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
+  const offersList: SurfaceRuntimeGateways['offersList'] = async (
+    view,
+    sourceId,
+  ) => {
+    const service = await customize?.(view);
+    const targets = await service?.targets(
+      trustedContextForRequestRuntimeView(view),
+    );
+    return (targets?.lists ?? []).some(
+      ({ surfaceId, ofSource }) =>
+        surfaceId === sourceId &&
+        ofSource?.isNew === true &&
+        ofSource.ready !== undefined,
+    );
+  };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
@@ -441,7 +472,7 @@ export function createSurfaceRuntimeServer(
       const page = () =>
         handleRequest(
           entry,
-          gateways,
+          gateways && { ...gateways, offersList },
           request,
           response,
           demoActors,
@@ -1794,6 +1825,11 @@ async function handleRequest(
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
+          const asked =
+            submission &&
+            (await approvalGateway.worklist(view)).find(
+              ({ approvalId }) => approvalId === id,
+            );
           const outcome = !submission
             ? null
             : id &&
@@ -1801,46 +1837,76 @@ async function handleRequest(
                 (decision === 'APPROVED' || decision === 'DECLINED') &&
                 reason &&
                 reason.length <= 1000
-              ? await approvalGateway
-                  .decide(view, id, decision, reason)
-                  .catch((error: unknown) => {
-                    if (
-                      error instanceof Error &&
-                      (error.name === 'ModuleRuntimeInterpreterError' ||
-                        error.name === 'InventoryPostingError') &&
-                      'code' in error &&
-                      error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
-                      'details' in error &&
-                      error.details &&
-                      typeof error.details === 'object' &&
-                      'receivedBefore' in error.details &&
-                      typeof error.details.receivedBefore === 'string'
-                    )
-                      return { receivedQuantity: error.details.receivedBefore };
-                    throw error;
-                  })
-              : 'invalid';
-          const waiting = await approvalGateway.worklist(view);
+              ? // Nobody answers a request they may not read.
+                asked?.valuesHidden
+                ? APPROVAL_OUTCOMES.notDecidable
+                : await approvalGateway
+                    .decide(view, id, decision, reason)
+                    .then((answer) => APPROVAL_OUTCOMES[answer])
+                    .catch((error: unknown) => {
+                      const said = changeRefusal(error);
+                      if (said === null) throw error;
+                      return said;
+                    })
+              : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
-          return renderRecordApprovals(
+          const operations = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          );
+          const after = (one: RecordApprovalRequest) =>
+            approvalFormOffered(one)
+              ? ''
+              : one.viewerMayDecide
+                ? ` (an earlier yes no longer counts${one.companyId === null ? '' : '; it is given again from the list'})`
+                : ' (nobody can answer it now; the record says why)';
+          return renderListAddress(
             view,
-            await nameRecordApprovals(view, gateways, waiting),
-            outcome,
-            await gateways.recordMerges?.landing(
-              view as never,
-              waiting
-                .filter((one) => !one.valuesHidden)
-                .map((one) => ({
-                  entityId: one.recordType,
-                  recordId: one.recordId,
-                  company: one.companyId,
-                })),
-            ),
-            await recordApprovalWarnings(
-              view,
-              waiting,
-              gateways.operationGateway,
-            ),
+            gateways,
+            APPROVAL_SOURCES.waiting,
+            {
+              title: 'Approvals',
+              none: 'No requests are waiting for your decision.',
+              named: 'These wait for you. Open one to read and answer it:',
+              instead: 'A request is read and answered on its record.',
+              untold: APPROVALS_UNTOLD,
+            },
+            {
+              ...(outcome !== null && {
+                done: {
+                  sentence: outcome,
+                  from:
+                    asked && !asked.valuesHidden
+                      ? {
+                          entityId: asked.recordType,
+                          recordId: asked.recordId,
+                          company: asked.companyId,
+                        }
+                      : undefined,
+                },
+              }),
+              beside: async (told) => {
+                const waiting = await approvalGateway.worklist(view, told);
+                return {
+                  kept: waiting.flatMap((one) =>
+                    one.valuesHidden && approvalFormOffered(one)
+                      ? [one.companyId]
+                      : [],
+                  ),
+                  waits: waiting
+                    .filter(
+                      (one) =>
+                        !one.valuesHidden &&
+                        waitsForReader(one, view.principalId),
+                    )
+                    .map((one) => ({
+                      label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
+                      entityId: one.recordType,
+                      recordId: one.recordId,
+                      company: one.companyId,
+                    })),
+                };
+              },
+            },
           );
         },
       );
@@ -1856,10 +1922,10 @@ async function handleRequest(
       );
       return;
     }
-    // TIME-NOTES-1: the viewer's own entries, read as their Time lists read them.
+    // My time is a list of the company's own over the clocked time.
     if (
       request.method === 'GET' &&
-      gateways?.timeClock?.myTime &&
+      gateways?.timeClock &&
       url.searchParams.has('myTime')
     ) {
       const clock = gateways.timeClock;
@@ -1867,10 +1933,10 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           await loadShellMenu(view, gateways);
-          return renderMyTime(
-            view,
-            await clock.myTime!(view as never).catch(() => null),
-          );
+          return renderListAddress(view, gateways, TIME_SOURCES.entries, {
+            title: 'My time',
+            instead: 'The time on a record stands on its own page.',
+          });
         },
       );
       writeHtml(
@@ -1937,30 +2003,20 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           if (gateways) await loadShellMenu(view, gateways);
+          const waiting = await loadWorkflowApprovals(
+            trustedContextForRequestRuntimeView(view),
+            workflowApprovals,
+            submission,
+            gateways?.queryGateway &&
+              ((plan) =>
+                workflowStepReadState(view, gateways.queryGateway, plan)),
+            (plan) => planAsRead(view, gateways?.recordApprovals, plan),
+          );
           return renderWorkflowApprovals(
             view,
-            await loadWorkflowApprovals(
-              trustedContextForRequestRuntimeView(view),
-              workflowApprovals,
-              submission,
-              gateways?.queryGateway &&
-                ((plan) =>
-                  workflowStepReadState(view, gateways.queryGateway, plan)),
-              async (plan) => {
-                const read = await gateways?.recordApprovals?.readStep?.(
-                  view,
-                  plan,
-                );
-                return read === undefined
-                  ? plan
-                  : read && {
-                      ...plan,
-                      ...(read.withheldFieldIds
-                        ? { ...read, summary: '' }
-                        : {}),
-                    };
-              },
-            ),
+            waiting,
+            gateways?.queryGateway &&
+              (await plansOnList(view, gateways.queryGateway, waiting)),
           );
         },
       );
@@ -3369,7 +3425,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

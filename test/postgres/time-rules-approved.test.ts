@@ -7,12 +7,14 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
+import { TIME } from '../../packages/canonical-model/src/index.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
 import { VISIT } from '../helpers/time-billing-fixture.js';
 import {
   CORRECT,
   CORRECT_PERMISSION,
 } from '../helpers/time-corrections-fixture.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import { named } from '../helpers/time-correctors.js';
 import {
   DONE,
@@ -476,4 +478,57 @@ test('who sees only their own records approves nobody’s hours and reads none o
     await s.role(w.ben, null);
     await drop();
   }
+});
+
+test('a list over clocked time tells the break, the answers and who approved, and takes the break off its days', async () => {
+  const s = await shop();
+  const { w } = s;
+  await w.settle();
+  const firing = await w.record(FIRING, 'Told in a list');
+  // A list goes back some months from today, so this week is one to come.
+  await w.clock('2031-06-02T12:30:00Z'); // 06:30
+  await s.task(w.ben, FIRING, firing, 'clock_in');
+  await s.picture(w.ben, firing);
+  await w.clock('2031-06-02T18:30:00Z');
+  await s.task(w.ben, FIRING, firing, 'clock_out', answers);
+  const read = (list: string, who = w.ana, label = 'Everybody') =>
+    w.run(who.actor, async (view) => {
+      const { rows, totals } = await readSourceView(
+        w.world.runtime.queryGateway,
+        view,
+        `${NS}:surface.custom_${list}_list`,
+        label,
+        COMPANY,
+      );
+      const of = rows.filter(({ values }) => values[TIME.day] === '2031-06-02');
+      return {
+        totals,
+        rows: of.map(({ text }) =>
+          [TIME.hours, TIME.break, TIME.answers, TIME.owed, TIME.approved].map(
+            (column) => text[column] ?? '',
+          ),
+        ),
+      };
+    });
+  const said = 'What came out: Bowls · Glaze: Even · Kiln picture: added';
+  // Six hours less the half one the rule takes off after five.
+  assert.deepEqual((await read('time')).rows, [
+    ['5.50 h', '0.50 h', said, '', ''],
+  ]);
+  const drop = await named(w, w.ana, [right(FIRING)]);
+  await w.clock('2031-06-09T15:00:00Z');
+  const approve = await s.button(w.ana, 'approveHours', FIRING, 'list', {
+    period: '2031-06-02',
+  });
+  assert.equal((await approve.yes()).status, 200);
+  const told = ['5.50 h', '0.50 h', said, '', 'Ana Ruiz, 2031-06-09 09:00'];
+  assert.deepEqual((await read('time')).rows, [told]);
+  assert.deepEqual((await read('time', w.ben, 'Mine')).rows, [told]);
+  // The record's own Time list says it in the same words.
+  const page = (await s.page(w.ana, FIRING, firing)).text;
+  for (const one of told.filter(Boolean)) assert.ok(page.includes(one), one);
+  assert.deepEqual((await read('time_by_day')).rows, [
+    ['5.50 h', '0.50 h', '', '', ''],
+  ]);
+  await drop();
 });

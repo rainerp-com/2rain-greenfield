@@ -7,15 +7,17 @@ import test from 'node:test';
 import {
   readSendForm,
   sendReview,
-  sentTexts,
   takeBack,
 } from '../../apps/web/src/document-send.js';
 import { documentSendPanel } from '../../apps/web/src/surface-runtime.js';
 import {
   DocumentNotSentArguments,
   DocumentSentArguments,
-  type DocumentSending,
 } from '../../packages/canonical-model/src/document-send.js';
+import {
+  engineCatalogue,
+  paperFigureId,
+} from '../../packages/canonical-model/src/index.js';
 import {
   DOCUMENT_SENDING_OPERATION_READER,
   HELD_MONEY_ROLE,
@@ -265,30 +267,18 @@ test('a document taken over is not called unsent, on the page and in the list', 
   );
   assert.ok(!page.includes('Not sent yet'));
   assert.match(page, />Mark as sent<\/button>/u);
-  const { bindings, authored } = openItemCustomized();
-  const { documentSend } = documentSendOf(
-    catalog(compileOpenItems(authored, bindings)).operations,
-    NOTE,
-  )!;
-  const record = (recordId: string) =>
-    ({
-      recordId,
-      values: { [documentSend.stateFieldId]: documentSend.states.issued[0] },
-    }) as never;
+  // The list says it in the same words, beside "Sent" and "Not sent yet".
+  const figure = engineCatalogue(openItemCustomized().authored).figures.get(
+    paperFigureId(NOTE),
+  );
+  assert.ok(figure?.value.kind === 'choice');
   assert.deepEqual(
-    sentTexts(
-      documentSend,
-      [record('a'), record('b'), record('c')],
-      new Map<string, DocumentSending>([
-        ['a', carried],
-        ['b', { sends: [SEND], carriedIn: true }],
-      ]),
-    ),
-    {
-      a: 'Taken over from your old system; sending is not recorded here',
-      b: '2026-06-03, by hand',
-      c: 'Not sent yet',
-    },
+    figure.value.options.map(({ label }) => label),
+    [
+      'Not sent yet',
+      'Sent',
+      'Taken over from your old system; sending is not recorded here',
+    ],
   );
 });
 

@@ -14,11 +14,9 @@ import {
   type DocumentSendOperationBinding,
 } from '../../canonical-model/src/document-send.js';
 import {
-  isHeldMoney,
-  isOpenItemIssue,
-  isOpenItemTargetIssue,
-  type OpenItemTypeBinding,
-} from '../../canonical-model/src/open-item.js';
+  issuedStates,
+  paperSentByUs,
+} from '../../canonical-model/src/issued-paper.js';
 import { sharedNameFieldIds } from '../../canonical-model/src/shared-names.js';
 import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
@@ -30,28 +28,6 @@ import {
   registeredQueryFromPinnedView,
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
-
-/** The type an operation is the own Issue of; a combined extra one is not. */
-function issuedItem(
-  operation: RegisteredOperationDefinition,
-): OpenItemTypeBinding | null {
-  const binding = 'openItem' in operation ? operation.openItem : undefined;
-  if (operation.lifecycle !== 'active' || !binding) return null;
-  if (isOpenItemIssue(binding)) return binding.item;
-  if (isOpenItemTargetIssue(binding)) return binding.issue.item;
-  return null;
-}
-
-/**
- * Documents we give to a customer. A supplier's bill is the supplier's own
- * paper and money held for a record is an internal one: nobody sends either,
- * and "Not sent yet" on it would be false. A design may say otherwise, either
- * way (`sending`).
- */
-const isSentByUs = (item: OpenItemTypeBinding) =>
-  item.sending
-    ? item.sending === 'marked'
-    : item.direction === 'receivable' && !isHeldMoney(item);
 
 /** The record type a link of the document leads to, as its create names it. */
 function linkedType(
@@ -135,10 +111,12 @@ export function documentSendOperations(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly RegisteredCapabilityOperationDefinition[] {
   return operations.flatMap((issue) => {
-    const item = issuedItem(issue);
+    const item =
+      issue.lifecycle === 'active' && 'openItem' in issue
+        ? paperSentByUs(issue.openItem)
+        : null;
     if (
       !item ||
-      !isSentByUs(item) ||
       issue.effect.kind !== 'registeredCapabilityEffect' ||
       !issue.inputContract
     )
@@ -160,11 +138,7 @@ export function documentSendOperations(
         states: Object.freeze({
           draft: item.states.draft,
           void: item.states.void,
-          issued: Object.freeze([
-            item.states.open,
-            item.states.partiallySettled,
-            item.states.settled,
-          ]),
+          issued: issuedStates(item),
         }),
       });
       return Object.freeze({

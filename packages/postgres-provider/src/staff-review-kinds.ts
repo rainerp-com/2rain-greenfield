@@ -176,6 +176,23 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
 export const STAFF_KINDS_OPENABLE: readonly string[] =
   Object.freeze(EVERYDAY_KINDS);
 
+/** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
+ * rows. Until that part has its own review nothing leads there. */
+export const staffMakesLists = (
+  closed: typeof STAFF_PARTS_CLOSED = STAFF_PARTS_CLOSED,
+): boolean =>
+  !Object.values(closed).some((kinds) =>
+    Object.entries(READY_LIST_PARTS).some(([kind, parts]) =>
+      parts.some((part) => kinds[kind]?.includes(part)),
+    ),
+  );
+/** Every part of a change that a ready list is made with. */
+export const READY_LIST_PARTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    saveListView: ['listLabel', 'conditions', 'totals'],
+    addPopupActionRevision: ['kind=tickedRows', 'kind=engineAction'],
+  });
+
 /**
  * A kind is judged by what it contains, not by its name: these parts of an
  * openable kind stay closed whatever is opened, in the worker here and in the

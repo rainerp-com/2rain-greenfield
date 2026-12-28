@@ -1,4 +1,5 @@
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { hasSource } from '../../canonical-model/src/source-list.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import { registeredSemanticQueryFromPinnedView } from './semantic-query-gateway.js';
 
@@ -34,6 +35,7 @@ export function stepName(
 interface NamedSurface {
   readonly label?: unknown;
   readonly dataSourceQueryId?: unknown;
+  readonly list?: unknown;
 }
 const surfacesOf = (view: Pick<RequestRuntimeView, 'projections'>) =>
   (
@@ -48,7 +50,9 @@ function typeName(
   entityId: string,
 ): string | null {
   const page = surfacesOf(view).find(
-    ({ dataSourceQueryId }) =>
+    ({ dataSourceQueryId, list }) =>
+      // “Issued papers” is no name of the papers' record type.
+      !hasSource(list) &&
       typeof dataSourceQueryId === 'string' &&
       registeredSemanticQueryFromPinnedView(view as never, dataSourceQueryId)
         ?.sourceEntityId === entityId,

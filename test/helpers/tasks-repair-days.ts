@@ -10,6 +10,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { myTime } from './my-time.js';
 import { openStockDifferences } from './count-books-world.js';
 import { N, entity, field } from './proof-world.js';
 import {
@@ -450,7 +451,7 @@ export async function clockTheWork(s: Shop, j1: string) {
     assert.equal(one!.hours, '3.00');
     // In her own list, and on the job, with her name and her note.
     const mine = await ilse.run((view) =>
-      s.w.app.runtime.timeClock.myTime(view),
+      myTime(s.w.app.runtime, view, { days: false }),
     );
     assert.match(JSON.stringify(mine.rows[0]), /Pump and filter checked/u);
     const page = await s.w.page(JOB, j1);

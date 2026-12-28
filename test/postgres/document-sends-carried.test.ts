@@ -20,13 +20,17 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
+  issuedPapersApplication,
+  NOTES_WITH_SENDING,
+  papersNotSent,
+} from '../helpers/issued-papers.js';
+import {
   CARRY_IN_NOTE,
   line,
   NOTE,
   note,
   NOTE_ACCOUNT,
   NOTE_LINES_PARENT,
-  openItemApplication,
 } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -51,7 +55,7 @@ test(
       async ({ connection, pool }) => {
         const tenantSlug = 'document-sends-carried';
         const app = await startComposedApplication({
-          compiledApplication: openItemApplication({
+          compiledApplication: issuedPapersApplication({
             posting: true,
             carryIn: 'originalGross',
           }),
@@ -162,8 +166,12 @@ test(
             ).text();
           const recordPath = (recordId: string) =>
             `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_detail`, record: recordId, [GET_SCOPE]: COMPANY }).toString()}`;
-          const listPath = (sending?: string) =>
-            `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, ...(sending ? { sending } : {}) }).toString()}`;
+          const listPath = (view: string) =>
+            `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY, view }).toString()}`;
+          const notSent = () =>
+            runtime.entry.run(MANAGER, (view) =>
+              papersNotSent(runtime, view, COMPANY),
+            );
 
           /** The executor's carry-in transaction, by hand (0155). */
           const carry = async (recordId: string, mode: 'create' | 'adopt') => {
@@ -290,24 +298,21 @@ test(
           await t.test(
             'a document taken over is not waiting; one adopted and one issued here are',
             async () => {
-              const list = await page(listPath());
-              assert.match(
-                list,
-                /Issued, not sent \(2\)/u,
+              const waiting = await notSent();
+              assert.equal(
+                waiting.length,
+                2,
                 'a document taken over from the old system counts as not sent',
               );
-              assert.ok(list.includes(CARRIED));
-              const waiting = await page(listPath('notSent'));
+              assert.ok(
+                (await page(listPath(NOTES_WITH_SENDING))).includes(CARRIED),
+              );
               for (const [id, waits] of [
                 [adopted, true],
                 [ordinary, true],
                 [carried, false],
               ] as const) {
-                assert.equal(
-                  waiting.includes(`data-record-id="${id}"`),
-                  waits,
-                  id,
-                );
+                assert.equal(waiting.includes(id), waits, id);
                 const own = await page(recordPath(id));
                 assert.equal(own.includes('Not sent yet.'), waits);
                 assert.equal(own.includes(CARRIED), !waits);
@@ -347,7 +352,7 @@ test(
               const own = await page(recordPath(carried));
               assert.match(own, /Sent on 2026-01-10, by post, to Accounts\./u);
               assert.ok(!own.includes(CARRIED));
-              assert.match(await page(listPath()), /Issued, not sent \(1\)/u);
+              assert.deepEqual(await notSent(), [adopted]);
             },
           );
 

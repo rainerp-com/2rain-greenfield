@@ -68,6 +68,10 @@ export type StepEngineKind =
   | 'orderItems'
   | 'draftNeeds'
   | 'settle'
+  | 'approveRequest'
+  | 'sendBackRequest'
+  | 'approvePlan'
+  | 'sendBackPlan'
   | 'ledgerFile';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
@@ -264,8 +268,9 @@ export interface StepAskLines {
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,
- * whoever put the button there. An act that only reads names the query whose
- * right it takes, and its engine asks that right itself (`readsOnly`). */
+ * whoever put the button there. None: its engine alone says who may, and
+ * `StepButton.whoMay` says it in words. An act that only reads names the query
+ * whose right it takes, and its engine asks that right itself (`readsOnly`). */
 export type StepOffer = {
   readonly operationIds: readonly string[];
 } & (
@@ -320,6 +325,8 @@ export interface StepButton {
    * form did (`did`). A lost answer never does a thing twice.
    */
   readonly keys: 'form' | 'derived';
+  /** Who may, in words, where no operation of the design tells it. */
+  readonly whoMay?: string;
   /** What stands on the page before the yes. */
   readonly reads: readonly string[];
   /** Every refusal in words; an engine may say one of them more exactly. */
@@ -422,6 +429,44 @@ const ORDER_ASKS: readonly StepAsk[] = [
 ];
 /** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
 export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
+
+/** SOURCES-MORE-1: the sources whose rows wait for a person's yes. */
+export const APPROVALS_WAITING_SOURCE = 'northstar.approvals:source.waiting';
+export const PLANS_WAITING_SOURCE = 'northstar.automations:source.waiting';
+
+/** The engine of approvals keeps a reason with every answer. */
+const ANSWER_REASON: StepAsk = { ...REASON, maximumLength: 1_000 };
+const APPROVER =
+  'whoever the company named to approve the request, and who did not ask for it,';
+const PLAN_APPROVER = 'whoever holds the right to what the automation wants';
+const ANSWER_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'This request is no longer available to you.',
+  notFound: 'This request is no longer available to you.',
+  selfRefused: 'Another authorized person must decide this request.',
+  alreadyDecided: 'This request already has a decision.',
+  stale:
+    'The record, or the application itself, changed after the request was made, so it cannot be approved any more. Send it back; whoever asked can ask again.',
+  notReadable:
+    'You cannot approve this request, because you may not see all of it.',
+  sameDecider:
+    'One person gives one step, and you had a part in another step of this.',
+  earlierStep:
+    'An earlier step of this approval no longer counts. It is replaced first, on the record.',
+  replaced:
+    'This was approved before, so it is replaced or asked for again, not sent back.',
+} as const;
+const PLAN_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'This plan is not here for you to answer.',
+  notFound: 'This plan is not here for you to answer.',
+  changed:
+    'The plan is another one now, or somebody answered it. Nothing was done. Look at the list again.',
+  notReadable:
+    'You cannot approve this plan, because you may not see all of it.',
+} as const;
+const ANSWERED_BEFORE =
+  'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
 
 const correctsTime = (operation: Row): StepOffer | null => {
   const clock = operation.timeClock as Row | undefined;
@@ -1427,6 +1472,108 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
   },
+  // SOURCES-MORE-1: an answer to a request, by the approval engine's own rule.
+  // A change of a record is made by the very yes that approves it, so every
+  // request is answered by itself, also where several are ticked.
+  approveRequest: {
+    ...engine('approveRequest', ['record', 'person', 'value', 'figures'], {
+      notAStep: 'a person reads what was asked and answers for it by name',
+      button: {
+        version: 1,
+        on: { row: APPROVALS_WAITING_SOURCE },
+        label: 'Approve',
+        does: 'It approves what was asked for on a record. A change of the record that waits for it is made at once; an action that waits for it can then be done.',
+        asks: [ANSWER_REASON],
+        offered: { byDesign: () => [answers(APPROVALS_WAITING_SOURCE)] },
+        whoMay: APPROVER,
+        reads: [
+          'what was asked, on which record and by whom',
+          'the values, the line and the amount, as far as they may see them',
+          'what else the action does, with its figures',
+          'what the business wants looked at first',
+        ],
+        refusals: ANSWER_REFUSALS,
+        again: 'A request that has its answer is not answered again.',
+        undo: 'An answer stays. What was changed by it is changed back as any other change.',
+        compared: { before: ANSWERED_BEFORE },
+        keys: 'derived',
+      },
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'Each ticked request is approved by itself, with the reason you give. A change of a record is made at once by your yes.',
+    },
+  },
+  sendBackRequest: {
+    ...engine('sendBackRequest', ['record', 'person', 'value'], {
+      notAStep: 'a person reads what was asked and answers for it by name',
+      button: {
+        version: 1,
+        on: { row: APPROVALS_WAITING_SOURCE },
+        label: 'Send back',
+        does: 'It says no to what was asked for on a record, with a reason. Nothing on the record changes, and it can be asked for again.',
+        asks: [ANSWER_REASON],
+        offered: { byDesign: () => [answers(APPROVALS_WAITING_SOURCE)] },
+        whoMay: APPROVER,
+        reads: [
+          'what was asked, on which record and by whom',
+          'the values, the line and the amount, as far as they may see them',
+        ],
+        refusals: ANSWER_REFUSALS,
+        again: 'A request that has its answer is not answered again.',
+        undo: 'An answer stays. Whoever asked can ask again.',
+        compared: { before: ANSWERED_BEFORE },
+        keys: 'derived',
+      },
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'Each ticked request is sent back by itself, with the reason you give. Nothing on the records changes.',
+    },
+  },
+  // A plan may be to make a record that is not there yet, so it is answered
+  // beside its row and never ticked. The workflow engine keeps who answered and
+  // when, and no reason, so none is asked.
+  approvePlan: engine('approvePlan', ['record', 'value'], {
+    notAStep: 'a person reads the plan and answers for it by name',
+    button: {
+      version: 1,
+      on: { row: PLANS_WAITING_SOURCE },
+      label: 'Approve',
+      does: 'It lets an automation do exactly what its plan says, and go on.',
+      asks: [],
+      offered: { byDesign: () => [answers(PLANS_WAITING_SOURCE)] },
+      whoMay: PLAN_APPROVER,
+      reads: ['what the automation wants to do', 'every value it would write'],
+      refusals: PLAN_REFUSALS,
+      again: 'A plan that has its answer is not answered again.',
+      undo: 'What the automation did is changed back as any other change.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  sendBackPlan: engine('sendBackPlan', ['record', 'value'], {
+    notAStep: 'a person reads the plan and answers for it by name',
+    button: {
+      version: 1,
+      on: { row: PLANS_WAITING_SOURCE },
+      label: 'Send back',
+      does: 'It says no to the plan of an automation. Nothing of the plan is done.',
+      asks: [],
+      offered: { byDesign: () => [answers(PLANS_WAITING_SOURCE)] },
+      whoMay: PLAN_APPROVER,
+      reads: ['what the automation wants to do', 'every value it would write'],
+      refusals: PLAN_REFUSALS,
+      again: 'A plan that has its answer is not answered again.',
+      undo: 'The automation asks again only when it starts again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   // LEDGER-FILE-1: an act that answers with a file.
   ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
@@ -1572,6 +1719,12 @@ function engine(
     ...more,
   };
 }
+
+/** An act on a row of a source whose engine alone says who may. */
+const answers = (sourceId: string): StepOffer => ({
+  sourceId,
+  operationIds: [],
+});
 
 /** An act that makes drafts out of several ticked rows. */
 function drafting(

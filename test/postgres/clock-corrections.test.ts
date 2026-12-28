@@ -16,6 +16,7 @@ import { submitCompositionAction } from '../../apps/web/src/surface-composition.
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { myTime } from '../helpers/my-time.js';
 import {
   BACK,
   CORRECT,
@@ -1376,14 +1377,11 @@ test('a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on n
   assert.deepEqual(await s.lines(documentId!), [
     ['2 h at CAD 64.00 an hour, 3 May 2027', '128.00'],
   ]);
-  const myTime = () =>
-    w.run(ben.actor, (view) => w.world.runtime.timeClock.myTime(view));
-  const one = (await myTime()).days!.find(
-    (row) => row.entryId === open!.entry_id,
-  )!;
-  assert.deepEqual([one.daySeconds, one.jobSeconds], [30_600, 19_800]);
+  const his = () => w.run(ben.actor, (view) => myTime(w.world.runtime, view));
+  const one = (await his()).days.find((row) => row.entryId === open!.entry_id)!;
+  assert.deepEqual([one.hours, one.onJobs], [8.5, 5.5]);
   assert.ok(
-    !(await myTime()).rows.some((row) => row.entryId === open!.entry_id),
+    !(await his()).rows.some((row) => row.entryId === open!.entry_id),
     'the day is listed among the time on jobs',
   );
 
@@ -1403,9 +1401,7 @@ test('a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on n
     'two days of one person overlap',
   );
   assert.equal(await put(VISIT, visit, '15:00', '16:00'), 'succeeded');
-  const now = (await myTime()).days!.find(
-    (row) => row.entryId === open!.entry_id,
-  )!;
-  assert.deepEqual([now.daySeconds, now.jobSeconds], [30_600, 23_400]);
+  const now = (await his()).days.find((row) => row.entryId === open!.entry_id)!;
+  assert.deepEqual([now.hours, now.onJobs], [8.5, 6.5]);
   await drop();
 });

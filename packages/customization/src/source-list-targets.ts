@@ -108,7 +108,15 @@ export function sourceListTargets(
               hidden: true as const,
             })),
         ],
-        ofSource: { row: source?.row ?? 'Nothing gives its rows any more.' },
+        ofSource: {
+          row: source?.row ?? 'Nothing gives its rows any more.',
+          ...(source?.reaches && {
+            reaches: {
+              days: list.source?.days ?? source.reaches.days,
+              most: source.reaches.most,
+            },
+          }),
+        },
         ...savedViewTargets(surface),
         ...(source && {
           savedView: viewOver(
@@ -142,6 +150,7 @@ export function sourceListTargets(
       stands?.kind === 'record'
         ? tickedTypeOf((types ??= tickedTypes(definition)), {
             entityIds: stands.typeIds,
+            sourceId: source.sourceId,
           })
         : undefined;
     return buttons.flatMap(
@@ -156,6 +165,8 @@ export function sourceListTargets(
               label,
               dataSource: { targetId: source.parts[0]!.rests.queryIds[0] },
               slots: [{ slot: 'title', slotId: slotOf('title') }],
+              // Beside its rows, where the act is on a row of the source.
+              list: { source: { sourceId: source.sourceId } },
             },
             (offers ??= buttonOffers(design)),
             false,
@@ -165,7 +176,10 @@ export function sourceListTargets(
                 popupCommand([option], {
                   option: popupOptionId(option),
                   label: button,
-                  inputs: [],
+                  inputs: option.fields.map(({ id }) => ({
+                    binding: id,
+                    source: 'entry',
+                  })),
                 }),
               ]
             : [];
@@ -196,6 +210,11 @@ export function sourceListTargets(
       },
     );
   };
+  const over = new Set(
+    definition.surfaces.flatMap(({ lifecycle, list }) =>
+      lifecycle !== 'retired' && hasSource(list) ? [list.source.sourceId] : [],
+    ),
+  );
   const made = listable(sources).map((source): ListTarget => {
     const title = sourceTitleColumn(source);
     const columns = offeredSourceColumns(source);
@@ -207,6 +226,10 @@ export function sourceListTargets(
       ofSource: {
         row: source.row,
         isNew: true,
+        ...(over.has(source.sourceId) && { made: true as const }),
+        ...(source.reaches && {
+          reaches: { days: source.reaches.days, most: source.reaches.most },
+        }),
         ...(source.ready && {
           ready: source.ready.map(({ label, views, buttons }) => ({
             label,

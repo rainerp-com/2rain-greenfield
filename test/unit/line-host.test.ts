@@ -6,8 +6,14 @@
  */
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
 import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
-import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
-import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  SOURCE_DAYS_SURFACE_READER,
+  SOURCE_LIST_SURFACE_READER,
+} from '../../packages/canonical-model/src/source-list.js';
+import {
+  ENGINE_ACTION_SURFACE_READER,
+  OWN_RIGHT_ACTION_SURFACE_READER,
+} from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
@@ -440,6 +446,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SOURCE_LIST_SURFACE_READER,
     // FIND-AND-NOTICE-1, in the family of pages.
     NOTICE_SURFACE_READER,
+    SOURCE_DAYS_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
     // TIME-RULES-1: what a clock asks, and whether somebody is on a break.
@@ -469,6 +476,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,
+    // SOURCES-MORE-1, in the family of pages.
+    OWN_RIGHT_ACTION_SURFACE_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
     // LAST-RULES-1, in the family of pages.

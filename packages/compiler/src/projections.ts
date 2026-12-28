@@ -150,8 +150,10 @@ import {
 } from '../../canonical-model/src/notice-source.js';
 import {
   hasSource,
+  SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
+  surfacesReachBack,
   surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
 import {
@@ -317,6 +319,8 @@ import {
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  hasOwnRightButton,
+  OWN_RIGHT_ACTION_SURFACE_READER,
   hasEngineButton,
   POPUP_READER,
   compiledPopups,
@@ -2633,6 +2637,7 @@ function surfaceManifestPayload(
       : 0,
     // BUTTON-ACTS-1: a button that starts an engine's action.
     hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
+    hasOwnRightButton(original.surfaces) ? OWN_RIGHT_ACTION_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),
@@ -2740,6 +2745,7 @@ function surfaceManifestPayload(
       : 0,
     // FIND-AND-NOTICE-1: an older reader refuses the view's key.
     surfacesTell(original.surfaces) ? NOTICE_SURFACE_READER : 0,
+    surfacesReachBack(original.surfaces) ? SOURCE_DAYS_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -3716,6 +3722,7 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // assistant asks for a Today figure of them exactly as the page does,
         // and lists none of them.
         ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(list.source?.days ? { sourceDays: list.source.days } : {}),
         ...(hasSource(list) || list.views.some(hasCondition)
           ? {
               compared: list.views

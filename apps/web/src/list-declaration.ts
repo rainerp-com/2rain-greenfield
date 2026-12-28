@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
 import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
@@ -25,6 +26,7 @@ import {
   type SharedListQueryRequest,
   type SharedListViewCount,
   type SharedListViewerFilter,
+  type SharedListCoverage,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -55,7 +57,6 @@ export interface DeclaredListState {
   readonly page: number;
   readonly search: string;
   /** MARK-SENT-1: only issued documents nobody marked as sent. */
-  readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
@@ -146,9 +147,6 @@ export function readDeclaredListState(
     page:
       Number.isSafeInteger(page) && page >= 1 && page <= 1_000_000 ? page : 1,
     search: url.searchParams.get('q') ?? '',
-    ...(url.searchParams.get('sending') === 'notSent'
-      ? { sending: 'notSent' as const }
-      : {}),
     sort: Object.freeze(
       requestedSort
         ? [
@@ -184,8 +182,6 @@ export function declaredListParameters(
   }
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
-  if (next.sending) parameters.set('sending', next.sending);
-  else parameters.delete('sending');
   if (next.sortIsExplicit && next.sort[0]) {
     parameters.set('sort', next.sort[0].columnId);
     parameters.set(
@@ -600,12 +596,12 @@ export function declaredListArguments(
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(state.sending ? { sending: state.sending } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     ...(view?.conditions ? { conditions: view.conditions } : {}),
     ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(list.source?.days ? { sourceDays: list.source.days } : {}),
     ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
@@ -629,12 +625,12 @@ export function declaredListArguments(
       ...(options.sumField ? { sumField: options.sumField } : {}),
       ...(progress ? { progress } : {}),
       ...(figures ? { figures } : {}),
-      ...(state.sending ? { sending: state.sending } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       ...(view?.conditions ? { conditions: view.conditions } : {}),
       ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(list.source?.days ? { sourceDays: list.source.days } : {}),
       ...(engine.length ? { engine } : {}),
       ...(view?.totals && options.mode === 'page'
         ? { totals: view.totals }
@@ -1081,6 +1077,8 @@ export function declaredListCsv(
     onePage = NO_LABELS,
     partly = false,
     notAll = [],
+    untold,
+    reaches,
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
@@ -1088,6 +1086,9 @@ export function declaredListCsv(
     readonly partly?: boolean;
     /** What else is missing, in the words of the page. */
     readonly notAll?: readonly string[];
+    readonly untold?: string | undefined;
+    /** Its rows go back only so far. */
+    readonly reaches?: SharedListCoverage['reaches'] | undefined;
   } = {},
 ): string {
   const parts = [
@@ -1159,6 +1160,8 @@ export function declaredListCsv(
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
   rows.push(...notAll.map(csvCell));
+  if (untold) rows.push(csvCell(untold));
+  if (reaches) rows.push(csvCell(`${reachWords(reaches)}.`));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 

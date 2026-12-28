@@ -6493,5 +6493,11 @@ function sourceListLines(
     );
   else if (before.label !== after.label)
     lines.push(`The "${String(before.label)}" list is now called "${name}".`);
+  const days = (of: Json | undefined) =>
+    ((of?.list as Json | undefined)?.source as Json | undefined)?.days;
+  if (days(after) !== undefined && days(after) !== days(before))
+    lines.push(
+      `The "${name}" list goes back ${String(days(after))} days, and says so on its page, in its file and on its cards.`,
+    );
   return lines;
 }

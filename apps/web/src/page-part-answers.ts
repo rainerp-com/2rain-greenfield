@@ -24,6 +24,7 @@ import {
   type RecordPartAnswer,
   type RecordPartEntry,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import { tellsOfOneRecord } from '../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
@@ -315,6 +316,7 @@ async function engineRows(
     })),
     say: [
       ...(found.more ? [firstRows] : []),
+      ...(found.reaches ? [`${reachWords(found.reaches)}.`] : []),
       // The same words whether something of this record is behind it or not.
       ...(found.leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
     ],

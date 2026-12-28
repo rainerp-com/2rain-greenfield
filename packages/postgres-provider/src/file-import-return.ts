@@ -5,6 +5,7 @@ import {
   fileImportOf,
   fileImportsFor,
 } from '../../canonical-model/src/file-import.js';
+import { hasSource } from '../../canonical-model/src/source-list.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   FileImportUnavailable,
@@ -867,6 +868,7 @@ function typeLabel(view: RequestRuntimeView, entityId: string) {
       readonly surfaceRole?: string;
       readonly dataSourceQueryId?: string;
       readonly lifecycle?: string;
+      readonly list?: unknown;
     }[];
   };
   const { queries = [] } = view.projections.query.payload as {
@@ -884,6 +886,7 @@ function typeLabel(view: RequestRuntimeView, entityId: string) {
     (surface) =>
       surface.surfaceRole === 'list' &&
       surface.lifecycle === 'active' &&
+      !hasSource(surface.list) &&
       own.has(surface.dataSourceQueryId ?? ''),
   )?.label;
 }

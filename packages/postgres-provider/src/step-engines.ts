@@ -672,8 +672,10 @@ export function createStepButtonGateway(options: {
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
     const { company, readsOnly } = entry.button;
-    // No operation carries the right to read: its engine asks it.
-    if (readsOnly) return engine.may(view, thing, answers);
+    // One that rests on no operation, or that only reads, is the engine's alone
+    // to allow.
+    if (readsOnly || target.operationIds.length === 0)
+      return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
       ? [thing.company]

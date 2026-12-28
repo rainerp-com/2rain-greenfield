@@ -792,6 +792,10 @@ export interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      /** The company has a list over this source already. */
+      readonly made?: true;
+      /** How many days back it goes, and could go at most. */
+      readonly reaches?: { readonly days: number; readonly most: number };
       /** Lists the engine suggests, as the changes that make them. */
       readonly ready?: readonly {
         readonly label: string;

@@ -12,6 +12,8 @@ import test from 'node:test';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { myTime } from '../helpers/my-time.js';
+import { withTimeLists } from '../helpers/time-lists.js';
 import { DAY, releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import {
   at,
@@ -32,7 +34,10 @@ import { headers, memberships, outcome } from '../helpers/time-clock-world.js';
 
 let shared: Promise<ClocksWorld> | undefined;
 const world = () =>
-  (shared ??= clocksWorld('clocks-repair', releaseOf(repairAuthored())));
+  (shared ??= clocksWorld(
+    'clocks-repair',
+    releaseOf(withTimeLists(repairAuthored())),
+  ));
 let number = 0;
 async function task({ w }: ClocksWorld, job: string, name: string) {
   const recordId = randomUUID();
@@ -91,13 +96,11 @@ test('the first clock on a job starts the day at the same minute, once; day 8.50
       [false, `${day} 13:15`, `${day} 16:30`],
     ],
   );
-  const mine = await w.run('manager', (view) =>
-    w.world.runtime.timeClock.myTime(view),
-  );
-  const [today] = mine.days!;
+  const mine = await w.run('manager', (view) => myTime(w.world.runtime, view));
+  const [today] = mine.days;
   assert.equal(today!.title, `Ana Ruiz ${day}`);
   assert.deepEqual(
-    [today!.daySeconds / 3600, today!.jobSeconds! / 3600],
+    [today!.hours, today!.onJobs],
     [8.5, 7.25],
     'the time between two jobs is not told right',
   );

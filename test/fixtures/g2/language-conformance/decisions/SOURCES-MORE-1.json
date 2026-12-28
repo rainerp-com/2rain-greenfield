@@ -1,0 +1,9 @@
+{
+  "packet": "SOURCES-MORE-1",
+  "rationale": {
+    "unobserved": "SOURCES-MORE-1: how many days back a list over an engine's source goes (`list.source.days`) is written only by saveListView for a source that says it grows for good; no coverage sample binds one. test/unit/engine-written.test.ts and test/unit/engine-sources.test.ts declare and change it; test/postgres/time-sources.test.ts and source-more-clicks.test.ts read real rows by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.source.days.$presence"
+  ]
+}

@@ -81,7 +81,6 @@
       "Issue unavailable": 1,
       "Journals that repeat": 1,
       "Lines added": 1,
-      "My time": 1,
       "No month is due now": 1,
       "Not changed": 1,
       "Not recorded": 1,
@@ -91,7 +90,6 @@
       "Price not published": 1,
       "Ready to bill": 1,
       "Ready to bill: ${escapeHtml(label)}": 1,
-      "Record approvals": 1,
       "Review lines to add": 1,
       "This line has not been earned": 1,
       "View not available": 2,
@@ -103,10 +101,13 @@
     }
   },
   "general": {
-    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
+    "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
+    "'myTime'": "the address of a list over an engine: it leads to the list a company made of its hours",
+    "'recordApprovals'": "the address of a list over an engine: it leads to the list a company made of what waits for a yes, and names what no list tells",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
-    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
-    "'importPage'": "the file import block: which of the pages a company made for the rows of a type"
+    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
+    "apps/web/src/surface-runtime.ts | ${escapeHtml(words.title)} | 1": "test/postgres/told-beside-lists.test.ts",
+    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts"
   },
   "handMadePages": {
     "BOOKS": {
@@ -153,16 +154,8 @@
       "page": "Where did this number go",
       "replacedBy": "after BOOKS-REPORT-1"
     },
-    "'myTime'": {
-      "page": "My time",
-      "replacedBy": "after SMART-LIST-1"
-    },
     "'approvals'": {
       "page": "Approvals",
-      "replacedBy": "after SMART-LIST-1"
-    },
-    "'recordApprovals'": {
-      "page": "Record approvals",
       "replacedBy": "after SMART-LIST-1"
     },
     "MY_RESULT_PARAMETER": {

@@ -5,6 +5,7 @@
  * does the rest in the database: condition, search, order, page, the count of
  * each tab and the totals, all over the same rows, before a page is cut.
  */
+import { untoldWords } from '../../canonical-model/src/engine-sources.js';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -107,7 +108,16 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
+   * as far as it can, because they are of one record alone. */
+  readonly reaches?: { readonly days: number; readonly since: string };
 } | null>;
+
+/** The first of so many days, today with them. */
+const firstDay = (today: string, days: number): string =>
+  new Date(Date.parse(`${today}T00:00:00Z`) - (days - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
 /** What this person may have of one source in one company. */
 interface AllowedSource {
@@ -117,6 +127,11 @@ interface AllowedSource {
   readonly partIds: readonly string[];
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
   readonly hidden: ReadonlySet<string>;
+  /** What is no row here, as it is now; asked only by who says it. */
+  readonly beside: () => Promise<{
+    readonly untold: number;
+    readonly elsewhere: number;
+  }>;
 }
 
 export function createSourceListReader(options: {
@@ -127,6 +142,18 @@ export function createSourceListReader(options: {
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
   readonly mayDo?: RestsAsker['mayDo'];
+  /** By a source that says `untold` or `elsewhere`: how many there are of each
+   * for this person beside the rows of these parts in the company. */
+  readonly beside?: Readonly<
+    Record<
+      string,
+      (
+        view: RequestRuntimeView,
+        company: string,
+        partIds: readonly string[],
+      ) => Promise<{ readonly untold: number; readonly elsewhere: number }>
+    >
+  >;
   /** The monotonic clock the read is held to. */
   readonly now?: () => number;
 }): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
@@ -201,7 +228,13 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
-    if (partIds.length === 0) return null;
+    const beside = () =>
+      options.beside?.[sourceId]?.(view, company, partIds) ??
+      Promise.resolve({ untold: 0, elsewhere: 0 });
+    // Without a list of its records there is nothing to open, unless something
+    // waits here that the person may answer and not see.
+    if (partIds.length === 0 && !(source.untold && (await beside()).untold > 0))
+      return null;
     const asked = new Set<string>();
     for (const { columnId, rests } of source.columns)
       if (rests && !(await ask(rests))) asked.add(columnId);
@@ -213,6 +246,7 @@ export function createSourceListReader(options: {
       partIds,
       own,
       hidden,
+      beside,
     };
   };
 
@@ -250,6 +284,7 @@ export function createSourceListReader(options: {
             only,
           })) ?? null,
       );
+      let reaches: { days: number; since: string } | undefined;
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -263,6 +298,12 @@ export function createSourceListReader(options: {
             String(Math.min(REPORT_READER_POLICY.statementMs, remaining())),
           ]);
           return withModuleRuntimeRole(client, async () => {
+            const days = await companyDays(client, [company]);
+            const today = days[0]!.day;
+            reaches = source.reaches && {
+              days: source.reaches.most,
+              since: firstDay(today, source.reaches.most),
+            };
             const relation =
               before ??
               (await reader.source!(
@@ -270,7 +311,10 @@ export function createSourceListReader(options: {
                   client,
                   view,
                   storage,
-                  companies: await companyDays(client, [company]),
+                  companies: days,
+                  ...(reaches && {
+                    period: { from: reaches.since, to: today },
+                  }),
                   person: await personOf(client),
                   own,
                   hidden,
@@ -348,6 +392,7 @@ export function createSourceListReader(options: {
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
+        ...(reaches && { reaches }),
       };
     });
 
@@ -454,6 +499,10 @@ export function createSourceListReader(options: {
         const context = trustedContextForRequestRuntimeView(view);
         const at = { view, company, pool, queryGateway };
         const reader = engineSourceReader(may.source.provider);
+        // Counted beside the rows, on a connection of its own.
+        const { untold, elsewhere } = may.source;
+        const besides = untold || elsewhere ? may.beside() : null;
+        besides?.catch(() => undefined);
         try {
           const text = may.source.answersText ? query.search.trim() : undefined;
           const prepared = await once(
@@ -480,7 +529,9 @@ export function createSourceListReader(options: {
               )
                 return null;
               await client.query(
-                "SELECT set_config('statement_timeout',$1,true)",
+                // A statement of an engine is never compiled, as its own reads
+                // are not: a page is read once.
+                "SELECT set_config('statement_timeout',$1,true), set_config('jit','off',true)",
                 [
                   String(
                     Math.min(REPORT_READER_POLICY.statementMs, remaining()),
@@ -517,11 +568,30 @@ export function createSourceListReader(options: {
                 verifyReportAuthority(client, view as never, remaining),
               remaining,
             );
-          return result && reader.shown
-            ? await withShown(result, may, (rows) =>
+          const counted = result && (await besides);
+          const outside =
+            counted &&
+            [
+              untold && untoldWords(untold, counted.untold),
+              elsewhere && untoldWords(elsewhere, counted.elsewhere),
+            ]
+              .filter(Boolean)
+              .join(' ');
+          const said =
+            result && outside
+              ? Object.freeze({
+                  ...result,
+                  listCoverage: Object.freeze({
+                    ...result.listCoverage!,
+                    untold: outside,
+                  }),
+                })
+              : result;
+          return said && reader.shown
+            ? await withShown(said, may, (rows) =>
                 reader.shown!(at, may.source.sourceId, rows),
               )
-            : result;
+            : said;
         } catch (error) {
           if (
             error instanceof Error &&
@@ -639,11 +709,21 @@ async function listRows(
     (
       await client.query<{ now: Date }>('SELECT transaction_timestamp() AS now')
     ).rows[0]!.now.toISOString();
+  // A source that grows for good is asked for its last days, and says so.
+  const back = source.reaches && (query.sourceDays ?? source.reaches.days);
+  if (
+    (query.sourceDays !== undefined && !source.reaches) ||
+    (back !== undefined && back > source.reaches!.most)
+  )
+    refuse(source.sourceId, 'a list goes back as far as its source does');
+  const today = days[0]!.day;
+  const since = back && firstDay(today, back);
   const at: EngineReadAt = {
     client,
     view,
     storage,
     companies: days,
+    ...(since && { period: { from: since, to: today } }),
     person: await personOf(client),
     own,
     hidden,
@@ -849,6 +929,7 @@ async function listRows(
   const hasMore = page.length > query.effectivePageSize;
   const shownRows = page.slice(0, query.effectivePageSize).map((row) => ({
     rowId: row.row_id!,
+    version: row.version,
     values: Object.fromEntries(
       columns.map(({ columnId }) => [
         columnId,
@@ -896,13 +977,14 @@ async function listRows(
     );
     add(rows, told.columnName);
   }
-  const records = shownRows.map(({ rowId, values: before }) => {
+  const records = shownRows.map(({ rowId, version, values: before }) => {
     const known = { ...before, ...afterwards.get(rowId) };
     return Object.freeze({
       archived: false,
       entityId: source.sourceId,
       recordId: rowId,
       revision: 1,
+      ...(typeof version === 'string' && { rowVersion: version }),
       values: Object.freeze(known),
     });
   });
@@ -947,6 +1029,7 @@ async function listRows(
           ),
         }
       : {}),
+    ...(back && since ? { reaches: { days: back, since } } : {}),
     ...(query.viewCounts
       ? {
           viewCounts: query.viewCounts.map((one, index) => ({

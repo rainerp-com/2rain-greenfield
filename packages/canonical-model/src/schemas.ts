@@ -1,3 +1,4 @@
+import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
@@ -2335,7 +2336,13 @@ export const SurfaceListSchema = z.strictObject({
    * and not the records of the surface's query, which only says in which
    * company the page is. Each column's `field` is then a column of the source.
    */
-  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
+  source: z
+    .strictObject({
+      sourceId: CanonicalIdSchema,
+      /** How many days back its rows go, where its engine has no end. */
+      days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
+    })
+    .optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z

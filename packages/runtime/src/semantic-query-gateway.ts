@@ -262,6 +262,9 @@ export type PartsFor =
     };
 
 export interface SemanticRecordDto {
+  /** SOURCES-MORE-1: a row that an engine gives, as it was shown: an act on it
+   * sends this back (`EngineRowRef`), and another one is asked again. */
+  readonly rowVersion?: string;
   /**
    * SHARED-NAMES-1: only the name and what identifies the record are here.
    * Every other field the query names is absent, not empty.

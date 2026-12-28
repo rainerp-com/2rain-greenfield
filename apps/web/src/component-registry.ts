@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type {
   LinePutBackAsk,
   LinePutBackChoice,
@@ -141,12 +142,7 @@ import {
 } from './still-to-come.js';
 import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
-import {
-  recordedBy,
-  renderSendingFilter,
-  withSentColumn,
-  type ListSending,
-} from './document-send.js';
+import { recordedBy } from './document-send.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -613,7 +609,6 @@ export interface DeclaredListRenderData {
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
-  readonly sending?: ListSending;
   readonly state: DeclaredListState;
   /** Where the staff sign-in is served. */
   readonly staffOrigin?: string;
@@ -910,6 +905,8 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
+      /** SOURCES-MORE-1: the buttons beside each row, by the row. */
+      readonly beside?: ReadonlyMap<string, (described: string) => string>;
       /** TICK-ACT-1: the buttons for ticked rows this person may press here,
        * and the rows of this page they may press them on. */
       readonly ticks?: {
@@ -1789,16 +1786,11 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
     };
-    const sent = withSentColumn(
+    const totalled = withListTotals(
       context.surface.list,
       engine.length
         ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
         : data.records,
-      data.declaredList.sending,
-    );
-    const totalled = withListTotals(
-      sent.list,
-      sent.records,
       data.declaredList.totals,
     );
     return slotPanel(
@@ -1815,6 +1807,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           }),
           coverage: data.result.listCoverage,
           detailHref,
+          ...(context.data?.status === 'READY' && context.data.beside
+            ? { beside: context.data.beside }
+            : {}),
           ...(engine.length && {
             engine: {
               numbers: engineNumbers(engine),
@@ -1906,9 +1901,6 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                     data.ticks?.rows,
                   )
               : null,
-          ...(data.declaredList.sending
-            ? { sending: data.declaredList.sending }
-            : {}),
           state: data.declaredList.state,
         },
       )}${renderBookedStock(data.bookedStock)}`,
@@ -9144,8 +9136,6 @@ export function withListTotals(
 
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
-  /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
-  readonly sending?: ListSending;
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
@@ -9158,6 +9148,8 @@ export interface DeclaredListRenderInput {
   readonly presentation?: CompiledPresentation;
   readonly coverage: SharedListCoverage;
   readonly detailHref: (record: SemanticRecordDto) => string | null;
+  /** The company's buttons beside a row, named with the row they act on. */
+  readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
@@ -9569,18 +9561,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
-  const sendingFilter = renderSendingFilter(
-    input.sending,
-    (change) => `/?${declaredListParameters(state, base, change).toString()}`,
-  );
   const notes =
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
-    undeclaredPins ||
-    sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+    undeclaredPins
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut =
@@ -9599,10 +9586,16 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const unread = coverage.unread?.length
     ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
+  const untold = coverage.untold
+    ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
+    : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const controlBar = `${workedOut}${explains}${partly}${more}${unread}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const reaches = coverage.reaches
+    ? `<p class="muted" data-list-reaches>${escapeHtml(reachWords(coverage.reaches))}. Customize, this list, says how far back it goes.</p>`
+    : '';
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -9683,12 +9676,15 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   };
   const rowActions =
-    (list.rowActions ?? []).length > 0 &&
-    input.records.some((record) => rowAction(record) !== null);
+    input.beside !== undefined ||
+    ((list.rowActions ?? []).length > 0 &&
+      input.records.some((record) => rowAction(record) !== null));
   // The row's one action -- the first whose condition holds -- as a link to
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
     if (!rowActions) return '';
+    if (input.beside)
+      return `<td data-column-label="Actions" data-cell-role="actions">${input.beside.get(record.recordId)?.(title) ?? '<span class="muted">—</span>'}</td>`;
     const chosen = rowAction(record);
     const action = chosen?.action;
     const href = chosen?.href;
@@ -9801,7 +9797,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
+    narrowed || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =

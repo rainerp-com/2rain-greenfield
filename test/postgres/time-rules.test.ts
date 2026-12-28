@@ -14,6 +14,7 @@ import {
   DAY,
 } from '../helpers/time-corrections-fixture.js';
 import { JOB, VISIT } from '../helpers/time-billing-fixture.js';
+import { myTime } from '../helpers/my-time.js';
 import { named } from '../helpers/time-correctors.js';
 import {
   DONE,
@@ -374,21 +375,21 @@ test('a day and a job run side by side: each has its own break, and the job’s 
   await w.settle();
   const day = await s.made(DAY, { name: 'Wednesday' }, {});
   const visit = await s.visit('Of that day', '64');
-  await w.clock('2025-03-26T14:00:00Z');
+  await w.clock('2031-03-26T14:00:00Z');
   await w.clockIn(w.ben, DAY, day);
   await w.clockIn(w.ben, VISIT, visit);
-  await w.clock('2025-03-26T16:00:00Z');
+  await w.clock('2031-03-26T16:00:00Z');
   await s.task(w.ben, VISIT, visit, 'break_start');
-  await w.clock('2025-03-26T17:00:00Z');
+  await w.clock('2031-03-26T17:00:00Z');
   await s.task(w.ben, VISIT, visit, 'break_end');
-  await w.clock('2025-03-26T18:00:00Z');
+  await w.clock('2031-03-26T18:00:00Z');
   const running = await w.run(w.ben.actor, (view) =>
-    w.world.runtime.timeClock.myTime(view),
+    myTime(w.world.runtime, view),
   );
   // Four hours of the day, three of them worked on the job so far.
   assert.deepEqual(
-    [running.days?.[0]?.daySeconds, running.days?.[0]?.jobSeconds],
-    [4 * HOUR, 3 * HOUR],
+    running.days.slice(0, 1).map((one) => [one.hours, one.onJobs, one.onNoJob]),
+    [[4, 3, 1]],
   );
   await w.settle();
   assert.deepEqual(await s.seconds(VISIT, visit), [3 * HOUR]);

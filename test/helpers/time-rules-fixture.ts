@@ -6,6 +6,7 @@
  * rule). The words are test words only.
  */
 import { correctionSteps, DAY } from './time-corrections-fixture.js';
+import { withTimeLists } from './time-lists.js';
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
 import {
   JOB,
@@ -174,5 +175,8 @@ export const rulesAuthored = () =>
   ]);
 let fixture: ReturnType<typeof releaseOf> | undefined;
 export const rulesRelease = () =>
-  (fixture ??= releaseOf(rulesAuthored().authored));
+  // With the lists of clocked time, as one press in Customize adds them.
+  (fixture ??= releaseOf(
+    withTimeLists(rulesAuthored().authored, ['entries', 'days', 'shifts']),
+  ));
 export { DAY };

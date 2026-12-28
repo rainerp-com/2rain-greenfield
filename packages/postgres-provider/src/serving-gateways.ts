@@ -8,6 +8,7 @@ import {
   fieldsHiddenFromRoles,
   ownedLinkTarget,
   roleReadsOfView,
+  ownRecordsFor,
 } from '../../runtime/src/role-reads.js';
 import {
   fieldsWithheldFrom,
@@ -28,7 +29,10 @@ import {
   withoutWithheldValues,
   type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { PostgresMoveApprovalService } from './move-approval-service.js';
+import {
+  approvalBindings,
+  PostgresMoveApprovalService,
+} from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
@@ -71,6 +75,10 @@ import './step-due-read.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
+import './time-read.js';
+import './paper-read.js';
+import './approval-read.js';
+import './automation-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
 import './reminders-read.js';
@@ -105,6 +113,18 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
+import {
+  approvalAnswerEngines,
+  planAnswerEngines,
+} from './approval-answers.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_PROVIDER,
+} from '../../canonical-model/src/approval-source.js';
+import { AUTOMATIONS_SOURCE } from '../../canonical-model/src/automation-source.js';
+import { plansOutsideList } from './automation-beside.js';
+import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
+import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
@@ -695,12 +715,14 @@ export function composeServingGateways(
       }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view) {
+    async worklist(view, except) {
       return asRead(
         view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
+          null,
+          except,
         ),
       );
     },
@@ -915,6 +937,33 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    beside: {
+      [AUTOMATIONS_SOURCE]: async (view, company, partIds) => ({
+        untold: 0,
+        elsewhere: await plansOutsideList(
+          runtimePool,
+          view,
+          {
+            company,
+            partIds,
+            own: await ownRecordsFor(policy, view, [company]),
+          },
+          (asked, step) => recordApprovals.readStep!(asked, step),
+        ),
+      }),
+      // The same worklist and right as the record's page asks.
+      [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
+        approvals.outsideList(view, trustedContextForRequestRuntimeView(view), {
+          company,
+          types: [
+            ...new Set(
+              approvalBindings(view).map(({ record_type }) => record_type),
+            ),
+          ].filter((type) =>
+            partIds.includes(typePartId(APPROVALS_PROVIDER, type)),
+          ),
+        }),
+    },
   });
   queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
@@ -1013,7 +1062,26 @@ export function composeServingGateways(
   const receipts = formReceipts(runtimePool);
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  // The scheduler starts after the server: until it does, and where none runs, no
+  // plan of an automation is answered.
+  const workflowPlans: {
+    service?: Pick<WorkflowApprovalsService, 'worklist' | 'decide'>;
+  } = {};
   const engines = stepEngines([
+    ...approvalAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      operationGateway,
+      landing: (view, documents) =>
+        recordMerges.landing(view as never, documents),
+    }),
+    ...planAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      plans: () => workflowPlans.service,
+    }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
@@ -1098,6 +1166,7 @@ export function composeServingGateways(
     engines,
     ledgerFiles,
     stepButtons,
+    workflowPlans,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,

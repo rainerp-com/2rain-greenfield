@@ -1,4 +1,5 @@
 import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
+import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
@@ -639,6 +640,8 @@ const EngineWrittenSchema = z.strictObject({
     )
     .max(16)
     .optional(),
+  /** How many days back a new list goes, where nobody said. */
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   /** The most rows a page may have, where a figure costs a read for each. */
   page: z.int().min(1).max(100).optional(),
   /** The column that holds the currency of a compared amount. */
@@ -728,6 +731,9 @@ const saveListView = z.strictObject({
   // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
   // this view as its first. `listLabel` names it, and later renames it.
   listLabel: label.optional(),
+  // How many days back the rows of such a list go, where its source grows for
+  // good; said with the list's name, for it is of the list and not of a view.
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   // A saved view that is changed: everything said here takes its place.
   view: canonicalId.optional(),
   // It is taken off instead; with its last view a source's list goes too.

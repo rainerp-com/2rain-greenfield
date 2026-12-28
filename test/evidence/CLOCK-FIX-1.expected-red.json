@@ -473,9 +473,9 @@
     {
       "name": "clock-fix-removed-counts-nowhere",
       "claim": "A removed entry counts in no hours, cost or bill.",
-      "file": "db/migrations/0395_time_rules.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'),'[]'::jsonb); END $$;",
-      "replacement": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$$$;",
+      "file": "db/migrations/0396_engine_rows.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'\n",
+      "replacement": "      AND h.company_id IS NOT DISTINCT FROM company\n",
       "test": {
         "files": ["test/postgres/clock-corrections.test.ts"],
         "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
@@ -653,17 +653,16 @@
     {
       "name": "clock-fix-withheld-is-no-idle-time",
       "claim": "Time on a record withheld from the viewer is never shown as time on no job.",
-      "file": "packages/postgres-provider/src/time-clock.ts",
-      "original": "      if (!read.has(job.entryId)) known = false;\n",
-      "replacement": "",
+      "file": "packages/postgres-provider/src/time-read.ts",
+      "original": "t.entry_id NOT IN (SELECT u.entry_id FROM unknown u) AS known) d",
+      "replacement": "true AS known) d",
       "test": {
-        "files": ["test/unit/day-clock.test.ts"],
-        "namePattern": "^time that is not the viewer’s to read, or was not looked at, makes no number$"
+        "files": ["test/postgres/time-sources.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/day-clock.test.ts",
-          "name": "time that is not the viewer’s to read, or was not looked at, makes no number",
+          "file": "test/postgres/time-sources.test.ts",
+          "name": "time in another company is not said to be on no job",
           "expected": "was called time on no job"
         }
       ]

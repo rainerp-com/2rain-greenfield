@@ -607,6 +607,9 @@ interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      /** The company has a list over this source already. */
+      readonly made?: true;
+      readonly reaches?: { readonly days: number; readonly most: number };
       readonly ready?: readonly {
         readonly label: string;
         readonly patches: readonly unknown[];
@@ -3405,6 +3408,7 @@ function overviewGroups(
       id: 'lists-views-boards',
       title: 'Lists, views and boards',
       content: [
+        readyListOffers(targets),
         arrangePicker(targets),
         savedViewPicker(targets),
         collectionViewPicker(targets),
@@ -4692,6 +4696,26 @@ function savedViewsOfList(list: SavedList): string {
     .join('')}</ul></fieldset>`;
 }
 
+/** SOURCES-MORE-1: what a part of the design works out for people, and the
+ * company has no list for yet: said once, with one press for all of a part. */
+function readyListOffers({ lists }: CustomizationTargets): string {
+  const missing = lists.filter(
+    ({ ofSource }) => ofSource?.isNew && !ofSource.made && ofSource.ready,
+  );
+  const parts = Map.groupBy(
+    missing,
+    ({ surfaceId }) => surfaceId.split(':')[0]!,
+  );
+  const offers = [...parts.values()].map((of) => {
+    const ready = of.flatMap(({ ofSource }) => ofSource!.ready!.slice(0, 1));
+    const names = ready.map(({ label }) => `“${label}”`).join(', ');
+    return `<li><form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(ready.flatMap(({ patches }) => patches)))}"><p>${escapeHtml(of.map(({ ofSource }) => ofSource!.row).join(' '))}</p><button class="secondary-action">Add ${escapeHtml(names)}</button></form></li>`;
+  });
+  return offers.length
+    ? `<fieldset class="panel" data-ready-lists><legend>Lists that are ready for you</legend><p>Your application works these out, and nobody has a list of them yet. One press drafts what stands on the button; you can rename it, rearrange it or take it off like any other list.</p><ul>${offers.join('')}</ul></fieldset>`
+    : '';
+}
+
 /** The lists an engine suggests: one press drafts them, and all of it can be
  * changed afterwards like any other list. */
 function readyLists(list: SavedList): string {
@@ -4832,7 +4856,7 @@ async function savedViewForm(
     ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
     : '';
   const naming = list.ofSource
-    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> `
+    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> ${list.ofSource.reaches ? `<label>How many days back <input name="listDays" type="number" required min="1" max="${String(list.ofSource.reaches.most)}" value="${String(list.ofSource.reaches.days)}"></label> ` : ''}`
     : '';
   const heading = now
     ? `Change the view “${now.label}” of ${list.label}`
@@ -5401,6 +5425,7 @@ export function patchFromForm(
         ...(form.view && { view: form.view }),
         ...(form.off === 'on' && { off: true }),
         ...(form.listLabel && { listLabel: form.listLabel }),
+        ...(form.listDays && { days: Number(form.listDays) }),
         ...(totals.length && { totals }),
         ...(String(form.view_tells ?? '').trim() && {
           tells: String(form.view_tells).trim(),

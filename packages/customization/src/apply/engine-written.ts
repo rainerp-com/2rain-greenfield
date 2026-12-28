@@ -180,7 +180,11 @@ function settledView(
   const compares =
     patch.conditions !== undefined &&
     conditionReads(patch.conditions).some(({ kind }) => kind === 'engine');
-  if (!made && (!at || !(missing.length || compares || patch.totals)))
+  if (
+    !made &&
+    (!at ||
+      !(missing.length || compares || patch.totals || patch.days !== undefined))
+  )
     return { patch };
   if (
     at &&
@@ -211,6 +215,15 @@ function settledView(
           'Nothing gives the rows of this list any more. Take the list off.',
         );
   const settled: EngineWritten = {};
+  if (
+    patch.days !== undefined &&
+    (source?.reaches === undefined || patch.days > source.reaches.most)
+  )
+    return invalid(
+      source?.reaches
+        ? `“${source.label}” goes back at most ${String(source.reaches.most)} days.`
+        : 'This list has no number of days: it shows all there is.',
+    );
 
   if (made) {
     // The query only says in which company the page is.
@@ -228,6 +241,8 @@ function settledView(
     const offered = offeredSourceColumns(source!);
     const chosen = new Set(patch.columns);
     settled.query = query;
+    if (source!.reaches && patch.days === undefined)
+      settled.days = source!.reaches.days;
     settled.columns = [
       ...offered.filter(({ columnId }) => chosen.has(columnId)),
       ...offered.filter(({ columnId }) => !chosen.has(columnId)),

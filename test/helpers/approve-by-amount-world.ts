@@ -54,7 +54,10 @@ export const typeOf = ({ operation }: Asked) =>
       ? 'custom_note'
       : 'purchase_order';
 
-interface AmountWorld {
+type CustomizeService = Awaited<
+  ReturnType<typeof openCustomizeService>
+>['service'];
+export interface AmountWorld {
   readonly pool: pg.Pool;
   readonly scope: readonly [tenantId: string, environmentId: string];
   readonly owner: Run;
@@ -80,6 +83,9 @@ interface AmountWorld {
   ): Promise<void>;
   /** Makes one change of the design live. */
   publish(patches: unknown[]): Promise<void>;
+  /** What Customize offers now, and the application itself. */
+  readonly service: CustomizeService;
+  readonly app: Awaited<ReturnType<typeof startComposedApplication>>;
   /** The lead may read a claim's lines from now on, and has the role again. */
   widen(): Promise<void>;
   /** Who approves the first step of this record type. */
@@ -526,6 +532,8 @@ export async function withAmounts(
             if (!blind) await give(leo, 'Lead');
             await work({
               pool,
+              service,
+              app,
               scope: [tenantId, environmentId],
               owner,
               people: run,

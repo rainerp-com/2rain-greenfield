@@ -1,5 +1,6 @@
 import {
   fieldsHiddenFromRoles,
+  ownRecordsFor,
   roleHiddenFieldIds,
 } from '../../runtime/src/role-reads.js';
 import { amountsChangedSince } from './approved-amount.js';
@@ -23,6 +24,7 @@ import { releaseLineStockHoldsOnDecline } from './line-stock-hold.js';
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
+import { approvalFormOffered } from '../../runtime/src/record-approvals.js';
 import { emptiedUnseen } from '../../runtime/src/agreed-prices.js';
 import { authorizedDateTimeWorkingCompany } from '../../runtime/src/date-time-working-company.js';
 import {
@@ -40,6 +42,7 @@ import type {
 import {
   pinnedRecordReadQuery,
   recordReadState,
+  type RecordReadState,
 } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
@@ -402,10 +405,80 @@ export interface StagedChangeInvoker {
   ): Promise<unknown>;
 }
 
+/**
+ * Every approval of a release as the database asks for it: who decides, who may
+ * ask, and one binding for each step with its approver. The worklist, a record's
+ * history and the rows of a list are asked with these same ones.
+ */
+export function approvalBindings(view: RequestRuntimeView, entityId?: string) {
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((operation) => {
+    const effect = operation.effect;
+    const move =
+      effect.kind === 'transitionStateEffect' ? effect.approval : undefined;
+    const change =
+      'changeApproval' in operation ? operation.changeApproval : undefined;
+    const approval = move ?? change;
+    if (operation.lifecycle !== 'active' || !approval) return [];
+    const headerType = change?.header.entityId ?? approval.deciderResourceId;
+    if (entityId !== undefined && entityId !== headerType) return [];
+    const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
+    if (narrowing.deny) return [];
+    const requester = requesterNarrowing(view, operation);
+    // APPROVE-BY-AMOUNT-1: one binding for each step, with its approver.
+    const steps = move?.steps?.length ?? 1;
+    return Array.from({ length: steps }, (_, at) => {
+      const [approverRole] = approverArguments(approval, at + 1);
+      return {
+        approver_role: approverRole,
+        step: at + 1,
+        steps,
+        operation: operation.operationId,
+        record_type: headerType,
+        permission: approval.deciderPermissionId,
+        resource: approval.deciderResourceId,
+        excluded: narrowing.excluded,
+        requester_permission: requester.deny ? null : operation.permissionId,
+        requester_resource:
+          effect.kind === 'registeredCapabilityEffect'
+            ? null
+            : effect.entity.targetId,
+        requester_excluded: requester.excluded,
+      };
+    });
+  });
+}
+
+interface WaitingRow {
+  readonly company_id: string | null;
+  readonly record_id: string;
+  readonly record_type: string;
+  readonly approval_status: RecordApprovalRequest['status'];
+  readonly viewer_basis: string | null;
+  readonly lapsed: RecordApprovalRequest['lapsed'] | null;
+  readonly only_to_say: boolean | null;
+  readonly instead: RecordApprovalRequest['viewerInstead'] | null;
+}
+/** What the database says this person may do about a request. */
+const viewersPart = (row: {
+  readonly viewer_basis: string | null;
+  readonly instead: RecordApprovalRequest['viewerInstead'] | null;
+}): Pick<
+  RecordApprovalRequest,
+  'viewerDecidedBefore' | 'viewerInstead' | 'viewerMayDecide'
+> =>
+  !row.viewer_basis || row.viewer_basis === 'selfRefused'
+    ? {}
+    : row.instead
+      ? { viewerDecidedBefore: true, viewerInstead: row.instead }
+      : { viewerMayDecide: true };
+
 export class PostgresMoveApprovalService {
   constructor(
     private readonly pool: pg.Pool,
-    private readonly queries?: Pick<SemanticQueryGateway, 'invoke'>,
+    private readonly queries?: Pick<SemanticQueryGateway, 'invoke'> &
+      Partial<Pick<SemanticQueryGateway, 'previewEligibility'>>,
     private readonly policy?: CurrentPolicyGateway,
     /** READ-SCOPE-1: whether this person may do anything about a record. */
     private readonly mayTouch?: (
@@ -450,6 +523,113 @@ export class PostgresMoveApprovalService {
     return companies;
   }
 
+  readonly #asked = new WeakMap<
+    RequestRuntimeView,
+    Promise<readonly WaitingRow[]>
+  >();
+  /** What waits for this person in every company, asked once for a request
+   * however many lists and companies it is of. */
+  #waiting(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+  ): Promise<readonly WaitingRow[]> {
+    const known = this.#asked.get(view);
+    if (known) return known;
+    const bindings = approvalBindings(view);
+    const answer = !bindings.length
+      ? Promise.resolve([])
+      : this.#begin(
+          view,
+          context,
+          false,
+          async (client) =>
+            (
+              await client.query<WaitingRow>(
+                `SELECT company_id::text, record_id::text, record_type, approval_status, viewer_basis, lapsed, only_to_say, instead
+                   FROM north_star_internal.move_approval_worklist($1::jsonb, NULL, NULL, $2::uuid, $3::bigint)`,
+                [
+                  JSON.stringify(bindings),
+                  view.release.releaseId,
+                  view.pointer.fence,
+                ],
+              )
+            ).rows,
+        );
+    this.#asked.set(view, answer);
+    // A fault is not an answer: the next one asks again.
+    answer.catch(() => this.#asked.delete(view));
+    return answer;
+  }
+
+  /**
+   * SOURCES-MORE-1: what waits for this person and is no row of the list over
+   * the requests in this company, whose rows are those of `types`. `untold` is
+   * on records they may not open, `elsewhere` everything else. One statement,
+   * and one question for each type, however many wait.
+   */
+  async outsideList(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    list: { readonly company: string; readonly types: readonly string[] },
+  ): Promise<{ readonly untold: number; readonly elsewhere: number }> {
+    const types = new Set(list.types);
+    const found = (await this.#waiting(view, context)).filter(
+      ({ company_id, record_type }) =>
+        company_id !== list.company || !types.has(record_type),
+    );
+    const reads = new Map<string, Promise<RecordReadState>>();
+    const readable = (recordType: string, companyId: string | null) => {
+      const key = JSON.stringify([recordType, companyId]);
+      const known =
+        reads.get(key) ??
+        recordReadState(this.queries, view, {
+          recordType,
+          recordId: null,
+          companyId,
+        });
+      reads.set(key, known);
+      return known;
+    };
+    const owns = new Map<string | null, ReturnType<typeof ownRecordsFor>>();
+    const keptToOwn = async (recordType: string, companyId: string | null) => {
+      if (!this.policy) return true;
+      const own =
+        owns.get(companyId) ??
+        ownRecordsFor(this.policy, view, companyId ? [companyId] : []);
+      owns.set(companyId, own);
+      return (await own).has(recordType);
+    };
+    const said = await Promise.all(
+      found.map(async (row) => {
+        const one = {
+          status: row.approval_status,
+          ...(row.lapsed ? { lapsed: row.lapsed } : {}),
+          ...viewersPart(row),
+        };
+        const answers = approvalFormOffered(one);
+        if (!answers && !one.viewerMayDecide && !row.only_to_say) return null;
+        // Somebody else's record is nothing to them; it is asked for each only
+        // where they are kept to their own.
+        if (
+          this.mayTouch &&
+          (await keptToOwn(row.record_type, row.company_id)) &&
+          !(await this.mayTouch(view, row.record_type, row.record_id))
+        )
+          return null;
+        if ((await readable(row.record_type, row.company_id)) === 'read')
+          return 'elsewhere';
+        if (!answers) return null;
+        return row.company_id === null || row.company_id === list.company
+          ? 'untold'
+          : 'elsewhere';
+      }),
+    );
+    return {
+      untold: said.filter((one) => one === 'untold').length,
+      elsewhere: said.filter((one) => one === 'elsewhere').length,
+    };
+  }
+
   async worklist(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
@@ -458,45 +638,13 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     } | null = null,
+    /** Requests that somebody else tells: nothing of them is read. */
+    except: ReadonlySet<string> = new Set(),
   ): Promise<readonly RecordApprovalRequest[]> {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    const bindings = operations.flatMap((operation) => {
-      const effect = operation.effect;
-      const move =
-        effect.kind === 'transitionStateEffect' ? effect.approval : undefined;
-      const change =
-        'changeApproval' in operation ? operation.changeApproval : undefined;
-      const approval = move ?? change;
-      if (operation.lifecycle !== 'active' || !approval) return [];
-      const headerType = change?.header.entityId ?? approval.deciderResourceId;
-      if (record && record.entityId !== headerType) return [];
-      const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
-      if (narrowing.deny) return [];
-      const requester = requesterNarrowing(view, operation);
-      // APPROVE-BY-AMOUNT-1: one binding for each step, with its approver.
-      const steps = move?.steps?.length ?? 1;
-      return Array.from({ length: steps }, (_, at) => {
-        const [approverRole] = approverArguments(approval, at + 1);
-        return {
-          approver_role: approverRole,
-          step: at + 1,
-          steps,
-          operation: operation.operationId,
-          record_type: headerType,
-          permission: approval.deciderPermissionId,
-          resource: approval.deciderResourceId,
-          excluded: narrowing.excluded,
-          requester_permission: requester.deny ? null : operation.permissionId,
-          requester_resource:
-            effect.kind === 'registeredCapabilityEffect'
-              ? null
-              : effect.entity.targetId,
-          requester_excluded: requester.excluded,
-        };
-      });
-    });
+    const bindings = approvalBindings(view, record?.entityId);
     if (bindings.length === 0) return [];
     const found = await this.#begin(
       view,
@@ -545,7 +693,10 @@ export class PostgresMoveApprovalService {
             view.pointer.fence,
           ],
         );
-        const companyIds = result.rows.flatMap((row) =>
+        const asked = result.rows.filter(
+          ({ approval_id }) => !except.has(approval_id),
+        );
+        const companyIds = asked.flatMap((row) =>
           row.company_id ? [row.company_id] : [],
         );
         const master = storage.entities.find(
@@ -566,7 +717,7 @@ export class PostgresMoveApprovalService {
         const names = new Map(
           companyNames?.rows.map(({ id, name }) => [id, name]),
         );
-        return result.rows.map((row) => {
+        return asked.map((row) => {
           const {
             resolvedDateTimes,
             reviewedLine,
@@ -607,14 +758,7 @@ export class PostgresMoveApprovalService {
             ...(row.lapsed ? { lapsed: row.lapsed } : {}),
             onlyToSay: row.only_to_say === true,
             // OWNER-APPROVER-1: what the lists say about who decides.
-            ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
-              ? row.instead
-                ? {
-                    viewerDecidedBefore: true as const,
-                    viewerInstead: row.instead,
-                  }
-                : { viewerMayDecide: true as const }
-              : {}),
+            ...viewersPart(row),
             ...(row.gave_more ? { gaveMoreSteps: true as const } : {}),
             ...(row.decided_as === 'sole-owner'
               ? { soleOwnerDecision: { departures: row.departures ?? [] } }
@@ -865,6 +1009,9 @@ export class PostgresMoveApprovalService {
       return withModuleRuntimeRole(client, () =>
         run(client, storage, calendar),
       );
+    }).finally(() => {
+      // What waited before a write is not told after it.
+      if (write) this.#asked.delete(view);
     });
   }
 
@@ -1963,6 +2110,8 @@ export class PostgresMoveApprovalService {
                 : null;
       if (outcome) return { outcome };
       throw error;
+    } finally {
+      this.#asked.delete(view);
     }
   }
 }

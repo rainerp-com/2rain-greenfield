@@ -290,6 +290,18 @@ export function approvalFormOffered(
   );
 }
 
+/** SOURCES-MORE-1: whether a request of their worklist waits for this reader: to
+ * answer it, to give a yes again that no longer counts, or, for the owner, to
+ * be told that nobody can answer it now. */
+export const waitsForReader = (
+  request: Parameters<typeof approvalFormOffered>[0] &
+    Pick<RecordApprovalRequest, 'approver' | 'requestedBy'>,
+  reader: string,
+): boolean =>
+  approvalFormOffered(request) ||
+  request.viewerMayDecide === true ||
+  (request.requestedBy !== reader && Boolean(request.approver?.nobody));
+
 /** What a list shown to a person carries for a record they may not read. */
 export function withoutHiddenValues(
   asked: RecordApprovalRequest,
@@ -357,7 +369,11 @@ export interface RecordApprovalGateway {
      * approver of an invoice the list issues; never anything that was sent. */
     describe?: DescribeStepDraft,
   ): Promise<string>;
-  worklist(view: RequestRuntimeView): Promise<readonly RecordApprovalRequest[]>;
+  /** `except`: these are told elsewhere, and nothing of them is read. */
+  worklist(
+    view: RequestRuntimeView,
+    except?: ReadonlySet<string>,
+  ): Promise<readonly RecordApprovalRequest[]>;
   history(
     view: RequestRuntimeView,
     record: {
@@ -473,14 +489,15 @@ export function approvalOtherStepSentence(
 
 /**
  * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record
- * cannot approve a change to it, staged change or move alike. They may still
- * decline it. The owner, who may read every record, can approve it only when
+ * cannot approve a change to it, staged change or move alike, and since
+ * SOURCES-MORE-1 does not decline it either: a list says how many such
+ * requests wait. The owner, who may read every record, can approve it only when
  * the request lets its requester decide too or the owner did not ask for it;
  * the page names the owner only where that is true for this request (review
  * fix M2-a). This sentence is that case for a waiting request.
  */
 export const APPROVAL_READ_REQUIRED_SENTENCE =
-  'You may not read this record, so you cannot approve this request. You can decline it; someone who may read the record approves it, and the owner always can.';
+  'You may not read this record, so you cannot answer this request. Someone who may read the record does, and the owner always can.';
 
 /** BATCH-250A fix (review M2-c): any read failure but a policy denial. */
 export const APPROVAL_READ_UNAVAILABLE_SENTENCE =
@@ -503,7 +520,6 @@ export const APPROVAL_READ_CHANGE_SENTENCE =
  * approve a request for want of its read is shown, true for this request.
  * - `requesterMayDecide`: the request's own approval lets its requester
  *   decide (then the owner, who may read every record, always can).
- * - A request already approved offers no Decline, so none is mentioned.
  */
 export function approvalReadSentence(
   request: Pick<RecordApprovalRequest, 'readRefused' | 'status'>,
@@ -511,17 +527,15 @@ export function approvalReadSentence(
 ): string {
   const waiting = request.status === 'PENDING';
   if (request.readRefused === 'undeclared')
-    return waiting
-      ? `${APPROVAL_READ_UNDECLARED_SENTENCE} You can decline it.`
-      : APPROVAL_READ_UNDECLARED_SENTENCE;
+    return APPROVAL_READ_UNDECLARED_SENTENCE;
   if (request.readRefused !== 'policy')
     return waiting
-      ? `${APPROVAL_READ_UNAVAILABLE_SENTENCE} You can decline it.`
+      ? APPROVAL_READ_UNAVAILABLE_SENTENCE
       : 'This record could not be read just now, so this approval cannot be replaced. Try again in a moment.';
   if (waiting)
     return requesterMayDecide
       ? APPROVAL_READ_REQUIRED_SENTENCE
-      : 'You may not read this record, so you cannot approve this request. You can decline it; another person who may read the record, and did not ask for it, must approve it. If there is nobody, decline it and have someone who may read the record ask again.';
+      : 'You may not read this record, so you cannot answer this request. Another person who may read the record, and did not ask for it, must answer it.';
   return requesterMayDecide
     ? 'You may not read this record, so you cannot replace this approval. Someone who may read the record can, and the owner always can.'
     : 'You may not read this record, so you cannot replace this approval. Another person who may read the record, and did not ask for it, can.';

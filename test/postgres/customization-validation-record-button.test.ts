@@ -270,8 +270,17 @@ test(
           });
           assert.match(requested, /Approval requested/u);
           const worklist = new URL('/?recordApprovals', app.baseUrl);
-          const decisions = await (
+          // Without a list of the company's own the address names the record that
+          // waits, and the record itself shows what is asked.
+          const waits = await (
             await fetch(worklist, {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            })
+          ).text();
+          assert.match(waits, /data-waits/u);
+          assert.ok(waits.includes(order.recordId));
+          const decisions = await (
+            await fetch(poUrl, {
               headers: { cookie: 'northstar-demo-actor=manager' },
             })
           ).text();

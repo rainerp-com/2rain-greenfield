@@ -20,6 +20,7 @@ import {
   draftSlotExchange,
   slotExchangeTargets,
 } from '../../packages/customization/src/booking-slot-exchange.js';
+import { answerCard } from '../helpers/approval-cards.js';
 import { booked, holds, refused } from '../helpers/booking-edges-exchange.js';
 import {
   edgesRelease,
@@ -31,10 +32,7 @@ import { composeThreeInOne } from '../helpers/three-in-one-setup.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
 import { linkedStepSummary } from '../../apps/web/src/linked-step-review.js';
-import {
-  nameRecordApprovals,
-  renderRecordApprovals,
-} from '../../apps/web/src/surface-runtime.js';
+import {} from '../../apps/web/src/surface-runtime.js';
 
 type Patch = customization.CustomizationPatch;
 const entity = (type: string) => `${NS}:entity.${type}`;
@@ -561,17 +559,12 @@ async function askAndApprove(w: Edges, rent: string, action: string) {
     ),
   );
   return w.world.runtime.entry.run(buyer, async (view) => {
-    const named = await nameRecordApprovals(
-      view,
-      w.world.runtime,
-      (await approvals.worklist(view)).filter((r) => r.approvalId === asked),
-    );
-    const { html } = renderRecordApprovals(view, named, null);
+    const { html } = await answerCard(w.world.runtime, view, asked, COMPANY);
     assert.equal(
       await approvals.decide(view, asked, 'APPROVED', 'Checked'),
       'decided',
     );
-    return html.replaceAll('&#39;', "'");
+    return html;
   });
 }
 
