@@ -308,78 +308,80 @@ async function stoodOn(
 
 /** Of each record its own stages first, then those of what it is a line of. */
 async function movesOf(
-  pool: Pool,
+  client: PoolClient,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   entityId: string,
   { own, parents }: Watched,
   records: readonly string[],
 ): Promise<ReadonlyMap<string, readonly (Moves & Stood)[]>> {
-  return withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    async (client) => {
-      const mine = await stagesOf(
-        client,
-        view,
-        entityOf(storage, entityId),
-        own,
-        records,
-        parents.map(({ column }) => column),
-      );
-      const found = new Map<string, (Moves & Stood)[]>(
-        records.map((id) => {
-          const one = mine.get(id);
-          return [id, one ? [one] : []];
-        }),
-      );
-      for (const [k, parent] of parents.entries()) {
-        const stood = await stoodOn(
-          client,
-          view,
-          entityId,
-          parent.relationId,
-          new Map([...mine].map(([id, one]) => [id, one.links[k] ?? null])),
-        );
-        const above = await stagesOf(
-          client,
-          view,
-          entityOf(storage, parent.entityId),
-          parent,
-          [
-            ...new Set(
-              [...stood.values()].flatMap((all) =>
-                all.map((one) => one.parent),
-              ),
-            ),
-          ],
-        );
-        for (const [id, all] of stood)
-          for (const { parent: on, from, until } of all) {
-            const of = above.get(on);
-            if (of) found.get(id)!.push({ ...of, from, until });
-          }
-      }
-      return found;
-    },
+  const mine = await stagesOf(
+    client,
+    view,
+    entityOf(storage, entityId),
+    own,
+    records,
+    parents.map(({ column }) => column),
   );
+  const found = new Map<string, (Moves & Stood)[]>(
+    records.map((id) => {
+      const one = mine.get(id);
+      return [id, one ? [one] : []];
+    }),
+  );
+  for (const [k, parent] of parents.entries()) {
+    const stood = await stoodOn(
+      client,
+      view,
+      entityId,
+      parent.relationId,
+      new Map([...mine].map(([id, one]) => [id, one.links[k] ?? null])),
+    );
+    const above = await stagesOf(
+      client,
+      view,
+      entityOf(storage, parent.entityId),
+      parent,
+      [
+        ...new Set(
+          [...stood.values()].flatMap((all) => all.map((one) => one.parent)),
+        ),
+      ],
+    );
+    for (const [id, all] of stood)
+      for (const { parent: on, from, until } of all) {
+        const of = above.get(on);
+        if (of) found.get(id)!.push({ ...of, from, until });
+      }
+  }
+  return found;
 }
 
 /** Since when a record is cancelled that an action into this stage takes up
- * again; null where it takes up nothing. */
+ * again; null where it takes up nothing, also while the record it is a line of
+ * is cancelled itself. */
 export async function takenUpSince(
-  pool: Pool,
+  client: PoolClient,
   view: RequestRuntimeView,
-  record: { readonly entityId: string; readonly recordId: string },
+  storage: StorageTargetPayloadV1,
+  {
+    entityId,
+    recordId,
+  }: { readonly entityId: string; readonly recordId: string },
   stage: string,
 ): Promise<string | null> {
-  const storage = await storageOf(pool, view);
-  const own = watchedOf(view, storage, record.entityId)?.own;
-  if (!own || [...own.off, ...own.closed].includes(stage)) return null;
-  const last = (
-    await calledOffOf(pool, view, record, new Date().toISOString())
-  ).at(-1);
-  return last?.end === null ? last.start : null;
+  const watch = watchedOf(view, storage, entityId);
+  if (!watch || [...watch.own.off, ...watch.own.closed].includes(stage))
+    return null;
+  const [own, ...above] = (
+    await movesOf(client, view, storage, entityId, watch, [recordId])
+  ).get(recordId)!;
+  const at = new Date().toISOString();
+  const since = (one: Moves & Stood) =>
+    within(calledOffTimes(one.changes, { at, to: one.now }), one).find(
+      ({ end }) => end === null,
+    )?.start ?? null;
+  return own && !above.some((one) => since(one) !== null) ? since(own) : null;
 }
 
 /**
@@ -402,7 +404,11 @@ export async function calledOffOf(
   if (!watch) return [];
   const scope = `called-off:${view.requestId}:${view.release.releaseId}:${entityId}`;
   const read = (records: readonly string[]) =>
-    movesOf(pool, view, storage, entityId, watch, records);
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => movesOf(client, view, storage, entityId, watch, records),
+    );
   const moves = await rowRead(`${scope}:${recordId}`, () =>
     pageBatchedRead<readonly (Moves & Stood)[]>(
       scope,

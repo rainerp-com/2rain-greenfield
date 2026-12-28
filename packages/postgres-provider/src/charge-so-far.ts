@@ -32,7 +32,6 @@ import {
   centsAmount,
   chargeCalledOffOf,
   chargeSoFarOf,
-  takenUpAgainWords,
   type DatesPrice,
   type DatesPriceRequest,
   type ChargeSoFar,
@@ -118,7 +117,6 @@ import {
   type PlannedDates,
 } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
-import { takenUpSince } from './called-off-times.js';
 import { storageOf } from './release-payload.js';
 import {
   joinOrOpenReadSnapshot,
@@ -1461,31 +1459,6 @@ export function chargesSoFar(
       )
         return null;
       return generateOf(view, quoteQueryId)?.drafts.generateOperationId ?? null;
-    },
-    /** CANCELLED-CHARGES-1: what an action that takes a cancelled record up
-     * again does to its charges, for whoever may press it. */
-    async takenUpWords(
-      view: RequestRuntimeView,
-      move: {
-        readonly entityId: string;
-        readonly recordId: string;
-        readonly toStateId: string;
-      },
-    ): Promise<string | null> {
-      const plan = billingPlansIn(view.projections.surface.payload).find(
-        ({ bindings }) =>
-          [
-            bindings?.drafts?.within &&
-              familyOf(view, bindings.drafts.generateOperationId)?.entityId,
-            bindings &&
-              registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
-                ?.sourceEntityId,
-          ].includes(move.entityId),
-      );
-      const zone = plan?.bindings?.agreedInterval?.zone;
-      const since =
-        zone && (await takenUpSince(pool, view, move, move.toStateId));
-      return zone && since ? takenUpAgainWords(zone, since) : null;
     },
     /** SEVERAL-UNITS-1: what goes with a line when it is removed: its charge on
      * a draft, with the amount for whoever may see prices and invoices. */

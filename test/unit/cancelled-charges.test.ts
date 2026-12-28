@@ -18,6 +18,11 @@ import {
   staysCalledOff,
   type StageBook,
 } from '../../packages/canonical-model/src/billed-moves.js';
+import {
+  billedBeforeCalledOff,
+  calledOffSpans,
+} from '../../packages/canonical-model/src/called-off.js';
+import { billStageChanges } from '../../packages/customization/src/bill-stage-words.js';
 import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   pricePlan,
@@ -182,6 +187,13 @@ function bills(ask: Ask, before: readonly Billed[] = []) {
     if ('overBilled' in review && review.overBilled)
       overBilled = review.overBilled.cents;
     if (review.status !== 'due') break;
+    // What was billed ahead is never named as too much.
+    if (ask.paid)
+      for (const line of review.quote.lines)
+        assert.ok(
+          BigInt(line.differenceCents) >= 0n,
+          `${line.componentId}: ${line.differenceCents}`,
+        );
     replayBillingQuote(review.quote);
     const lines = review.quote.lines
       .filter(({ differenceCents }) => BigInt(differenceCents) > 0n)
@@ -444,6 +456,8 @@ test('in advance but not billed yet: only the days until the cancelling', () => 
   assert.deepEqual(of(keeps(DAYS), PRICE, [[5, null]]), [280000]);
   assert.deepEqual(of(keeps(UPKEEP), PRICE, [[5, null]]), [10000]);
   assert.deepEqual(of(keeps(DAYS), PRICE, [[5, 9]], 27), [280000]);
+  // Its second period opened meanwhile: sixteen days, from day 40 on.
+  assert.deepEqual(of(keeps(DAYS), PRICE, [[5, 40]], 41), [440000]);
   // It simply ends early: as it always was.
   assert.deepEqual(
     cents(bills({ plan: ahead(DAYS), values: PRICE, now: 70, end: 5 })),
@@ -658,6 +672,84 @@ test('when it was cancelled is read from its stages, in their order', () => {
   );
 });
 
+test('only what stood on a bill before the cancelling counts as billed ahead', () => {
+  const off = calledOffSpans({
+    calledOff: [
+      { start: at(5), end: at(9) },
+      { start: at(20), end: null },
+    ],
+  });
+  const line = (suppliedAt: string | undefined, days: number) => ({
+    componentId: 'time',
+    covers: null,
+    periodEnd: at(days),
+    suppliedAt,
+  });
+  const span = (from: number, to: number) => ({
+    componentId: 'time',
+    start: at(from),
+    end: at(to),
+  });
+  assert.deepEqual(billedBeforeCalledOff([line(at(0), 28)], off), [
+    span(5, 9),
+    span(20, 28),
+  ]);
+  // Made between the two: it was worked out without the first.
+  assert.deepEqual(billedBeforeCalledOff([line(at(10), 28)], off), [
+    span(20, 28),
+  ]);
+  assert.deepEqual(billedBeforeCalledOff([line(at(21), 28)], off), []);
+  // Only worked out so far, on no bill.
+  assert.deepEqual(billedBeforeCalledOff([line(undefined, 28)], off), []);
+});
+
+test('the approver reads which stage counts as closed because nothing tells', () => {
+  const definition = (role?: string) => ({
+    entities: [{ entityId: 'berth', label: 'Berth' }],
+    billingPlans: [{ bindings: { evidenceQueryId: 'q' } }],
+    queries: [{ queryId: 'q', sourceEntity: { targetId: 'berth' } }],
+    stateMachines: [
+      {
+        entity: { targetId: 'berth' },
+        initialState: { targetId: 'new' },
+        states: [
+          ['new', 'New'],
+          ['taken', 'Taken'],
+          ['off', 'Struck off'],
+          ['again', 'Reinstated'],
+        ].map(([stateId, label]) => ({ stateId, label })),
+        transitions: (
+          [
+            ['new', 'taken'],
+            ['taken', 'off', 'cancels'],
+            ['off', 'again'],
+            ['again', 'off', 'cancels'],
+          ] as const
+        ).map(([from, to, meaning]) => ({
+          fromState: { targetId: from },
+          toState: { targetId: to },
+          ...(meaning && { meaning }),
+        })),
+      },
+    ],
+    surfaces: role
+      ? [
+          {
+            list: {
+              columns: [{ statusRoles: [{ value: 'again', role }] }],
+            },
+          },
+        ]
+      : [],
+  });
+  const none = { entities: [], stateMachines: [] };
+  assert.deepEqual(billStageChanges(none, definition()), [
+    '“Reinstated” counts as closed: only a cancelled record comes to it, and only a cancelling action leads on. So price rules charge nothing there. Marked In progress, they charge again from the moment a record comes to it.',
+  ]);
+  assert.deepEqual(billStageChanges(definition(), definition()), []);
+  assert.deepEqual(billStageChanges(none, definition('inProgress')), []);
+});
+
 test('from cancelled to a closing stage it stays cancelled; into work it does not', () => {
   const move = (from: string, to: string, cancels = false) => ({
     from,
@@ -686,6 +778,34 @@ test('from cancelled to a closing stage it stays cancelled; into work it does no
       (state) => staysCalledOff(book(marks), state),
     );
   assert.deepEqual(closing(), ['filed', 'put away', 'done']);
+  /** Of these moves alone, the stages that close. */
+  const of = (
+    moves: StageBook['moves'],
+    marks: Record<string, string> = {},
+  ): readonly string[] => {
+    const all = { ...book(marks), moves };
+    return [...new Set(moves.map(({ to }) => to))].filter((state) =>
+      staysCalledOff(all, state),
+    );
+  };
+  // "Put back" to the first stage: the working stage is work all the same.
+  const berth = [
+    move('new', 'taken'),
+    move('taken', 'new'),
+    move('taken', 'off', true),
+    move('off', 'taken'),
+  ];
+  assert.deepEqual(of(berth), []);
+  assert.deepEqual(of(berth, { taken: 'success' }), []);
+  // Filed, and taken out of the file again, which cancels as well.
+  const file = [
+    move('new', 'taken'),
+    move('taken', 'off', true),
+    move('off', 'filed'),
+    move('filed', 'off', true),
+  ];
+  assert.deepEqual(of(file), ['filed']);
+  assert.deepEqual(of(file, { filed: 'inProgress' }), []);
   assert.deepEqual(closing({ filed: 'inProgress', resumed: 'success' }), [
     'put away',
     'resumed',

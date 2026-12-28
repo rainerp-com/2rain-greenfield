@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BERTHS,
   cancelledWorld,
   CRYPTS,
   design,
@@ -24,7 +25,7 @@ import {
   words,
 } from '../helpers/rate-hires.js';
 
-const TYPES = [MOORINGS, VAULTS, CRYPTS];
+const TYPES = [MOORINGS, VAULTS, CRYPTS, BERTHS];
 /** 10:00 of the company's day. */
 const AGREED = '2026-05-04T10:00';
 /** 09:00 and 23:30 on the day so many days later. */
@@ -150,9 +151,10 @@ test(
               mooring_rate: [50000],
               upkeep: [5000],
             });
-            assert.match(
+            // Its agreed end is over by the real clock: nothing is promised.
+            assert.doesNotMatch(
               await f.asked(MOORINGS, on, 'fetch_back'),
-              /Its price rules charge again from this moment, never for the time since 9 May 2026, 10:00, when it was cancelled\./u,
+              /charge again/u,
             );
             await on.act('fetch_back');
             await on.elapsed(56 * DAY);
@@ -162,6 +164,92 @@ test(
               all.mooring_rate!.reduce((sum, cents) => sum + cents, 0),
               210000,
             );
+          },
+        );
+
+        await t.test(
+          'taking up again is told before the yes, and only what is true',
+          async () => {
+            const day = (days: number) =>
+              new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Edmonton',
+              }).format(new Date(Date.now() + days * DAY));
+            const told = async (type: typeof MOORINGS) => {
+              const on = await f.taken(type, `${day(-10)}T10:00`, 90);
+              await on.elapsed(5 * DAY);
+              await on.act('strike_off');
+              await on.elapsed(9 * DAY);
+              return [
+                await f.asked(type, on, 'take_up_again'),
+                await f.warned(type, on, 'take_up_again'),
+                await f.warned(type, on, 'file'),
+              ];
+            };
+            const [page, assistant, file] = await told(MOORINGS);
+            for (const words of [page, assistant])
+              assert.match(
+                words!,
+                /Its price rules charge again from this moment, never for the time since \d+ \w+ \d{4}, 10:00, when it was cancelled\./u,
+              );
+            assert.doesNotMatch(file!, /charge again/u);
+            // The plan keeps a period whole: no "never" is promised.
+            const [kept] = await told(CRYPTS);
+            assert.match(
+              kept!,
+              /Its price rules charge again from this moment\./u,
+            );
+            assert.doesNotMatch(kept!, /never for the time/u);
+          },
+        );
+
+        await t.test(
+          'with a way back to the first stage: 500.00, taken up on day 9, and 8,600.00 at the end',
+          async () => {
+            const on = await f.taken(BERTHS, AGREED, 90);
+            await on.elapsed(5 * DAY);
+            await on.act('strike_off');
+            await on.elapsed(9 * DAY);
+            assert.deepEqual(await f.press(on), { berth_rate: [50000] });
+            await on.issue();
+            await on.act('take_up_again');
+            await on.elapsed(100 * DAY);
+            const { berth_rate: all } = await f.press(on);
+            assert.equal(
+              all!.reduce((sum, cents) => sum + cents, 0),
+              860000,
+            );
+          },
+        );
+
+        await t.test(
+          'billed ahead and credited, then struck off: that period stays billed, no other comes; void is advised',
+          async () => {
+            const party = await w.customer('Credited customer');
+            const on = await f.taken(VAULTS, AGREED, 90, undefined, party);
+            await on.elapsed(HOUR);
+            assert.deepEqual(await f.press(on), { vault_rate: [100000] });
+            await on.issue();
+            await on.elapsed(5 * DAY);
+            await assert.rejects(on.act('strike_off'), (error: Error) => {
+              assert.match(error.message, /void it first/u);
+              assert.doesNotMatch(error.message, /credit/u);
+              return true;
+            });
+            const [line] = await f.standing(on);
+            const today = new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'America/Edmonton',
+            }).format(new Date());
+            await (await f.books.credit(party, line!, '1000', today)).issue();
+            await on.act('strike_off');
+            await on.elapsed(9 * DAY);
+            assert.deepEqual(await f.press(on), { vault_rate: [100000] });
+            await on.act('take_up_again');
+            await on.elapsed(27 * DAY);
+            assert.deepEqual(await f.press(on), { vault_rate: [100000] });
+            await on.elapsed(29 * DAY);
+            assert.deepEqual(await f.press(on), {
+              vault_rate: [100000, 100000],
+            });
           },
         );
 
@@ -264,7 +352,7 @@ test(
         );
         t.diagnostic(await databaseSize(w.pool));
       },
-      { onTestClock: true, more: design(TYPES) },
+      { onTestClock: true, credits: true, more: design(TYPES) },
     );
   },
 );

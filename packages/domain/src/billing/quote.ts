@@ -1726,7 +1726,8 @@ function calculate(
     // need the agreed quantity of each.
     if (isAdvanceTime(c) && coverage.bands.length !== 1)
       throw new Error('Advance time requires one commercial quantity');
-    const without = inAdvance ? notAhead(c) : off;
+    // Given back at the end, nothing of it is kept.
+    const without = !inAdvance ? off : used ? [] : notAhead(c);
     // Cut short by a cancelling, its line ends where its time does.
     const timeThrough = inAdvance
       ? Math.max(

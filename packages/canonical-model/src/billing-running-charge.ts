@@ -289,8 +289,15 @@ const momentIn = (timeZone: string) => (instant: string) => {
 };
 
 /** Before the yes to an action that takes a cancelled record up again. */
-export const takenUpAgainWords = (zone: string, since: string): string =>
-  `Its price rules charge again from this moment, never for the time since ${momentIn(zone)(since)}, when it was cancelled.`;
+export const takenUpAgainWords = (
+  zone: string,
+  since: string,
+  /** A rule keeps a period in advance whole, so that time is in it. */
+  keeps: boolean,
+): string =>
+  keeps
+    ? 'Its price rules charge again from this moment.'
+    : `Its price rules charge again from this moment, never for the time since ${momentIn(zone)(since)}, when it was cancelled.`;
 
 /** The one sentence about it: when its charges stopped, and what is still owed
  * for the time before. */

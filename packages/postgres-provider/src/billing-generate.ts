@@ -1284,7 +1284,9 @@ export async function reviewChargeBinding(
     since !== null &&
     (ended === null || Date.parse(ended) <= since) &&
     !plan.components.some(
-      (c) => 'timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod',
+      (c) =>
+        ('timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod') ||
+        (c.kind === 'fixed' && c.minimumTerm !== undefined),
     )
       ? since
       : Infinity;

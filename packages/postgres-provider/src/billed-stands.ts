@@ -53,6 +53,9 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
 import { firstStageOf } from './first-stage.js';
+import { billingPlansIn } from './billing-quote.js';
+import { billedWithin } from '../../canonical-model/src/billing-family.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { minorOf } from './billed-shares-read.js';
 import { creditTypesOf, invoiceTypesOf } from './docgen-open-drafts.js';
 import {
@@ -468,6 +471,34 @@ const creditsLines = (view: View, lines: readonly BilledLine[]): boolean => {
   return lines.every(({ typeId }) => typeId !== null && kinds.has(typeId));
 };
 
+/** A price rule bills this type, or a line of it, in advance and gives no time
+ * back. */
+const billedAhead = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): boolean =>
+  billingPlansIn(view.projections.surface.payload).some((plan) => {
+    const query = plan.bindings?.quoteQueryId;
+    const parent = storage.relations.find(
+      ({ relationId }) => relationId === billedWithin(plan)?.relationId,
+    );
+    return (
+      query !== undefined &&
+      [
+        parent?.targetEntityId,
+        registeredSemanticQueryFromPinnedView(view as never, query)
+          ?.sourceEntityId,
+      ].includes(entityId) &&
+      plan.components.some(
+        (c) =>
+          'timing' in c &&
+          c.timing?.when === 'advance' &&
+          c.timing.earlyEnd !== 'prorateAndRefund',
+      )
+    );
+  });
+
 /**
  * What of the agreed prices of these records is not billed, line by line: of
  * each that is billed in part and stands, and each of which nothing is issued.
@@ -855,7 +886,9 @@ export async function refuseBilledMove(
         lines.map((line) => line.lineId),
         reader,
       ),
-      creditsLines(view, lines),
+      // CANCELLED-CHARGES-1: a credit frees no charge that was billed ahead, so
+      // the days before would never be billed: there only a void does.
+      creditsLines(view, lines) && !billedAhead(view, storage, write.entityId),
     ),
   });
   let kept: string | null = null;

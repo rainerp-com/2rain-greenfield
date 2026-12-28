@@ -40,6 +40,8 @@ export interface MadeUp {
   readonly places?: Plan;
   /** Striking it off prepares the bill, and taking it up again undoes that. */
   readonly bills?: true;
+  /** "Put back" leads from the working stage to the first one. */
+  readonly back?: true;
 }
 const plan = (choice: Partial<PriceRuleChoice> & { readonly name: string }) =>
   pricePlan({ unit: 'day', schedule: 'days28', currency: 'CAD', ...choice });
@@ -66,6 +68,13 @@ export const MOORINGS: MadeUp = {
     { plan: plan({ name: 'Mooring rate' }), prices: ['100'] },
     { plan: service(), prices: ['50'] },
   ],
+};
+/** 100.00 a day, and a working stage that leads back to the first one. */
+export const BERTHS: MadeUp = {
+  local: 'custom_berths',
+  label: 'Berths',
+  back: true,
+  rules: [{ plan: plan({ name: 'Berth rate' }), prices: ['100'] }],
 };
 /** The cheapest of a day, a week and 28 days, and 30.00 charged once. */
 export const KILNS: MadeUp = {
@@ -148,7 +157,7 @@ const dated = (entity: string) =>
     zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
   }));
 export const design = (types: readonly MadeUp[]): DesignChange[] =>
-  types.flatMap(({ local, label, rules, places, bills }) => {
+  types.flatMap(({ local, label, rules, places, bills, back }) => {
     const entity = `${NS}entity.${local}`;
     const of = (kind: string, name: string) => `${NS}${kind}.${local}_${name}`;
     const drafts = {
@@ -195,6 +204,9 @@ export const design = (types: readonly MadeUp[]): DesignChange[] =>
               cancels: true,
             },
             { label: 'Take up again', from: 'Struck off', to: 'Taken' },
+            ...(back
+              ? [{ label: 'Put back', from: 'Taken', to: 'Pencilled' }]
+              : []),
             { label: 'Start over', from: 'Struck off', to: 'Pencilled' },
             { label: 'File', from: 'Struck off', to: 'Filed' },
             { label: 'Fetch back', from: 'Filed', to: 'Taken' },
@@ -335,14 +347,20 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
     days: number,
     /** Its lines are added before it is taken. */
     before: (recordId: string) => Promise<void> = async () => undefined,
+    party?: string,
   ) => {
-    const on = await made(type, starts, days);
+    const on = await made(type, starts, days, party);
     await before(on.recordId);
     await on.act('take');
     return on;
   };
-  const made = async (type: MadeUp, starts: string, days: number) => {
-    const on = await w.hire(as(type), starts, days);
+  const made = async (
+    type: MadeUp,
+    starts: string,
+    days: number,
+    party?: string,
+  ) => {
+    const on = await w.hire(as(type), starts, days, party);
     const act = (action: string) =>
       (type.bills && action !== 'take' ? reviewed : move)(
         type.local,
@@ -518,6 +536,20 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
         })
       ).html,
     );
+  /** The same words as the assistant and a step of a workflow read them. */
+  const warned = async (type: MadeUp, on: Hire, action: string) =>
+    w.app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) =>
+        (
+          await w.app.runtime.operationGateway.previewMoveWarnings(
+            view,
+            `${NS}operation.${type.local}_action_${action}`,
+            on.recordId,
+            COMPANY,
+          )
+        ).join(' '),
+    );
   /** Its last change of stage as if it had been made that much earlier. */
   const changedEarlier = async (recordId: string, by: number) => {
     const client = await w.pool.connect();
@@ -549,6 +581,7 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
     placePrice,
     movePlaces,
     asked,
+    warned,
     changedEarlier,
   };
 }

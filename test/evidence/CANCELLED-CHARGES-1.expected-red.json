@@ -182,8 +182,8 @@
       "name": "cc-closing-stage",
       "claim": "A cancelled record stays cancelled through a closing stage (silent harm: filed, it is charged again to the agreed end).",
       "file": "packages/canonical-model/src/billed-moves.ts",
-      "original": "  if (!real(book).some(({ from }) => from === state)) return true;\n",
-      "replacement": "  if (!real(book).some(({ from }) => from === state)) return false;\n",
+      "original": "    onward(book, state).every((to) => liesBefore(book, to, state))\n  );\n}\n\n/** For the approver: the stages",
+      "replacement": "    onward(book, state).some((to) => liesBefore(book, to, state))\n  );\n}\n\n/** For the approver: the stages",
       "test": {
         "files": ["test/unit/cancelled-charges.test.ts"]
       },
@@ -209,6 +209,23 @@
           "file": "test/unit/cancelled-charges.test.ts",
           "name": "when it was cancelled is read from its stages, in their order",
           "expected": "2026-05-05T16:00"
+        }
+      ]
+    },
+    {
+      "name": "cc-working-stage",
+      "claim": "A stage where work goes on is never taken as closing (silent harm: taken up again, a record is never charged again, 500.00 instead of 8,600.00).",
+      "file": "packages/canonical-model/src/billed-moves.ts",
+      "original": "  if (cancels && !onlyFromCancelled(book, state)) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "from cancelled to a closing stage it stays cancelled; into work it does not",
+          "expected": "taken"
         }
       ]
     }
