@@ -352,7 +352,7 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
-import { reportBox } from './report-day-box.js';
+import { reportBox } from './source-report.js';
 import {
   DAY_MISSING,
   dayRefusal,
