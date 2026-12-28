@@ -4,7 +4,12 @@
  * person who writes rounds and may move, archive and count nothing. Every part
  * is the draft of a form of Customize. Invented names only.
  */
-import { draftLinkedDocument } from '../../packages/customization/src/linked-document-draft.js';
+import assert from 'node:assert/strict';
+
+import {
+  draftLinkedDocument,
+  draftSupplierSettlement,
+} from '../../packages/customization/src/linked-document-draft.js';
 import { N } from './proof-names.js';
 import { shopSteps } from './tasks-making-shop.js';
 import { entity, link, role, set, type Step } from './three-in-one-setup.js';
@@ -36,6 +41,9 @@ export const KETTLE_HAND = {
   permissions: [
     ...may('legal_entity', 'read'),
     ...may('location', 'read'),
+    // The whole item, and none of the orders that a list of stock adds up.
+    ...may('item', 'read'),
+    ...may('posted_stock_balance', 'read'),
     ...may(ROUND, 'read', 'create', 'update'),
     ...may(`${ROUND}_lines`, 'read', 'create', 'update'),
   ],
@@ -78,6 +86,36 @@ export const KETTLES: readonly Step[] = [
           false,
         ),
       ]),
+  },
+  {
+    // Each line says its kind, its account, or both.
+    name: 'Bills for mending kettles',
+    draft: (authored) => {
+      const made = draftSupplierSettlement(authored, 'Kettle mending', {
+        target: entity('party'),
+        prefix: 'KM',
+        paymentLabel: 'Mending paid',
+        paymentPrefix: 'KP',
+        applicationLabel: 'Mending uses',
+      });
+      assert.ok(made);
+      const kind = (name: string) => `northstar.ledger:role.${name}`;
+      return set(
+        made.patches.map((one) => {
+          const posting = one as Record<string, unknown>;
+          return posting.kind === 'declareOpenItemPosting' &&
+            posting.lineChoosesAccount !== true &&
+            String(posting.entity).endsWith('custom_kettle_mending')
+            ? {
+                ...posting,
+                allowedRoleIds: [kind('expense'), kind('fixed_asset')],
+                lineChoosesAccount: true,
+                lineAccounts: true,
+              }
+            : posting;
+        }),
+      );
+    },
   },
   role(KETTLE_HAND),
 ];

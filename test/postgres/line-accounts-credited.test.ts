@@ -161,10 +161,10 @@ test('a credit goes back to the account its line said, with tax and after a new 
         '4010 C 3000',
         '4500 C 2000',
       ]);
-      const less = await credit(unkind, [[unkind.lines[0]!, '10']]);
-      await b.issue(CREDIT, less);
+      const partly = await credit(unkind, [[unkind.lines[0]!, '10']]);
+      await b.issue(CREDIT, partly);
       assert.deepEqual(
-        await accounts(less),
+        await accounts(partly),
         ['1100 C 1100', '2100 D 100', '4010 D 1000'],
         'a line without a kind was credited elsewhere than it was booked',
       );

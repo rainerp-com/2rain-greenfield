@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { companyTask, companyToday } from '../helpers/owner-clicks-journey.js';
-import { codesOnPages } from '../helpers/small-cures-walk.js';
+import { CODE, codesOnPages } from '../helpers/small-cures-walk.js';
 import { KETTLE_HAND, KETTLE_STEPS } from '../helpers/small-cures-design.js';
 import {
   invitePerson,
+  issue,
   move,
   newItem,
   newParty,
@@ -144,6 +145,79 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         assert.match(await o.text(), /Post complete\./u);
       });
 
+      await t.test(
+        'a line says its account, and its kind follows',
+        async () => {
+          const bill = async (
+            name: string,
+            given: { readonly kind?: string; readonly account?: string },
+          ) => {
+            await ownList(o, 'Kettle mending');
+            await o.press('New');
+            await o.fill('Name', name);
+            await o.fill('Currency', 'CAD');
+            await o.fill('Document date', companyToday());
+            await o.choose('Supplier', 'Ridge', 'Ridge Steel');
+            await o.fill('Line 1 item', 'New handle');
+            await o.fill('Line 1 amount', '40');
+            if (given.kind) await o.fill('Line 1 posting role', given.kind);
+            if (given.account)
+              await o.fill('Line 1 account number', given.account);
+            await o.press('Save draft');
+            return o.address();
+          };
+          await bill('Handle', { account: '1500 Equipment (Fixed asset)' });
+          const { rows } = await issue(o);
+          assert.deepEqual(
+            rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
+            [
+              ['1500 Equipment', '40.00', ''],
+              ['2000 Accounts payable', '', '40.00'],
+            ],
+          );
+          // Neither: the review says which line and what to choose.
+          const neither = await bill('Lid', {});
+          assert.match(
+            await o.pressRefused('Issue'),
+            /Line 1 does not say what it is booked as\. Choose “Expense” or “Fixed asset” in “Posting role” on that line, or its account in “Account number”/u,
+          );
+          await o.visit(neither);
+          await o.press('Edit');
+          await o.fill('Line 1 posting role', 'Fixed asset');
+          await o.press('Save draft');
+          await issue(o);
+          await o.visit(neither);
+          assert.match(await o.text(), /New handle.* Fixed asset/u);
+        },
+      );
+
+      await t.test('the fill of a work order names the records', async () => {
+        await o.sidebar('Parts');
+        await o.press('New');
+        await o.fill('Name', 'Kettle and lid');
+        await o.fill('Makes', '1');
+        await o.choose('Makes item', 'Cop', 'Copper kettle');
+        await o.fill('Line 1 description', 'Iron');
+        await o.fill('Line 1 qty', '4');
+        await o.choose('Line 1 item', 'Iron', 'Iron kettle');
+        await o.press('Save draft');
+        await o.sidebar('Work orders');
+        await o.press('New');
+        await o.fill('Name', 'Two kettles');
+        await o.fill('How many', '2');
+        await o.choose('Location', 'North', 'North depot');
+        await o.choose('Makes', 'Cop', 'Copper kettle');
+        await o.choose('List', 'Kettle', 'Kettle and lid');
+        await o.removeOnlyLine();
+        await o.press('Save draft');
+        await o.press('Fill lines from custom work orders list');
+        const review = await o.text();
+        assert.match(review, /Iron kettle/u);
+        assert.doesNotMatch(review, CODE);
+        await o.press('Confirm fill');
+      });
+      shop.mark('bill and fill');
+
       await t.test('closed again with the day left empty', async () => {
         const through = 'Close books through (YYYY-MM-DD)';
         await companyPage(shop);
@@ -168,14 +242,21 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
           role: KETTLE_HAND.name,
           company,
         });
+        await o.sidebar('Stock by item');
+        const stock = o.address();
         await nell.home();
+        assert.ok(await nell.hasSidebarEntry('Items'));
         assert.ok(
           !(await nell.hasSidebarEntry('Stock by item')),
           'a list stands in the menu and is refused',
         );
+        // Its address is refused as before: only the offer went.
+        await nell.visit(stock);
+        assert.match(await nell.text(), /Access denied/u);
+        await nell.home();
         await nell.visit(rounds[0]!);
         assert.ok(await nell.offers('Edit'), 'her own work was taken away');
-        for (const refused of ['Walk', 'Archive'])
+        for (const refused of ['Walk', 'Archive', 'Merge duplicate'])
           assert.ok(
             !(await nell.offers(refused)),
             `${refused} is offered to a role without the right`,

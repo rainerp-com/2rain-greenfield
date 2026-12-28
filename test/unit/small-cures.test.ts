@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { mayOpenList } from '../../apps/web/src/engine-list.js';
 import { choiceNames } from '../../apps/web/src/choice-names.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
@@ -137,6 +138,35 @@ test('what was written as it stands now: which box, and what belongs in it', () 
   assert.equal(priorSentence({ runId: 'x' }), undefined);
   assert.ok(PRIOR_REFUSED.test('ledger.closePriorChanged'));
   assert.ok(!PRIOR_REFUSED.test('ledger.staleRevision'));
+});
+
+test('a list whose figures are not all theirs is not offered', async () => {
+  const page = {
+    dataSourceQueryId: 'made.up:query.kettle_stock',
+    list: { columns: [], views: [], figures: { sums: [] } },
+  } as unknown as Parameters<typeof mayOpenList>[2];
+  const plain = { ...page, list: { columns: [], views: [] } } as typeof page;
+  const asked: (string | null)[] = [];
+  const gateway = (list: boolean, figures: boolean) =>
+    ({
+      previewEligibility: async () => (list ? 'eligible' : 'ineligible'),
+      previewListFigures: async (
+        _view: unknown,
+        _query: string,
+        _figures: unknown,
+        company: string | null,
+      ) => {
+        asked.push(company);
+        return figures;
+      },
+    }) as unknown as Parameters<typeof mayOpenList>[1];
+  assert.equal(await mayOpenList(view, gateway(true, true), page, 'c'), true);
+  assert.equal(await mayOpenList(view, gateway(true, false), page, 'c'), false);
+  assert.equal(await mayOpenList(view, gateway(false, true), page, 'c'), false);
+  assert.deepEqual(asked, ['c', 'c'], 'asked of the company of the page');
+  // A list without figures asks nothing more than before.
+  assert.equal(await mayOpenList(view, gateway(true, false), plain, 'c'), true);
+  assert.equal(asked.length, 2);
 });
 
 test('no refusal of these blames somebody who was not there', () => {

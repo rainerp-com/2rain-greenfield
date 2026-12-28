@@ -7732,6 +7732,8 @@ function mergeLink(
 ): string {
   // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
+    // SMALL-CURES-1: one of the two is archived by it.
+    operationForIntent(context, 'archive') !== undefined &&
     !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,

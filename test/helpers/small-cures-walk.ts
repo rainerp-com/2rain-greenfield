@@ -7,7 +7,7 @@
 import type { Shop } from './three-in-one.js';
 
 /** An ID, or the name of a part of the program. */
-const CODE =
+export const CODE =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\bnorthstar\.[a-z_]+[:.][^\s"“”,)]*|\b[a-z]+:[a-z_]+\.[a-z_.]+/giu;
 
 export async function codesOnPages({ o, page }: Shop): Promise<{
