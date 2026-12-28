@@ -262,8 +262,8 @@
       "name": "lr-moved-line-not-for-others",
       "claim": "A bill of a record the line stood on once counts for the line only if it was written while the line stood there; the mutant charges 24.00 for another record’s pieces.",
       "file": "packages/postgres-provider/src/bought-cost-read.ts",
-      "original": "    if ((last ? last.to : own[0]!.from) === bill.record)\n",
-      "replacement": "    if (own.some((one) => one.from === bill.record))\n",
+      "original": "        WHERE s.record = a.record`,\n",
+      "replacement": "        WHERE EXISTS (SELECT FROM platform.trust_business_change_documents d, jsonb_array_elements(d.changes) c\n          WHERE d.record_id = a.line AND c->>'fieldId' = $5 AND c #>> '{oldState,value}' = a.record)`,\n",
       "test": {
         "files": ["test/postgres/bought-cost-parts.test.ts"]
       },

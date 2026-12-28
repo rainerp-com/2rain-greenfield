@@ -516,66 +516,52 @@ async function billsFromBefore(
     `SELECT north_star_internal.trusted_tenant_id()::text AS tenant,
             north_star_internal.trusted_environment_id()::text AS env`,
   );
-  const mine = [at[0]!.tenant, at[0]!.env];
-  const [moves, written] = await asRuntime(client, async () => {
-    const { rows: moved } = await client.query<{
-      line: string;
-      from: string | null;
-      to: string | null;
-      at: string;
-    }>(
-      `SELECT d.record_id AS line, d.stored_order::text AS at,
-              c #>> '{oldState,value}' AS from, c #>> '{newState,value}' AS to
-         FROM platform.trust_business_change_documents d
-        CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
-        WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
-          AND d.record_type = $3 AND d.record_id = ANY($4::text[])
-          AND d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $5
-        ORDER BY d.stored_order`,
+  // Compared there: it answers which bill is whose, and no value of a history.
+  const { rows } = await asRuntime(client, () =>
+    client.query<{ line: string; bill: string }>(
+      `SELECT a.line, a.bill
+         FROM jsonb_to_recordset($3::jsonb)
+              AS a(line text, bill text, record text, paper text, field text)
+        CROSS JOIN LATERAL (
+          -- A bill line is written when it comes to name its record.
+          SELECT coalesce(max(d.stored_order) FILTER (WHERE EXISTS (
+                   SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId' = a.field)),
+                 min(d.stored_order)) AS at
+            FROM platform.trust_business_change_documents d
+           WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
+             AND (d.record_type, d.record_id) = (a.paper, a.bill)
+             AND d.invocation_outcome = 'SUCCEEDED') w
+        CROSS JOIN LATERAL (
+          -- Where the line stood by then; before its first move, where that began.
+          SELECT CASE WHEN d.stored_order < w.at THEN c #>> '{newState,value}'
+                      ELSE c #>> '{oldState,value}' END AS record
+            FROM platform.trust_business_change_documents d
+           CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+           WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
+             AND (d.record_type, d.record_id) = ($4, a.line)
+             AND d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $5
+           ORDER BY d.stored_order < w.at DESC,
+                    CASE WHEN d.stored_order < w.at THEN -d.stored_order ELSE d.stored_order END
+           LIMIT 1) s
+        WHERE s.record = a.record`,
       [
-        ...mine,
+        at[0]!.tenant,
+        at[0]!.env,
+        JSON.stringify(
+          asked.map(({ line: id, bill }) => ({
+            line: id,
+            bill: bill.id,
+            record: bill.record,
+            paper: bill.lineEntityId,
+            field: auditFieldId(bill.costRelationId),
+          })),
+        ),
         line.lineEntityId,
-        [...new Set(asked.map((one) => one.line))],
         auditFieldId(line.relationId),
       ],
-    );
-    // A bill line is written when it comes to name its record.
-    const when = new Map<string, bigint>();
-    const papers = new Map(
-      asked.map(({ bill }) => [bill.costRelationId, bill.lineEntityId]),
-    );
-    for (const [costRelationId, entityId] of papers) {
-      const { rows } = await client.query<{ id: string; at: string }>(
-        `SELECT d.record_id AS id, coalesce(max(d.stored_order) FILTER (WHERE EXISTS (
-                  SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId' = $5)),
-                min(d.stored_order))::text AS at
-           FROM platform.trust_business_change_documents d
-          WHERE (d.tenant_id, d.environment_id) = ($1::uuid, $2::uuid)
-            AND d.record_type = $3 AND d.record_id = ANY($4::text[])
-            AND d.invocation_outcome = 'SUCCEEDED'
-          GROUP BY d.record_id`,
-        [
-          ...mine,
-          entityId,
-          asked.map(({ bill }) => bill.id),
-          auditFieldId(costRelationId),
-        ],
-      );
-      for (const row of rows) when.set(row.id, BigInt(row.at));
-    }
-    return [moved, when] as const;
-  });
-  const history = new Map<string, (typeof moves)[number][]>();
-  for (const move of moves)
-    history.set(move.line, [...(history.get(move.line) ?? []), move]);
-  for (const { line: id, bill } of asked) {
-    const then = written.get(bill.id);
-    const own = history.get(id);
-    if (then === undefined || !own) continue;
-    const last = own.filter((one) => BigInt(one.at) < then).at(-1);
-    if ((last ? last.to : own[0]!.from) === bill.record)
-      found.add(`${id} ${bill.id}`);
-  }
+    ),
+  );
+  for (const row of rows) found.add(`${row.line} ${row.bill}`);
   return found;
 }
 
