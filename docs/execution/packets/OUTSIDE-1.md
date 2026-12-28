@@ -52,8 +52,8 @@ copies, exchanges, own-company bills, one percentage, amounts named, record numb
 
 ## Gates (laptop)
 - Typecheck of the whole repository, eslint and prettier on touched files, `regen-shared --check`, language coverage: clean.
-- PostgreSQL: `outside-preview` 19 of 19 (over HTTP); `paper-names` 18, `paper-names-issued` 3, `linked-paper-signed` 6, `role-reads` 12.
-- `outside-page` 13, `outside-view-customize` 29, `job-gaps-276` 11, `paper-names` 12, `role-reads` 23, all pass;
+- PostgreSQL: `outside-preview` 25 of 25 (over HTTP); `paper-names` 18, `paper-names-issued` 3, `linked-paper-signed` 6, `role-reads` 12.
+- `outside-page` 13, `outside-view-customize` 33, `job-gaps-276` 11, `paper-names` 12, `role-reads` 23, all pass;
   registries, assistant gates, form, customer B, upgrade cases of both kinds, architecture files: green.
 - Beside every other block, on 93f7f07ee4 (before the last cures): 1,834 of 1,834. Looked at in Chromium at 1280 and
   390 wide, with invented records, before them too. **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite, the demo by hand.
@@ -63,8 +63,8 @@ Slices 2 and 3, pictures, lines, and linked records were each read once (revise)
 for before outsiders use it (design, section 10) and the Limits. **Nobody has read the last cures.**
 
 ## Limits
-- **Offered, and guarded only by the sentence about amounts:** "Actual cost" and "Actual received unit cost" of
-  receipt lines, "Unit cost" of bill lines; "Unit price" of a purchase line, which its form fills with the standard
+- **Offered, and guarded only by the sentence about amounts:** "Actual received unit cost" of receipt lines,
+  "Unit cost" of bill lines; "Unit price" of a purchase line, which its form fills with the standard
   cost (it is agreed with that supplier); a cost somebody typed or a company's own code wrote; and a field that held
   a cost under a rule that was taken off (slice 5 must close that one). A cost in a text or a whole number is not named.
 - "Held for record" and "Held for line" of a reservation are offered, though they hold record numbers. Totals added up
