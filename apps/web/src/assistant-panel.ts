@@ -235,7 +235,8 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       if (!card.hasAttribute('data-assistant-settled')) {
         card.querySelectorAll('button').forEach(button => { button.disabled = false; });
         card.appendChild(element('p','Your decision could not be sent. Try again.','assistant-error'));
-        queued=null;
+        // Words that wait for the answer to another card are not lost.
+        if (pending?.card === card) queued = null;
       }
     } finally { card.removeAttribute('aria-busy'); }
   };

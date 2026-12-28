@@ -188,7 +188,14 @@ My advice: **A for talks and jobs of a person, B for routines and Agents** that 
 
 ## Speed
 
-A short answer, without the time of the AI service, on the laptop while other work ran: SPEED_LINE
+A short answer, without the time of the AI service, on the laptop while other work ran, middle of 40:
+
+| | First word | Whole answer |
+|---|---|---|
+| In memory, as before | 32 ms | 32 ms |
+| Kept | 63 ms | 71 ms |
+
+**So the store adds about 30 ms to the first word and 40 ms in all. The target of 20 ms is not met.** The first version added 70. What went: a second reading of the same talk (the worker now keeps the talks it just had), a look before each word, and finding the person of the run again each time. What is left is three writes that cannot be left out: the word of the person, "I take it", the answer. Each is a transaction of its own, with the checks of who is asking around it, 6 to 9 trips to the database. Next step if it matters: hand a new word straight to the worker of the same process, so that the first two become one. Next to the seconds of an AI service nobody feels 30 ms, so it was not done.
 
 ## Where the design was wrong
 
@@ -200,12 +207,13 @@ A short answer, without the time of the AI service, on the laptop while other wo
 
 ## Tests
 
-- `test/postgres/agent-run-worker.test.ts`: real PostgreSQL, the real gateway, the demo's real endpoint, a made-up model. KILL_LINE Also: an open yes over a restart, answered by nobody else and only once; a closed page; a second word while it works; one slow chat next to a quick one; Stop in the middle of a plan and in the middle of a thought, then something else; a right taken away in the middle; a limit that forbids, one that asks, one that comes in the middle; who cannot change limits; Undo after a restart; the time.
+- `test/postgres/agent-run-worker.test.ts`: real PostgreSQL, the real gateway, the demo's real endpoint, a made-up model. The process is killed before and after each write and each deed of a job that makes an order with two lines: 18 moments when it is done at once, 20 with a yes in between. Each time another worker goes on, and there is one order with two lines, and one answer. Also: an open yes over a restart, answered by nobody else and only once; a closed page; a second word while it works; one slow chat next to a quick one; Stop in the middle of a plan and in the middle of a thought, then something else; a right taken away in the middle; a limit that forbids, one that asks, one that comes in the middle; who cannot change limits; Undo after a restart; the time.
 - `test/unit/agent-run-talk.test.ts`: the talk read back; what one AI service noted for itself is never given to another.
 - **Changed on purpose:** the browser test of the panel (`assistant-panel.composed-application.spec.ts`). It expected a question before every archive. Nothing asks by itself now, so it first sets a limit that asks, and expects the sentence of the limit.
 
 ## Not yet
 
+- **A new release between the kill and the restart** was not tried: the look-up does not ask for the release, but no test changes it in between.
 - **Nothing was run with a real AI service**, and not the whole suite: that is CI's.
 - **The panel's look is the old one.** One chat at a time is shown, and it lets nobody type while it works, though the server takes it. The list of chats, Stop from the list and the page for limits: slice 3.
 - **Chats cannot write to each other or share tasks yet.** The store can; the AI has no tool for it. Helpers neither.
