@@ -1,16 +1,14 @@
 # SOURCES-MORE-1 — approvals, working time and issued papers as rows of any list
 
-Status: CODE FINAL, for its one read
+Status: CODE FINAL again: the read of e8068e42c said REVISE, its points are cured, the same reader reads the difference
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, on more entries of `engine-sources.ts`; yes, a company makes,
 names, filters, rearranges and takes off each of these lists in Customize without us. Base: packet/SMART-LIST-1, TICK-ACT-1.
 
 ## Ruled by the orchestrator (`d13c6ec6cc`)
-1. **Who may decide but may not open the record**: it is no row. The list says "2 more requests wait on records you may not open.", asked of the same
-   worklist and right, for each company, nothing when there is none; also its search, a tab, its file, a card of Today and the assistant. Nobody answers one they cannot read.
-2. **Suspended runs, waiting starts**, and a plan that no list tells (of no single company, or on a record its reader may not open) stay on the page `Approvals` of automations
-   until CODE-FLOW-1's sources join in batch 284.
+1. **Who may decide but may not open the record**: it is no row. The list, its search, a tab, its file, a card and the assistant say "2 more requests wait on records you may not open."; nobody answers one they cannot read.
+2. **Suspended runs, waiting starts**, and a plan the list does not tell stay on the page `Approvals` of automations until CODE-FLOW-1's sources join in batch 284.
 
 ## What is declared
 | Source | One row | Its own right |
@@ -28,14 +26,9 @@ Each asks the list of the record's type besides, and keeps a person to their own
 file, a card and the assistant say it. Without a day of its own a paper is never left out. `rowVersion`: a row's version reaches the page.
 
 ## Slice 2: answered from a list
-Entries `approveRequest`, `sendBackRequest` (approvals) and `approvePlan`, `sendBackPlan` (automations), beside the rows of the source; the two of
-approvals also over ticked rows, each by itself. New in the shared blocks: an entry may rest on no operation (its engine alone says who may, `whoMay` says it
-in words, rung 276), it stands beside the rows of a list over its source, and a ticked row carries the row of its source.
-The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act: what was asked, record, line, amount and amount now, every value,
-linked steps with figures, warnings and stops, "comes in as", who else gives a step. What of it may not be read leaves only Send back, with the reason in words.
-The yes covers the request (status, step, lapse) and every word of the card; the record's image, the right and the step are the engine's own comparison under its
-lock, and all its refusals are kept. A change is made by the yes that approves it: the entry says so. `did` is this person's own answer to this request.
-A plan sends its cursor, fence and digest as shown. The workflow engine keeps no reason, so none is asked; a plan may be to make a record that is not there yet, so it is not ticked.
+Entries `approveRequest`, `sendBackRequest` (approvals, also over ticked rows, each by itself) and `approvePlan`, `sendBackPlan` (automations), beside the rows. An entry may rest on no operation
+(its engine says who may, rung 276). The card is one module (`runtime/approval-card.ts`), drawn by the record page and by the act; what of it may not be read leaves only Send back.
+The yes covers the request and every word of the card; image, right and step are the engine's own comparison under its lock. A plan sends its cursor, fence and digest as shown.
 As today, a change of the application ends the requests made before it: they can only be sent back, and the act says so.
 
 ## Slice 3: the pages are gone
@@ -46,13 +39,24 @@ As today, a change of the application ends the requests made before it: they can
 | column "Sent", filter "Issued, not sent" | figure "Sent" as a column of any view; list "Issued papers", first tab "Issued, not sent" |
 | Today: Recent documents, Due this week | views with a condition on a day, and their cards |
 
-Customize says "Lists that are ready for you" for each part of a design with an engine and no list, with one press. The addresses `?recordApprovals`, `?myTime` and
-`sending=notSent` (in the company it names) lead to the list; without one they say where to add it and name what waits for this person, so nobody loses sight of a request.
-The shipped start has three more steps: What waits for an approval, Which papers you sent, What came in and went out this week. It gives no due date, so "Due this week" is a
-condition a company sets on its own date. Time comes by the press, because no step of the start turns the clock on.
-Found by the older tests: a list over an engine counted as the list of its record type, so a company with "Issued papers" lost "Show open balances" on a payment. Cured where a
-type's list is looked up (`pickerListSurfaceFor`, the switch of the company, the names of a type).
-The older tests of each page ask the lists and keep their figures and refusals. Four controls of deleted code point at what took its place.
+Customize says "Lists that are ready for you" for each part of a design with an engine and no list, with one press. `?recordApprovals`, `?myTime` and `sending=notSent`
+lead to the list; without one they say where to add it and name what waits for this person.
+The shipped start has three more steps: What waits for an approval, Which papers you sent, What came in and went out this week. "Due this week" is a condition a company sets on its own date.
+Time comes by the press, because no step of the start turns the clock on. The older tests of each page ask the lists and keep their figures and refusals; four controls of deleted code point at what took its place.
+
+## The code read's points, cured
+- **A.** `?recordApprovals` leads on only where the list tells all of it. Else it opens "Open “Approvals”" and names the rest: requests on a type every company shares, and in the
+  person's other companies (the list opens where it tells the most). The list counts the same by a second sentence (`elsewhere`, **contract(ENGINE-SOURCES) 5**, small and optional).
+- **B.** The page of plans leaves out only the runs that the list's own read gives this person (`list-told.ts`); every other plan stays. Tests: a type whose list is not theirs, a plan
+  the list does not give, both at once. Review case 2a (kept to own records) cannot be built today: Customize and the compiler refuse an automation beside such a role; a test holds that.
+- **C.** `time_spans_of` asks for the right to the time on each type of its sum, a person's and their assistant's, or refuses. Clocked time on a shared record cannot exist: Customize,
+  the compiler and the writer in the database each refuse a clock there; a test holds that. 500 waiting: page 260 ms, figure 309, the address 899 (13,485 before: it read every record).
+- **D.** "My time" stands in the menu only where the list is there or can be made (`listsAreMade`, off in the real sign-in as long as `listLabel` is in `STAFF_PARTS_CLOSED`).
+
+## What is missing in the real sign-in
+Nobody there can make a list over an engine or its buttons yet (`listLabel`, `conditions`, `totals`, `engineAction`, `tickedRows` are closed). So people have **no page of their own hours** and
+no filter "Issued, not sent" there; the time stands on each record's own page, and whether a paper was sent on the paper. "Record approvals" stays in the menu: it names each request, and it is
+answered on its record. Opening these parts is the owner's question.
 
 ## Test it yourself
 1. Customize, "Lists that are ready for you": press Add "Approvals", approve, activate. Open it from the menu; press Approve beside a row, read, give a reason, say yes.
@@ -62,19 +66,17 @@ The older tests of each page ask the lists and keep their figures and refusals. 
 5. Clock in and out twice: "Time by day" has one row for the day with the sum; the tab "Mine" has only your own.
 
 ## Blocks near this one
-| Block | |
-|---|---|
-| List over a source, figures in a List | widened by contract 4 |
-| Hand-made Approvals of automations | plans are a list; the rest of the page goes with batch 284 |
-| `clockTotals` (Hours of a record, a stored total) | left: a field of the design; Hours clocked is the engine's figure |
+List over a source and figures in a List: widened (contracts 4, 5). Hand-made Approvals of automations: the rest of the page goes with batch 284. `clockTotals` (a stored total): left, a field of the design.
 
 ## Limits and filed
-- Hours are rounded once to two decimals for each row, as the Time list writes them, so a list's total adds up what is shown. The sum of a day is rounded once from its seconds.
-- A type every company shares is in no company's list; a request on one is decided on its record.
+- Hours are rounded once to two decimals for each row, so a list's total adds up what is shown; the sum of a day once from its seconds.
+- A type every company shares is in no company's list; a request on one is named at `?recordApprovals` and decided on its record.
+- Your own time in another company is in that company's list; `?myTime` opens one company. A company that had the column "Sent" adds it again. "How many times sent" counts sends taken back.
+- With hundreds waiting in each of two companies the address still reads those of one of them, one by one.
 - The approval engine compares each waiting request with every request ever made (`move_approval_other_step`): slower with a long history. Filed.
 - Red on the base too: `owner-clicks-distribution`, `learn-tour`, `standing-authority` 13, `block-pairs` 2, `refusal-words` 2, `test-lock-observability`, `semantic-gateways` 15, `pause-rent-amounts`,
   `customization-two-stage-draft` (16,596 B), `surface-runtime-contract` 5, the first test of the browser spec `customize-inspection`. Here only: what needs Docker or Node 22.22.2.
 - Measured here, four files at a time: 10,000 clocked times and 3,200 days, a page 133 to 165 ms, days 182, whole days 272; the same 36 transactions as with three rows.
 
 ## Where this stands
-The code is final. Its 20 new or moved controls go red as declared, and the PostgreSQL files it touches are green. Next: the one read of the code, its answers, then BUILT.
+A to D are cured and pushed; the reds of A, B and C were seen on e8068e42c. Running: every PostgreSQL file the difference touches, two new controls, the unit suite. Then CODE FINAL, the read of the difference, BUILT.
