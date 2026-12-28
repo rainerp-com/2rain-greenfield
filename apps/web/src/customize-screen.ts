@@ -8635,7 +8635,7 @@ function billRuleForms(buttons: readonly BillRuleButton[]): string {
       const rest = [
         ...(one.costs.length > 1
           ? [
-              `<fieldset><legend>A cost that comes in higher</legend><p>The difference is billed as a line of its own, once. Only where the line is billed at the expected cost plus the same percentage. The customer never reads a cost.</p><label>Expected cost <select name="differenceExpected">${picked(amounts(one.costs), now?.difference?.expectedFieldId)}</select></label><label>What it did cost <select name="differenceActual">${picked(amounts(one.costs), now?.difference?.actualFieldId)}</select></label><label>Percent on top <input name="differencePercent" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.difference?.percent ?? '')}"></label><label>Words on the bill, after the line’s own <input name="differenceWords" maxlength="40" placeholder="difference" value="${escapeHtml(now?.difference?.words ?? '')}"></label></fieldset>`,
+              `<fieldset><legend>A cost that comes in higher</legend><p>The difference is billed as a line of its own, once. Only where the line is billed at the expected cost plus the same percentage. The customer never reads a cost.</p><label>Expected cost <select name="differenceExpected">${picked(amounts(one.costs), now?.difference?.expectedFieldId)}</select></label><label>What it did cost <select name="differenceActual">${picked(amounts(one.costs), now?.difference?.actualFieldId)}</select></label>${one.bought.length ? `<label>Where nobody typed it, what the supplier billed for <select name="differenceBought">${picked([['', 'Nothing: only what a person types'], ...one.bought.map(({ id, label }) => [id, label] as const)], now?.difference?.bought?.relationId)}</select></label>` : ''}<label>Percent on top <input name="differencePercent" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.difference?.percent ?? '')}"></label><label>Words on the bill, after the line’s own <input name="differenceWords" maxlength="40" placeholder="difference" value="${escapeHtml(now?.difference?.words ?? '')}"></label></fieldset>`,
             ]
           : []),
         ...(one.deposits.length
@@ -8779,6 +8779,9 @@ export function billRulesSubmission(
           difference: {
             expectedFieldId: expected,
             actualFieldId: actual,
+            ...(given('differenceBought')
+              ? { bought: { relationId: given('differenceBought') } }
+              : {}),
             percent: given('differencePercent') || '0',
             ...(given('differenceWords')
               ? { words: given('differenceWords') }

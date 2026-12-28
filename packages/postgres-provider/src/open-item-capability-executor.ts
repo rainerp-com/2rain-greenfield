@@ -21,6 +21,7 @@ import {
   coveredSources,
   type AgreedTotal,
 } from './bill-rules-read.js';
+import { movedDifferences } from './bought-cost-read.js';
 import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
@@ -4499,7 +4500,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       currency: string;
       // No revision: a source that is only required to be live (clocked time,
       // whose record moves on while its hours stay as billed).
-      sources: { entityId: string; recordId: string; revision?: number }[];
+      sources: {
+        entityId: string;
+        recordId: string;
+        revision?: number;
+        difference?: { of?: string };
+      }[];
       use_fences: {
         binding: string;
         queryId: string;
@@ -4658,6 +4664,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     for (const row of rows.rows)
       if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });
+    // LAST-RULES-1: nor may the supplier's bill have moved that a difference
+    // was worked out from.
+    const movedCosts = await withModuleRuntimeRole(client, () =>
+      movedDifferences(
+        {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company,
+        },
+        billing,
+      ),
+    );
+    for (const row of rows.rows)
+      if (movedCosts.has(row.line_id)) changed(row, { kind: 'source' });
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.

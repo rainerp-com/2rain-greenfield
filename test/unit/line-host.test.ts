@@ -118,6 +118,7 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -462,6 +463,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TICK_ACTIONS_OPERATION_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
+    // LAST-RULES-1, in the family of pages.
+    DOCGEN_BOUGHT_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

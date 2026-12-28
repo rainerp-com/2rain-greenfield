@@ -355,6 +355,9 @@ export async function whatStandsOf(
     others,
     typeOf,
     stands: (lineId: string): boolean => (left.get(lineId) ?? 1n) > 0n,
+    /** Its amount less its issued credits, in nine places; undefined: not
+     * known. Nothing is left of a line on a void bill. */
+    left: (lineId: string): bigint | undefined => left.get(lineId),
   };
 }
 

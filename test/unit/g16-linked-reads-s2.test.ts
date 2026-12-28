@@ -1068,6 +1068,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.deepEqual(files, [
     // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
     'packages/postgres-provider/src/billing-corrected.ts',
+    // LAST-RULES-1: whether a line stood on a record when a bill was written; see below.
+    'packages/postgres-provider/src/bought-cost-read.ts',
     // BUY-FROM-LIST-1: when an order was made, beside its last price.
     'packages/postgres-provider/src/buying-orders.ts',
     'packages/postgres-provider/src/docgen-time.ts',
@@ -1147,6 +1149,29 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     corrected,
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
+  );
+  // LAST-RULES-1: it compares the record a line stood on, by the link chosen by a
+  // parameter, with the one a bill names, and answers with the two IDs asked of.
+  const bought = source('bought-cost-read');
+  assert.deepEqual(
+    [
+      bought.match(/\bd\.changes\b[^\n]*/gu),
+      bought.match(/AND c->>'fieldId'[^\n]*/gu),
+      bought.match(/c #>>[^\n]*/gu),
+      bought.match(/WHERE s\.record[^\n]*/gu),
+    ],
+    [
+      ["d.changes) c WHERE c->>'fieldId' = a.field)),", 'd.changes) c'],
+      ["AND c->>'fieldId' = $5"],
+      ["c #>> '{newState,value}'", "c #>> '{oldState,value}' END AS record"],
+      ['WHERE s.record = a.record`,'],
+    ],
+    'what a bill cost reads a change document’s values elsewhere',
+  );
+  assert.match(
+    bought,
+    /`SELECT a\.line, a\.bill\n\s+FROM jsonb_to_recordset/u,
+    'what a bill cost returns something of a change document',
   );
   // SHOP-PLAN-2: it compares the last value of a date with the one the person's
   // own plan read, and answers with the revision and the ID of that change.

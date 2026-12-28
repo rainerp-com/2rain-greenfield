@@ -1,9 +1,14 @@
-import {
-  BILL_RULE_WORDS,
-  differenceOwed,
-  withPercent,
-} from '../../canonical-model/src/bill-rules.js';
+import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import { needsNoItem, standingOf } from './bill-rules-read.js';
+import {
+  boughtCosts,
+  boughtReads,
+  boughtUnread,
+  chargedOn,
+  type ChargedOn,
+  differenceOf,
+  worthALook,
+} from './bought-cost-read.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -46,6 +51,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import { asRuntime } from './record-facts.js';
 import {
   billedMinor,
   minorOf,
@@ -419,6 +425,10 @@ export interface ReadyLine {
   readonly amount: string | null;
   /** What is left to bill cannot be told to this person here. */
   readonly untold?: true;
+  /** LAST-RULES-1: beside `untold`: there is something to bill. */
+  readonly open?: true;
+  /** What there is to say of what suppliers billed for it. */
+  readonly says?: readonly string[];
   /** LINES-FOLLOW-1: the lines no bill takes before their item is chosen. */
   readonly unchosen?: readonly string[];
   /** STAGE-BILLS-1: what of it waits, and for what. */
@@ -541,21 +551,19 @@ async function maybeOpen(
   const column = (fieldId: string) =>
     line?.columns.find((c) => c.canonicalFieldId === fieldId)?.physicalName;
   if (!line || !parent) throw new Error('The release has no such lines');
+  const issuedPrefix =
+    JSON.stringify([
+      button.sourceEntityId,
+      relationId,
+      target.documentEntityId,
+    ]).slice(0, -1) + ',';
   const { rows: whole } = await client.query<{ id: string }>(
     `SELECT DISTINCT s.supply_key::jsonb->>4 AS id
        FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
       WHERE NOT s.released AND s.issued AND s.share_percent IS NULL
         AND jsonb_array_length(s.supply_key::jsonb)=5
         AND NOT coalesce(s.sources->0 ? 'difference', false)`,
-    [
-      DOCGEN_CAPABILITY,
-      company,
-      JSON.stringify([
-        button.sourceEntityId,
-        relationId,
-        target.documentEntityId,
-      ]).slice(0, -1) + ',',
-    ],
+    [DOCGEN_CAPABILITY, company, issuedPrefix],
   );
   // STAGE-BILLS-1: a line that is billed can owe the rest of its cost.
   const { difference } = button.rules ?? {};
@@ -568,6 +576,44 @@ async function maybeOpen(
     : costs.every((name) => name !== undefined)
       ? `coalesce(${identifier(costs[1]!)} > ${identifier(costs[0]!)}, false)`
       : 'true';
+  // LAST-RULES-1: also by what its supplier billed, where nobody typed it; asked
+  // of the lines of these records alone.
+  const billedDearer = difference?.bought
+    ? await withModuleRuntimeRole(client, async () => {
+        const { rows: theirs } = await client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(line)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+              AND ${identifier(parent.relationColumn.physicalName)}=ANY($3::uuid[])
+              AND record_id=ANY($4::uuid[])`,
+          [
+            view.tenantId,
+            view.environmentId,
+            records.map(({ recordId }) => recordId),
+            whole.map(({ id }) => id),
+          ],
+        );
+        const { rows: more } = await asRuntime(client, () =>
+          client.query<{ id: string }>(
+            `SELECT DISTINCT s.sources->0->>'recordId' AS id
+               FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+              WHERE NOT s.released AND s.issued AND s.sources->0 ? 'difference'`,
+            [DOCGEN_CAPABILITY, company, issuedPrefix],
+          ),
+        );
+        return worthALook(
+          { client, storage, view, company },
+          {
+            sourceEntityId: button.sourceEntityId,
+            linesRelationId: relationId,
+            rules: button.rules,
+          },
+          theirs.map(({ id }) => id),
+          new Set(more.map(({ id }) => id)),
+        );
+      })
+    : [];
+  const billedWhole = new Set(whole.map(({ id }) => id));
+  for (const id of billedDearer) billedWhole.delete(id);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ id: string }>(
       `SELECT DISTINCT ${identifier(parent.relationColumn.physicalName)}::text AS id
@@ -579,7 +625,7 @@ async function maybeOpen(
         view.tenantId,
         view.environmentId,
         records.map(({ recordId }) => recordId),
-        whole.map(({ id }) => id),
+        [...billedWhole],
       ],
     ),
   );
@@ -684,7 +730,10 @@ function openTaken(
  */
 export function unbilledLinesRead(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
 ) {
   const reading = async <T>(
     view: RequestRuntimeView,
@@ -1106,6 +1155,45 @@ export function unbilledLinesRead(
           ).map(({ id }) => id),
         );
         // STAGE-BILLS-1: what costs came in higher and is on no bill yet.
+        const [costs, nameFieldId] = rules?.difference?.bought
+          ? await reading(
+              view,
+              async (client, storage) =>
+                [
+                  await withModuleRuntimeRole(client, () =>
+                    boughtCosts(
+                      { client, storage, view, company },
+                      { sourceEntityId, linesRelationId: relationId, rules },
+                      lines.map((line) => line.recordId),
+                    ),
+                  ),
+                  // The text a line is known by, as this person may read it.
+                  storage.entities
+                    .find((e) => e.entityId === lineEntityId)
+                    ?.columns.find(
+                      (c) =>
+                        c.fieldContract.fieldKind === 'textFieldType' &&
+                        c.canonicalFieldId !==
+                          docgenLineNumberFieldId(lineEntityId),
+                    )?.canonicalFieldId,
+                ] as const,
+            )
+          : [undefined, undefined];
+        // What was credited of it to the customer was not charged.
+        const charged = costs
+          ? await reading(view, (client, storage) =>
+              withModuleRuntimeRole(client, () =>
+                chargedOn(
+                  { client, storage, view, company },
+                  standingRows.filter((row) => row.issued) as never,
+                ),
+              ),
+            )
+          : new Map<string, ChargedOn>();
+        let byBill = false;
+        const says: string[] = [];
+        const goneFor: { recordId: string; name: string; agreed: boolean }[] =
+          [];
         const more = lines.reduce((sum, line) => {
           const { difference } = rules ?? {};
           if (
@@ -1118,28 +1206,95 @@ export function unbilledLinesRead(
             const value = cell(line, id);
             return value === null ? null : minorOf(value);
           };
-          const expected = of(difference.expectedFieldId);
-          const price = of(amountFieldId);
-          if (
-            !price ||
-            expected === null ||
-            price !== withPercent(expected, difference.percent)
-          )
-            return sum;
-          const owed = differenceOwed(
-            expected,
-            of(difference.actualFieldId),
-            difference.percent,
-          );
+          const typed = of(difference.actualFieldId);
+          const cost = costs?.get(line.recordId);
+          const agreed = standing?.lines.get(line.recordId)?.mark === 'agreed';
+          const came = differenceOf(difference, {
+            price: of(amountFieldId),
+            expected: of(difference.expectedFieldId),
+            typed,
+            bought: cost,
+            agreed,
+            currency,
+          });
+          const { owed } = came;
+          const name =
+            (nameFieldId && cell(line, nameFieldId)) || 'A line of it';
+          if (cost && came.priced) {
+            if (came.toCome)
+              says.push(
+                BILL_RULE_WORDS.toCome(
+                  name,
+                  `${currency ?? ''} ${centsText(came.toCome)}`.trim(),
+                ),
+              );
+            if (came.mayCome) says.push(BILL_RULE_WORDS.mayCome(name));
+            if (cost.passedOver) says.push(BILL_RULE_WORDS.passedOver(name));
+          }
+          if (costs && came.priced && came.actual === null && !came.why)
+            goneFor.push({ recordId: line.recordId, name, agreed });
+          const before = charged.get(line.recordId);
           const done = standingRows.reduce(
             (cents, row) =>
-              row.sources[0]!.recordId === line.recordId
+              row.sources[0]!.recordId === line.recordId &&
+              !(before && row.issued)
                 ? cents + BigInt(differenceOn(row)?.cents ?? '0')
                 : cents,
-            0n,
+            before?.counts ?? 0n,
           );
-          return owed !== null && owed > done ? sum + owed - done : sum;
+          if (owed === null || owed <= done) return sum;
+          byBill ||= typed === null;
+          if (before?.credited)
+            says.push(
+              BILL_RULE_WORDS.billedAgain(
+                name,
+                `${currency ?? ''} ${centsText(before.credited)}`.trim(),
+              ),
+            );
+          return sum + owed - done;
         }, 0n);
+        const back = goneFor.flatMap(({ recordId: id, name, agreed }) => {
+          const cents = charged.get(id)?.stands;
+          return cents
+            ? [
+                BILL_RULE_WORDS[agreed ? 'agreedSince' : 'billTakenBack'](
+                  name,
+                  `${currency ?? ''} ${centsText(cents)}`.trim(),
+                ),
+              ]
+            : [];
+        });
+        // As at the press: who may not read what suppliers billed is not told
+        // what it makes, only that there is something.
+        const kept =
+          (byBill || says.length > 0 || back.length > 0) &&
+          (
+            await boughtUnread(
+              view,
+              queries,
+              company,
+              await reading(view, (_, storage) =>
+                Promise.resolve(
+                  boughtReads(
+                    { storage, view },
+                    { sourceEntityId, linesRelationId: relationId, rules },
+                  ),
+                ),
+              ),
+            )
+          ).length > 0;
+        const told = kept
+          ? back.length
+            ? [BILL_RULE_WORDS.billTakenBackPlain]
+            : []
+          : [...says, ...back];
+        const waits = waitsOf(billed);
+        const beside = {
+          ...(waits.length ? { waits } : {}),
+          ...(told.length ? { says: told } : {}),
+        };
+        if (kept && byBill)
+          return { status: 'open', amount: null, kept: true, ...beside };
         // The press skips a blank or zero line and refuses a negative one.
         const open = lines
           .filter(
@@ -1149,16 +1304,18 @@ export function unbilledLinesRead(
           .map((line) => decimalUnits(cell(line, amountFieldId) ?? '0'))
           .concat(decimalUnits(centsText(more).replaceAll(',', '')))
           .filter((units) => units > 0n);
-        if (!open.length) return { status: 'none' };
+        if (!open.length)
+          return back.length
+            ? { status: 'open', amount: null, ...beside }
+            : { status: 'none' };
         if (currency === null) return { status: 'withheld' };
-        const waits = waitsOf(billed);
         return {
           status: 'open',
           amount: `${currency} ${money(
             open.reduce((sum, units) => sum + units, 0n),
             2,
           )}`,
-          ...(waits.length ? { waits } : {}),
+          ...beside,
         };
       } catch {
         return { status: 'withheld' };
@@ -1255,7 +1412,12 @@ export function unbilledLinesRead(
         const left = await this.lines(view, company, button, one.recordId);
         const early = waiting.has(one.recordId);
         if (left.status === 'withheld' && !early)
-          return { ...one, record, amount: null, untold: true as const };
+          return {
+            ...one,
+            record,
+            amount: null,
+            untold: true as const,
+          };
         return left.status === 'open' && (!early || left.waits)
           ? {
               ...one,
@@ -1263,6 +1425,11 @@ export function unbilledLinesRead(
               amount: left.amount,
               ...(left.unchosen && { unchosen: left.unchosen }),
               ...(left.waits && { waits: left.waits }),
+              ...(left.says && { says: left.says }),
+              ...(left.kept && {
+                untold: true as const,
+                open: true as const,
+              }),
               // It is not done: it is here for what waits.
               ...(early && { since: null }),
             }
