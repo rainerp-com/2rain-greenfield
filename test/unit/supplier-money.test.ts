@@ -28,6 +28,17 @@ import {
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
+import {
+  agreements,
+  limits,
+  plainApproval,
+  roles,
+} from '../helpers/bill-control-designs.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { compileOpenItems } from '../helpers/open-item-fixture.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import {
   booksAuthored,
   NS,
@@ -315,4 +326,44 @@ test('paid in advance is what stands on its account that day, beside what is owe
   assert.deepEqual(at('2026-01-20'), []);
   assert.deepEqual(paidAheadAt(history as never, '2026-01-19', []), []);
   assert.equal(supplierMoney().length, 3);
+});
+
+test('a bill that waits for a yes and money paid before the bill stand in one design', () => {
+  const both = booksAuthored([
+    supplierTypes(),
+    ...agreements(),
+    plainApproval(),
+    ...roles(),
+    limits(),
+    ...supplierMoney().slice(1),
+  ]);
+  const compiled = compileOpenItems(both, customPermissionBindings(both));
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  const operations = projectionPayload<{ operations: Json[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const problem = () =>
+    documentPostingReleaseProblem(
+      normalizeApplicationPackage(both),
+      operations,
+      queries,
+    )?.reason;
+  assert.equal(problem(), undefined);
+  // A yes that was taken out of the published act, or changed, is refused.
+  const issue = operations.operations.find(
+    ({ effect }) => effect.approvedMove !== undefined,
+  )!;
+  const { approval, ...without } = issue.effect;
+  issue.effect = without;
+  assert.equal(problem(), 'catalog');
+  issue.effect = {
+    ...without,
+    approval: { ...approval, deciderResourceId: PAYMENT_TYPE },
+  };
+  assert.equal(problem(), 'catalog');
 });

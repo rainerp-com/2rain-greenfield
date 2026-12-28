@@ -83,11 +83,14 @@ test(
           assert.equal(await w.stateOf(over), '63.06 open');
           const after = await w.books();
           assert.equal(
-            Number(after['6000']) - Number(before['6000']),
+            Number(after['6000']) - Number(before['6000'] ?? 0),
             6306,
             'what is posted is not what the bill says',
           );
-          assert.equal(Number(after['2000']) - Number(before['2000']), -6306);
+          assert.equal(
+            Number(after['2000']) - Number(before['2000'] ?? 0),
+            -6306,
+          );
           const page = await w.visit(w.page(over));
           assert.match(page.text, /Agreed by phone with the supplier/u);
           assert.match(page.text, named);
