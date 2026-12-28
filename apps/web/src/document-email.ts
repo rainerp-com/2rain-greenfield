@@ -14,7 +14,10 @@ import {
 import type { DocumentSend } from '../../../packages/canonical-model/src/document-send.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { howSent, sentTo } from './document-send.js';
+import {
+  howSent,
+  sentTo,
+} from '../../../packages/runtime/src/document-send-words.js';
 
 /** ROLE-SEND-1: in place of an address that is not shown to this person. */
 export const ADDRESS_NOT_SHOWN =

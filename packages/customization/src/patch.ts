@@ -1,3 +1,4 @@
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
@@ -1032,6 +1033,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CustomerLinkDefinitionSchema.extend({
     kind: z.literal('declareCustomerLink'),
     schemaVersion: z.literal('northstar.customer-link/v1'),
+    /** Written when the change is drafted, never by its author: the buttons it
+     * brings (BUTTON-ACTS-1). None stored, none written. */
+    buttons: z.array(BroughtButtonSchema).max(24).optional(),
   }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),

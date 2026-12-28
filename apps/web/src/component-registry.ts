@@ -206,8 +206,8 @@ import {
 import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
+import { recordedBy } from '../../../packages/runtime/src/document-send-words.js';
 import {
-  recordedBy,
   renderSendingFilter,
   withSentColumn,
   type ListSending,
@@ -1007,7 +1007,6 @@ export type SurfaceDataRenderState =
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
-      readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
@@ -5729,9 +5728,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         '">Customize</a>'
       : '';
   const popups =
-    context.data?.status === 'READY'
-      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
-      : '';
+    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
   if (progressiveActions) {
     const secondary: string[] = [];
     const overflow = [popups, create, customize];

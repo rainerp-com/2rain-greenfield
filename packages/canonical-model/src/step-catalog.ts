@@ -21,6 +21,11 @@
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
  */
+import {
+  DOCUMENT_SEND_REASON_MAXIMUM,
+  DOCUMENT_SEND_TO_MAXIMUM,
+} from './document-send.js';
+import { HELD_MONEY_ROLE } from './held-money-role.js';
 import { changeableLinks } from './link-set.js';
 import type { LinkedStepRefusal } from './linked-step.js';
 import { stockDocumentOf } from './stock-document.js';
@@ -43,6 +48,9 @@ export type StepEngineKind =
   | 'mergeDuplicate'
   | 'fillLines'
   | 'clockInNamed'
+  | 'markSent'
+  | 'customerAccess'
+  | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
   | 'moveToCompany'
@@ -262,6 +270,9 @@ export interface StepButton {
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
+  /** It ends in a way onward to the sign-in, where it is done: nothing is
+   * agreed to or kept here. */
+  readonly onward?: true;
   /**
    * The keys its writes leave receipts under: `form`, the key of the form as it
    * is; `derived`, keys made from it, and then its engine says itself what a
@@ -353,6 +364,40 @@ const namesWork = ({ operationsWith }: DesignIndex): readonly StepOffer[] => {
     needs: 'any',
   }));
 };
+/** MARK-SENT-1: the documents we give to somebody, told as the operations are
+ * (`isSentByUs`): the two operations are derived from the Issue of each. */
+const documentsWeSend = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const held = new Set(
+    part('openItemPostings').flatMap(({ openItemEntityId, counterRole }) => {
+      const roles = (counterRole as Row | undefined)?.allowedRoleIds;
+      return Array.isArray(roles) &&
+        roles.length === 1 &&
+        roles[0] === HELD_MONEY_ROLE
+        ? [String(openItemEntityId)]
+        : [];
+    }),
+  );
+  return part('openItems').flatMap(
+    ({ entityId, direction, sending, issue }): readonly StepOffer[] =>
+      issue &&
+      (sending
+        ? sending === 'marked'
+        : direction === 'receivable' && !held.has(String(entityId)))
+        ? [{ entityId: String(entityId), operationIds: [], needs: 'any' }]
+        : [],
+  );
+};
+/** The types whose records a customer may be given a link to. */
+const opensToCustomers = ({ part }: DesignIndex): readonly StepOffer[] =>
+  part('customerLinks').map(({ entityId }) => ({
+    entityId: String(entityId),
+    operationIds: [],
+    needs: 'any',
+  }));
+const SENT_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  said: 'Nothing was recorded.',
+} as const;
 const TIME_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'This time is not here for you to correct.',
@@ -916,6 +961,107 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again:
         'The same form makes one record and starts one clock, however often it is sent.',
       undo: 'Clock out. The record that was made is archived like any other.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  customerAccess: engine('customerAccess', ['record', 'value'], {
+    notAStep: 'a person confirms it with their passkey',
+    also: ['givesAccess'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Customer access',
+      does: 'It leads to the page of the sign-in where a person enrolls the customer’s contact, sends a link, asks for a signature, or takes one back, with the record and the paper filled in. It does nothing before that person confirms it there with their passkey.',
+      asks: [
+        {
+          id: 'act',
+          label: 'What do you want to do?',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'on',
+          label: 'For which one',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'act',
+        },
+      ],
+      offered: { byDesign: opensToCustomers },
+      reads: ['what is offered on the record now, and for whom'],
+      refusals: BUTTON_REFUSALS,
+      again: 'Nothing is done here, so nothing is done twice.',
+      undo: 'An invitation is revoked and a signature voided the same way.',
+      compared: {
+        before:
+          'Nothing is written here; the page of the sign-in asks it all again.',
+      },
+      onward: true,
+      keys: 'form',
+    },
+  }),
+  markSent: engine('markSent', ['record', 'value'], {
+    notAStep: 'a person says what they did themselves',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Mark as sent',
+      does: 'It records that a person sent the document, on which day, how and to whom. It sends nothing itself. Who may issue the document may do it.',
+      asks: [
+        {
+          id: 'sentOn',
+          label: 'Sent on',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'way',
+          label: 'How it was sent',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'sentTo',
+          label: 'Sent to',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: DOCUMENT_SEND_TO_MAXIMUM,
+        },
+      ],
+      offered: { byDesign: documentsWeSend },
+      reads: ['the document', 'the day, how, and to whom'],
+      refusals: SENT_REFUSALS,
+      again: 'A document that is marked already is not marked a second time.',
+      undo: { entry: 'takeBackSent' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  takeBackSent: engine('takeBackSent', ['record', 'value'], {
+    notAStep: 'a person says what they know',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Not sent after all',
+      does: 'It records that the document was not sent after all, with a reason. What was recorded before stays in its history. Who may issue the document and may see to whom it went may do it.',
+      asks: [
+        {
+          ...REASON,
+          label: 'Why it was not sent',
+          maximumLength: DOCUMENT_SEND_REASON_MAXIMUM,
+        },
+      ],
+      offered: { byDesign: documentsWeSend },
+      reads: ['the document', 'the day, how, to whom, and who recorded it'],
+      refusals: SENT_REFUSALS,
+      again: 'What was taken back is not taken back a second time.',
+      undo: { entry: 'markSent' },
       compared: 'underLocks',
       keys: 'form',
     },

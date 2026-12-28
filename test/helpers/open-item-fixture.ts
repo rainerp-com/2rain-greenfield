@@ -1155,12 +1155,16 @@ export function compileOpenItems(
 }
 
 /** The installable compiled application for the fixture package. */
-export function openItemApplication(options: OpenItemOptions = {}) {
-  return applicationFromFixture(
-    options.customize
-      ? openItemCustomized(options.customize)
-      : openItemAuthored(options),
-  );
+export function openItemApplication(
+  options: OpenItemOptions = {},
+  /** BUTTON-ACTS-2: what the company places on its pages. */
+  place?: (authored: Authored) => void,
+) {
+  const made = options.customize
+    ? openItemCustomized(options.customize)
+    : openItemAuthored(options);
+  place?.(made.authored);
+  return applicationFromFixture(made);
 }
 
 export function installableOpenItems(

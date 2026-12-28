@@ -88,8 +88,16 @@ const corrections = ((): ThreeInOne => {
 })();
 const CASES: readonly (readonly [string, ThreeInOne, StepEngineKind[]])[] = [
   ['numbers', kilns, ['giveNumbers']],
-  ['corrections of time', corrections, ['correctTime', 'removeTime']],
-  ['parts by section', composeSteps(SECTION_STEPS), ['moveLine']],
+  [
+    'corrections of time',
+    corrections,
+    ['correctTime', 'removeTime', 'markSent', 'takeBackSent'],
+  ],
+  [
+    'parts by section',
+    composeSteps(SECTION_STEPS),
+    ['moveLine', 'markSent', 'takeBackSent'],
+  ],
 ];
 
 const apply = (base: Row, chain: readonly CustomizationPatch[]): Row => {
@@ -194,10 +202,14 @@ for (const [name, { base, changes, authored }, kinds] of CASES) {
         (member) => ('buttons' in member ? (member.buttons ?? []) : []),
       ),
     );
-    assert.deepEqual(stored, buttonsOf(authored));
+    // Two changes bring some here: the pages list them in another order.
+    const inOrder = (buttons: readonly { readonly actionId: string }[]) =>
+      [...buttons].sort((a, b) => a.actionId.localeCompare(b.actionId));
+    assert.deepEqual(inOrder(stored), inOrder(buttonsOf(authored)));
     // Drafted again, by whoever checks it, the same bytes; and one an author
     // sent in is not taken.
-    const at = chain.findIndex((one) => withoutEngineButtons(one) !== one);
+    // The last one: a document's own posting is pinned by the worker as well.
+    const at = chain.findLastIndex((one) => withoutEngineButtons(one) !== one);
     const [live, next] = [apply(base, chain.slice(0, at)), apply(base, chain)];
     assert.deepEqual(withEngineButtons(chain[at]!, live, next), chain[at]);
     const forged = structuredClone(chain[at]!) as unknown as {
@@ -393,13 +405,15 @@ test('a place that is full takes no button and turns the engine on all the same;
 test('looked at again with another button beside the same rows, the same buttons are written', () => {
   const { base, changes } = corrections;
   const at = changes.findIndex(
-    ({ patch }) => withoutEngineButtons(patch) !== patch,
+    ({ patch }) => patch.kind === 'declareTimeCorrections',
   );
   const live = apply(
     base,
     changes.slice(0, at).map(({ patch }) => patch),
   );
-  const [first] = buttonsOf(corrections.authored);
+  const first = buttonsOf(corrections.authored).find(
+    (button) => actOf(button) === 'correctTime',
+  );
   const page = (live.surfaces as Row[]).find(
     ({ surfaceId }) => surfaceId === first!.surface,
   )!;

@@ -248,35 +248,28 @@ import type {
 } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
 import {
-  DOCUMENT_SEND_LABEL,
-  DOCUMENT_SEND_REASON_MAXIMUM,
   DOCUMENT_SEND_REFUSALS,
-  DOCUMENT_SEND_TO_MAXIMUM,
-  DOCUMENT_SEND_WAYS,
   sendIsShown,
   type DocumentSendAction,
   type DocumentSending,
-  type ShownDocumentSend,
 } from '../../../packages/canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
-  CARRIED_IN_SENDING,
-  documentDay,
   howSent,
   NO_SENDING,
-  NOT_SENT_STATE,
-  readSendForm,
   recordedBy,
-  sendOperation,
   sendingState,
-  sendReview,
-  sentTexts,
+  sendOperation,
   sentTo,
   standingSend,
-  takeBack,
+  type SendingState,
+} from '../../../packages/runtime/src/document-send-words.js';
+import {
+  CARRIED_IN_SENDING,
+  NOT_SENT_STATE,
+  sentTexts,
   type DocumentSendGateway,
   type ListSending,
-  type SendingState,
 } from './document-send.js';
 import {
   VOID_AGAIN_FIELD,
@@ -3293,7 +3286,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           url.pathname + url.search,
           compositionScope ?? null,
           null,
-          gateways.stepButtons,
+          gateways,
         );
         if (stepButtons) data = { ...data, stepButtons };
       }
@@ -4132,26 +4125,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                 return { commands: [], events: [] };
               throw error;
             });
-          const actions = access.commands.flatMap((command) =>
-            contactCommandButtons(command, (action, version, predecessor) => {
-              const params = new URLSearchParams({
-                company,
-                record: record.recordId,
-                definition: command.definitionId,
-                action,
-              });
-              if (version) params.set('version', version);
-              if (predecessor) params.set('predecessor', predecessor);
-              return (
-                gateways.contactStaffOrigin +
-                '/customer-links#' +
-                params.toString()
-              );
-            }),
-          );
           data = {
             ...data,
-            contactCommands: actions.join(' '),
             contactEvents: access.events,
             ...(access.notices?.length && {
               contactNotices: access.notices,
@@ -4179,7 +4154,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             signaturesSection = renderSignaturesSection(
               signatures,
               target,
-              gateways.contactStaffOrigin,
               (await gateways.pressTold?.zoneOf(view, company)) ?? null,
             );
         }
@@ -6015,15 +5989,9 @@ export function documentSendPanel(input: {
   /** Null: what was recorded could not be read. */
   readonly sending: DocumentSending | null;
   readonly may: Readonly<Record<DocumentSendAction, boolean>>;
-  readonly path: string;
-  readonly revision: number;
-  /** Today, and whether that is the company's own day: only then is it offered. */
-  readonly today: SendingToday;
-  /** The document's own date: it was not sent before that. */
-  readonly documentDay: string | null;
   readonly print: { readonly href: string; readonly label: string } | null;
 }): string {
-  const { sending, state, today } = input;
+  const { sending, state } = input;
   const section = (body: string) =>
     `<section class="panel" aria-label="Sent" data-document-sent="${escapeHtml(state)}"><h2>Sent</h2>${body}</section>`;
   if (state === 'draft' || state === 'unknown') return '';
@@ -6034,14 +6002,12 @@ export function documentSendPanel(input: {
   const { sends } = sending;
   const now = standingSend(sends);
   if (state === 'void' && !sends.length) return '';
-  const hidden = (action: DocumentSendAction) =>
-    `<input type="hidden" name="sendAction" value="review"><input type="hidden" name="sendKind" value="${action}"><input type="hidden" name="expectedRevision" value="${String(input.revision)}">`;
   const fact = now
     ? `<p data-sent-fact>Sent on ${escapeHtml(now.sentOn)}, ${escapeHtml(howSent(now))}, to ${escapeHtml(sentTo(now))}. Recorded by ${escapeHtml(recordedBy(now.recordedBy))} on ${escapeHtml(now.recordedOn)}.</p>`
     : state === 'issued'
       ? sending.carriedIn
-        ? `<p data-carried-in>${CARRIED_IN_SENDING}. If you send it again, you can record that here.</p>`
-        : '<p data-not-sent><strong>Not sent yet.</strong> The app does not send it for you. Send it, then record it here.</p>'
+        ? `<p data-carried-in>${CARRIED_IN_SENDING}. If you send it again, you can record that with “Mark as sent”.</p>`
+        : '<p data-not-sent><strong>Not sent yet.</strong> The app does not send it for you. Send it, then record it with “Mark as sent”.</p>'
       : '<p>Not sent.</p>';
   const voided =
     state === 'void' && now
@@ -6052,26 +6018,13 @@ export function documentSendPanel(input: {
       ? `<p><a class="secondary-action" href="${escapeHtml(input.print.href)}">${escapeHtml(input.print.label)}</a></p>`
       : '';
   const mark =
-    state === 'issued' && !now
-      ? input.may.sent
-        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<div class="form-fields"><label><span>Sent on</span><input type="date" name="sentOn"${today.own ? ` value="${escapeHtml(today.day)}" max="${escapeHtml(today.day)}"` : ''}${input.documentDay ? ` min="${escapeHtml(input.documentDay)}"` : ''} required></label><label><span>How it was sent</span><select name="way" required><option value="">Choose</option>${Object.entries(
-            DOCUMENT_SEND_WAYS,
-          )
-            .map(
-              ([way, label]) =>
-                `<option value="${way}">${escapeHtml(label)}</option>`,
-            )
-            .join(
-              '',
-            )}</select></label><label><span>Sent to</span><input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label></div>${today.own ? '' : `<p data-no-calendar>This company’s own day is not known here (it may have no business calendar yet), so enter the day yourself. By UTC it is ${escapeHtml(today.day)} now; where you are it may be another day.</p>`}<button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
-        : '<p>Only somebody who may issue this document can record that it was sent.</p>'
+    state === 'issued' && !now && !input.may.sent
+      ? '<p>Only somebody who may issue this document can record that it was sent.</p>'
       : '';
   const undo =
     now && input.may.notSent && !sendIsShown(now)
       ? `<p data-undo-withheld>${escapeHtml(DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!)}</p>`
-      : now && input.may.notSent
-        ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<input type="hidden" name="sendNo" value="${String(now.sendNo)}"><div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
-        : '';
+      : '';
   const earlier = sends.filter((send) => send.withdrawn !== null);
   const history = earlier.length
     ? `<details><summary>Recorded earlier and taken back</summary><ul>${earlier
@@ -6121,14 +6074,10 @@ async function documentSentPanel(
       (sendings) => sendings.get(record.recordId) ?? NO_SENDING,
       () => null,
     ),
-    documentDay: documentDay(mark.documentSend, record),
     may: {
       sent: await may(mark.operationId),
       notSent: await may(undo.operationId),
     },
-    path: sentPath(surface.surfaceId, record.recordId, scope, company),
-    revision: record.revision,
-    today: await sendingToday(view, gateways, company),
     print: print
       ? { href: printUrl.pathname + printUrl.search, label: print.label }
       : null,
@@ -6163,186 +6112,6 @@ export async function sendingToday(
   return day
     ? { day, own: true }
     : { day: now.toISOString().slice(0, 10), own: false };
-}
-
-/**
- * MARK-SENT-1: review, then confirm. The write is the derived operation's,
- * through the same gateway, permission and single-use confirmation as Issue.
- */
-async function submitDocumentSend(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  detail: CompiledSurfaceDataBinding,
-  surface: CompiledSurfaceDefinition,
-  url: URL,
-  submission: SurfaceRuntimeSubmission,
-): Promise<SurfaceRuntimeResponse> {
-  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
-  const scope = detail.query.legalEntityScope?.operand.parameterId;
-  const companies = legalEntitySelectionForSurface(detail, url);
-  const company = companies.length === 1 ? companies[0] : null;
-  const [recordId, ...others] = url.searchParams.getAll('record');
-  const action = submission.sendKind === 'notSent' ? 'notSent' : 'sent';
-  const operation = sendOperation(view, detail.query.sourceEntityId, action);
-  if (
-    !operation ||
-    !scope ||
-    !company ||
-    !recordId ||
-    others.length ||
-    surface.surfaceRole !== 'record'
-  )
-    return invalid();
-  const path = sentPath(surface.surfaceId, recordId, scope, company);
-  const refusedPage = (message: string): SurfaceRuntimeResponse => ({
-    statusCode: 422,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not recorded · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Not recorded</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
-  });
-  let form = readSendForm(submission);
-  if (!form) return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendInput']!);
-  const inputOf = ({
-    expectedRevision,
-    arguments: said,
-  }: NonNullable<typeof form>) => ({
-    recordId,
-    expectedRevision,
-    arguments: { ...said },
-  });
-  try {
-    if (
-      (await gateways.operationGateway.previewTaskEligibility(
-        view,
-        [operation.operationId],
-        company,
-      )) !== 'eligible'
-    )
-      return denied();
-    if (form.confirm) {
-      const input = inputOf(form);
-      const grant = submission.confirmationGrant ?? '';
-      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
-      const releaseKey = gateways.operationMediation.assertConfirmationGrant(
-        view,
-        operation,
-        input,
-        grant,
-      );
-      if (!releaseKey) return stale();
-      const result = await gateways.operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: operation.operationId,
-          input,
-          confirmationGrant: grant,
-          idempotencyKey: releaseKey,
-        },
-        gateways.operationMediation.issueInvocation(view, 'UI', company),
-      );
-      if (result.outcome !== 'succeeded')
-        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
-      return { statusCode: 303, location: path, html: '' };
-    }
-    const read = await gateways.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: detail.query.queryId,
-      arguments: { recordId, [scope]: company },
-    });
-    const record = read.records[0];
-    if (read.outcome !== 'exact' || record?.recordId !== recordId)
-      return denied();
-    const state = sendingState(operation.documentSend, record);
-    if (record.revision !== form.expectedRevision)
-      return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.recordChanged']!);
-    if (action === 'sent' && state !== 'issued')
-      return refusedPage(
-        DOCUMENT_SEND_REFUSALS[
-          state === 'void' ? 'openItem.sendVoid' : 'openItem.sendDraft'
-        ]!,
-      );
-    // The database decides again behind the document's lock; saying it here
-    // spares the person a confirmation that could only be refused.
-    let standing: ShownDocumentSend | null = null;
-    if (action === 'sent') {
-      const { sentOn } = form.arguments;
-      const dated = documentDay(operation.documentSend, record);
-      if (dated && String(sentOn) < dated)
-        return refusedPage(
-          DOCUMENT_SEND_REFUSALS['openItem.sendBeforeDocument']!,
-        );
-      const today = await sendingToday(view, gateways, company);
-      if (today.own && String(sentOn) > today.day)
-        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendFuture']!);
-    } else {
-      const sendings = await gateways.documentSends?.(
-        view,
-        record.entityId,
-        [company],
-        [recordId],
-      );
-      const stands = standingSend(sendings?.get(recordId)?.sends ?? []);
-      if (!stands)
-        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
-      if (!sendIsShown(stands))
-        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!);
-      standing = stands;
-      form = takeBack(form, standing);
-      if (!form)
-        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendChanged']!);
-    }
-    const input = inputOf(form);
-    const review = sendReview(form, standing);
-    const confirmation =
-      await gateways.operationMediation.renderConfirmationGrant(
-        view,
-        gateways.operationMediation.issueOrdinaryGrant(
-          view,
-          operation.operationId,
-          input,
-        ),
-      );
-    return renderConfirmationTransition(
-      surface,
-      {
-        label: operation.label!.toLowerCase(),
-        capabilityId: operation.effect.capability.targetId,
-      },
-      {
-        sendAction: 'confirm',
-        sendKind: action,
-        expectedRevision: String(form.expectedRevision),
-        ...Object.fromEntries(
-          Object.entries(form.arguments).map(([name, value]) => [
-            name,
-            String(value),
-          ]),
-        ),
-      },
-      confirmation,
-      path,
-      {
-        input,
-        summary:
-          action === 'sent'
-            ? `Record that this ${entityLabel(surface).toLowerCase()} was sent? The app sends nothing itself.`
-            : `Record that this ${entityLabel(surface).toLowerCase()} was not sent after all? What was recorded before stays in its history.`,
-        columns: review.columns,
-        rows: [review.row],
-      },
-    );
-  } catch (error) {
-    const refusal = personFacingRefusal(error);
-    if (refusal) return refusedPage(refusal.sentence);
-    const { code } = operationMessageRef(error);
-    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
-    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
-    if (code === 'OPERATION_RELEASE_MOVED')
-      return operationDiagnostic(code, 409);
-    if (submission.sendAction !== 'confirm') return invalid();
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
-  }
 }
 
 /**
@@ -12081,18 +11850,6 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, 'sendAction')) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    return submitDocumentSend(
-      view,
-      gateways,
-      binding,
-      selection.selected,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-      submission,
-    );
-  }
   if (Object.hasOwn(submission, 'voidAction')) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
@@ -15220,6 +14977,7 @@ async function submitStepButton(
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)
       ? asked.yes.requestKey
       : randomUUID(),
+    signIn: gateways.contactStaffOrigin ?? null,
     changes: ({ changes, zone }) =>
       changeWords(
         view,
@@ -15257,7 +15015,10 @@ async function pageStepButtons(
   url: string,
   company: string | null,
   recordId: string | null,
-  actions: SurfaceRuntimeGateways['stepButtons'],
+  {
+    stepButtons: actions,
+    contactStaffOrigin,
+  }: Pick<SurfaceRuntimeGateways, 'contactStaffOrigin' | 'stepButtons'>,
 ): Promise<string> {
   if (
     !actions ||
@@ -15275,7 +15036,10 @@ async function pageStepButtons(
     // The page itself still shows.
     .catch(() => []);
   return offered
-    .filter(({ place }) => place !== 'row')
+    .filter(
+      ({ onward, place }) =>
+        place !== 'row' && (!onward || contactStaffOrigin !== undefined),
+    )
     .map((button) => stepButton(url, button))
     .join('');
 }
@@ -15286,7 +15050,10 @@ async function recordPopupButtons(
   record: SemanticRecordDto,
   url: string,
   scope: string | null,
-  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway' | 'stepButtons'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'contactStaffOrigin' | 'operationGateway' | 'stepButtons'
+  >,
   composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
@@ -15307,7 +15074,7 @@ async function recordPopupButtons(
         url,
         scope,
         record.recordId,
-        gateways.stepButtons,
+        gateways,
       );
   const tasks = offered
     .map(
@@ -24858,52 +24625,9 @@ async function bookingSetTask(
  * invitation is a Request signature (it points the obligation); every other
  * link issues an update. Each button opens the staff confirmation page.
  */
-export function contactCommandButtons(
-  command: ContactRecordAccess['commands'][number],
-  href: (action: string, version?: string, predecessor?: string) => string,
-): string[] {
-  const button = (label: string, url: string) =>
-    `<a class="secondary-action" href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
-  const create = command.kind === 'sign' ? 'request-signature' : 'issue';
-  return [
-    ...(command.canEnroll
-      ? [
-          button('Enroll contact', href('enroll-start')),
-          button('Recover contact', href('recover')),
-        ]
-      : []),
-    // X14 slice 2: a file request names no version; one button issues it.
-    ...(command.request ? [button(command.label, href('issue'))] : []),
-    ...command.versions.map((v) =>
-      button(command.label + ' · ' + v.label, href(create, v.id)),
-    ),
-    ...command.grants.flatMap((grant) => {
-      const handoff = [
-        grant.recipient,
-        grant.publication,
-        grant.version,
-        ...(grant.standing ? [grant.standing] : []),
-      ].join(' · ');
-      return [
-        button(
-          'Revoke invitation · ' + handoff,
-          href('revoke', undefined, grant.id),
-        ),
-        ...command.versions.map((v) =>
-          button(
-            'Replace invitation · ' + handoff + ' with ' + v.label,
-            href('reissue', v.id, grant.id),
-          ),
-        ),
-      ];
-    }),
-  ];
-}
-
 export function renderSignaturesSection(
   signatures: RecordSignatures,
   target: { surfaceId: string; recordId: string; companyId: string },
-  staffOrigin: string | undefined,
   /** LOST-SAYS-1: the zone of the company's calendar. */
   zone: string | null = null,
 ): string {
@@ -24970,21 +24694,6 @@ export function renderSignaturesSection(
           )}">${voided.has(o.outcomeId) ? 'Download signed receipt and void receipt' : 'Download signed receipt'}</a>`,
         );
     }
-    const latest = line.outcomes.filter((o) => o.kind === 'signed').at(-1);
-    if (staffOrigin && line.canVoid && latest && !voided.has(latest.outcomeId))
-      links.push(
-        `<a class="secondary-action" href="${escapeHtml(
-          staffOrigin +
-            '/customer-links#' +
-            new URLSearchParams({
-              action: 'void-signature',
-              company: target.companyId,
-              record: target.recordId,
-              definition: line.definitionId,
-              predecessor: latest.outcomeId,
-            }).toString(),
-        )}">Void signature</a>`,
-      );
     return `<div><h3>${escapeHtml(line.label ?? 'Signature')}</h3><ul>${items
       .map((i) => `<li>${escapeHtml(i)}</li>`)
       .join('')}</ul>${links.join(' ')}</div>`;

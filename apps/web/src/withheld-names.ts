@@ -12,7 +12,7 @@ import {
  * SHARED-LISTS-2: what stands where a linked record's name may not be read.
  * Never the record's ID, and never a dash: a dash says there is no link.
  */
-export const NAME_NOT_SHOWN = 'not shown to you';
+export { NAME_NOT_SHOWN } from '../../../packages/runtime/src/document-send-words.js';
 
 /** SMALL-GAPS-271: how a linked record type that may not be read whole stands
  * among the withheld names: its names may be shown, what it holds may not. */

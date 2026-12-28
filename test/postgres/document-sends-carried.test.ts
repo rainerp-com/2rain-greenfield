@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { placeButtons } from '../helpers/as-saved.js';
+import { engineHttp, placedButton } from '../helpers/engine-press.js';
 import { escapeIdentifier } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -42,6 +44,8 @@ const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const CARRIED = 'Taken over from your old system; sending is not recorded here';
 const FACT = { sentOn: '2026-01-10', way: 'post', sentTo: 'Accounts' };
 
+const MARK = placedButton('markSent', 'custom_fee_note', 'detail');
+
 test(
   'MARK-SENT-1: documents taken over, the document’s own date, and no calendar',
   { timeout: 900_000 },
@@ -51,10 +55,13 @@ test(
       async ({ connection, pool }) => {
         const tenantSlug = 'document-sends-carried';
         const app = await startComposedApplication({
-          compiledApplication: openItemApplication({
-            posting: true,
-            carryIn: 'originalGross',
-          }),
+          compiledApplication: openItemApplication(
+            { posting: true, carryIn: 'originalGross' },
+            placeButtons(
+              ['custom_fee_note', 'markSent'],
+              ['custom_fee_note', 'takeBackSent'],
+            ),
+          ),
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug,
           port: 0,
@@ -311,7 +318,7 @@ test(
                 const own = await page(recordPath(id));
                 assert.equal(own.includes('Not sent yet.'), waits);
                 assert.equal(own.includes(CARRIED), !waits);
-                assert.match(own, />Mark as sent<\/button>/u);
+                assert.ok(own.includes(MARK));
               }
             },
           );
@@ -324,10 +331,10 @@ test(
                 /openItem\.sendBeforeDocument/u,
                 'a document was recorded as sent before its own date',
               );
-              const refused = await page(recordPath(ordinary), {
-                sendAction: 'review',
-                sendKind: 'sent',
-                expectedRevision: String((await read(ordinary)).revision),
+              const { html: refused } = await engineHttp(
+                app.baseUrl,
+                MANAGER.headers,
+              ).review(recordPath(ordinary), MARK, {
                 sentOn: '2026-01-04',
                 way: 'post',
                 sentTo: 'Accounts',
@@ -354,9 +361,16 @@ test(
           await t.test(
             'without a business calendar no day is offered as the company’s',
             async () => {
+              const asked = async () =>
+                (
+                  await engineHttp(app.baseUrl, MANAGER.headers).open(
+                    recordPath(adopted),
+                    MARK,
+                  )
+                ).html;
               assert.match(
-                await page(recordPath(adopted)),
-                /name="sentOn" value="\d{4}-\d{2}-\d{2}" max=/u,
+                await asked(),
+                /name="ask:sentOn" required value="\d{4}-\d{2}-\d{2}"/u,
               );
               // Test only: no released path removes a calendar.
               await pool.query(
@@ -366,8 +380,8 @@ test(
                 `UPDATE platform.business_calendars SET environment_id=$2,company_id=gen_random_uuid() WHERE tenant_id=$1 AND company_id IS NULL`,
                 scope,
               );
-              const own = await page(recordPath(adopted));
-              assert.match(own, /name="sentOn" min="2025-12-01" required/u);
+              const own = await asked();
+              assert.match(own, /name="ask:sentOn" required value=""/u);
               assert.match(own, /By UTC it is \d{4}-\d{2}-\d{2} now/u);
               assert.equal(await mark(adopted, '2026-01-10'), 'succeeded');
               assert.match(

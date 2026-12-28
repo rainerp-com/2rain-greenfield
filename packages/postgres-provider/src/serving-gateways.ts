@@ -69,6 +69,9 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { customerAccessEngine } from './customer-access-action.js';
+import { documentMarkEngine } from './document-mark-action.js';
+import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine } from './lot-expiry-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
@@ -956,11 +959,20 @@ export function composeServingGateways(
   const receipts = formReceipts(runtimePool);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const marking = {
+    ...acting,
+    companyCivilDays,
+    queryGateway,
+    sends: documentSendReader(runtimePool, queryGateway),
+  };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
     lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    customerAccessEngine(documents),
+    documentMarkEngine('markSent', marking),
+    documentMarkEngine('takeBackSent', marking),
     clockInNamedEngine({ ...acting, queryGateway }),
     fillLinesEngine({
       ...acting,

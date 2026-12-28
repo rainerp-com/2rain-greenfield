@@ -1,3 +1,4 @@
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import {
   CanonicalIdSchema,
   HELD_MONEY_ROLE,
@@ -100,6 +101,9 @@ export const DeclareOpenItemSchema = z.strictObject({
    * record, does not.
    */
   sending: z.enum(['marked', 'notMarked']).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 
 export const DeclareOpenItemApplicationSchema = z.strictObject({

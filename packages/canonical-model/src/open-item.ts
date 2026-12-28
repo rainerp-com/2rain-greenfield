@@ -1,3 +1,4 @@
+import { HELD_MONEY_ROLE } from './held-money-role.js';
 import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
@@ -362,13 +363,6 @@ export function openItemPostingReaderFloors(
   return otherFloor > 0 ? [otherFloor] : [];
 }
 
-/**
- * DEPOSIT-HOLD-1: the counter of money held for a record (owed back, never
- * income). Which account carries it is each company's account map.
- */
-export const HELD_MONEY_ROLE =
-  'northstar.ledger:role.other_current_liability' as const;
-
 /** The one link that names the record money is held for: the hold type's own
  * "Held for". Any other link the owner adds to the type says nothing here. */
 export const heldForRelationId = (holdEntityId: string) =>
@@ -385,6 +379,7 @@ export function holdsMoney(
 }
 
 /** The document itself records money held: it goes to nobody. */
+export { HELD_MONEY_ROLE };
 export function isHeldMoney(item: OpenItemTypeBinding): boolean {
   const role = item.posting?.counterRole;
   return (

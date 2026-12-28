@@ -120,8 +120,30 @@ const moulds = design([
 ]);
 /** A record whose lines are added from another one. */
 const fills = fillFixture().authored as unknown as Row;
+/** What a company's design says of the customers a firing is opened to. */
+const opened = {
+  ...structuredClone(kilns),
+  customerLinks: [
+    {
+      schemaVersion: 'v6',
+      definitionId: `${N}link.custom_firing`,
+      label: 'See your firing',
+      entityId: `${N}entity.${KILN}`,
+      contactRelationId: `${N}relation.custom_firing_contact`,
+      maximumLifetimeHours: 24,
+      purpose: {
+        kind: 'view',
+        templateId: `${N}template.custom_firing`,
+        revisionId: `${N}template_revision.custom_firing`,
+        disclosedFieldIds: [`${N}field.${KILN}_name`],
+        includeCompanyName: true,
+      },
+    },
+  ],
+} as Row;
 const DESIGNS = [
   kilns,
+  opened,
   moulds,
   fills,
   repairAuthored(),

@@ -5337,20 +5337,28 @@ export class PostgresCustomizationService {
       // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
       // every other change set keeps the linked-document replay. Their
       // members carry server-assigned IDs, so the replay is their check.
+      // BUTTON-ACTS-2: a form knows nothing of the buttons its change brings.
+      // It is compared without them, and they are the ones written here, or no
+      // form wrote this change.
+      const form = withoutEngineButtons(stored);
       const readyForm =
         stored.kind === 'changeSet' &&
         // PAIRS-FIX-1: its stages of Take are no form's member; the database
         // admits the pair by its own shape, once `approvalStock` is open.
+        form.kind === 'changeSet' &&
         (approvalWithStock ||
           // BATCH-268: what the database refuses in such a set is refused here.
           (stored.patches.every(readyFormMember) &&
-            (matchesCustomerCreditRefund(authored, stored) ||
+            canonicalize(
+              withEngineButtons(form, parentDefinition, candidateDefinition),
+            ) === canonicalize(stored) &&
+            (matchesCustomerCreditRefund(authored, form) ||
               // RENTAL-FORMS-1: the booked record and price rule forms.
-              matchesBookedRecord(authored, stored) ||
-              matchesPriceRule(authored, stored) ||
+              matchesBookedRecord(authored, form) ||
+              matchesPriceRule(authored, form) ||
               // BUILDER-EXISTING-1: boxes added to a type that already exists.
-              savedRecordAdditions(authored, stored) !== undefined ||
-              matchesLinkedDocument(authored, stored))));
+              savedRecordAdditions(authored, form) !== undefined ||
+              matchesLinkedDocument(authored, form))));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this

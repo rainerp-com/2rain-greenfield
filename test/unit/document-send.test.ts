@@ -4,18 +4,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
-import {
-  readSendForm,
-  sendReview,
-  sentTexts,
-  takeBack,
-} from '../../apps/web/src/document-send.js';
+import { sentTexts } from '../../apps/web/src/document-send.js';
 import { documentSendPanel } from '../../apps/web/src/surface-runtime.js';
 import {
   DocumentNotSentArguments,
   DocumentSentArguments,
+  type DocumentSend,
   type DocumentSending,
 } from '../../packages/canonical-model/src/document-send.js';
+import { documentMarkEngine } from '../../packages/postgres-provider/src/document-mark-action.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   DOCUMENT_SENDING_OPERATION_READER,
   HELD_MONEY_ROLE,
@@ -36,12 +34,14 @@ import {
   compileOpenItems,
   CREDIT,
   NOTE,
+  openItemApplication,
   openItemAuthored,
   openItemCustomized,
   patches,
   RECEIPT,
   rolePatches,
 } from '../helpers/open-item-fixture.js';
+import { pinnedViewOf } from '../helpers/read-right-fixture.js';
 import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Compiled = ReturnType<typeof compileOpenItems>;
@@ -139,11 +139,7 @@ const panel = (over: Partial<Parameters<typeof documentSendPanel>[0]>) =>
   documentSendPanel({
     state: 'issued',
     sending: { sends: [], carriedIn: false },
-    documentDay: null,
     may: { sent: true, notSent: true },
-    path: '/?record=1',
-    revision: 2,
-    today: { day: '2026-06-04', own: true },
     print: null,
     ...over,
   });
@@ -151,7 +147,7 @@ const panel = (over: Partial<Parameters<typeof documentSendPanel>[0]>) =>
 test('the page says what is known, offers only what is allowed, and escapes names', () => {
   assert.equal(panel({ state: 'draft' }), '');
   assert.equal(panel({ state: 'void' }), '');
-  assert.match(panel({}), /Not sent yet\..*<form/u);
+  assert.match(panel({}), /Not sent yet\..*“Mark as sent”/u);
   const reader = panel({ may: { sent: false, notSent: false } });
   assert.match(reader, /Not sent yet/u);
   assert.ok(!reader.includes('<form'));
@@ -159,9 +155,9 @@ test('the page says what is known, offers only what is allowed, and escapes name
   const marked = { sends: [SEND], carriedIn: false };
   const sent = panel({ sending: marked });
   assert.match(sent, /Recorded by a person without a staff name on/u);
-  assert.match(sent, /name="sendNo" value="1"/u);
   assert.match(sent, /by hand, to &lt;b&gt;Ann&lt;\/b&gt;\./u);
-  assert.ok(!sent.includes('>Mark as sent</button>'));
+  // BUTTON-ACTS-2: the panel tells, a button of the company does.
+  assert.ok(!sent.includes('<form') && !panel({}).includes('<form'));
   // BATCH-257: the customer's name is withheld from this person.
   const hidden = panel({
     sending: { sends: [{ ...SEND, sentTo: null }], carriedIn: false },
@@ -176,59 +172,163 @@ test('the page says what is known, offers only what is allowed, and escapes name
   assert.match(after, /Sent on 2026-06-03/u);
 });
 
-test('a form names exactly what it may, and nothing else', () => {
-  const form = {
-    sendAction: 'review',
-    sendKind: 'sent',
-    expectedRevision: '2',
-    sentOn: '2026-06-03',
-    way: 'post',
-    sentTo: ' Ann ',
+const RECORD = '00000000-0000-4000-8000-000000000001';
+const FIRM = '00000000-0000-4000-8000-000000000002';
+let issuedNote: RequestRuntimeView | undefined;
+/** The engine over a compiled fee note, whose reads are said here. */
+function marking(
+  act: 'markSent' | 'takeBackSent',
+  over: {
+    readonly state?: 'draft' | 'open' | 'void';
+    readonly day?: string;
+    readonly today?: string | null;
+    readonly sends?: readonly DocumentSend[];
+  } = {},
+) {
+  const view = (issuedNote ??= pinnedViewOf({
+    applications: [openItemApplication({ posting: true }).application],
+  }));
+  const { documentSend } = documentSendOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    NOTE,
+  )!;
+  const { states } = documentSend;
+  const record = {
+    recordId: RECORD,
+    entityId: NOTE,
+    revision: 4,
+    archived: false,
+    values: {
+      [documentSend.stateFieldId]:
+        over.state === 'draft' || over.state === 'void'
+          ? states[over.state]
+          : states.issued[0],
+      ...(over.day && { [documentSend.documentDateFieldId!]: over.day }),
+    },
   };
-  assert.deepEqual(sendReview(readSendForm(form)!, null).row, [
-    '2026-06-03',
-    'Post',
-    'Ann',
-  ]);
+  const calls: unknown[] = [];
+  const engine = documentMarkEngine(act, {
+    operationGateway: {
+      previewTaskEligibility: () => Promise.resolve('eligible'),
+      invoke: (_view: unknown, request: unknown) => {
+        calls.push(request);
+        return Promise.resolve({ outcome: 'succeeded' });
+      },
+    } as never,
+    mediation: {
+      issueOrdinaryGrant: (_view: unknown, _id: string, input: unknown) =>
+        `grant ${JSON.stringify(input)}`,
+      issueInvocation: () => ({}),
+    } as never,
+    queryGateway: {
+      invoke: () => Promise.resolve({ outcome: 'exact', records: [record] }),
+    } as never,
+    receipts: () => Promise.resolve(false),
+    sends: () =>
+      Promise.resolve(
+        new Map([[RECORD, { sends: over.sends ?? [], carriedIn: false }]]),
+      ),
+    companyCivilDays: () =>
+      over.today === null
+        ? Promise.reject(new Error('no calendar'))
+        : Promise.resolve(
+            new Map([[0, { day: over.today ?? '2026-06-04' }]]) as never,
+          ),
+  });
+  const thing = {
+    entityId: NOTE,
+    company: FIRM,
+    recordId: RECORD,
+    rowId: null,
+  };
+  const read = async (answers: Record<string, string> | null) =>
+    engine.read(view, thing, answers ?? {}, {
+      filled: answers !== null,
+      search: {},
+      proof: null,
+    } as never);
+  return { read, calls };
+}
+const SAID = { sentOn: '2026-06-03', way: 'post', sentTo: ' Ann ' };
+
+test('a yes names exactly what was typed, and nothing else goes through', async () => {
+  const { read, calls } = marking('markSent');
+  const seen = await read(SAID);
+  assert.ok(seen.kind === 'review', JSON.stringify(seen));
+  assert.match(
+    JSON.stringify(seen.parts),
+    /2026-06-03, by post, to Ann".*The app sends nothing itself/u,
+  );
+  const done = await seen.run({
+    proof: await seen.proof!(),
+    requestKey: RECORD,
+  } as never);
+  assert.equal(done.kind, 'done');
+  assert.deepEqual((calls[0] as { input: unknown }).input, {
+    recordId: RECORD,
+    expectedRevision: 4,
+    arguments: { sentOn: '2026-06-03', way: 'post', sentTo: 'Ann' },
+  });
+  // Without the yes that belongs to it, nothing is asked of the write.
+  assert.equal(
+    (await seen.run({ proof: null, requestKey: RECORD } as never)).kind,
+    'refused',
+  );
+  assert.equal(calls.length, 1);
   for (const wrong of [
-    { ...form, way: 'pigeon' },
-    { ...form, sentTo: '' },
-    { ...form, expectedRevision: '0' },
-    { ...form, confirmationGrant: 'x' },
-    { ...form, recordedBy: 'x' },
-    { ...form, sendKind: 'notSent' },
-  ])
-    assert.equal(readSendForm(wrong), null);
+    { ...SAID, way: 'pigeon' },
+    { ...SAID, sentTo: '' },
+    { ...SAID, sentTo: 'A\u202eB' },
+    { ...SAID, sentOn: '2026-02-31' },
+  ]) {
+    const asked = await read(wrong);
+    assert.ok(asked.kind === 'ask' && asked.problem, JSON.stringify(wrong));
+  }
+  for (const [state, why] of [
+    ['draft', /still a draft/u],
+    ['void', /was voided/u],
+  ] as const) {
+    const refused = await marking('markSent', { state }).read(SAID);
+    assert.ok(refused.kind === 'refused');
+    assert.match(refused.sentence!, why);
+  }
+  const twice = await marking('markSent', { sends: [SEND] }).read(SAID);
+  assert.ok(twice.kind === 'refused');
+  assert.match(twice.sentence!, /already marked as sent/u);
 });
 
-test('taking back names one send, in the words the person confirms', () => {
-  const form = {
-    sendAction: 'review',
-    sendKind: 'notSent',
-    expectedRevision: '2',
-    reason: 'Wrong address',
-  };
-  assert.equal(readSendForm(form), null);
-  const read = readSendForm({ ...form, sendNo: '1' })!;
-  assert.equal(takeBack(read, { ...SEND, sendNo: 2 }), null);
-  const undo = takeBack(read, SEND)!;
-  assert.deepEqual(sendReview(undo, SEND).row, [
-    'Sent by hand on 2026-06-03 to <b>Ann</b>, recorded by a person without a staff name',
-    'Wrong address',
-  ]);
-  assert.ok(DocumentNotSentArguments.safeParse(undo.arguments).success);
-  // The confirmation carries the same input, byte for byte.
-  const { sendNo, ...said } = undo.arguments;
-  assert.deepEqual(
-    readSendForm({
-      ...form,
-      ...(said as Record<string, string>),
-      sendNo: String(sendNo),
-      sendAction: 'confirm',
-      confirmationGrant: 'x',
-    })?.arguments,
-    undo.arguments,
+test('taking back names one send, in the words the person confirms', async () => {
+  const { read, calls } = marking('takeBackSent', { sends: [SEND] });
+  const first = await read(null);
+  assert.ok(first.kind === 'ask', JSON.stringify(first));
+  assert.ok(
+    JSON.stringify(first.parts).includes(
+      'Sent by hand on 2026-06-03 to <b>Ann</b>, recorded by a person without a staff name',
+    ),
   );
+  const seen = await read({ reason: 'Wrong address' });
+  assert.ok(seen.kind === 'review', JSON.stringify(seen));
+  assert.match(JSON.stringify(seen.parts), /Wrong address/u);
+  await seen.run({ proof: await seen.proof!(), requestKey: RECORD } as never);
+  const { arguments: said } = (
+    calls[0] as { input: { arguments: Record<string, unknown> } }
+  ).input;
+  assert.equal(said.sendNo, 1);
+  assert.equal(said.sentTo, SEND.sentTo);
+  assert.ok(DocumentNotSentArguments.safeParse(said).success);
+  // Another send stands by now: what was agreed to is another thing.
+  const other = await marking('takeBackSent', {
+    sends: [{ ...SEND, sendNo: 2 }],
+  }).read({ reason: 'Wrong address' });
+  assert.ok(other.kind === 'review');
+  assert.notDeepEqual(other.agreed, seen.agreed);
+  // To whom it went is not theirs to see: nothing of it is told.
+  const hidden = await marking('takeBackSent', {
+    sends: [{ ...SEND, sentTo: null }],
+  }).read({ reason: 'Wrong address' });
+  assert.ok(hidden.kind === 'refused');
+  assert.match(hidden.sentence!, /so you cannot take it back/u);
+  assert.ok(!JSON.stringify(hidden).includes('Ann'));
 });
 
 test('hidden characters are refused; joiners inside a name are not', () => {
@@ -264,7 +364,7 @@ test('a document taken over is not called unsent, on the page and in the list', 
     /Taken over from your old system; sending is not recorded here\./u,
   );
   assert.ok(!page.includes('Not sent yet'));
-  assert.match(page, />Mark as sent<\/button>/u);
+  assert.match(page, /record that with “Mark as sent”/u);
   const { bindings, authored } = openItemCustomized();
   const { documentSend } = documentSendOf(
     catalog(compileOpenItems(authored, bindings)).operations,
@@ -292,13 +392,30 @@ test('a document taken over is not called unsent, on the page and in the list', 
   );
 });
 
-test('a day is offered only when it is the company’s own, and never one before the document', () => {
-  const own = panel({ documentDay: '2026-06-01' });
-  assert.match(own, /value="2026-06-04" max="2026-06-04" min="2026-06-01"/u);
-  assert.ok(!own.includes('data-no-calendar'));
-  const none = panel({ today: { day: '2026-06-05', own: false } });
-  assert.match(none, /name="sentOn" required/u);
-  assert.match(none, /By UTC it is 2026-06-05 now/u);
+test('a day is offered only when it is the company’s own, and never one before the document', async () => {
+  const own = marking('markSent', { day: '2026-06-01' });
+  const first = await own.read(null);
+  assert.ok(first.kind === 'ask', JSON.stringify(first));
+  assert.equal(first.starts!.sentOn, '2026-06-04');
+  assert.ok(!JSON.stringify(first.hints).includes('By UTC'));
+  for (const [sentOn, why] of [
+    ['2026-05-31', /before the document’s own date/u],
+    ['2026-06-05', /later than today/u],
+  ] as const) {
+    const refused = await own.read({ ...SAID, sentOn });
+    assert.ok(refused.kind === 'ask');
+    assert.match(refused.problem!, why);
+  }
+  const none = await marking('markSent', { today: null }).read(null);
+  assert.ok(none.kind === 'ask');
+  assert.equal(none.starts!.sentOn, undefined);
+  assert.match(
+    JSON.stringify(none.hints),
+    new RegExp(
+      `By UTC it is ${new Date().toISOString().slice(0, 10)} now`,
+      'u',
+    ),
+  );
 });
 
 test('money held for a record is not sent to anybody unless the design says so', () => {

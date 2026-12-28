@@ -253,7 +253,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
     '<button class="primary-action">': 3,
-    '<button class="secondary-action">': 3,
+    '<button class="secondary-action">': 4,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {
@@ -309,7 +309,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
-    // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
@@ -317,7 +316,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BOOKS-MONTH-1: + Show, for another period of the cash flow.
     // MADE-PLAN-1: + Read the drafts, on "Plan for made parts".
     // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
-    '<button type="submit">': 10,
+    '<button type="submit">': 8,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
     // end; several bills picked, read and paid. No step of a declared Task.
     '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,

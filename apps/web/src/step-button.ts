@@ -204,6 +204,8 @@ export function stepPage(
     /** What changes on a record is never left out of a page: said by the words
      * of that record's own page. */
     readonly changes: ChangesInWords;
+    /** The sign-in's own address; null where this app has none. */
+    readonly signIn?: string | null;
   },
 ): { readonly title: string; readonly html: string; readonly status: number } {
   const { button } = answer;
@@ -259,6 +261,14 @@ export function stepPage(
           `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-same-yes',
         )}`,
+      );
+    case 'onward':
+      return whole(
+        `${parts(answer.parts)}${acts(answer.act)}<p>${h(answer.says)}</p>${
+          page.signIn
+            ? `<p><a class="primary-action" data-step-onward href="${h(`${page.signIn}${answer.to.path}#${new URLSearchParams(answer.to.values).toString()}`)}">Go on at the sign-in</a></p>`
+            : '<p role="alert">This app has no sign-in of its own here, so there is nowhere to go on.</p>'
+        }${form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`)}`,
       );
     case 'nothing':
       return whole(

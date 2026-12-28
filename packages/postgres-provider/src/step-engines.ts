@@ -61,6 +61,8 @@ export interface StepThing {
   /** The record or the line; for a row, the record it stands for; null where
    * the act is on a whole list. */
   readonly recordId: string | null;
+  /** The page the button stands on. */
+  readonly surfaceId?: string;
   /** The row of the entry's source, by the row's own ID: bounded text, which
    * its engine reads. Such a row may stand for no record. */
   readonly rowId: string | null;
@@ -247,6 +249,18 @@ export interface StepNothing {
   readonly says: string;
 }
 
+/** The act goes on at the sign-in's own address, with all of this filled in:
+ * nothing was done here, so there is no yes, no key and no receipt. */
+export interface StepOnward {
+  readonly kind: 'onward';
+  readonly parts: readonly StepPart[];
+  readonly says: string;
+  readonly to: {
+    readonly path: `/${string}`;
+    readonly values: Readonly<Record<string, string>>;
+  };
+}
+
 /** The half an engine registers for its entry. */
 export interface StepEngine {
   readonly kind: string;
@@ -274,7 +288,7 @@ export interface StepEngine {
       /** What was typed to look for a record, by ask. */
       readonly search: StepAnswers;
     },
-  ): Promise<StepRefused | StepNothing | StepAsking | StepReading>;
+  ): Promise<StepRefused | StepNothing | StepAsking | StepReading | StepOnward>;
   /** Several things put together in one act (one payment of three bills), read
    * and run as one. They are known by their records and their company. */
   readGroup?(
@@ -334,6 +348,8 @@ export interface StepButtonShown {
   /** The source whose rows it acts on, where it stands beside rows. */
   readonly source?: string;
   readonly count?: number;
+  /** It goes on at the sign-in: no button where the app has none. */
+  readonly onward?: true;
 }
 /** What the act really is, in the platform's own words: a company may call its
  * button and the yes anything. */
@@ -388,6 +404,7 @@ export type StepAnswer =
       readonly yes: StepConfirm;
       readonly before?: readonly string[];
     })
+  | (Named & StepOnward & { readonly act: StepActShown })
   | (Named & {
       readonly kind: 'ask';
       readonly parts: readonly StepPart[];
@@ -649,6 +666,7 @@ export function createStepButtonGateway(options: {
   const shown = ({ revision, entry }: Button): StepButtonShown => ({
     ...shownAs(revision),
     ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
+    ...(entry.button.onward && { onward: true as const }),
   });
 
   const mayPress = async (
@@ -742,6 +760,7 @@ export function createStepButtonGateway(options: {
       entityId,
       company: press.company,
       recordId: press.recordId,
+      surfaceId: press.surfaceId,
       rowId: press.rowId,
     };
   };
@@ -1185,6 +1204,7 @@ export function createStepButtonGateway(options: {
             entityId: button.entityId,
             company: at.company,
             recordId: at.recordId,
+            surfaceId: at.surfaceId,
             rowId: null,
           };
           if (!(await mayPress(view, button, thing, {}))) return [];
@@ -1341,6 +1361,8 @@ export function createStepButtonGateway(options: {
         typed !== null,
         problem,
       );
+    if (seen.kind === 'onward')
+      return { ...seen, button: shown(button), act: act(answers) };
     return {
       kind: 'review' as const,
       button: shown(button),
@@ -1368,7 +1390,12 @@ export function createStepButtonGateway(options: {
       return refused(button, { reason: 'notAllowed' }, before);
     const stopped = (why: Omit<StepRefused, 'kind'>) =>
       refused(button, settled(why), before);
-    const { seen, answers, problem } = await reading(
+    const {
+      seen,
+      answers,
+      problem,
+      act: actNow,
+    } = await reading(
       view,
       found,
       press,
@@ -1389,6 +1416,9 @@ export function createStepButtonGateway(options: {
       });
     if (!(await mayPress(view, button, thing, answers)))
       return refused(button, { reason: 'notAllowed' }, before);
+    // There is no yes to it here, however it was sent.
+    if (seen.kind === 'onward')
+      return { ...seen, button: shown(button), act: actNow(answers) };
     const sameAs = (agreed: unknown) =>
       digestOf(view, button, press, answers, agreed) === yes.digest;
     if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });

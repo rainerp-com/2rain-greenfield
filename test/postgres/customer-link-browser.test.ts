@@ -243,19 +243,33 @@ test(
                 assert.ok(
                   (await access.innerText()).includes(f.publication.versionId),
                 );
-                const revoke = attending.page.getByRole('link', {
-                  name: /Revoke invitation.*Morgan Ellison/u,
+                await attending.page.locator('main').evaluate((main) => {
+                  for (const one of main.querySelectorAll('details'))
+                    one.open = true;
                 });
+                await attending.page
+                  .getByRole('button', { name: 'Customer access' })
+                  .click();
+                const field = (name: string) =>
+                  attending.page.locator(`[name="ask:${name}"]`);
+                await field('act').selectOption('Revoke invitation');
+                await attending.page
+                  .getByRole('button', { name: 'Review' })
+                  .click();
+                const revoke = attending.page.locator('[data-step-onward]');
+                await revoke.or(field('on')).first().waitFor();
                 if (!(await revoke.isVisible())) {
+                  await field('on').selectOption({
+                    value: `${definition}||${previous!}`,
+                  });
                   await attending.page
-                    .getByLabel('More record actions', { exact: true })
+                    .getByRole('button', { name: 'Review' })
                     .click();
+                  await revoke.waitFor();
                 }
-                assert.ok(
-                  (await revoke.textContent())?.includes(
-                    f.publication.versionId,
-                  ),
-                );
+                const read = await attending.page.locator('main').innerText();
+                assert.match(read, /Morgan Ellison/u);
+                assert.ok(read.includes(f.publication.versionId));
                 const target = new URL((await revoke.getAttribute('href'))!);
                 assert.equal(target.origin, staffOrigin);
                 assert.equal(
@@ -377,7 +391,7 @@ test(
               );
               assert.equal(
                 await attending.page
-                  .getByRole('link', { name: 'Enroll contact' })
+                  .getByRole('button', { name: 'Customer access' })
                   .count(),
                 0,
               );
@@ -614,9 +628,10 @@ test(
               assert.equal(event.rows[0]?.version_id, publication.version);
             }
           } catch (error) {
-            throw new Error('Browser journey failed during ' + phase, {
-              cause: error,
-            });
+            throw new Error(
+              `Browser journey failed during ${phase}: ${String(error)}`,
+              { cause: error },
+            );
           } finally {
             await browser.close();
           }
