@@ -349,12 +349,10 @@ import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/lin
 import {
   duration,
   entityWords,
-  hours,
   clockOverSentence,
   clockStageSentence,
   clockWorkAsk,
   timeClockSentence,
-  wallDay,
   wallTime,
   type TimeClockMineView,
   type PayRateRowView,
@@ -9970,18 +9968,6 @@ export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
     )
     .join('');
   return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
-}
-
-const TIME_ENTRY_HEADS =
-  '<th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th><th scope="col">Note</th>';
-/** An entry's cells after its first column: when, how long, marks and its note. */
-function timeEntryCells(row: TimeEntryRowView): string {
-  const from = wallTime(row.startedAt, row.zone);
-  const to = row.endedAt
-    ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
-    : '';
-  const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
-  return `<td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {

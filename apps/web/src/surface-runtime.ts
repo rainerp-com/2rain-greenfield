@@ -481,7 +481,6 @@ import {
   stepFieldLabels,
   lineRecordOf,
   recordDisplayName,
-  recordTypeLabel,
 } from './surface-composition.js';
 import {
   bookingRefusal,
