@@ -17,6 +17,7 @@ export function quickSelection() {
     'unit-compile-perf',
     'compiler',
     'architecture',
+    'architecture-long',
   ].map(getReachabilityProducer);
   // Architecture discovers new tests by glob. Unit and compiler have
   // reviewed explicit argv, so a new file also needs the selected-file runner.

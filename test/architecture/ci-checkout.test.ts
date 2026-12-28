@@ -79,7 +79,13 @@ test('every checkout takes the tested commit, by the same pinned action, after a
     assert.equal(at, 2, `${id} does something before its download`);
   }
   // Each reads the history itself: the merge base, main, every past commit.
-  assert.deepEqual(whole, ['select', 'quality', 'architecture', 'security']);
+  assert.deepEqual(whole, [
+    'select',
+    'quality',
+    'architecture',
+    'architecture-long',
+    'security',
+  ]);
 });
 
 test('a job whose tests name an older commit fetches it before they run', async () => {
@@ -182,7 +188,7 @@ test('a test that reads an older commit asks for it first', () => {
   const readers = reachedFiles(
     reachabilityProducers
       .filter(({ runner, id }) => runner !== 'playwright' && id !== 'contracts')
-      .filter(({ id }) => id !== 'architecture')
+      .filter(({ ciJob }) => !ciJob.startsWith('architecture'))
       .flatMap(({ argv }) => argv),
   ).filter(
     (file) =>
