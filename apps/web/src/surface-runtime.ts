@@ -5002,11 +5002,13 @@ export async function offeredSurfaceOperations(
           // ROLE-SHARED-2: "New" on the list, for whom a tick opens the form.
           (formByTick &&
             operation.intent === 'create' &&
-            (await gateway.previewTickPress?.(
-              view,
-              operation.operationId,
-              null,
-            )))
+            (
+              await gateway.previewTickPress?.(
+                view,
+                operation.operationId,
+                null,
+              )
+            )?.companyIds.length)
           ? operation
           : null;
       } catch {
