@@ -11,8 +11,7 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
   which fields, which picture and which fields of its lines, in which stages, only records with a chosen yes.
 - **Outside page** (`declareOutsidePage`): a page with a name, up to eight texts and up to sixteen parts in
   order: words, a view as cards or as a table, a button to another page. By hand, or written by the assistant.
-- **See it as it stands now**: staff open the page or the view (`/?outside=…`), also as one customer. In a view
-  with lines the name of a record leads to that record alone, with its lines in a table.
+- **See it as it stands now**: staff open a page, a view or one record with its lines, also as one customer.
 
 **No site or portal exists yet.** Nobody outside can open anything and nobody gets a right.
 
@@ -25,12 +24,11 @@ service. Surface reader 273 is provisional: open branches use up to 282, so it i
 5. The preview shows a person no more than the application does: own records stay own, also in a type of all
    companies; a type seen by a tick of a role, or a yes that is hidden from them, is not answered.
 6. What is kept from the person, failed or took over ten seconds is never told as "nothing here".
-7. Naming a page anew never takes it off. Its address stays.
-8. The form starts from what stands, and proposes the same member as the assistant.
+7. Naming a page anew never takes it off; its address stays. The form proposes what the assistant does.
    **A picture** comes only from a files field that keeps one file, by the file route and the person's own rights.
-9. A record is shown by its address only where the view shows it; else the answer is that of one that is not there.
+8. A record is shown by its address only where the view shows it; else the answer is that of one that is not there.
    Lines are read by their ordinary list with the person's own rights; refused or failed is never "no lines".
-10. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
+9. In the real sign-in both kinds stay closed until their own review; an older program refuses such a release.
 
 ## RULE ZERO
 No record type, page or document is named in the code; the proof is on made-up types. The drawing
@@ -58,8 +56,7 @@ Another company's and a colleague's record are refused twice (view, own read); n
 - `outside-page` 13, `outside-view-customize` 22, `document-http` 8, on made-up types, all pass; registries, assistant
   gates, form, customer B, the upgrade cases of both kinds, the architecture files this touches: green.
 - Beside every other block, before lines were added: 1,834 of 1,834; only the link under Limits is refused.
-- Looked at in Chromium at 1280 and 390 wide, with invented records.
-- **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite, the demo by hand.
+- Looked at in Chromium at 1280 and 390 wide, with invented records. **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite, the demo by hand.
 
 ## Review
 One read of slices 2 and 3 (revise): four things fixed, two left for before outsiders use it (design, section 10).
@@ -74,7 +71,7 @@ One of pictures (revise): three things, all fixed. **Lines have not been read by
   by that link refuse each other, with a sentence (slice 7).
 
 ## Undo
-Take the page or the view off, or roll the release back. No record is touched.
+Take the page or the view off, or roll the release back.
 
 ## Test it yourself (five minutes, in the demo)
 1. Customize, a record type you made: add a yes-or-no field "Show on the site". Approve, activate, say yes on two.
