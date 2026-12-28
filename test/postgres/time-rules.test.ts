@@ -1,4 +1,4 @@
-// postgres-suite: postgres-337 (estimate 200 s)
+// postgres-suite: postgres-840 (estimate 200 s)
 /**
  * TIME-RULES-1 on PostgreSQL, through the pages: what a company asks of clocked
  * time. Everything is worked out by hand; the clocks are Denver's, 64.00 an
