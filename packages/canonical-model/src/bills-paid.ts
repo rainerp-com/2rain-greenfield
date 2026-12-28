@@ -75,15 +75,18 @@ const customerInvoices = (revision: unknown) =>
       item.side === 'debit' &&
       item.lines !== undefined,
   );
-/** The kinds of money the design can hold for this record type. */
+/** The kinds of a customer's money the design can hold for this record type.
+ * What a supplier was paid ahead is none, whatever its link is called. */
 const heldFor = (revision: unknown, entityId: string) =>
-  rows(revision, 'openItems').filter((item) =>
-    rows(revision, 'relations').some(
-      (r) =>
-        active(r) &&
-        r.relationId === heldForRelationId(String(item.entityId)) &&
-        target(r.targetEntity) === entityId,
-    ),
+  rows(revision, 'openItems').filter(
+    (item) =>
+      item.direction === 'receivable' &&
+      rows(revision, 'relations').some(
+        (r) =>
+          active(r) &&
+          r.relationId === heldForRelationId(String(item.entityId)) &&
+          target(r.targetEntity) === entityId,
+      ),
   );
 /** Whether something of a record of this type can go out: a booking of it is
  * handed over, or its lines are taken from stock. */

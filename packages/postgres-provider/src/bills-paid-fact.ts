@@ -22,7 +22,7 @@ import { percentUnits } from '../../canonical-model/src/bill-share.js';
 import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
 import {
   heldForRelationId,
-  holdsMoney,
+  isHeldMoney,
   isOpenItemTargetIssue,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
@@ -199,7 +199,9 @@ export async function readPaid(
   }
   const kinds = operations.flatMap((one) =>
     isOpenItemTargetIssue(one) &&
-    holdsMoney(one) &&
+    // A customer's money alone: what a supplier was paid ahead pays nothing
+    // here, also where the company links it by the same words (BATCH-285).
+    isHeldMoney(one.issue.item) &&
     storage.relations.some(
       (r) =>
         r.relationId === heldForRelationId(one.issue.item.entityId) &&

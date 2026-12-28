@@ -1,12 +1,12 @@
 # BILL-CONTROL-1 — What a supplier's bill must pass before it is paid
 
-Status: BUILDING (the review's points are cured; last gates running)
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/BILL-CONTROL-1` from 462244ce2 with b3fdd18bcb merged in (`packet/BATCH-283`, not yet on main). Critical: money, rights. Invented names and amounts only.
 **RULE ZERO, the test.** Which blocks make this? The approval of an action (`requireApproval`), the ticked rows, the money block (refund or hold of a credit) and the saved view of a list. Each was widened; no kind, page or button was added. Can a company build the same without us? Yes, in Customize, on every record type these blocks stand on. The tests use a bill, a payment and "loom agreements" a company made itself.
 
 ## Where this stands
-All four points are built and clicked. The code review of 28 December (REVISE at 4ac575fd7) is cured: both blocking points and all six filed ones it named to do now. The same reader reads the difference since.
+All four points are built and clicked. The code review of 28 December (REVISE at 4ac575fd7) is cured: both blocking points and all six filed ones it named to do now. The cures were read and accepted at d15e2dad1; what changed since is small and listed under "After d15e2dad1".
 
 ## What each point does now
 | Point | Before | Now |
@@ -37,7 +37,7 @@ All four points are built and clicked. The code review of 28 December (REVISE at
 - Migration 0394 states five functions again (no table, right or grant). Its number, readers 277 and shards 840 to 842 are provisional.
 
 ## Needs a decision of the owner (closed until then)
-The signed-in form offers the limits by line (`approvalLines`) and the supplier's money (`supplierMoney`) only after each was opened by its name. Without that, both can be drafted by nobody in the real sign-in.
+The signed-in form offers the limits by line (`approvalLines`) and the supplier's money (`supplierMoney`) only after each was opened by its name. Until then nobody can draft either of them in the real sign-in.
 
 ## Test it yourself
 1. Customize, Approvals: on your supplier bill's Issue, ask when a line's unit price is above the agreed price by more than 5 % or 0.50. Agreed 10.00: a line at 10.50 issues; at 10.51 the bill's page names the line with 10.51 and 10.00 and asks for a yes with a reason.
@@ -47,14 +47,23 @@ The signed-in form offers the limits by line (`approvalLines`) and the supplier'
 5. Customize, a saved view of your payments: columns in your bank's order, "a file for another program", day as 28.12.2026. Tick three bills of two suppliers, pay: the page links to a file with two rows.
 
 ## Gates (4-core cloud machine, PostgreSQL 16, Node 22.22.2)
-GATES_HERE
+- Type check of both projects, eslint on the 92 changed code files, prettier, regen-shared, the packing of shards and check-expected-red (8,552 entries): clean.
+- Database, own files: bill-control 9, bill-approval 7, bill-control-goods 4, bill-control-old-bills 5, supplier-money 6, supplier-money-undo 5, bank-file 5, bill-control-clicks 1; all pass, all with b3fdd18bcb merged.
+- Database, neighbours: 53 files, 369 cases, all pass, each run after the review's changes: approvals, open items, the ledger's writer, old bills, held money and refunds, ticked rows, saved views, starting values, merges, the sign-in and the assistant.
+- Unit, architecture, compiler, integration and agent files, all 723: 9,492 cases pass. Eight cases need a real Docker or a user that is not root and are red here for that reason alone: dependency-boundaries 17 to 19, repository-hygiene 9, test-lock-observability 8, 16, 17 and 20.
+- `check:schema`: every object is as in the snapshot; the check itself is red here, because this machine sorts the two `attest_booking_approval` in the other order.
+- Not verified: the full run on GitHub, and a real Docker. Some database files ran before the last one-line fixes under "After d15e2dad1".
 
 ## Controls (`test/evidence/BILL-CONTROL-1.expected-red.json`)
-bc-limit-exact, bc-other-bills-count, bc-yes-for-these-lines, bc-reason-asked, bc-figure-hidden, bc-lines-closed-in-sql, bc-older-runtime, sm-closed-in-sql, sm-closed-worker, sm-only-named-accounts, sm-never-without-payment, bf-one-press-only.
-bc-old-bill-date is the control of the start day.
-Repaired, not removed: nine whose text moved (aba-every-step-used, aba-long-order-own-row, aba-owner-seat, batch-262-approval-covers-any-unit, refund-application-posted-source, refund-credit-direction, refund-debit-side, refund-choice-readable, x30-state-writer-undeclared); those of 0300 and 0379 point to 0394.
+bc-limit-exact, bc-other-bills-count, bc-yes-for-these-lines, bc-reason-asked, bc-figure-hidden, bc-lines-closed-in-sql, bc-older-runtime, sm-closed-in-sql, sm-closed-worker, sm-only-named-accounts, sm-never-without-payment, bf-one-press-only, bc-old-bill-date.
+All thirteen were run red and restored here. bc-old-bill-date is the control of the start day.
+Repaired, not removed: nine whose text moved (aba-every-step-used, aba-long-order-own-row, aba-owner-seat, batch-262-approval-covers-any-unit, refund-application-posted-source, refund-credit-direction, refund-debit-side, refund-choice-readable, x30-state-writer-undeclared), all nine run here too; those of 0300 and 0379 point to 0394.
+
+## After d15e2dad1
+"CAD 1.50 each"; units that differ in capitals are one unit; the page of old bills says until when they need no yes. No page or function can seal the start yet, so the sentence names what an owner can do today and what stops them the same way: close the books through the day before the start. A release that holds no design no longer fails; an opened record knows the refusal that asks for a reason; three older lists know the new button, readers and unit fields.
 
 ## Filed
+- Whoever may issue can type an old date on a bill of today without lines and bring it in without a yes while that day is open (the reviewer's point; the ruling goes by the bill's own date).
 - The Decisions page tells the rule about bills issued before without their number; the review of the change has the number.
 - The file of an earlier press is found by its link or by ticking the rows; a payment does not store its press.
 - The chooser of a payment for "paid in advance" offers all; the review refuses one that does not fit.

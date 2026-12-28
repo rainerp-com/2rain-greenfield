@@ -32,6 +32,7 @@ import {
   ofDirection,
   creditUsedFor,
   holdsMoney,
+  isHeldMoney,
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
@@ -2044,12 +2045,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   }
 
   /** MONEY-ASKS-1: what the records a hold is for are worth, by the release;
-   * undefined for a target issue that holds no money. */
+   * undefined for a target issue that holds no customer's money: what a supplier
+   * was paid ahead is measured against no price (BATCH-285). */
   #heldWorthPlan(
     view: Execution['view'],
     binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
   ) {
-    return holdsMoney(binding)
+    return isHeldMoney(binding.issue.item)
       ? (heldWorthPlan(
           view,
           this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)

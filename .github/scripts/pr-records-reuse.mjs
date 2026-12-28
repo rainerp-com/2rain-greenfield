@@ -14,7 +14,7 @@ import {
 // CI-SPEED-3: a same-repository pull request whose newest commits change only
 // packet records reuses the green full run of an earlier head. Every condition
 // below must hold; any doubt or lookup error runs the normal full CI. The merge
-// queue and main are never affected: they run full on their exact commit.
+// queue and main ask proven-reuse.mjs instead.
 
 const SHA = /^[0-9a-f]{40}$/u;
 // Condition 2: one regular Markdown file directly under the packet directory.
@@ -219,7 +219,11 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   ))
-    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
+    if (
+      run?.head_branch !== queueBranch ||
+      run.conclusion !== 'success' ||
+      (run.run_attempt ?? 1) !== 1
+    )
       return {
         reuse: false,
         reason: `queue run ${run?.id} of this pull request on this base did not succeed`,

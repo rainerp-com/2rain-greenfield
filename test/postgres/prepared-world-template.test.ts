@@ -39,6 +39,23 @@ const application = () =>
 const adminUrl = (databaseUrl: string, database: string) =>
   databaseUrl.replace(/\/[^/]+$/u, `/${database}`);
 
+/**
+ * No session is left in `database`. `pg.Pool.end()` resolves before its backends
+ * have gone (test/agent/agent-world.ts, CI-FLAKES-1): one that is ended by force
+ * in that moment fails whichever test is running, so they may leave first.
+ */
+async function emptied(admin: pg.Pool, database: string): Promise<void> {
+  const sessions =
+    'FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()';
+  const settleBy = performance.now() + 2_000;
+  while (performance.now() < settleBy) {
+    const left = await admin.query(`SELECT 1 ${sessions}`, [database]);
+    if (!left.rowCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await admin.query(`SELECT pg_terminate_backend(pid) ${sessions}`, [database]);
+}
+
 /** The prepared template of `application()`, made if it is not yet. */
 async function preparedTemplate(): Promise<string> {
   const one = await worlds.fresh('prepared-warm-1', application());
@@ -76,10 +93,7 @@ async function refusedUntilRestored(
       return await work(inside);
     } finally {
       await inside.end();
-      await admin.query(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-        [template],
-      );
+      await emptied(admin, template);
       await admin.query(
         `ALTER DATABASE ${template} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`,
       );
@@ -354,10 +368,7 @@ test('a prepared template changed after it was made is refused, and no world is 
     } finally {
       await inside.end();
     }
-    await admin.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-      [template],
-    );
+    await emptied(admin, template);
     await admin.query(
       `ALTER DATABASE ${template} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`,
     );

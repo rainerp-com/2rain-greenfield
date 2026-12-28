@@ -28,7 +28,7 @@ test('the last text of the closed parts holds the rows of every earlier one', ()
   );
 });
 
-/** What each lane of BATCH-283 closed, written out here and not read from its
+/** What each lane of BATCH-283 and BATCH-285 closed, written out here and not read from its
  * migration: a lane whose text left the tree is still asked for its rows. */
 const OF_LANES: Readonly<Record<string, readonly string[]>> = {
   'SMART-LIST-1': [
@@ -51,6 +51,10 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'declareFileImport $.**.step',
     'declareBudget $.**.step',
     'declareOpenItemCarryIn $.**.step',
+  ],
+  'GOING-OUT-1': [
+    'guardMove $.**.kind ? (@ == "billsPaid")',
+    'addBookingSlotTasks $.**.late',
   ],
 };
 
@@ -94,3 +98,11 @@ for (const [name, row] of [
       [],
     );
   });
+
+/** BATCH-285: a part that waits for a yes of its own, by its name, in the other
+ * list. The next text of that function has to hold these as well. */
+test('the last text of the parts that wait names those of BILL-CONTROL-1', () => {
+  const last = functionTexts('north_star_internal.staff_part_waits').at(-1)!;
+  for (const part of ['approvalLines', 'supplierMoney'])
+    assert.equal(last.text.split(`('${part}',jsonb_path_exists(`).length, 2);
+});
