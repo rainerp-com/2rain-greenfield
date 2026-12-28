@@ -23,3 +23,15 @@ OUT: tax that is not claimed back inside the cost of goods, freight on the goods
 
 RIGHTS: no new role and no wider right. If a database function needs a grant, stop at the design and list it with one plain sentence each: the owner says yes first.
 WAY OF WORKING: a design of at most 120 lines first (docs/execution/packets/BILL-FIRST-1.md, Status: DESIGN): what the chain promises, locks and their order, what a lost answer does, every refusal in words, the review page, the grants, and what the four proofs above showed. Push it with a first line "DESIGN READY BILL-FIRST-1" and go on with part 1 while it is read. Then build, red first, with controls only for money, stock, rights and company separation. "CODE FINAL BILL-FIRST-1" when the gates of what you touched are green.
+
+THE READ OF THE DESIGN: REVISE at 91ca5daa0 (28 December, 21:12Z). The full text: `git show origin/claude/review-BILL-FIRST-1-design` (the review file on that branch). The approach is right. All eight points and all "take along" are taken with the cures the review names. Rulings where it left a choice:
+- 1. The day of the paper as it is where no item moved since; on a day with movements the moment right after the item's last one. If an item moved on a later day, the arrival cannot stand on the paper's day: the review says so before the yes, names the item and the earliest day that works, and offers that day; the person's yes covers the later day, and the paper keeps its own. So the paper is never locked out. The cost rule itself is not changed.
+- 3. The movement ids stand on the claim before the writer runs; none found is a refusal. If that needs a new column, say it in the list for the owner.
+- 5. In a list, an arrival whose entry would be held is refused, with the month or the missing account by name.
+- 6. Both: the refusal names the way by hand, and the company may choose that the list ends at the drafted bill, which then waits for its yes and is issued by its own button. The ready-made sets keep the buttons; one test walks each way to the end.
+- 7. Goods that came alone can be sent back alone (2 of 10, 24.00), capped by the arrival. It is part of this lane: "No orders" is not finished without it.
+- 8. As the review says; the control names the price.
+- "Days back" for all reaches documents that bring goods in or send them back, nothing else. The number the company chooses can only be chosen in Customize by who may change the design.
+- "The same paper twice" sees all papers of that company and type, also those the person may not read, and then says only "Another one is Booked already". If this needs a function of its own, it is a new one: name it, its narrowest reach (yes or no) and its right for the owner, and build it only after the yes.
+- After a void of the bill the ready-made sets let the paper leave Booked.
+Go on with part 1 (days back) and part 2 (the arrival alone, with sending back). Write the design again (at most 150 lines) with the list of every function you state again, one plain sentence each. Push "DESIGN READY AGAIN BILL-FIRST-1". The same reader reads only the difference. No code of 3a to 3c before that.
