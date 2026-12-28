@@ -59,7 +59,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     if (asks(target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (!writes(target) || placeOf(target)) giveBack(read);
+    if (!writes(target)) giveBack(read);
     take(read);
   }, true);
 
@@ -169,6 +169,11 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, label: one.textContent, href: one.getAttribute('href') }));
     const focused = placeOf(target);
     const plain = writes(target) && !focused;
+    // Its own search answers what no code or number is: a name typed fast.
+    if (focused && writes(target) && !records.length) {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return;
+    }
     // The selected box takes one of them, or one of them has a place here: the
     // others are not meant.
     const fits = focused ? records.filter((one) => one.entityId === focused.dataset.takes) : [];
@@ -179,6 +184,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     if (!meant.length) return say(list.hasAttribute('data-name-only') ? '“' + code + '” is only a part of a name or number. Nothing was changed.' : '“' + code + '” is not on any record you can open.');
     const record = meant.length === 1 ? meant[0] : await choose('“' + code + '” is on several records. Which one?', meant);
     if (!record) return;
+    if (focused && writes(target)) giveBack({ target, before });
     const places = placesFor(record.entityId, focused);
     if (!places.length) {
       if (!filling()) return location.assign(record.href);
@@ -189,7 +195,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     }
     const place = places.length === 1 ? places[0] : await choose('Where does ' + record.label + ' go?', places);
     if (!place) return;
-    if (plain) giveBack({ target, before });
+    if (writes(target)) giveBack({ target, before });
     quiet();
     if (place.line) return countLine(place.line, record);
     if (place.box.matches('select')) return fillSelect(place.box, record);

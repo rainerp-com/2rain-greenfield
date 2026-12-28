@@ -257,6 +257,17 @@ test(
               await did.filter({ hasText: 'Kettle: Red kettle' }).waitFor();
               assert.equal(await third.inputValue(), 'Red kettle');
               assert.deepEqual(sent, []);
+              // A name typed very fast is no code: the box searches as ever.
+              await third.selectText();
+              await scan('Blue ket');
+              await page.waitForFunction(
+                () =>
+                  [
+                    ...document.querySelectorAll<HTMLInputElement>(
+                      'tr[data-draft-line] input[role="combobox"]',
+                    ),
+                  ].at(-1)?.value === 'Blue kettle',
+              );
               // The lines above are what they were.
               assert.equal(
                 await page.getByLabel('Line 1 how many').inputValue(),
