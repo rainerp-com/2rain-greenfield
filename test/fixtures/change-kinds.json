@@ -4815,5 +4815,37 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareOutsideView": {
+    "change": {
+      "kind": "declareOutsideView",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "audience": "everyone",
+      "fields": ["northstar.app:field.custom_repair_order_name"],
+      "lines": ["northstar.app:field.custom_repair_order_lines_qty"],
+      "stages": ["northstar.app:state.custom_repair_order_done"]
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareOutsidePage": {
+    "change": {
+      "kind": "declareOutsidePage",
+      "audience": "everyone",
+      "title": "What we repaired",
+      "parts": [
+        "cards northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+      ]
+    },
+    "writes": {
+      "ids": ["northstar.app:outside_page.custom_what_we_repaired"],
+      "types": {},
+      "versions": []
+    }
   }
 }
