@@ -123,10 +123,13 @@ export async function manyMore(
   }
 }
 
-/** The version that may be sent again, 'changed', or nothing to send. */
+/** The version that may be sent again, 'changed', or nothing to send; and what
+ * its record and the person who gets it are called. */
 interface Told {
   readonly link: string;
   readonly may_go: string | null;
+  readonly record: string | null;
+  readonly person: string | null;
 }
 
 /** All pages of the one question, and the answer for each link judged by itself
@@ -156,7 +159,8 @@ export const bothWays = (
     const before = await designsRead();
     for (let after: string | null = null; ;) {
       const { rows }: { rows: Told[] } = await client.query<Told>(
-        `SELECT grant_id::text AS link,CASE WHEN record_id IS NOT NULL THEN coalesce(version_id::text,'changed') END AS may_go
+        `SELECT grant_id::text AS link,CASE WHEN record_id IS NOT NULL THEN coalesce(version_id::text,'changed') END AS may_go,
+                record_label AS record,recipient AS person
            FROM platform.contact_links_ended($1,$2,$3)`,
         [company, entity, after],
       );
@@ -167,7 +171,9 @@ export const bothWays = (
     const read = (await designsRead()) - before;
     const { rows: alone } = await client.query<Told>(
       `SELECT g.grant_id::text AS link,CASE WHEN stands.said='waiting' AND platform.contact_version_allowed(again.one,l.link) THEN g.version_id::text
-          WHEN stands.said IS NOT NULL THEN 'changed' END AS may_go
+          WHEN stands.said IS NOT NULL THEN 'changed' END AS may_go,
+          CASE WHEN stands.said IS NOT NULL THEN coalesce(platform.contact_record_caption(p.tenant_id,p.environment_id,$1,$2,g.record_id,p.release_id),g.record_id::text) END AS record,
+          CASE WHEN stands.said IS NOT NULL THEN coalesce(platform.contact_record_caption(p.tenant_id,p.environment_id,$1,a.contact_type,a.contact_id,p.release_id),a.contact_id::text) END AS person
          FROM platform.document_identity() i JOIN platform.active_release_pointers p USING(tenant_id,environment_id),
            platform.contact_grants_ended($1,$2,platform.staff_observed_time()) g
            CROSS JOIN LATERAL (SELECT value AS link FROM jsonb_array_elements(platform.document_app(p.tenant_id,p.environment_id)->'customerLinks')
@@ -175,6 +181,7 @@ export const bothWays = (
            CROSS JOIN LATERAL (SELECT jsonb_populate_record(g,jsonb_build_object('release_id',p.release_id)) AS now,
              jsonb_populate_record(g,jsonb_build_object('release_id',p.release_id,'grant_id',NULL)) AS one) again
            CROSS JOIN LATERAL (SELECT platform.contact_version_stands(again.now) AS said) stands
+           LEFT JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(g.tenant_id,g.environment_id,g.company_id,g.account_id)
         WHERE (SELECT can_issue FROM platform.contact_command_authority($1,$2,g.record_id))
         ORDER BY g.issued_at DESC,g.grant_id DESC`,
       [company, entity],
@@ -254,21 +261,22 @@ export async function rightsAsOne(
           `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
             WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue')`,
         );
-      for (const at of [company, elsewhere]) {
+      for (const at of [company, elsewhere, 'shared']) {
         const { rows } = await client.query<{ has: number; off: number }>(
           `SELECT count(*) FILTER (WHERE one)::int AS has,
                   count(*) FILTER (WHERE one IS DISTINCT FROM (page.rights ? (permission_id || ' ' || resource_id))
                     OR one IS DISTINCT FROM platform.document_granted_on_page(
-                      ARRAY[jsonb_build_object('company',$1::text),NULL,NULL,NULL,NULL,NULL,page.rights],$1,permission_id,resource_id))::int AS off
+                      ARRAY[jsonb_build_object('company',$2::text),NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
+                        platform.document_grants_of_page($2),platform.document_grants_of_page('shared')],$1,permission_id,resource_id))::int AS off
              FROM platform.document_grants_of_page($1) page(rights),
                (SELECT permission_id,resource_id,platform.document_granted($1,permission_id,resource_id) AS one
                   FROM (SELECT DISTINCT permission_id,resource_id FROM platform.current_policy_permission_grants) g) asked`,
-          [at],
+          [at, company],
         );
         const { has: own, off } = rows[0]!;
         if (off) differ.push(`${who}: ${at}`);
         if (at === company) has[who] = own;
-        else has[`${who}, elsewhere`] = own;
+        else has[`${who}, ${at === elsewhere ? 'elsewhere' : at}`] = own;
       }
     });
   return { differ, has };
@@ -292,13 +300,20 @@ export async function judgesAsOne(pool: Pool): Promise<{
             (SELECT pg_get_functiondef(o.oid) FROM pg_proc o WHERE o.pronamespace=p.pronamespace
               AND o.proname=left(p.proname,-length('_on_page'))) AS alone
        FROM pg_proc p WHERE p.pronamespace='platform'::regnamespace
-        AND (p.proname LIKE '%\\_on\\_page' OR p.proname='document_grants_of_page') ORDER BY 1`,
+        AND (p.proname LIKE '%\\_on\\_page' OR p.proname IN ('document_grants_of_page','contact_design_cut','contact_storage_cut','contact_names_cut')) ORDER BY 1`,
   );
   const readings = [
     'document_app_on_page',
+    'document_app_cut_on_page',
+    'document_app_named_on_page',
     'document_storage_on_page',
+    'document_storage_cut_on_page',
     'document_fields_on_page',
     'document_granted_on_page',
+    'contact_decision_edge_on_page',
+    'contact_design_cut',
+    'contact_storage_cut',
+    'contact_names_cut',
     // `rightsAsOne` compares it with the question it was made from.
     'document_grants_of_page',
   ];
@@ -308,7 +323,7 @@ export async function judgesAsOne(pool: Pool): Promise<{
       readings.includes(name) ||
       said
         .replace('_on_page(page jsonb[], ', '(')
-        .replaceAll('_on_page(page,', '(')
+        .replaceAll(/(?:_cut|_named)?_on_page\(page,/gu, '(')
         .replaceAll('(page[4])', 'platform.live_role_reads()') === alone
         ? []
         : [name],
