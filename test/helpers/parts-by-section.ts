@@ -209,7 +209,7 @@ export function sectionWorld(w: Workshop) {
       return { kind: 'moved' as const, says: answer.says };
     assert.ok(answer?.kind === 'review', JSON.stringify(answer));
     const [change] = partOf(answer, 'changes').rows;
-    const { sentences } = partOf(answer, 'follows');
+    const sentences = partOf(answer, 'follows').sentences.map(String);
     const [cost] = sentences;
     const day = /counts from (.+? \d{4})\./u.exec(sentences.join(' '))![1]!;
     return {

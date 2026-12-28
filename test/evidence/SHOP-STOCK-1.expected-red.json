@@ -72,13 +72,18 @@
           "file": "test/postgres/shop-stock-ship.test.ts",
           "name": "an expired lot is thrown away without a yes",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "who may cancel orders but not receive changes no date, and a plain edit is no right to",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
     {
       "name": "ss1-date-without-the-right",
       "claim": "A lot gets its date only from a person who may bring stock in there. The mutant asks for no right.",
-      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "file": "db/migrations/0399_expired_lot_keys.sql",
       "original": "IF NOT platform.stock_lot_date_allowed(c,operations) THEN",
       "replacement": "IF false THEN",
       "test": {

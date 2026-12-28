@@ -55,7 +55,6 @@ import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type DocumentEmailArguments,
-  type DocumentPaperEmailArguments,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
@@ -143,7 +142,7 @@ import {
 } from './still-to-come.js';
 import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
-import { recordedBy } from './document-send.js';
+import { recordedBy } from '../../../packages/runtime/src/document-send-words.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -154,18 +153,7 @@ import {
   type OpenAccountsAnswer,
   type OpenItemStatement,
 } from '../../../packages/canonical-model/src/open-item-history.js';
-import {
-  mergeDay,
-  mergeEffects,
-  mergeReason,
-  RECORD_MERGE_GUARDS,
-  RECORD_MERGE_REFUSALS,
-  recordMergeHref,
-  type MergeSide,
-  type RecordMergeAnswer,
-  type RecordMergeAsk,
-  type RecordMergeStanding,
-} from './record-merge.js';
+import { mergeDay, type RecordMergeStanding } from './record-merge.js';
 import {
   calledByNumber,
   labelOrName,
@@ -318,11 +306,7 @@ import {
 } from './surface-composition.js';
 /** LINE-HOST-1: the record's form says it too, through this registry. */
 export { lineRemovalWords } from './surface-composition.js';
-import {
-  isRecordLine,
-  lineRemovalWords,
-  type LineRecord,
-} from './surface-composition.js';
+import { lineRemovalWords, type LineRecord } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
@@ -355,7 +339,7 @@ import {
   DAY_MISSING,
   dayRefusal,
 } from '../../../packages/runtime/src/report-period.js';
-import { placeChangeOf } from './place-change.js';
+import { changeableLinks } from '../../../packages/canonical-model/src/link-set.js';
 import {
   amountText as voidAmountText,
   byWhom,
@@ -943,7 +927,6 @@ export type SurfaceDataRenderState =
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
-      readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
@@ -5969,9 +5952,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         '">Customize</a>'
       : '';
   const popups =
-    context.data?.status === 'READY'
-      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
-      : '';
+    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
   if (progressiveActions) {
     const secondary: string[] = [];
     const overflow = [popups, create, customize];
@@ -5988,12 +5969,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
           : overflow;
       destination.push(renderCapabilityCommand(context, record!, command));
     }
-    overflow.push(
-      record
-        ? renderLifecycleForm(context, record) + mergeLink(context, record)
-        : '',
-      menu,
-    );
+    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
@@ -7689,18 +7665,27 @@ function renderRelationFreeze(
   context: SurfaceComponentContext,
   relations: readonly CompiledSurfaceRelationInput[],
 ): string {
-  // MOVE-IN-BOOKS-1: where a booked record is kept is changed on its own page.
-  const change = placeChangeOf(context.view, surfaceEntityId(context));
-  const label = (id: string) =>
-    escapeHtml(fieldLabel(id, surfaceEntityId(context)));
-  const fixed = relations.filter(
-    ({ relationId }) => relationId !== change?.relationId,
+  // MOVE-IN-BOOKS-1, LINK-SET-LATER: what may change on a saved record changes
+  // by a button of its own on the record's page.
+  const entityId = surfaceEntityId(context);
+  const changes = new Set(
+    changeableLinks(context.view.projections.operation.payload).flatMap(
+      (one) => (one.entityId === entityId ? [one.relationId] : []),
+    ),
   );
+  const label = (id: string) => escapeHtml(fieldLabel(id, entityId));
+  const fixed = relations.filter(({ relationId }) => !changes.has(relationId));
   const page = relatedSurface(context, 'record');
   const record = recordFrom(context.data);
   const later =
-    change && page && record
-      ? `<p data-place-change-link><strong>${label(change.relationId)}</strong> is changed on the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Change ${label(change.relationId)}</a></p>`
+    page && record
+      ? relations
+          .filter(({ relationId }) => changes.has(relationId))
+          .map(
+            ({ relationId }) =>
+              `<p data-link-change-note><strong>${label(relationId)}</strong> is not changed here: that is a button of the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Open the record</a></p>`,
+          )
+          .join('')
       : '';
   return fixed.length
     ? `${later}<aside class="relation-freeze" data-relation-freeze role="note"><h3>Locked after creation</h3><ul>${fixed.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${label(relation.relationId)}</strong> is chosen when this record is created and cannot be changed later.</li>`).join('')}</ul></aside>`
@@ -7977,27 +7962,7 @@ function renderLifecycleOverflow(
 ): string {
   const lifecycleForm = renderLifecycleForm(context, record);
   return lifecycleForm || extra
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
-    : '';
-}
-
-/** MERGE-RECORDS-1: beside Archive, for a record type a person can edit. */
-function mergeLink(
-  context: SurfaceComponentContext,
-  record: SemanticRecordDto,
-): string {
-  // LINE-HOST-1: a line is not merged; its record is.
-  return !record.archived &&
-    // SMALL-CURES-1: one of the two is archived by it.
-    operationForIntent(context, 'archive') !== undefined &&
-    !isRecordLine(context.view, record.entityId) &&
-    surfaceSupportsRuntimeIntent(
-      context.view,
-      context.surface,
-      context.surfaces ?? [],
-      'archive',
-    )
-    ? `<a class="secondary-action" data-merge-duplicate href="${escapeHtml(recordMergeHref({ entityId: record.entityId, duplicateId: record.recordId }))}">Merge duplicate</a>`
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${extra}</div></details>`
     : '';
 }
 
@@ -11166,104 +11131,6 @@ export function mergedNoticeHtml(
   return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at, standing.zone ?? null))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
 }
 
-const mergeSideHtml = (
-  side: MergeSide,
-  link: (entityId: string, recordId: string) => string | null,
-  entityId: string,
-) => {
-  const href = link(entityId, side.recordId);
-  return href
-    ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-    : escapeHtml(side.label);
-};
-
-/** MERGE-RECORDS-1: choose the record that stays, preview, confirm, done. */
-export function recordMergeBody(
-  ask: RecordMergeAsk,
-  standing: RecordMergeStanding | null,
-  answer: RecordMergeAnswer | null,
-  found: readonly {
-    readonly recordId: string;
-    readonly name: string;
-    readonly detail: string;
-  }[],
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Merge duplicate';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(recordMergeHref(ask))}">Choose another record</a></p>`;
-  if (answer?.kind === 'refused')
-    return page(
-      `<p role="alert" data-merge-refused="${escapeHtml(answer.reason)}">${escapeHtml(RECORD_MERGE_REFUSALS[answer.reason] ?? RECORD_MERGE_REFUSALS.unavailable!)}</p>${answer.reason === 'changed' ? `<p><a href="${escapeHtml(recordMergeHref(ask))}">Preview again</a></p>` : again}`,
-    );
-  if (answer?.kind === 'merged')
-    return page(
-      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.${answer.stockMoved ? ' Its stock moved with it.' : ''}</p>`,
-    );
-  if (answer?.kind === 'preview') {
-    const { duplicate, keep } = answer;
-    const sides = `<dl class="record-fields"><div><dt>Goes away</dt><dd>${mergeSideHtml(duplicate, link, ask.entityId)}</dd></div><div><dt>Stays</dt><dd>${mergeSideHtml(keep, link, ask.entityId)}</dd></div></dl>`;
-    const other = `<p><a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId: keep.recordId, keepId: duplicate.recordId }))}">Keep ${escapeHtml(duplicate.label)} instead</a></p>`;
-    if (!answer.confirmation) {
-      const groups = answer.blockers
-        .map((group) => {
-          const more = group.count - group.shown.length;
-          const names = group.shown.map(
-            (one) =>
-              mergeSideHtml(one, link, group.entityId) +
-              (one.why?.length ? ` (${escapeHtml(mergeReason(one.why))})` : ''),
-          );
-          if (more > 0)
-            names.push(
-              `${String(more)} more${group.shown.length < Math.min(5, group.count) ? ' (some you cannot open)' : ''}`,
-            );
-          return `<li data-merge-blocker="${escapeHtml(group.entityId)}"><strong>${escapeHtml(group.typeLabel)}</strong>: ${names.join(', ')}</li>`;
-        })
-        .join('');
-      const guards = answer.guards
-        .map(
-          (guard) =>
-            `<li data-merge-guard="${escapeHtml(guard)}">${escapeHtml(RECORD_MERGE_GUARDS[guard] ?? 'Something else still uses it.')}</li>`,
-        )
-        .join('');
-      return page(
-        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet: something on these is not finished, or not billed, paid or returned yet. Finish them first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
-      );
-    }
-    return page(
-      `${sides}<h2>What happens</h2><ul data-merge-effects>${mergeEffects(
-        answer,
-      )
-        .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-        .join(
-          '',
-        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}">${answer.confirmation.stockToken ? `<input type="hidden" name="mergeStockToken" value="${escapeHtml(answer.confirmation.stockToken)}">` : ''}<input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
-    );
-  }
-  if (!standing)
-    return page(
-      `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
-    );
-  const from = standing.from.length
-    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at, standing.zone ?? null))}</li>`).join('')}</ul>`
-    : '';
-  const self = mergeSideHtml(standing.record, link, ask.entityId);
-  if (!standing.mayMerge)
-    return page(
-      `<p>${self}</p><p role="alert" data-merge-refused="${standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed'}">${escapeHtml(RECORD_MERGE_REFUSALS[standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed']!)}</p>${from}`,
-    );
-  const results = found.length
-    ? `<ul data-merge-choices>${found.map((one) => `<li><a href="${escapeHtml(recordMergeHref({ ...ask, keepId: one.recordId }))}">${escapeHtml(one.name)}</a>${one.detail ? ` <span>${escapeHtml(one.detail)}</span>` : ''}</li>`).join('')}</ul>`
-    : `<p>No other record matches.</p>`;
-  return page(
-    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
-  );
-}
-
 /** LINES-FOLLOW-1: the question of a line lowered below what was taken for it.
  * Every control belongs to the draft's own form, so one yes sends both. */
 export function linePutBackForm(
@@ -11300,36 +11167,6 @@ export function linePutBackForm(
   )}</strong></p><p>${escapeHtml(
     `Not saved yet. Line ${ask.lineNumber} · ${ask.item}: ${ask.out}${unit} were taken from stock, and the line then ${ask.removed ? 'is removed' : `asks for ${ask.asks}${unit}`}. What goes back is in stock again at the cost it left at.`,
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
-}
-
-/** Probable duplicates: names or codes equal but for how they are written. */
-function mergeAlikeHtml(
-  ask: RecordMergeAsk,
-  groups: RecordMergeStanding['alike'],
-): string {
-  if (!groups.length) return '';
-  const own = groups.find((group) =>
-    group.some((one) => one.recordId === ask.duplicateId),
-  );
-  const others = groups.filter((group) => group !== own);
-  const pick = (duplicateId: string, keep: MergeSide) =>
-    `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
-  return [
-    own
-      ? `<h2>Almost the same name or code</h2><ul data-merge-alike>${own
-          .filter((one) => one.recordId !== ask.duplicateId)
-          .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
-          .join('')}</ul>`
-      : '',
-    others.length
-      ? `<h2>Other probable duplicates</h2><p>Their names or codes differ only by capitals, spaces, punctuation or a word such as Inc. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
-          .map(
-            (group) =>
-              `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,
-          )
-          .join('')}</ul>`
-      : '',
-  ].join('');
 }
 
 /** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
@@ -12220,7 +12057,9 @@ export function renderEmailPanel(input: {
         ? '<p>Only somebody who may issue this document can send it.</p>'
         : waiting
           ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
-          : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, ...(input.statement && { statement: input.statement.id }) })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
+          : !input.statement
+            ? ''
+            : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, statement: input.statement.id })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
   const sign = unsigned
     ? '<p data-email-signature><strong>Your yes is recorded, and nothing has gone yet.</strong> Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.</p>'
     : '';
@@ -12243,19 +12082,17 @@ export function renderEmailForm(input: {
   readonly customer: string;
   /** What is known, or missing, about the customer's own address. */
   readonly address: string;
-  /** ROLE-SEND-1: by the tick of a role no address is typed. */
-  readonly byRole: boolean;
   readonly notices: readonly string[];
 }): string {
   const { draft } = input;
-  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}${input.byRole ? emailHidden({ to: draft.to }) : ''}<div class="form-fields">${input.byRole ? '' : `<label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label>`}<label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
+  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}<div class="form-fields"><label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label><label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
 }
 
 /** The email exactly as it will go, and the yes. */
 export function renderEmailReview(input: {
   readonly statement: string | null;
   readonly draft: EmailDraft;
-  readonly said: DocumentEmailArguments | DocumentPaperEmailArguments;
+  readonly said: DocumentEmailArguments;
   readonly path: string;
   readonly fileHref: string;
   readonly fileName: string;
@@ -12266,13 +12103,8 @@ export function renderEmailReview(input: {
   const { draft, said } = input;
   const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
   void _reminder;
-  // ROLE-SEND-1: '' says that the role sees the address.
-  const rest =
-    'customerRevision' in others
-      ? { ...others, customerRevision: others.customerRevision ?? '' }
-      : others;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

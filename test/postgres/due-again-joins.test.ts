@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
+import { placeButtons } from '../helpers/as-saved.js';
+import { engineHttp, N, placedButton } from '../helpers/engine-press.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -98,12 +101,22 @@ test(
           );
           assert.equal(done.kind, 'merged', JSON.stringify(done));
         };
+        /** What the button of the duplicate's page answers. */
         const page = async (p: Pair) => {
-          const response = await fetch(
-            `${w.app.baseUrl}/?merge=${p.duplicateId}&type=${encodeURIComponent(p.entityId)}&keep=${p.keepId}`,
-            MANAGER,
+          const type = p.entityId.split(':entity.')[1]!;
+          const { html } = await engineHttp(
+            w.app.baseUrl,
+            MANAGER.headers,
+          ).review(
+            `/?${new URLSearchParams({
+              surface: `${N}surface.${type}_detail`,
+              record: p.duplicateId,
+              [`${N}parameter.${type}_get_legal_entity_scope`]: COMPANY,
+            }).toString()}`,
+            placedButton('mergeDuplicate', type, 'detail'),
+            { other: p.keepId, stays: 'other' },
           );
-          return visibleText(await response.text()).replace(/\s+/gu, ' ');
+          return visibleText(html).replace(/\s+/gu, ' ');
         };
         const useOf = async (p: Kept) => {
           const { rows } = await w.list({
@@ -206,7 +219,10 @@ test(
           await merge(pair(DUE.machine, duplicate, keep));
         });
       },
-      dueRelease([...dueChain(), checkDue()]),
+      dueRelease(
+        [...dueChain(), checkDue()],
+        placeButtons(['custom_machine', 'mergeDuplicate']),
+      ),
     );
   },
 );

@@ -257,7 +257,6 @@ export async function createPilotApplication(options: {
       fileImports,
       pressTold,
       recordMerges,
-      linkChanges,
       engines,
       stepButtons,
       figuresOfRecord,
@@ -524,7 +523,6 @@ export async function createPilotApplication(options: {
         ),
         pressTold,
         recordMerges: recordMerges as never,
-        linkChanges: linkChanges as never,
         stepButtons,
         // TICK-ACT-1: only a design that was installed has such a button here: a
         // signed-in owner may not draft one yet (STAFF_PARTS_CLOSED).

@@ -367,7 +367,12 @@ test('a number hidden from the role: two old records get two numbers, and neithe
         stepPage(
           (await w.world.runtime.stepButtons.read(view, press, null))!,
           { rowId: null, answers: {}, search: {} },
-          { url: '/', link: () => null, requestKey: randomUUID() },
+          {
+            url: '/',
+            link: () => null,
+            changes: () => [],
+            requestKey: randomUUID(),
+          },
         ).html,
       ),
     );

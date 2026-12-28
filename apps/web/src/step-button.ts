@@ -14,6 +14,7 @@ import type {
   StepFile,
   StepPart,
   StepPress,
+  StepSentence,
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
 import { escapeHtml as h } from './html.js';
@@ -102,8 +103,17 @@ const statusOf = (answer: StepAnswer): number =>
             : 422;
 
 type Said = (value: StepValue) => string;
+/** What changes on a record in the words of its own page: what, from, to. */
+export type ChangesInWords = (
+  part: Pick<
+    Extract<StepPart, { readonly kind: 'recordChanges' }>,
+    'changes' | 'zone'
+  >,
+) => readonly (readonly [what: string, from: string, to: string])[];
+const sentence = (one: StepSentence, said: Said): string =>
+  typeof one === 'string' ? h(one) : one.map(said).join('');
 /** One part of what is read, by its kind. */
-function drawn(part: StepPart, said: Said): string {
+function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
   switch (part.kind) {
     case 'facts':
       return `<dl class="record-fields">${part.rows.map(({ label, value }) => `<div><dt>${h(label)}</dt><dd${typeof value === 'string' && value.includes('\n') ? ' class="work-log-body"' : ''}>${said(value)}</dd></div>`).join('')}</dl>`;
@@ -114,7 +124,18 @@ function drawn(part: StepPart, said: Said): string {
     case 'totals':
       return `<dl class="record-fields" data-step-totals>${part.rows.map(({ label, amount, currency }) => `<div><dt>${h(label)}</dt><dd>${h(`${currency} ${amount}`)}</dd></div>`).join('')}</dl>`;
     case 'follows':
-      return `<h2>What happens</h2><ul data-step-follows>${part.sentences.map((one) => `<li>${h(one)}</li>`).join('')}</ul>`;
+      return `<h2>${h(part.title ?? 'What happens')}</h2><ul data-step-follows>${part.sentences.map((one) => `<li>${sentence(one, said)}</li>`).join('')}</ul>`;
+    case 'recordChanges': {
+      const rows = words(part);
+      return rows.length
+        ? `<h2>${h(part.title ?? 'What changes')}</h2><div class="data-table-wrap"><table class="review-pairs" data-step-record-changes><thead><tr>${['What', 'Now', 'After'].map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.map(([what, from, to]) => `<tr><td data-column-label="What">${h(what)}</td><td data-column-label="Now">${h(from)}</td><td data-column-label="After">${h(to)}</td></tr>`).join('')}</tbody></table></div>`
+        : '';
+    }
+    case 'sides': {
+      const [first, second] = part.records;
+      const rows = words({ changes: part.fields, zone: part.zone });
+      return `<div class="data-table-wrap"><table class="review-pairs" data-step-sides><thead><tr><th scope="col"></th>${part.heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody><tr><th scope="row"></th><td data-column-label="${h(part.heads[0])}">${said(first)}</td><td data-column-label="${h(part.heads[1])}">${said(second)}</td></tr>${rows.map(([what, one, other]) => `<tr><th scope="row">${h(what)}</th><td data-column-label="${h(part.heads[0])}">${h(one)}</td><td data-column-label="${h(part.heads[1])}">${h(other)}</td></tr>`).join('')}</tbody></table></div>`;
+    }
     case 'withheld':
       return `<p data-step-withheld>${h(part.says)}</p>`;
   }
@@ -123,11 +144,13 @@ function drawn(part: StepPart, said: Said): string {
 function control(ask: StepAskShown, search: string, called = ''): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
   const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
-  const options = (choices: readonly { id: string; label: string }[]) =>
+  const options = (
+    choices: readonly { id: string; label: string; detail?: string }[],
+  ) =>
     choices
       .map(
         (one) =>
-          `<option value="${h(one.id)}"${one.id === ask.value ? ' selected' : ''}>${h(one.label)}</option>`,
+          `<option value="${h(one.id)}"${one.id === ask.value ? ' selected' : ''}>${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</option>`,
       )
       .join('');
   const plain = (type: string, more = '') =>
@@ -179,10 +202,16 @@ export function stepPage(
       entityId: string,
       recordId: string,
       company?: string,
+      archived?: boolean,
     ) => string | null;
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
+    /** What changes on a record is never left out of a page: said by the words
+     * of that record's own page. */
+    readonly changes: ChangesInWords;
+    /** The sign-in's own address; null where this app has none. */
+    readonly signIn?: string | null;
   },
 ): { readonly title: string; readonly html: string; readonly status: number } {
   const { button } = answer;
@@ -192,7 +221,12 @@ export function stepPage(
       return page.file
         ? `<a href="${h(page.file(value))}" target="_blank" rel="noopener">${h(value.label)}</a>`
         : h(value.label);
-    const href = page.link(value.entityId, value.recordId, value.company);
+    const href = page.link(
+      value.entityId,
+      value.recordId,
+      value.company,
+      value.archived,
+    );
     return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
   };
   /** The stage stands before the rest: a button of the form that names another
@@ -209,16 +243,16 @@ export function stepPage(
   const paragraphs = (sentences: readonly string[], mark: string) =>
     sentences.map((one) => `<p ${mark}>${h(one)}</p>`).join('');
   const parts = (all: readonly StepPart[]) =>
-    all.map((part) => drawn(part, said)).join('');
+    all.map((part) => drawn(part, said, page.changes)).join('');
   const whole = (html: string) => ({
     title: button.title,
     status: statusOf(answer),
-    html: `<header><h1>${h(button.title)}</h1></header>${html}<p><a href="${h(page.url)}" data-step-back>Back</a></p>`,
+    html: `<header><h1>${h(button.title)}</h1></header>${html}${answer.kind === 'done' && answer.gone ? '' : `<p><a href="${h(page.url)}" data-step-back>Back</a></p>`}`,
   });
   switch (answer.kind) {
     case 'refused':
       return whole(
-        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
           answer.reason === 'notAllowed' || answer.reason === 'notFound'
             ? ''
             : form(
@@ -238,6 +272,14 @@ export function stepPage(
           ' data-step-same-yes',
         )}`,
       );
+    case 'onward':
+      return whole(
+        `${parts(answer.parts)}${acts(answer.act)}<p>${h(answer.says)}</p>${
+          page.signIn
+            ? `<p><a class="primary-action" data-step-onward href="${h(`${page.signIn}${answer.to.path}#${new URLSearchParams(answer.to.values).toString()}`)}">Go on at the sign-in</a></p>`
+            : '<p role="alert">This app has no sign-in of its own here, so there is nowhere to go on.</p>'
+        }${form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`)}`,
+      );
     case 'nothing':
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
@@ -246,7 +288,7 @@ export function stepPage(
       const field = (ask: StepAskShown, called?: string) =>
         control(ask, from.search[ask.id] ?? '', called);
       return whole(
-        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${form(
+        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',
           `${answer.asks
             .map((ask) =>

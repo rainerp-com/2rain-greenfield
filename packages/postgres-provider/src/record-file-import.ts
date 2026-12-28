@@ -112,7 +112,11 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
-import type { StepEngines, StepPart } from './step-engines.js';
+import {
+  plainSentence,
+  type StepEngines,
+  type StepPart,
+} from './step-engines.js';
 import {
   cleanWords,
   comparedAs,
@@ -2003,9 +2007,11 @@ export function recordFileImport(
           throw new RowRefused(
             reading.kind === 'nothing'
               ? reading.says
-              : reading.kind === 'refused'
-                ? (reading.sentence ?? 'This step cannot be done here.')
-                : (reading.problem ?? 'This step asks for more.'),
+              : reading.kind === 'onward'
+                ? reading.says
+                : reading.kind === 'refused'
+                  ? (reading.sentence ?? 'This step cannot be done here.')
+                  : (reading.problem ?? 'This step asks for more.'),
           );
         const hash = (value: unknown) =>
           createHash('sha256')
@@ -2089,7 +2095,7 @@ export function recordFileImport(
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
             follows: reading.parts.flatMap((part) =>
-              part.kind === 'follows' ? part.sentences : [],
+              part.kind === 'follows' ? part.sentences.map(plainSentence) : [],
             ),
           }),
         },
@@ -2405,7 +2411,7 @@ function followsOf(
           );
         }
       else if (part.kind === 'follows')
-        for (const one of part.sentences) sentences.add(one);
+        for (const one of part.sentences) sentences.add(plainSentence(one));
       else if (part.kind === 'table')
         entries.push({
           row,

@@ -99,14 +99,23 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { customerAccessEngine } from './customer-access-action.js';
+import { documentMarkEngine } from './document-mark-action.js';
+import { documentSendReader } from './document-send.js';
+import { clockInNamedEngine } from './clock-named-action.js';
+import { lotEngine } from './lot-expiry-action.js';
+import { lotExpiryScreens } from './lot-expiry-screens.js';
+import { fillLinesEngine } from './line-fill-action.js';
+import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
+import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
-import { sendReminderEngine } from './send-reminder.js';
+import { emailEngine } from './send-paper.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
@@ -1073,6 +1082,20 @@ export function composeServingGateways(
   const workflowPlans: {
     service?: Pick<WorkflowApprovalsService, 'worklist' | 'decide'>;
   } = {};
+  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const marking = {
+    ...acting,
+    companyCivilDays,
+    queryGateway,
+    sends: documentSendReader(runtimePool, queryGateway),
+  };
+  const emailing = {
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    documents,
+    sender: NO_MAIL_SERVICE,
+  };
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1089,6 +1112,25 @@ export function composeServingGateways(
       plans: () => workflowPlans.service,
     }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+    lotEngine('dateLot', { lots: expiringLots, queryGateway }),
+    lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    customerAccessEngine(documents),
+    documentMarkEngine('markSent', marking),
+    documentMarkEngine('takeBackSent', marking),
+    clockInNamedEngine({ ...acting, queryGateway }),
+    fillLinesEngine({
+      ...acting,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
+    changeLinkEngine({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
     ...timeRuleEngines({
@@ -1111,13 +1153,8 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
-    sendReminderEngine({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      documents,
-      sender: NO_MAIL_SERVICE,
-    }),
+    emailEngine('emailPaper', emailing),
+    emailEngine('sendReminder', emailing),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(

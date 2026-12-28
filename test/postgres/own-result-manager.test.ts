@@ -7,11 +7,9 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { placedButton, pressOnPage } from '../helpers/engine-press.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
-import {
-  applyCustomizationPatches,
-  CustomizationPatchSchema,
-} from '../../packages/customization/src/index.js';
+import { asSaved } from '../helpers/as-saved.js';
 import { mayChange } from '../helpers/link-later-change.js';
 import { NOTE_ACCOUNT } from '../helpers/open-item-fixture.js';
 import {
@@ -29,13 +27,8 @@ import {
 import { PERIOD, reportOf } from '../helpers/result-report-world.js';
 
 /** The owner's third change: the manager may be changed later. */
-function changeable(authored: Record<string, unknown>) {
-  const applied = applyCustomizationPatches(withManagers(authored), [
-    CustomizationPatchSchema.parse(mayChange('custom_shop', ['manager'])),
-  ]);
-  assert.ok(applied.status === 'applied', JSON.stringify(applied));
-  return applied.authored;
-}
+const changeable = (authored: Record<string, unknown>) =>
+  asSaved(withManagers(authored), mayChange('custom_shop', ['manager']));
 
 /** What a page says, without its script and its marks. */
 const plain = (html: string) =>
@@ -104,31 +97,19 @@ test(
           return { status: answer.status, html: await answer.text() };
         };
         const shopPage = `/?${new URLSearchParams({ surface: `${NS}surface.custom_shop_detail`, record: North, [`${NS}parameter.custom_shop_get_legal_entity_scope`]: owner }).toString()}`;
-        /** Ana opens the page “Change Manager”, reads it and says yes. */
+        /** Ana presses the button of the shop's own page, reads and says yes. */
         const putInCharge = async (person: string) => {
-          // From the shop's own page: “Set manager”, later “Change manager”.
-          const shop = (await send('manager', shopPage)).html;
-          const [, href] =
-            /href="([^"]*)"[^>]*>(?:Set|Change) manager</u.exec(shop) ?? [];
-          assert.ok(href, `no way leads there: ${plain(shop)}`);
-          const path = `${href.replaceAll('&amp;', '&')}&to=${person}`;
-          const seen = await send('manager', path);
-          const [form] =
-            /<form[^>]*method="post"[^>]*>(?:(?!<\/form>)[\s\S])*linkChangeToken[\s\S]*?<\/form>/u.exec(
-              seen.html,
-            ) ?? [];
-          assert.ok(
-            form,
-            `the page does not let her: ${/data-link-change-refused="[^"]*"[\s\S]{0,900}/u.exec(seen.html)?.[0] ?? plain(seen.html)}`,
+          const { asked, done } = await pressOnPage(
+            (form) => send('manager', shopPage, new URLSearchParams(form)),
+            placedButton('changeLink', 'custom_shop', 'detail'),
+            { link: `${NS}relation.custom_shop_manager`, to: person },
           );
-          const fields = new URLSearchParams();
-          for (const [input] of form.matchAll(/<(?:input|button)[^>]*>/gu)) {
-            const at = (name: string) =>
-              new RegExp(`\\b${name}="([^"]*)"`, 'u').exec(input)?.[1];
-            if (at('name')) fields.set(at('name')!, at('value') ?? '');
-          }
-          const done = await send('manager', path, fields);
-          assert.match(done.html, /data-link-changed/u, plain(done.html));
+          assert.match(
+            asked.html,
+            /data-step-review/u,
+            `the page does not let her: ${plain(asked.html)}`,
+          );
+          assert.match(done.html, /data-step-done/u, plain(done.html));
         };
         const mine = async () =>
           words(

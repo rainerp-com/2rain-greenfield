@@ -59,11 +59,17 @@ test(
           placedButton('makeBillThere', INVOICE, 'detail'),
           placedButton('nameOwnCompany', 'party', 'detail'),
         ];
+        // Its invoices and bills have those of their own part (Mark as sent).
+        const before = await live();
+        assert.ok(!before.some((id) => both.includes(id!)));
+        const added = async () =>
+          (await live()).filter((id) => !before.includes(id));
         await w.ship([{ name: 'The part', draft: () => becomesBill() }]);
-        assert.deepEqual(await live(), both);
+        assert.deepEqual(await added(), both);
         // The next change plays the recorded one again and compares the bytes.
         await w.ship([{ name: 'Off', draft: () => becomesBill(false) }]);
-        assert.deepEqual(await live(), both);
+        assert.deepEqual(await added(), both);
+        assert.equal((await live()).length, before.length + both.length);
       },
       installed,
     ),

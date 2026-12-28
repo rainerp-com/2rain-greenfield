@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
+import { placeButtons } from '../helpers/as-saved.js';
 import { chromium } from '@playwright/test';
 
 import {
@@ -295,19 +296,23 @@ test('a record that follows: every door that changes a first record', (t) =>
               COMPANY,
             );
             await page.goto(url.href);
+            const more = page.locator(
+              'summary[aria-label="More record actions"]',
+            );
+            if (await more.count()) await more.click();
             await page
-              .locator('form', { has: page.locator('[name="lineFill"]') })
-              .locator('button')
-              .first()
+              .locator('summary', { hasText: 'Custom actions' })
               .click();
-            await page.getByRole('button', { name: 'Confirm fill' }).waitFor();
+            await page.getByRole('button', { name: 'Fill lines' }).click();
+            // One link only: it is filled in, and the lines are read.
+            await page.getByRole('button', { name: 'Review' }).click();
             assert.match(
-              await page.locator('[data-follows]').innerText(),
+              await page.locator('[data-step-follows]').innerText(),
               /Collection for 12 June 2031 is planned \(Line “Unit C”\)\./u,
             );
             assert.deepEqual(await linesOf(order.recordId), []);
-            await page.getByRole('button', { name: 'Confirm fill' }).click();
-            await page.getByText('Lines added').waitFor();
+            await page.getByRole('button', { name: 'Fill lines' }).click();
+            await page.getByText('1 line was added.').waitFor();
             assert.deepEqual(await plans(order.recordId), [`planned ${J12}`]);
           } finally {
             await browser.close();
@@ -383,5 +388,5 @@ test('a record that follows: every door that changes a first record', (t) =>
       );
     },
     'record-follows-doors',
-    followsRelease(chain()),
+    followsRelease(chain(), placeButtons(['custom_order', 'fillLines'])),
   ));

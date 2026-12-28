@@ -7,13 +7,14 @@ Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35, with its head 610ba
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
 ## Where this stands
-TIME-RULES-1 and SOURCES-MORE-1 are joined; their database files run now. Next: BUTTON-ACTS-2.
+TIME-RULES-1, SOURCES-MORE-1 and BUTTON-ACTS-2 are joined; their database files run now. Next: ROLE-SHARED-2, then BOOKS-GAPS-1.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
 |---|---|---|---|
 | TIME-RULES-1 | `df1bfd1f5` | 0397, operation 281, page 280 | A company chooses what a clock asks: what was done, a break, a reason. Hours of a period are approved once and then stay as they are. |
 | SOURCES-MORE-1 | `30c0d169c` | 0398, pages 281, 282 | What waits for a yes, clocked time and papers sent are ordinary lists, which a company names, filters and takes off. Requests are answered from the list, one by one or ticked. |
+| BUTTON-ACTS-2 | `6b924bbc0` | 0399, page 282 | Changing a link, marking as sent, email, merging, filling lines, the date of a lot, clocking in on named work and customer access are ordinary buttons. A company names, moves and takes off each. |
 
 ## The grants, for the owner's yes
 | Function | Login | Reads or writes | What it asks inside | In plain words |
@@ -26,6 +27,9 @@ TIME-RULES-1 and SOURCES-MORE-1 are joined; their database files run now. Next: 
 | `north_star_internal.time_spans_of(jsonb,uuid,uuid[],date)` | north_star_module_runtime | reads when people were clocked in elsewhere, with no record or company named | the Time right of every type in the sum | A day's sum can say that something is missing in it. |
 | `north_star_internal.workflow_approval_rows(uuid)` | north_star_module_runtime | reads the plans of automations that wait | what the page of plans asks (0070) | Plans of automations wait in a list too. |
 | `north_star_internal.workflow_plan_answered(uuid)` | north_star_module_runtime | reads this person's own answer to a plan | the person signed in | Nobody answers a plan twice when an answer was lost. |
+| `platform.stock_lot_date_set(…,uuid,date)` | north_star_runtime | writes the day of a lot, with the key of its form | who may bring stock in there; the lot's own rule (0306, 0339) | It had this right already; the function takes two more values, so one form sets one day. |
+| `platform.stock_expired_allow(…,uuid)` | north_star_runtime | writes a yes to an expired lot, with the key of its form | the same, and that the company lets expired lots go | It had this right already; one form gives one yes, however often it is sent. |
+| `platform.stock_lot_form_did(uuid)` | north_star_runtime | reads what this person's own form did | the person signed in | After a lost answer a person is told what their own form did. |
 
 PUBLIC gets nothing.
 
@@ -37,8 +41,10 @@ PUBLIC gets nothing.
 - The four columns are always offered, so a list keeps them when a company takes its rule off; a ready list shows them only where a clock asks something.
 - `time_told` is asked only of a time that can have something to tell: 13,200 times with nothing to tell cost 74 ms instead of 515, all with everything 0.9 s.
 - **With 285's BILL-CONTROL-1 (approvals because of a line):** SOURCES-MORE-1 gave the approval one card for the record's page and for the act beside a row, so the lines above a limit stand in that card (`approval-card.ts`, `approval-answers.ts`): the same table, or how many they are to whoever may not read the figures. The lists of what waits hold a request on an engine's own act (Issue) too (`approvalBindings` asks `approvedMoveOf`). Files that are neither side's: `approval-card.ts`, `approval-answers.ts`, `move-approval-service.ts`, `surface-composition.ts`, `component-registry.ts`, `list-declaration.ts`.
+- **With BUTTON-ACTS-2:** the hand-made pages it takes away stay away. What 285 had cured in them lives on in the buttons: the lines a fill adds write amounts as every page does (`design-words.ts` `value`, unit test `design-words`), and Merge duplicate asks the right to archive too (its engine did). The "Sent" column and filter are gone with SOURCES-MORE-1. **One reader for a button's own right (282)**: for an act that rests on no operation and for `needs: any`; both are its engine's alone to allow. Files that are neither side's: `popup-actions.ts`, `step-catalog.ts`, `step-engines.ts`, `engine-button-words.ts`, `popup-admission.ts`, `document-send.ts`, `document-send-words.ts` ("not shown to you" has one home, `role-reads.ts`), `open-item.ts`, `design-words.ts`, `line-fill-action.ts`, `surface-runtime.ts`.
 
 ## Functions stated by more than one piece
 | Function | By | Last text |
 |---|---|---|
 | `platform.time_entries_for_record` | TIME-RULES-1 0397, SOURCES-MORE-1 0398 | 0398: reads through `time_entries_read`, which carries TIME-RULES-1's `time_told`; an entry answers the same keys as before |
+| `platform.stock_lot_date_set`, `platform.stock_expired_allow` | BUTTON-ACTS-2 0399 alone | 0399 |

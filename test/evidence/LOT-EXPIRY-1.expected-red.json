@@ -22,7 +22,7 @@
     {
       "name": "le1-yes-where-refused",
       "claim": "Where the company refuses an expired lot, nobody can give a yes. The mutant takes it.",
-      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "file": "db/migrations/0399_expired_lot_keys.sql",
       "original": "  IF (SELECT r.refuse_expired FROM north_star_internal.stock_lot_rule_of(c) r) THEN RAISE",
       "replacement": "  IF false THEN RAISE",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "le1-day-changed-in-silence",
       "claim": "A lot that has a day gets another one only with a reason, so an arrival never moves the day of goods that are here already. The mutant writes it. The company that refuses an expired lot fails with it: its lots carry the days that were written over.",
-      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "file": "db/migrations/0399_expired_lot_keys.sql",
       "original": "  IF stands IS NOT NULL AND (why IS NULL",
       "replacement": "  IF false AND (why IS NULL",
       "test": {
@@ -93,7 +93,7 @@
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "a wrong day is corrected with a reason, and the old one stays in the history",
-          "expected": "The input did not match the regular expression"
+          "expected": "stock_lot_dates_reason_check"
         },
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",

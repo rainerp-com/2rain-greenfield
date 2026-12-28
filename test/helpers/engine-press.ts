@@ -94,6 +94,29 @@ export function engineHttp(
   };
 }
 
+/** What a page answers to a form that is sent to it. */
+export interface PageAnswer {
+  readonly status: number;
+  readonly html: string;
+}
+/** A button of a record's page, whoever sends its forms: filled in, read, and
+ * given its yes. Without a review the answer is that of the form. */
+export async function pressOnPage<A extends PageAnswer>(
+  send: (form: Readonly<Record<string, string>>) => Promise<A>,
+  actionId: string,
+  answers: Readonly<Record<string, string>>,
+): Promise<{ readonly asked: A; readonly done: A }> {
+  const asked = await send({
+    stepButton: actionId,
+    stepStage: 'review',
+    ...Object.fromEntries(
+      Object.entries(answers).map(([id, value]) => [`ask:${id}`, value]),
+    ),
+  });
+  const form = engineForm(asked.html, 'review');
+  return { asked, done: form.stepDigest ? await send(form) : asked };
+}
+
 /** A list's own button, pressed over HTTP: what it says and what it does. */
 export function listPress(
   baseUrl: string,

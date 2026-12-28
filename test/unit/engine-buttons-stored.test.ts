@@ -14,6 +14,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
 import {
+  MOST_IN_A_PLACE,
   allPopupOptions,
   type PopupOption,
   type PopupRevision,
@@ -87,8 +88,16 @@ const corrections = ((): ThreeInOne => {
 })();
 const CASES: readonly (readonly [string, ThreeInOne, StepEngineKind[]])[] = [
   ['numbers', kilns, ['giveNumbers']],
-  ['corrections of time', corrections, ['correctTime', 'removeTime']],
-  ['parts by section', composeSteps(SECTION_STEPS), ['moveLine']],
+  [
+    'corrections of time',
+    corrections,
+    ['correctTime', 'removeTime', 'markSent', 'takeBackSent'],
+  ],
+  [
+    'parts by section',
+    composeSteps(SECTION_STEPS),
+    ['moveLine', 'markSent', 'takeBackSent'],
+  ],
 ];
 
 const apply = (base: Row, chain: readonly CustomizationPatch[]): Row => {
@@ -193,10 +202,14 @@ for (const [name, { base, changes, authored }, kinds] of CASES) {
         (member) => ('buttons' in member ? (member.buttons ?? []) : []),
       ),
     );
-    assert.deepEqual(stored, buttonsOf(authored));
+    // Two changes bring some here: the pages list them in another order.
+    const inOrder = (buttons: readonly { readonly actionId: string }[]) =>
+      [...buttons].sort((a, b) => a.actionId.localeCompare(b.actionId));
+    assert.deepEqual(inOrder(stored), inOrder(buttonsOf(authored)));
     // Drafted again, by whoever checks it, the same bytes; and one an author
     // sent in is not taken.
-    const at = chain.findIndex((one) => withoutEngineButtons(one) !== one);
+    // The last one: a document's own posting is pinned by the worker as well.
+    const at = chain.findLastIndex((one) => withoutEngineButtons(one) !== one);
     const [live, next] = [apply(base, chain.slice(0, at)), apply(base, chain)];
     assert.deepEqual(withEngineButtons(chain[at]!, live, next), chain[at]);
     const forged = structuredClone(chain[at]!) as unknown as {
@@ -343,19 +356,19 @@ test('a place that is full takes no button and turns the engine on all the same;
   const { base, changes } = kilns;
   const [type, numbers] = changes.map(({ patch }) => patch);
   const list = buttonsOf(kilns.authored)[0]!.surface;
-  // Three acts above the list, of an engine still to come.
+  // As many acts above the list as a place takes, of an engine still to come.
   const before = apply(base, [type!]);
   const full = structuredClone(before);
   const page = (full.surfaces as Row[]).find(
     ({ surfaceId }) => surfaceId === list,
   )!;
-  page.popupActions = ['a', 'b', 'c'].map((one, at) => ({
+  page.popupActions = Array.from({ length: MOST_IN_A_PLACE }, (_, at) => ({
     ...buttonsOf(kilns.authored)[0]!,
-    actionId: `${N}action.custom_${one}`,
-    revisionId: `00000000-0000-4000-8000-00000000000${String(at)}`,
+    actionId: `${N}action.custom_other_${String(at)}`,
+    revisionId: `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`,
     target: {
       ...buttonsOf(kilns.authored)[0]!.target,
-      action: `other${one.toUpperCase()}`,
+      action: `other${String(at)}`,
     },
   }));
   const plain = withoutEngineButtons(numbers!);
@@ -392,13 +405,15 @@ test('a place that is full takes no button and turns the engine on all the same;
 test('looked at again with another button beside the same rows, the same buttons are written', () => {
   const { base, changes } = corrections;
   const at = changes.findIndex(
-    ({ patch }) => withoutEngineButtons(patch) !== patch,
+    ({ patch }) => patch.kind === 'declareTimeCorrections',
   );
   const live = apply(
     base,
     changes.slice(0, at).map(({ patch }) => patch),
   );
-  const [first] = buttonsOf(corrections.authored);
+  const first = buttonsOf(corrections.authored).find(
+    (button) => actOf(button) === 'correctTime',
+  );
   const page = (live.surfaces as Row[]).find(
     ({ surfaceId }) => surfaceId === first!.surface,
   )!;

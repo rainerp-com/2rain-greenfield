@@ -3,12 +3,11 @@ import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import {
   buttonPlace,
   compiledPopups,
-  ENGINE_ACTION_SURFACE_READER,
-  hasEngineButton,
-  hasOwnRightButton,
-  OWN_RIGHT_ACTION_SURFACE_READER,
+  engineButtonReader,
+  engineButtonsReader,
   popupOperationId,
   POPUP_READER,
+  type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
 import { CompiledPopupSchema } from '../../runtime/src/popup-actions.js';
 type Row = Record<string, unknown>;
@@ -30,9 +29,7 @@ export function popupDeclarationProblem(
     (!declared.length && floor === POPUP_READER)
   )
     return 'The pop-up declaration and reader floor disagree.';
-  if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
-    return 'The button of an engine action needs a newer reader.';
-  if (hasOwnRightButton(declared) && floor < OWN_RIGHT_ACTION_SURFACE_READER)
+  if (floor < engineButtonsReader(declared))
     return 'The button of an engine action needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
@@ -63,10 +60,10 @@ export function popupBindingsProblem(
     const parsed = CompiledPopupSchema.array().min(1).safeParse(s.popupActions);
     if (!parsed.success) return 'Invalid record action.';
     if (
-      parsed.data.some(
-        ({ revision }) => revision.target.kind === 'engineAction',
-      ) &&
-      floor < ENGINE_ACTION_SURFACE_READER
+      floor <
+      engineButtonReader(
+        parsed.data.map(({ revision }) => revision as PopupRevision),
+      )
     )
       return 'The button of an engine action needs a newer reader.';
     for (const { revision: r, task } of parsed.data) {

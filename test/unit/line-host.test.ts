@@ -476,6 +476,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESS_TICKS_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
+    // BUTTON-ACTS-2, in the family of pages.
+    OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.

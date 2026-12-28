@@ -1,5 +1,6 @@
 import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
 import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
 import {
@@ -1125,6 +1126,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CustomerLinkDefinitionSchema.extend({
     kind: z.literal('declareCustomerLink'),
     schemaVersion: z.literal('northstar.customer-link/v1'),
+    /** Written when the change is drafted, never by its author: the buttons it
+     * brings (BUTTON-ACTS-1). None stored, none written. */
+    buttons: z.array(BroughtButtonSchema).max(24).optional(),
   }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),

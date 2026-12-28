@@ -55,11 +55,13 @@ test(
           const [pump] = y.units as [string];
           const { page, editForm, choose } = w.pageOf(pump);
           const shown = await page();
-          assert.match(shown, /Change Available at/u);
-          assert.match(shown, /moves no stock/u);
+          assert.match(shown, />Change a link<\/button>/u);
           // The edit form leads there, and no longer says that it is fixed.
           const edit = await editForm();
-          assert.match(edit, /Change Available at<\/a>/u);
+          assert.match(
+            edit,
+            /Available at<\/strong> is not changed here: that is a button/u,
+          );
           assert.doesNotMatch(
             edit,
             /Available at<\/strong> is chosen when this record is created/u,
@@ -73,8 +75,12 @@ test(
           assert.match(said, /Its stock still stands at the old place/u);
           await y.transfer(y.main, y.second);
           const [done, , asked] = await choose(y.second);
-          assert.match(asked, /From Main to Second\. No stock moves/u);
-          assert.equal(done, 303);
+          assert.match(
+            asked,
+            /<th scope="row">Available at<\/th><td><a [^>]*>Main[^<]*<\/a><\/td><td><a [^>]*>Second[^<]*<\/a>/u,
+          );
+          assert.match(asked, /No stock moves/u);
+          assert.equal(done, 200);
           assert.equal(await keptAtOf(pump), y.second);
         },
       );

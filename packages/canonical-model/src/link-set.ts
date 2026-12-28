@@ -65,6 +65,52 @@ export function stockPlaceRelations(definition: unknown): ReadonlySet<string> {
   );
 }
 
+/**
+ * The links of saved records that may change: those the owner said so of
+ * (`later`), and the one that says where a booked record that is stock sits.
+ * One walk for a whole design, authored or compiled.
+ */
+export function changeableLinks(definition: unknown): readonly {
+  readonly entityId: string;
+  readonly relationId: string;
+  readonly operationId: string;
+  readonly place: boolean;
+}[] {
+  const { operations } = (definition ?? {}) as {
+    readonly operations?: readonly {
+      readonly operationId?: unknown;
+      readonly lifecycle?: unknown;
+      readonly effect?: {
+        readonly kind?: unknown;
+        readonly later?: unknown;
+        readonly relationId?: unknown;
+        readonly entity?: { readonly targetId?: unknown };
+      };
+    }[];
+  };
+  const sets = (Array.isArray(operations) ? operations : []).filter(
+    ({ lifecycle, effect }) =>
+      lifecycle !== 'retired' && effect?.kind === 'setRelationEffect',
+  );
+  if (!sets.length) return [];
+  const places = stockPlaceRelations(definition);
+  return sets.flatMap(({ operationId, effect }) => {
+    const relationId = String(effect!.relationId);
+    const later = effect!.later === true;
+    return later || places.has(relationId)
+      ? [
+          {
+            entityId: String(effect!.entity?.targetId),
+            relationId,
+            operationId: String(operationId),
+            // A place the owner says may change later is a link like any other.
+            place: !later,
+          },
+        ]
+      : [];
+  });
+}
+
 /** A runtime below it would change the place and not ask about the stock. */
 export const SET_STOCK_PLACE_OPERATION_READER = 253;
 

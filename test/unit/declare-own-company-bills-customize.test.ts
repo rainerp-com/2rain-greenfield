@@ -73,12 +73,23 @@ const noButtons = (source: Json): Json => ({
     return rest;
   }),
 });
-const buttonsOf = (source: Json) =>
-  (source.surfaces as Json[]).flatMap((surface) =>
-    ((surface.popupActions ?? []) as { actionId: string }[]).map(
-      ({ actionId }) => actionId,
-    ),
+const allButtons = (source: Json) =>
+  (source.surfaces as Json[]).flatMap(
+    (surface) => (surface.popupActions ?? []) as PopupRevision[],
   );
+/** The buttons this part brings. The invoices and bills of the fixture have
+ * those of their own part (Mark as sent) before it, and keep them. */
+const buttonsOf = (source: Json) => {
+  const before = new Set(allButtons(authored()).map((one) => one.actionId));
+  const now = allButtons(source);
+  assert.deepEqual(
+    now.filter(({ actionId }) => before.has(actionId)),
+    allButtons(authored()),
+  );
+  return now
+    .filter(({ actionId }) => !before.has(actionId))
+    .map(({ actionId }) => actionId);
+};
 
 test('the part is added and taken off again; only its two buttons stay, idle', () => {
   const off = authored();
@@ -170,8 +181,8 @@ test('the buttons are stored when the change is drafted; applying it copies them
     [...all].sort((a, b) => (a.actionId < b.actionId ? -1 : 1));
   const stored = (source: Json) =>
     byId(
-      (source.surfaces as Json[]).flatMap(
-        (surface) => (surface.popupActions ?? []) as PopupRevision[],
+      allButtons(source).filter(({ actionId }) =>
+        buttonsOf(source).includes(actionId),
       ),
     );
   assert.deepEqual(stored(then), byId(older));

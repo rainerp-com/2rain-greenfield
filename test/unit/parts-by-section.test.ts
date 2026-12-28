@@ -75,28 +75,24 @@ test('what a line names collects costs from then on; nothing else changes', () =
   const { surfaces, ...others } = rest(withIt) as { surfaces: Row[] };
   const { surfaces: before, ...same } = rest(without) as { surfaces: Row[] };
   assert.deepEqual(others, same);
-  const button = surfaces.find((one) => one.popupActions)!;
-  assert.equal(
-    button.surfaceId,
-    'northstar.app:surface.custom_jobs_lines_detail',
-  );
+  const LINES_PAGE = 'northstar.app:surface.custom_jobs_lines_detail';
+  // The invoices of the design have the buttons of their own part before it.
+  assert.ok(!before.find((one) => one.surfaceId === LINES_PAGE)!.popupActions);
   assert.deepEqual(
     surfaces.map(({ popupActions, ...page }) => {
-      if (popupActions)
-        assert.deepEqual(
-          (
-            popupActions as {
-              label: { text: string };
-              place: string;
-              target: Row;
-            }[]
-          ).map(({ label, place, target }) => [
-            label.text,
-            target.action,
-            place,
-          ]),
-          [['Change “For section”', 'moveLine', 'line']],
-        );
+      if (page.surfaceId !== LINES_PAGE)
+        return popupActions ? { ...page, popupActions } : page;
+      assert.ok(popupActions);
+      assert.deepEqual(
+        (
+          popupActions as {
+            label: { text: string };
+            place: string;
+            target: Row;
+          }[]
+        ).map(({ label, place, target }) => [label.text, target.action, place]),
+        [['Change “For section”', 'moveLine', 'line']],
+      );
       return page;
     }),
     before,

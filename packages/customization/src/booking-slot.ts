@@ -10,6 +10,7 @@ import {
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
@@ -246,6 +247,9 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotKindChoices,
     slotMomentsChoices,
   ]),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;

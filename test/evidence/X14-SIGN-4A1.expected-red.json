@@ -272,9 +272,9 @@
     {
       "name": "x14-sign-record-request",
       "claim": "The Record's button for a sign link asks for a signature (request-signature), never an update the writer refuses for a sign link.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "  const create = command.kind === 'sign' ? 'request-signature' : 'issue';",
-      "replacement": "  const create = 'issue';",
+      "file": "packages/postgres-provider/src/customer-access-action.ts",
+      "original": "              command.kind === 'sign'\n                ? ('request-signature' as const)\n",
+      "replacement": "              command.kind === ('never' as string)\n                ? ('request-signature' as const)\n",
       "test": {
         "files": ["test/unit/contract-signing-http.test.ts"],
         "namePattern": "^D1 the Record's button for a sign link asks for a signature$"

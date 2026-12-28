@@ -745,7 +745,7 @@
     },
     {
       "name": "return-credit-merge-return-told",
-      "file": "apps/web/src/record-merge.ts",
+      "file": "packages/postgres-provider/src/record-merge-words.ts",
       "claim": "A person who may not read the invoices is not told by a merge that billed goods came back.",
       "original": "const told = owed.filter((one) => one.told);\n  const withheld = owed.filter((one) => !one.told);",
       "replacement": "const told = owed;\n  const withheld = owed.slice(owed.length);",

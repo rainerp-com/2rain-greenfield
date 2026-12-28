@@ -32,13 +32,7 @@ import {
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
-import {
-  billsHoursOf,
-  clockOperations,
-  NAMED_WORK_CHARGE,
-} from '../../../packages/canonical-model/src/clock-starts.js';
 import { clockAsksOf } from '../../../packages/canonical-model/src/clock-asks.js';
-import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import {
   correctedRecordWords,
   correctionNotes,
@@ -559,15 +553,6 @@ export interface CompositionData {
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
-  /** CLOCKS-1: the type whose record a person makes by naming what they do. */
-  clockNamed?:
-    | {
-        readonly entityId: string;
-        readonly label: string;
-        readonly key: string;
-        readonly charge: keyof typeof NAMED_WORK_CHARGE;
-      }
-    | undefined;
   clockAsk?: {
     readonly sentence: string;
     readonly work: readonly LineLink[];
@@ -1285,83 +1270,6 @@ export function firstStepGuardHolds(
  * says so. A stage this person may not read, or that has no name, keeps the
  * offer: the clock's writer decides under the record's lock either way.
  */
-/** CLOCKS-1: the Clock in of a type whose records a person may name. */
-export function namedClockOf(
-  view: RequestRuntimeView,
-  entityId: string,
-): {
-  readonly operationId: string;
-  readonly entityId: string;
-  readonly relationId: string;
-  readonly createOperationId: string;
-  readonly stages: readonly ClockStageRule[];
-} | null {
-  const found = clockOperations({
-    operations: parsePinnedOperationCatalog(view.projections.operation.payload),
-  }).find(
-    ({ clock }) => clock.named !== undefined && clock.entityId === entityId,
-  );
-  return found
-    ? {
-        ...found.clock.named!,
-        operationId: found.operationId,
-        entityId,
-        stages: found.clock.stages ?? [],
-      }
-    : null;
-}
-
-/**
- * CLOCKS-1: what a person may name on this record while clocking in, where the
- * company chose that, for whoever may add it and clock in on it, and not where
- * the work is over or the owner lets no clock start.
- */
-async function clockNamed(
-  view: RequestRuntimeView,
-  record: SemanticRecordDto,
-  scope: string | null,
-  gateways: CompositionGateways,
-): Promise<CompositionData['clockNamed']> {
-  if (record.archived) return undefined;
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const { surfaces, documentGenerations } = view.projections.surface
-    .payload as {
-    readonly surfaces?: unknown;
-    readonly documentGenerations?: unknown;
-  };
-  for (const { clock } of clockOperations({ operations })) {
-    const rule = clock.named && namedClockOf(view, clock.entityId);
-    if (!rule || clock.named!.parentEntityId !== record.entityId) continue;
-    const stage = (fieldId: string) => record.values[fieldId];
-    const over = overStagesOf(operations, surfaces, record.entityId);
-    const chosen = rule.stages.find((one) => one.entityId === record.entityId);
-    if (
-      (over && over.stateIds.includes(String(stage(over.stateFieldId)))) ||
-      (chosen && !chosen.stateIds.includes(String(stage(chosen.stateFieldId))))
-    )
-      continue;
-    const may = await gateways.operationGateway
-      .previewTaskEligibility(
-        view,
-        [rule.operationId, rule.createOperationId],
-        scope,
-      )
-      .catch(() => null);
-    if (may === 'eligible')
-      return {
-        entityId: rule.entityId,
-        label: resourceLabel(view, rule.entityId),
-        key: randomUUID(),
-        charge: billsHoursOf(documentGenerations, rule.entityId)
-          ? ('hours' as const)
-          : ('none' as const),
-      };
-  }
-  return undefined;
-}
-
 async function clockStageStop(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -1921,7 +1829,6 @@ export async function loadSurfaceComposition(
     )
   )
     data.clockAsk = ask;
-  data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries === 'withheld') data.timeWithheld = true;
   else if (timeEntries)
@@ -4463,13 +4370,6 @@ export function renderCompositionActions(
       data.clockAsk
         ? [
             `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
-          ]
-        : [],
-    )
-    .concat(
-      data.clockNamed
-        ? [
-            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price: ${NAMED_WORK_CHARGE[data.clockNamed.charge]}.</p></form>`,
           ]
         : [],
     )
@@ -10584,28 +10484,19 @@ function renderLotExpiry(page: LotExpiryShown): string {
               lots
                 .map(
                   (lot) =>
-                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}${
-                      read.mayDate
-                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}">${lot.expires ? ` <input name="reason" minlength="3" maxlength="300" autocomplete="off" required placeholder="Why it changes" aria-label="${h(`Why the date of lot ${lot.lot} changes`)}">` : ''} <button type="submit">Save the date</button></form>`
-                        : ''
-                    }</td></tr>`,
+                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}</td></tr>`,
                 )
                 .join(''),
             )
           : '<p>No lot of this item is on hand.</p>'
-      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. Leave the day empty to take a date off. A date that is there changes only with a reason; the old one stays below.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
+      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. A person who may bring stock in here enters or changes it on the page of the item, with “Date of a lot”; the old day stays below.</p></section>`
     : '';
   const expired = lots.filter((lot) => lot.expired);
   const allow = !expired.length
     ? ''
     : rule.refuse
       ? '<p class="panel" data-lot-refused>This company does not let an expired lot go out.</p>'
-      : `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
-          .map(
-            (lot) =>
-              `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
-          )
-          .join('')}</section>`;
+      : '<p class="panel" data-lot-allow>An expired lot is not shipped or taken without a yes. It is given on the page of the item, with “Take an expired lot”, for one shipment or slip of the same person within a day.</p>';
   const yeses = item.yeses.length
     ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
         ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],

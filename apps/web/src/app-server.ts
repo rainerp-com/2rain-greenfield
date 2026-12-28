@@ -70,8 +70,6 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
-  renderLinkChange,
-  renderRecordMerge,
   returnShown,
   withLandingNotice,
   withMergedNotice,
@@ -87,8 +85,6 @@ import {
 } from './daily-stock.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINK_CHANGE_PARAMETER } from './link-change.js';
-import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -154,7 +150,6 @@ import {
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
-  clockInNamed,
   renderStockNumberPage,
   plansOnList,
   renderListAddress,
@@ -1661,79 +1656,6 @@ async function handleRequest(
       );
       return;
     }
-    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
-    if (
-      gateways?.recordMerges &&
-      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.mergeToken ||
-          !submission.mergeDigest ||
-          !submission.mergeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderRecordMerge(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
-    if (
-      gateways?.linkChanges &&
-      url.searchParams.has(LINK_CHANGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.linkChangeToken ||
-          !submission.linkChangeDigest ||
-          !submission.linkChangeRevision ||
-          !submission.linkChangeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLinkChange(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // SALES-TAX-T8: reads only; its print and its spreadsheet too.
     if (
       gateways?.taxReport &&
@@ -2226,30 +2148,6 @@ async function handleRequest(
         html: '',
         location: timeClockReturnTo(submission.returnTo),
       });
-      return;
-    }
-    // CLOCKS-1: a person says what they do on this record and clocks in on it.
-    if (
-      gateways &&
-      url.searchParams.get('timeClock') === 'named' &&
-      submission &&
-      !Object.hasOwn(submission, 'localDemoActAs')
-    ) {
-      if (!sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      writeHtml(
-        response,
-        await entry.run({ headers: request.headers }, (view) =>
-          clockInNamed(
-            view,
-            gateways,
-            submission,
-            timeClockReturnTo(submission.returnTo),
-          ),
-        ),
-      );
       return;
     }
     if (

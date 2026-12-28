@@ -79,6 +79,7 @@ import { ReportDraftSchema } from './report-revision.js';
 import { MeasureDraftSchema } from './measure-revision.js';
 import { VALIDATION_COMPARISONS } from './validation-draft.js';
 import { RecordFact } from './when-then.js';
+import { DeclareOpenItemSchema } from './open-item-role.js';
 import { WorkflowDraftSchema } from './workflow-draft.js';
 import {
   DocumentTemplateDraftSchema,
@@ -666,7 +667,7 @@ export const DRAFTER_KINDS = {
       'A new internal upload category on a listed files field (filesField: its ID). accepted is "images" for pictures only, default "files".',
   },
   declareOpenItem: {
-    input: member('declareOpenItem'),
+    input: DeclareOpenItemSchema.omit({ buttons: true }),
     guidance:
       'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid. People can mark an issued customer document as sent; give sending "notMarked" only when the person wants that left out, or "marked" for a supplier document they do send.',
   },

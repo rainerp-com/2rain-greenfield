@@ -34,8 +34,7 @@
       "${escapeHtml(label)}": 1,
       "${escapeHtml(title)}": 10,
       "' +": 1,
-      "Send this email?": 1,
-      "${title}": 1
+      "Send this email?": 1
     },
     "apps/web/src/customize-screen.ts": {
       "${escapeHtml(`Calculate a field of ${target.label}`)}": 1,
@@ -45,9 +44,6 @@
     },
     "apps/web/src/document-editor.ts": {
       "Document saved": 2
-    },
-    "apps/web/src/link-change.ts": {
-      "${escapeHtml(title)}": 1
     },
     "apps/web/src/map-view.ts": {
       "' +": 1
@@ -74,23 +70,19 @@
       "Account setup needed": 1,
       "Approvals": 1,
       "Bill remains a draft": 1,
-      "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
       "Held money not used": 1,
       "Issue unavailable": 1,
       "Journals that repeat": 1,
-      "Lines added": 1,
       "No month is due now": 1,
       "Not changed": 1,
-      "Not recorded": 1,
       "Not sent": 1,
       "Not yours to open": 1,
       "Payment not applied": 1,
       "Price not published": 1,
       "Ready to bill": 1,
       "Ready to bill: ${escapeHtml(label)}": 1,
-      "Review lines to add": 1,
       "This line has not been earned": 1,
       "View not available": 2,
       "repeatName": 2
@@ -142,10 +134,6 @@
       "page": "Sales tax",
       "replacedBy": "after BUTTON-ACTS-1"
     },
-    "RECORD_MERGE_PARAMETER": {
-      "page": "Merge duplicate",
-      "replacedBy": "after BUTTON-ACTS-1"
-    },
     "STOCK_NUMBER_PARAMETER": {
       "page": "Where did this number go",
       "replacedBy": "after BOOKS-REPORT-1"
@@ -161,10 +149,6 @@
     "MY_RESULT_PARAMETER": {
       "page": "My result",
       "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "LINK_CHANGE_PARAMETER": {
-      "page": "Change what a record is linked to",
-      "replacedBy": "after BUTTON-ACTS-1"
     },
     "'account'": {
       "page": "Statement of one customer or supplier",
@@ -250,7 +234,6 @@
     "'export'",
     "'field'",
     "'fileName'",
-    "'find'",
     "'formFill'",
     "'formula'",
     "'guide'",
@@ -262,7 +245,6 @@
     "'inquiry'",
     "'item'",
     "'journal'",
-    "'keep'",
     "'layout'",
     "'limit'",
     "'lineFill'",
@@ -323,7 +305,6 @@
     "'templates'",
     "'timeClock'",
     "'timeline'",
-    "'type'",
     "'validation'",
     "'version'",
     "'view'",
@@ -339,12 +320,10 @@
     "apps/web/src/board.ts#*",
     "apps/web/src/calendar.ts#*",
     "apps/web/src/grouped-report.ts#*",
-    "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",
     "apps/web/src/map-view.ts#*",
     "apps/web/src/my-result.ts#*",
     "apps/web/src/open-accounts.ts#*",
-    "apps/web/src/record-merge.ts#*",
     "apps/web/src/surface-client.ts#*",
     "apps/web/src/surface-composition.ts#*",
     "apps/web/src/surface-runtime.ts#*",

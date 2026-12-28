@@ -23,6 +23,7 @@ import {
 } from '../../runtime/src/tick-engine.js';
 import {
   wrongAnswer,
+  plainSentence,
   type StepAnswers,
   type StepDone,
   type StepEngine,
@@ -102,7 +103,7 @@ export function resultOf(
         });
         break;
       case 'follows':
-        said.push(...part.sentences);
+        said.push(...part.sentences.map(plainSentence));
         break;
       case 'withheld':
         said.push(part.says);
@@ -148,7 +149,9 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
       ? {
           starts: seen.starts,
           ...(seen.choices && { choices: seen.choices }),
-          ...(seen.hints && { facts: seen.hints }),
+          ...((seen.hints ?? seen.closed) && {
+            facts: [...(seen.hints ?? []), ...Object.values(seen.closed ?? {})],
+          }),
         }
       : { starts: {} };
   };
@@ -176,6 +179,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
+    if (seen.kind === 'onward') throw new TickRefusal(seen.says);
     if (seen.kind === 'ask')
       throw new TickRefusal(
         seen.problem ?? 'Something it needs is not filled in.',

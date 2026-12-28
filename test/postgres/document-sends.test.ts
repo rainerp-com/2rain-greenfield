@@ -10,6 +10,12 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
+import { placeButtons } from '../helpers/as-saved.js';
+import {
+  engineForm,
+  engineHttp,
+  placedButton,
+} from '../helpers/engine-press.js';
 import { chromium } from '@playwright/test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -73,6 +79,9 @@ const outcome = (promise: Promise<{ outcome: string }>) =>
       `${String(error.code)} ${error.message}`,
   );
 
+const MARK = placedButton('markSent', 'custom_fee_note', 'detail');
+const TAKE_BACK = placedButton('takeBackSent', 'custom_fee_note', 'detail');
+
 test(
   'MARK-SENT-1: an issued document is marked as sent once, by whoever may issue it',
   { timeout: 900_000 },
@@ -81,7 +90,13 @@ test(
       'document-sends',
       async ({ connection, pool }) => {
         const app = await startComposedApplication({
-          compiledApplication: issuedPapersApplication(),
+          compiledApplication: issuedPapersApplication(
+            {},
+            placeButtons(
+              ['custom_fee_note', 'markSent'],
+              ['custom_fee_note', 'takeBackSent'],
+            ),
+          ),
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'document-sends',
           port: 0,
@@ -235,23 +250,7 @@ test(
             });
             return { status: response.status, html: await response.text() };
           };
-          /** The hidden inputs of a page's one form, as a browser posts them. */
-          const hidden = (html: string) =>
-            Object.fromEntries(
-              [
-                ...html.matchAll(
-                  /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
-                ),
-              ].map(([, name, value]) => [
-                name!,
-                value!
-                  .replaceAll('&quot;', '"')
-                  .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
-                  .replaceAll('&amp;', '&'),
-              ]),
-            );
+          const button = engineHttp(app.baseUrl, MANAGER.headers);
           const facts = async (recordId: string) =>
             (
               await pool.query(
@@ -407,11 +406,7 @@ test(
               );
               const first = named((await standing(id))!);
               // Ann reads send 1 and stops at the confirm page.
-              const review = await page(recordPath(id), {
-                sendAction: 'review',
-                sendKind: 'notSent',
-                expectedRevision: String((await read(id)).revision),
-                sendNo: '1',
+              const review = await button.review(recordPath(id), TAKE_BACK, {
                 reason: 'Wrong address',
               });
               assert.equal(review.status, 200, review.html);
@@ -419,8 +414,7 @@ test(
                 review.html,
                 /Sent by email on 2026-06-03 to the wrong address, recorded by /u,
               );
-              const ann = hidden(review.html);
-              assert.equal(ann.sendNo, '1');
+              const ann = engineForm(review.html, 'review');
               // Bob takes it back, sends the invoice again and records it.
               assert.equal(await takeBack(id, 'Wrong address'), 'succeeded');
               assert.equal(
@@ -439,11 +433,8 @@ test(
                 stands,
                 'a confirmation took back a send it never showed',
               );
-              assert.equal(late.status, 422);
-              assert.match(
-                late.html,
-                /This was already changed by somebody else\./u,
-              );
+              assert.equal(late.status, 409);
+              assert.doesNotMatch(late.html, / data-step-done/u);
               // Directly, for send 1 and for send 2 under other words.
               for (const wrong of [
                 first,
@@ -453,6 +444,7 @@ test(
                 assert.match(
                   await takeBack(id, 'Wrong address', wrong),
                   /openItem\.sendChanged/u,
+                  'a confirmation took back a send it never showed',
                 );
               assert.deepEqual(await now(), stands);
               assert.equal(await takeBack(id, 'It came back'), 'succeeded');
@@ -460,7 +452,7 @@ test(
           );
 
           await t.test(
-            'no page or state offers either action as an ordinary button',
+            'each state offers the one act that fits it, and none as an ordinary operation',
             async () => {
               const open = await issued('Offered open');
               const marked = await issued('Offered marked');
@@ -471,17 +463,12 @@ test(
               const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY }).toString()}`;
               for (const [state, path, own, form] of [
                 ['draft', recordPath(early), ISSUE, null],
-                [
-                  'open',
-                  recordPath(open),
-                  'custom_fee_note_action_void',
-                  'sent',
-                ],
+                ['open', recordPath(open), 'custom_fee_note_action_void', MARK],
                 [
                   'marked',
                   recordPath(marked),
                   'custom_fee_note_action_void',
-                  'notSent',
+                  TAKE_BACK,
                 ],
                 ['void', recordPath(gone), null, null],
                 ['list', list, null, null],
@@ -499,9 +486,7 @@ test(
                   'an ordinary button offers a sending action: ' + state,
                 );
                 assert.deepEqual(
-                  [...html.matchAll(/name="sendKind" value="(\w+)"/gu)].map(
-                    ([, kind]) => kind,
-                  ),
+                  [MARK, TAKE_BACK].filter((one) => html.includes(one)),
                   form ? [form] : [],
                   state,
                 );
@@ -921,20 +906,41 @@ test(
                   .click();
                 const panel = page.getByRole('region', { name: 'Sent' });
                 assert.match(await panel.innerText(), /Not sent yet\./u);
-                await panel.getByLabel('Sent on').fill('2026-06-03');
-                await panel.getByLabel('How it was sent').selectOption('Post');
-                await panel.getByLabel('Sent to').fill('Ann <Harbour>');
-                await panel
-                  .getByRole('button', { name: 'Mark as sent' })
-                  .click();
+                const field = (name: string) =>
+                  page.locator(`[name="ask:${name}"]`);
+                const act = async (name: string) => {
+                  await page.locator('main').evaluate((main) => {
+                    for (const one of main.querySelectorAll('details'))
+                      one.open = true;
+                  });
+                  await page
+                    .locator('main')
+                    .getByRole('button', { name, exact: true })
+                    .click();
+                };
+                const yes = async (reads: RegExp) => {
+                  await page.getByRole('button', { name: 'Review' }).click();
+                  await page.locator('[data-step-review]').waitFor();
+                  assert.match(await page.locator('main').innerText(), reads);
+                };
+                const agree = async () => {
+                  await page.locator('[data-step-review] button').click();
+                  await page.locator('[data-step-done]').waitFor();
+                  await page.goto(record);
+                };
+                await act('Mark as sent');
                 assert.match(
                   await page.locator('main').innerText(),
-                  /Ann <Harbour>/u,
+                  /The app does not send it for you/u,
+                );
+                await field('sentOn').fill('2026-06-03');
+                await field('way').selectOption('Post');
+                await field('sentTo').fill('Ann <Harbour>');
+                await yes(
+                  /by post, to Ann <Harbour>[^]*The app sends nothing itself/u,
                 );
                 assert.deepEqual(await facts(id), []);
-                await page
-                  .getByRole('button', { name: 'Confirm mark as sent' })
-                  .click();
+                await agree();
                 assert.match(
                   await panel.innerText(),
                   /Sent on 2026-06-03, by post, to Ann <Harbour>\. Recorded by /u,
@@ -945,22 +951,12 @@ test(
                   /Sent[\s\S]*2026-06-03, by post/u,
                 );
                 await page.goto(record);
-                await panel
-                  .getByText('Not sent after all', { exact: true })
-                  .click();
-                await panel
-                  .getByLabel('Why it was not sent')
-                  .fill('Wrong address');
-                await panel
-                  .getByRole('button', { name: 'Review not sent after all' })
-                  .click();
-                assert.match(
-                  await page.locator('main').innerText(),
+                await act('Not sent after all');
+                await field('reason').fill('Wrong address');
+                await yes(
                   /Sent by post on 2026-06-03 to Ann <Harbour>, recorded by /u,
                 );
-                await page
-                  .getByRole('button', { name: 'Confirm not sent after all' })
-                  .click();
+                await agree();
                 assert.match(await panel.innerText(), /Not sent yet\./u);
                 await panel
                   .getByText('Recorded earlier and taken back')
@@ -973,12 +969,7 @@ test(
                   await panel.innerText(),
                   /This document was voided after it was sent\./u,
                 );
-                assert.equal(
-                  await panel
-                    .getByRole('button', { name: 'Mark as sent' })
-                    .count(),
-                  0,
-                );
+                assert.ok(!(await page.content()).includes(MARK));
                 // A draft says nothing about sending.
                 const { recordId } = await draft('Still a draft');
                 await page.goto(record.replace(id, recordId));
@@ -1007,13 +998,6 @@ test(
               const whole = await page(recordPath(id));
               assert.ok(whole.html.includes(to));
               assert.ok(whole.html.includes('Harbour, first try'));
-              const undo = {
-                sendAction: 'review',
-                sendKind: 'notSent',
-                expectedRevision: String((await read(id)).revision),
-                sendNo: '2',
-                reason: 'x',
-              };
               const member = (company: string | null) =>
                 pool.query(
                   `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
@@ -1027,7 +1011,9 @@ test(
                 const record = await page(recordPath(id));
                 const rows = await page(list);
                 const file = await page(`${list}&export=csv`);
-                const review = await page(recordPath(id), undo);
+                const review = await button.review(recordPath(id), TAKE_BACK, {
+                  reason: 'x',
+                });
                 const shown: string[] = [];
                 const agent = new OperationsAgentSession({
                   runtime,
@@ -1075,7 +1061,7 @@ test(
                 const sentence =
                   DOCUMENT_SEND_REFUSALS['openItem.sendNotShown']!;
                 assert.ok(record.html.includes(sentence));
-                assert.ok(!record.html.includes('Review not sent after all'));
+                assert.ok(!record.html.includes(TAKE_BACK));
                 assert.equal(review.status, 422);
                 assert.ok(review.html.includes(sentence));
                 assert.ok(JSON.stringify(planned).includes(sentence));
@@ -1101,21 +1087,22 @@ test(
                 (await page(recordPath(id))).html,
                 /to Accounts, Harbour\. Recorded by Ann Whitfield on /u,
               );
-              const review = await page(recordPath(id), {
-                sendAction: 'review',
-                sendKind: 'notSent',
-                expectedRevision: String((await read(id)).revision),
-                sendNo: '1',
+              const review = await button.review(recordPath(id), TAKE_BACK, {
                 reason: 'Wrong month',
               });
               assert.match(
                 review.html,
                 /Sent by email on 2026-06-03 to Accounts, Harbour, recorded by Ann Whitfield/u,
               );
-              assert.equal(
-                (await page(recordPath(id), hidden(review.html))).status,
-                303,
-              );
+              // The same yes twice: it is told again, and recorded once.
+              const yes = engineForm(review.html, 'review');
+              for (const press of [1, 2])
+                assert.match(
+                  (await page(recordPath(id), yes)).html,
+                  /It was recorded as not sent after all/u,
+                  String(press),
+                );
+              assert.equal((await facts(id)).length, 1);
               assert.match(
                 (await page(recordPath(id))).html,
                 /recorded by Ann Whitfield on [\d-]+(?: \(UTC\))?\. Taken back by Ann Whitfield on [\d-]+(?: \(UTC\))?: Wrong month/u,

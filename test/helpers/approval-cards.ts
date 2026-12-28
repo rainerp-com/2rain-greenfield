@@ -42,8 +42,8 @@ export async function answerCard(
     let answer: StepAnswer;
     if (seen.kind === 'ask') {
       // The way to another act belongs to a button a company placed.
-      const { instead, ...shown } = seen;
-      void instead;
+      const { instead, closed, ...shown } = seen;
+      void [instead, closed];
       answer = { ...shown, button, asks: [], hints: [] };
     } else
       answer = {
@@ -57,7 +57,7 @@ export async function answerCard(
       html: stepPage(
         answer,
         { rowId: approvalId, answers: {}, search: {} },
-        { url: '/', link: () => null, requestKey: '' },
+        { url: '/', link: () => null, changes: () => [], requestKey: '' },
       ).html.replaceAll('&#39;', "'"),
     };
   };

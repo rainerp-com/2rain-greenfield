@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { placeEvery } from '../helpers/as-saved.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { EMAIL, quoteEmail } from '../helpers/document-email-changes.js';
 import { emailTypes } from '../helpers/document-email-fixture.js';
@@ -33,26 +34,29 @@ test(
         connection,
         pool,
         slug: 'role-papers-email',
-        application: openItemApplication({
-          customize: [
-            ...emailTypes(),
-            quoteEmail(),
-            {
-              kind: 'saveStaffRole',
-              role: {
-                roleKey: 'sender',
-                label: 'Sender',
-                applicationPermissions: reads,
+        application: openItemApplication(
+          {
+            customize: [
+              ...emailTypes(),
+              quoteEmail(),
+              {
+                kind: 'saveStaffRole',
+                role: {
+                  roleKey: 'sender',
+                  label: 'Sender',
+                  applicationPermissions: reads,
+                },
               },
-            },
-            {
-              kind: 'declareRoleReads',
-              roleKey: 'sender',
-              entity: EMAIL.quote,
-              hiddenFields: [field('quote_notes')],
-            },
-          ],
-        }),
+              {
+                kind: 'declareRoleReads',
+                roleKey: 'sender',
+                entity: EMAIL.quote,
+                hiddenFields: [field('quote_notes')],
+              },
+            ],
+          },
+          placeEvery('emailPaper'),
+        ),
       });
       try {
         const [tenantId, environmentId] = w.scope;
@@ -157,6 +161,11 @@ test(
           to: 'elsewhere@else.test',
         };
 
+        // Read by the manager: a yes that names the manager's file.
+        const read = await w.page(at, form);
+        const yes = w.formOf(read.html, 'confirm');
+        assert.ok(yes.stepProof, read.html.slice(0, 2000));
+
         // A role that sees the field: the same request is shown for the yes.
         await hold('desk');
         const seen = await w.page(at, form, BUYER);
@@ -167,14 +176,18 @@ test(
         const page = await w.page(at, undefined, BUYER);
         assert.equal(page.status, 200);
         assert.ok(!page.html.includes(SECRET), 'the field is not hidden');
-        const press = w.formOf(page.html, 'prepare');
+        const press = { ...form, stepKey: randomUUID() };
         for (const [what, sent] of [
-          ['the file of somebody else', form],
+          ['what somebody else typed', form],
+          ['the file of somebody else', yes],
           ['a file of its own', press],
         ] as const) {
           const refused = await w.page(at, sent, BUYER);
-          assert.equal(refused.status, 422, `${what}: ${refused.html}`);
-          assert.match(refused.html, /<h1>Not sent<\/h1>/u, what);
+          assert.ok(!refused.sent, what);
+          assert.ok(!refused.html.includes(' data-step-review'), what);
+          assert.match(refused.html, / data-step-refused/u, what);
+          // Not even opened for them: the writer refuses such a file as well.
+          assert.match(refused.html, /cannot be made or read now/u, what);
           assert.ok(!refused.html.includes('451.25'), what);
         }
         assert.deepEqual(await w.outbox(recordId), []);

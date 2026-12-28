@@ -1,3 +1,4 @@
+import { bringsButtons } from './brings-buttons.js';
 import { undeclaredStaffRolePermission } from './apply/staff-role.js';
 import {
   presentationReplayProblem,
@@ -130,7 +131,7 @@ function referencedIds(
     const keys =
       kind === 'saveLogicBlock'
         ? logicBlockProseKeys
-        : changeKindDescriptor(kind)?.brings
+        : typeof kind === 'string' && bringsButtons(kind)
           ? [...skipped, 'buttons']
           : skipped;
     for (const [key, child] of Object.entries(value))

@@ -16,7 +16,7 @@ import {
 } from '../../canonical-model/src/popup-actions.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
 import { engineButtonProblem } from './apply/popup.js';
-import { changeKindDescriptor } from './change-kinds/index.js';
+import { bringsButtons } from './brings-buttons.js';
 import {
   MAX_CUSTOMIZATION_CHANGE_PATCHES,
   type CustomizationPatch,
@@ -27,7 +27,7 @@ type Json = Record<string, unknown>;
 type Design = object;
 /** What a change brings along, said by the descriptor of its kind. */
 const bringsOf = (member: SingleCustomizationPatch) =>
-  changeKindDescriptor(member.kind)?.brings;
+  bringsButtons(member.kind);
 
 const eachMember = (
   change: CustomizationPatch,

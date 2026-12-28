@@ -5,7 +5,9 @@ import {
   selfPricedBy,
   type ClockStartHost,
 } from '../../../canonical-model/src/clock-starts.js';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import { applyClockStart } from '../apply/declare-clock-start.js';
+import { copyEngineButtons } from '../apply/engine-buttons.js';
 import { isTenantId } from '../apply/shared.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
@@ -24,14 +26,19 @@ export interface ClockStartOffer {
   readonly now?: string;
 }
 
-/** CLOCKS-1: the persisted member (and the drafter input: the model emits it
- * as is). It states the whole choice of one type; without a field it is off. */
+/** CLOCKS-1: the persisted member ; the model emits it without what
+ * is written for it. It states the whole choice of one type; without a field it is off. */
 export const ClockStartPatch = z.strictObject({
   kind: z.literal('declareClockStart'),
   entity: draftId,
   wordsField: draftId.optional(),
   jobAtEnd: z.enum(['ends', 'asks']).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
+/** The drafter input: all of it but what is written for it. */
+const ClockStartDraft = ClockStartPatch.omit({ buttons: true });
 
 export function clockStartOffers(
   definition: Readonly<Record<string, unknown>>,
@@ -76,9 +83,25 @@ export const clockStartKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'clockStartOffers', offers: clockStartOffers },
-  apply: applyClockStart,
+  // Named work: the record it belongs to gets the button.
+  brings: (patch, design) => {
+    const named = clockOperations(design).find(
+      ({ clock }) => clock.named && clock.entityId === patch.entity,
+    )?.clock.named;
+    return named
+      ? {
+          entityId: named.parentEntityId,
+          acts: [{ action: 'clockInNamed' }],
+        }
+      : null;
+  },
+  apply: (authored, patch) => {
+    const refused = applyClockStart(authored, patch);
+    if (!refused) copyEngineButtons(authored, patch.buttons);
+    return refused;
+  },
   drafter: {
-    input: ClockStartPatch,
+    input: ClockStartDraft,
     guidance:
       'Use declareClockStart for two wishes about how a clock starts. (1) "Clocking in on a job starts the day": the listed type with sort "day"; wordsField takes the name of the person and the day; jobAtEnd says what End the day does with a clock that still runs on a job: "ends" ends it at the same moment, "asks" asks the person first. It needs the day clock (declareDayClock) first. (2) "People can clock in on a job and just say what they do": the listed type with sort "work", the one whose records belong to the job; wordsField takes the words the person types. A record with that text is made on the job, without a price, and the clock starts on it; nothing charges it until somebody gives it a price. Leave wordsField out to take a choice off. Publishing gives nobody a right: who has no right to add such a record cannot clock in that way.',
     examples: [

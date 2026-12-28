@@ -14,7 +14,8 @@ import type {
   MergePair,
   RecordMergeAnswer,
 } from '../../packages/postgres-provider/src/record-merge.js';
-import { landingWords, mergeEffects } from '../../apps/web/src/record-merge.js';
+import { landingWords } from '../../apps/web/src/record-merge.js';
+import { mergeEffects } from '../../packages/postgres-provider/src/record-merge-words.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
   returnShown,

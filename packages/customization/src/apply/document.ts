@@ -2,6 +2,7 @@
  * Customize patch application, document (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   CUSTOMER_DECISION_CALCULATION_REFUSAL,
   CUSTOMER_DECISION_STOCK_REFUSAL,
@@ -429,6 +430,7 @@ export function applyCustomerLink(
   // RECORD-FOLLOWS-1: nobody of the company reads what follows that answer.
   const follower = recordFollowerProblem(authored);
   if (follower) return refusal('CUSTOMIZE_FOLLOWER_INVALID', follower);
+  copyEngineButtons(authored, patch.buttons);
   return null;
 }
 

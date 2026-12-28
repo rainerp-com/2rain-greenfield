@@ -234,9 +234,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
-    '<button type="submit" class="secondary-action">': 2,
+    '<button type="submit" class="secondary-action">': 1,
     // BUTTON-ACTS-1: Give numbers and Move the line left with their pages.
-    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
     // (its yes is one of the plain submits below).
@@ -298,7 +297,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // the clock on a job, once it was asked.
     // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
     // with those pages.
-    '<button type="submit">': 9,
+    '<button type="submit">': 6,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
@@ -309,17 +308,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" name="breakOnly" value="yes">': 1,
   },
   'apps/web/src/surface-runtime.ts': {
-    '<button>': 3,
+    '<button>': 2,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
-    // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     // BOOKS-MONTH-1: + Show, for another period of the cash flow.
     // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
-    '<button type="submit">': 7,
+    '<button type="submit">': 5,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
     // end. No step of a declared Task.
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
@@ -334,7 +332,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
-    '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,

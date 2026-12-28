@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { placeButtons } from '../helpers/as-saved.js';
+import { engineForm, placedButton } from '../helpers/engine-press.js';
 import { escapeIdentifier } from 'pg';
 import {
   renderSurfaceRuntimeWithData,
@@ -37,6 +39,9 @@ test(
           '/' +
           String(connection.database);
         const { authored, bindings } = fillFixture();
+        placeButtons(['custom_sheet', 'fillLines'])(
+          authored as unknown as Record<string, unknown>,
+        );
         const compiledApplication = rentalApplication(authored, bindings);
         const runtime = await startRuntime(databaseUrl, slug, {
           compiledApplication,
@@ -268,31 +273,39 @@ test(
             queryGateway: runtime.queryGateway,
             operationGateway: runtime.operationGateway,
             operationMediation: runtime.operationMediation,
+            stepButtons: runtime.stepButtons,
           };
           const page = await runtime.entry.run(cookie('manager'), (view) =>
             renderSurfaceRuntimeWithData(view, pageUrl, gateways),
           );
           assert.equal(page.statusCode, 200);
           assert.ok(
-            page.html.includes('name="lineFill"'),
+            page.html.includes('>Fill lines</button>'),
             'draft record offers the fill',
           );
           const post = (input: Record<string, string>) =>
             runtime.entry.run(cookie('manager'), (view) =>
               submitSurfaceRuntimeIntent(view, pageUrl, input, gateways),
             );
-          const review = await post({ lineFill: fill.id });
+          const review = await post({
+            stepButton: placedButton('fillLines', 'custom_sheet', 'detail'),
+            stepStage: 'review',
+            'ask:from': fill.id,
+          });
           assert.equal(review.statusCode, 200);
           assert.ok(review.html.includes('>5.63</td>'));
-          const confirmedForm = Object.fromEntries(
-            Array.from(
-              review.html.matchAll(
-                /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
-              ),
-              (m) => [m[1]!, m[2]!],
-            ),
+          const confirmedForm = engineForm(review.html, 'review');
+          const added = await post(confirmedForm);
+          assert.equal(added.statusCode, 200);
+          assert.match(
+            added.html,
+            /data-step-done>\d+ lines? (?:was|were) added/u,
           );
-          assert.equal((await post(confirmedForm)).statusCode, 303);
+          // The same form again adds nothing and says so.
+          assert.match(
+            (await post(confirmedForm)).html,
+            /done already by this very form/u,
+          );
           await assert.rejects(preview(uiTarget), {
             code: 'lineFill.targetNotEmpty',
           });

@@ -16,6 +16,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { placedButton } from '../helpers/engine-press.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
@@ -290,6 +291,40 @@ test('a link of a saved record goes to another one', async (t) => {
       );
       const none = await pages.look(
         pages.ask(UNITS, 'home_shop', unit, randomUUID()),
+      );
+      // Its button names no shop of another company, chosen by a forged form
+      // or searched for by its name.
+      const offered = async (search: string) => {
+        const form = await s.w.run('manager', (view) =>
+          s.w.world.runtime.stepButtons.read(
+            view,
+            {
+              surfaceId: `${NS}:surface.${UNITS}_detail`,
+              actionId: placedButton('changeLink', UNITS, 'detail'),
+              company: COMPANY,
+              recordId: unit,
+              rowId: null,
+            },
+            {
+              answers: {
+                link: `${NS}:relation.${UNITS}_home_shop`,
+                to: theirs,
+              },
+              search: { to: search },
+            },
+            true,
+          ),
+        );
+        assert.ok(form?.kind === 'ask', JSON.stringify(form));
+        const to = form.asks.find(({ id }) => id === 'to');
+        return to?.type === 'record'
+          ? to.choices?.map(({ label }) => label)
+          : [];
+      };
+      assert.deepEqual(
+        [await offered(''), await offered('Elsewhere')],
+        [['North'], []],
+        'a record of another company was offered',
       );
       // The same words for one of another company and one that is not there.
       assert.equal(

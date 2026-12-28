@@ -28,12 +28,13 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
-/** SOURCES-MORE-1: one that rests on no operation, or stands beside the rows of
- * an engine's source; a lower runtime refuses the release. */
+/** BUTTON-ACTS-2, SOURCES-MORE-1: one whose engine asks the whole right itself or
+ * that rests on no operation, or more buttons in one place than three; a lower
+ * runtime refuses the release. */
 export const OWN_RIGHT_ACTION_SURFACE_READER = 282;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
-const MOST_IN_A_PLACE = 3;
+export const MOST_IN_A_PLACE = 16;
 /**
  * Where a button of a company stands, whatever it starts: a Task, an edit or an
  * act of an engine. Absent is the page of a record. `tickedRows` (over the
@@ -92,7 +93,10 @@ export const EngineActionTarget = z.strictObject({
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
   /** The operations it rests on; their rights are asked at every press. None:
    * its engine alone says who may. */
-  operationIds: z.array(id).max(8),
+  operationIds: z.array(id).max(64),
+  /** Absent, all of them. `any`: the engine asks the exact right of what was
+   * answered, and there may be no operation at all. */
+  needs: z.literal('any').optional(),
   /** What the entry was when the company agreed to it. */
   contractVersion: digest,
 });
@@ -401,6 +405,7 @@ export function stepOptions(
       schemaVersion: 'v6',
       action: entry.kind,
       operationIds: [...offer.operationIds],
+      ...(offer.needs && { needs: offer.needs }),
       contractVersion: buttonContract(entry),
     },
     fields: flatAsks(entry.button.asks).map(({ path, ask }) => ({
@@ -721,7 +726,8 @@ export function checkEngineButton(
       throw new Error('This button starts no engine action.');
     if (
       revision.target.kind !== 'engineAction' ||
-      revision.target.operationIds.join() !== target.operationIds.join()
+      revision.target.operationIds.join() !== target.operationIds.join() ||
+      revision.target.needs !== target.needs
     )
       throw new Error('The operation contract changed.');
     for (const { binding, source, asked } of revision.inputs) {
@@ -763,6 +769,14 @@ export function checkButtonShape(surface: Row, revision: PopupRevision): void {
     throw new Error('The page has no such place for a button.');
   if ((buttonPlace(revision) === 'part') !== (revision.part !== undefined))
     throw new Error('Say which part of the page the button stands in.');
+  // Without an operation nothing would ask a right: only an engine may say that
+  // it asks the whole of it itself.
+  if (
+    revision.target.kind === 'engineAction' &&
+    !revision.target.operationIds.length &&
+    revision.target.needs !== 'any'
+  )
+    throw new Error('The button names no operation whose right is asked.');
   if (
     !revision.actionId.startsWith(
       revision.surface.split(':')[0] + ':action.custom_',
@@ -919,20 +933,29 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
 const startsTask = ({ kind }: PopupRevision['target']): boolean =>
   kind !== 'engineAction' && kind !== 'tickedRows';
 
-/** Whether any page has, or had, a button of an engine's action. */
-export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
-  surfaces.some((surface) =>
-    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
-      ({ target }) => target.kind === 'engineAction',
-    ),
-  );
-
-/** Whether any of them rests on no operation of the design. */
-export const hasOwnRightButton = (surfaces: readonly unknown[]): boolean =>
-  surfaces.some((surface) =>
-    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
-      ({ target }) =>
-        target.kind === 'engineAction' && target.operationIds.length === 0,
+/** The reader the engine buttons of one page need; 0 where it has none. */
+export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
+  const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
+  if (!acts.length) return 0;
+  const places = new Map<string, number>();
+  for (const one of buttons)
+    if (one.status === 'active' && one.target.kind !== 'tickedRows')
+      places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
+  return acts.some(
+    ({ target }) =>
+      target.kind === 'engineAction' &&
+      (target.needs !== undefined || target.operationIds.length === 0),
+  ) || [...places.values()].some((count) => count > 3)
+    ? OWN_RIGHT_ACTION_SURFACE_READER
+    : ENGINE_ACTION_SURFACE_READER;
+};
+export const engineButtonsReader = (surfaces: readonly unknown[]): number =>
+  Math.max(
+    0,
+    ...surfaces.map((surface) =>
+      engineButtonReader(
+        ((surface as Row).popupActions as PopupRevision[] | undefined) ?? [],
+      ),
     ),
   );
 
