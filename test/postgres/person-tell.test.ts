@@ -847,6 +847,36 @@ test(
               await app.close();
             }
           });
+          await t.test(
+            'behind the real sign-in none of it is open',
+            async () => {
+              const count = (await told()).length;
+              const mode = (as_: 'pilot' | 'demo') =>
+                w.pool.query(
+                  `DO $$ BEGIN TRUNCATE north_star_internal.staff_store_mode;
+                     PERFORM platform.claim_staff_store_mode('${as_}'); END $$`,
+                );
+              await mode('pilot');
+              try {
+                assert.equal(
+                  await send('manager', randomUUID(), people[BEN]!, 'Closed'),
+                  'closed',
+                );
+                // No button, for nobody can be written to; and none is read.
+                assert.equal(
+                  await as('manager', (view) =>
+                    personTells(pages, view, COMPANY).colleagues(),
+                  ),
+                  null,
+                );
+                assert.deepEqual((await waiting('buyer')).messages.rows, []);
+              } finally {
+                await mode('demo');
+              }
+              assert.equal((await told()).length, count);
+              assert.notDeepEqual((await waiting('buyer')).messages.rows, []);
+            },
+          );
         } finally {
           await Promise.all([pages.end(), working.end()]);
         }
