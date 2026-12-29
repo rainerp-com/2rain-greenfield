@@ -69,6 +69,7 @@ test(
           password: PASSWORD,
           keepDays: '90',
           roomGb: '2',
+          startsHour: '300',
           checkedBy: '',
         };
         try {
@@ -280,7 +281,12 @@ test(
               const kept = await p.press(
                 MAIL_LISTS.mailboxes,
                 'keepMailbox',
-                { keepDays: '30', roomGb: '2', checkedBy: 'mx.own.example' },
+                {
+                  keepDays: '30',
+                  roomGb: '2',
+                  startsHour: '300',
+                  checkedBy: 'mx.own.example',
+                },
                 box,
               );
               assert.match(kept.asked, /more than 30 days ago are taken away/u);

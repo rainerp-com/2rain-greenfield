@@ -47,6 +47,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'mail-message.ts': 'mail worker',
   'mail-outbox-work.ts': 'mail worker',
   'mail-outlook.ts': 'mail worker',
+  'mail-server-reading.ts': 'mail reader',
   'mail-server-transport.ts': 'mail worker',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.

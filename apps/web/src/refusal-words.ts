@@ -241,7 +241,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     daily:
       'claimInvalid dueOutOfOrder dueWithoutCause finishInvalid itemDeadline itemFinal itemFixed otherRecord stepNotListed',
     docgen: 'raisedImmutable raisedUnbound releaseRefused',
-    email: 'answer answerSeconds order',
+    email: 'answer answerSeconds order receivedFixed',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
     import: 'kept rehearsalCannotCommit reservationIsolation',

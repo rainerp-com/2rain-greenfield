@@ -73,6 +73,23 @@ export interface ClockStanding {
   /** Whom this person may give it to; null: they may give it to nobody. */
   readonly mayOwn:
     readonly { readonly id: string; readonly name: string }[] | null;
+  /** MAIL-2: an email may start it, and at which mailbox it does; the start is
+   * `clock`, without a time. */
+  readonly byMail: boolean;
+  readonly mail: {
+    /** Null: a mailbox this person does not read, which is not named to them. */
+    readonly address: string | null;
+    readonly lastAt: string | null;
+    /** Of the last seven days. */
+    readonly started: number;
+    readonly waiting: number;
+    readonly failed: number;
+  } | null;
+  /** The mailboxes this person reads. */
+  readonly mailboxes: readonly {
+    readonly id: string;
+    readonly address: string;
+  }[];
 }
 
 /** `changed`: somebody was there first. */
@@ -106,6 +123,15 @@ interface Row {
   readonly may_set: boolean;
   readonly may_own:
     readonly { readonly id: string; readonly name: string }[] | null;
+  readonly by_mail: boolean;
+  readonly mailbox: string | null;
+  readonly mailbox_read: boolean;
+  readonly mailboxes:
+    readonly { readonly id: string; readonly address: string }[] | null;
+  readonly mail_last_at: Date | null;
+  readonly mail_started: number;
+  readonly mail_waiting: number;
+  readonly mail_failed: number;
 }
 
 /** The company's own zone at a moment, and its day and time there. */
@@ -233,6 +259,19 @@ export function createWorkflowClocks(pool: Pool) {
         onlyThey: row.only_they,
         maySet: row.may_set,
         mayOwn: row.may_own,
+        byMail: row.by_mail,
+        // A start without a rule is one at a mailbox.
+        mail:
+          row.clock_id && Object.keys(row.recurrence ?? {}).length === 0
+            ? {
+                address: row.mailbox,
+                lastAt: row.mail_last_at?.toISOString() ?? null,
+                started: row.mail_started,
+                waiting: row.mail_waiting,
+                failed: row.mail_failed,
+              }
+            : null,
+        mailboxes: row.mailboxes ?? [],
       }));
     },
 
@@ -353,6 +392,34 @@ export function createWorkflowClocks(pool: Pool) {
           });
           return 'done';
         });
+      } catch (error) {
+        return answerOf(error);
+      }
+    },
+
+    /** MAIL-2: at which mailbox a workflow begins, for the person who says it;
+     * without a mailbox their own goes on. */
+    async atMailbox(
+      view: RequestRuntimeView,
+      company: string,
+      start: {
+        readonly key: string;
+        readonly workflowId: string;
+        readonly mailbox: string | null;
+        readonly instead: string | null;
+      },
+    ): Promise<ClockAnswer> {
+      try {
+        await as(view, (client) =>
+          client.query('SELECT platform.mail_start_put($1, $2, $3, $4, $5)', [
+            company,
+            start.workflowId,
+            start.key,
+            start.mailbox,
+            start.instead,
+          ]),
+        );
+        return 'done';
       } catch (error) {
         return answerOf(error);
       }

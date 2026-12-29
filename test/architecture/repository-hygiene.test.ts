@@ -373,6 +373,8 @@ const suiteDefinitions = [
       'test/unit/made-totals.test.ts',
       'test/unit/made-unit.test.ts',
       'test/unit/mail-outlook.test.ts',
+      'test/unit/mail-parts.test.ts',
+      'test/unit/mail-server-reading.test.ts',
       'test/unit/mail-server-transport.test.ts',
       'test/unit/many-makers.test.ts',
       'test/unit/map-imagery.test.ts',

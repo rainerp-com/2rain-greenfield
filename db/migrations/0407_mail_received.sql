@@ -32,10 +32,12 @@ ALTER TABLE platform.mailboxes
   -- The name the company's mail service signs its check of a sender with. Without
   -- it a "passed" is not believed: a sender can write such a line too.
   ADD COLUMN checked_by text CHECK (checked_by ~ '^[a-z0-9._-]{1,253}$'),
+  -- How many workflows its mail may start in an hour (0408).
+  ADD COLUMN starts_hour integer CHECK (starts_hour BETWEEN 1 AND 500),
   DROP CONSTRAINT mailboxes_port_check,
   ADD CONSTRAINT mailboxes_port_check CHECK (port IN (465,587) OR (port = 993 AND keep_days IS NOT NULL)),
-  ADD CONSTRAINT mailboxes_reads CHECK (CASE WHEN keep_days IS NULL THEN room_gb IS NULL AND checked_by IS NULL AND sender <> 'mailRead'
-    ELSE room_gb IS NOT NULL AND sender = 'mailRead' AND host IS NOT NULL AND port = 993 AND user_name IS NOT NULL END);
+  ADD CONSTRAINT mailboxes_reads CHECK (CASE WHEN keep_days IS NULL THEN room_gb IS NULL AND starts_hour IS NULL AND checked_by IS NULL AND sender <> 'mailRead'
+    ELSE room_gb IS NOT NULL AND starts_hour IS NOT NULL AND sender = 'mailRead' AND host IS NOT NULL AND port = 993 AND user_name IS NOT NULL END);
 DROP INDEX platform.mailboxes_one_sends;
 DROP INDEX platform.mailboxes_address_once;
 -- One mailbox SENDS for a company, as before. An address stands once for sending
@@ -139,10 +141,10 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
     IF OLD.blanked_at IS NOT NULL OR NEW.blanked_at IS NULL
        OR to_jsonb(NEW) - ARRAY['blanked_at','blanked_by','from_address','from_name','subject','words','check_by']
          IS DISTINCT FROM to_jsonb(OLD) - ARRAY['blanked_at','blanked_by','from_address','from_name','subject','words','check_by'] THEN
-      RAISE EXCEPTION 'mail.receivedFixed'; END IF;
+      RAISE EXCEPTION 'email.receivedFixed'; END IF;
   ELSIF NEW.why IS DISTINCT FROM 'blanked' OR NEW.file_name IS NOT NULL OR (NEW.tenant_id,NEW.environment_id,NEW.message_id,NEW.file_no,NEW.size)
       IS DISTINCT FROM (OLD.tenant_id,OLD.environment_id,OLD.message_id,OLD.file_no,OLD.size) THEN
-    RAISE EXCEPTION 'mail.receivedFixed'; END IF;
+    RAISE EXCEPTION 'email.receivedFixed'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER fixed BEFORE UPDATE ON platform.mail_received FOR EACH ROW EXECUTE FUNCTION north_star_internal.mail_received_fixed();
 CREATE TRIGGER fixed BEFORE UPDATE ON platform.mail_received_files FOR EACH ROW EXECUTE FUNCTION north_star_internal.mail_received_fixed();
@@ -211,10 +213,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     INSERT INTO platform.connections(tenant_id,environment_id,company_id,connection_id,connector_id,contract_version,created_by)
       VALUES (t,e,company,connection,CASE WHEN reads THEN 'mail-reads' ELSE 'mail-server' END,1,p);
     INSERT INTO platform.mailboxes(tenant_id,environment_id,company_id,connection_id,sender,address,sender_name,signature,answers_to,day_limit,host,port,user_name,connected_by,
-        keep_days,room_gb,checked_by)
+        keep_days,room_gb,starts_hour,checked_by)
       VALUES (t,e,company,connection,CASE WHEN reads THEN 'mailRead' ELSE 'mailServer' END,said->>'address',said->>'name',said->>'signature',said->>'answersTo',
         coalesce((said->>'dayLimit')::integer,200),said->>'host',(said->>'port')::integer,said->>'user',p,
-        (said->>'keepDays')::integer,(said->>'roomGb')::integer,said->>'checkedBy') RETURNING * INTO b;
+        (said->>'keepDays')::integer,(said->>'roomGb')::integer,CASE WHEN reads THEN coalesce((said->>'startsHour')::integer,300) END,said->>'checkedBy') RETURNING * INTO b;
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'mail.mailboxThere';
     WHEN check_violation OR not_null_violation OR invalid_text_representation THEN RAISE EXCEPTION 'mail.input'; END;
   IF reads THEN INSERT INTO platform.mailbox_looks (tenant_id,environment_id,company_id,connection_id) VALUES (t,e,company,connection); END IF;
@@ -234,7 +236,7 @@ DECLARE p uuid := north_star_internal.mail_owner(company); b platform.mailboxes;
   IF (b.keep_days IS NOT NULL) IS DISTINCT FROM (said ? 'keepDays') THEN RAISE EXCEPTION 'mail.otherKind'; END IF;
   IF b.keep_days IS NULL THEN RETURN north_star_internal.mail_box_words_sends(company,connection,expected,said); END IF;
   <<words>> BEGIN
-    UPDATE platform.mailboxes x SET revision = x.revision+1, keep_days = (said->>'keepDays')::integer, room_gb = (said->>'roomGb')::integer, checked_by = said->>'checkedBy'
+    UPDATE platform.mailboxes x SET revision = x.revision+1, keep_days = (said->>'keepDays')::integer, room_gb = (said->>'roomGb')::integer, starts_hour = coalesce((said->>'startsHour')::integer,300), checked_by = said->>'checkedBy'
       WHERE x.connection_id = connection RETURNING * INTO b;
   EXCEPTION WHEN check_violation OR not_null_violation OR invalid_text_representation THEN RAISE EXCEPTION 'mail.input'; END;
   PERFORM north_star_internal.mail_box_event(b,'words',NULL,p);
@@ -459,7 +461,7 @@ DROP FUNCTION north_star_internal.mail_boxes_read(uuid);
 CREATE FUNCTION north_star_internal.mail_boxes_read(company uuid)
 RETURNS TABLE (connection_id uuid,revision bigint,sender text,address text,sender_name text,signature text,answers_to text,host text,port integer,user_name text,
   stands text,since timestamptz,day_limit integer,handed_today integer,waiting integer,connected_by text,person_here boolean,key_version integer,
-  keep_days integer,room_gb integer,checked_by text,mine boolean,people jsonb)
+  keep_days integer,room_gb integer,starts_hour integer,checked_by text,mine boolean,people jsonb)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); p uuid := north_star_internal.connection_principal(); BEGIN
   IF NOT coalesce(north_star_internal.standing_is_owner(t,e,p),false) THEN RETURN; END IF;
@@ -473,7 +475,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       north_star_internal.mail_person_name(b.tenant_id,b.environment_id,b.connected_by),
       north_star_internal.standing_is_owner(b.tenant_id,b.environment_id,b.connected_by),
       (SELECT coalesce(max(s.version),0) FROM platform.connection_secret_slots s WHERE s.connection_id = b.connection_id AND s.slot = 'password'),
-      b.keep_days,b.room_gb,b.checked_by,b.connected_by = p,
+      b.keep_days,b.room_gb,b.starts_hour,b.checked_by,b.connected_by = p,
       CASE WHEN b.keep_days IS NOT NULL AND b.connected_by = p THEN (SELECT jsonb_agg(jsonb_build_object('id',a.principal_id,'name',a.display_name,
           'reads',EXISTS (SELECT FROM platform.mailbox_readers r WHERE (r.connection_id,r.principal_id)=(b.connection_id,a.principal_id) AND r.taken_off_at IS NULL)) ORDER BY a.display_name,a.principal_id)
         FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(t,e) AND a.principal_id <> p AND a.status = 'active'

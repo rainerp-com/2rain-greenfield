@@ -135,15 +135,32 @@ const WHY: Readonly<Record<string, string>> = {
   ended: 'the clock was ended',
   'attempts.exhausted': 'it was tried three times and did not get through',
 };
-const missed = ({ last, clock }: ClockStanding): boolean =>
+const missed = ({ last, clock, mail }: ClockStanding): boolean =>
   clock?.state === 'suspended' ||
+  (mail?.failed ?? 0) > 0 ||
   (last !== null &&
     (last.dropped > 0 ||
       last.state === 'failed' ||
       last.state === 'withheld' ||
       (last.state === 'skipped' &&
         !['paused', 'ended'].includes(last.why ?? ''))));
-const lastWords = ({ last }: ClockStanding): string | null => {
+/** MAIL-2: of a start at a mailbox: what emails did in the last seven days. */
+const mailWords = ({
+  started,
+  waiting,
+  failed,
+}: NonNullable<ClockStanding['mail']>) =>
+  [
+    `${started === 0 ? 'No email' : started === 1 ? 'One email' : `${String(started)} emails`} started it in the last seven days`,
+    ...(waiting ? [`${String(waiting)} still wait for their turn`] : []),
+    ...(failed
+      ? [
+          `${String(failed)} did not start it, because whose start it is may not any more, or something went wrong`,
+        ]
+      : []),
+  ].join(', ') + '.';
+const lastWords = ({ last, mail }: ClockStanding): string | null => {
+  if (mail) return mailWords(mail);
   if (!last) return null;
   if (last.state === 'claimed' || last.state === 'due')
     return `${last.day}: it is starting.`;
@@ -180,15 +197,21 @@ const STOPPED: Readonly<Record<string, string>> = {
   holder: `It stopped, because ${WHY.holder!}. Set it again, and it is yours.`,
   calendar: 'It stopped, because the company has no time zone.',
 };
-const whenWords = ({ clock, byClock }: ClockStanding): string =>
-  !byClock && !clock
-    ? 'It starts by something else.'
-    : !clock
-      ? 'No clock is set.'
-      : clock.state === 'suspended'
-        ? (STOPPED[clock.why ?? ''] ??
-          'It stopped, because its next time could not be worked out.')
-        : `${describeCalendarRecurrence(clock.rule) ?? 'Its rule cannot be read'}${clock.state === 'paused' ? ' (paused)' : ''}.`;
+const whenWords = ({ clock, byClock, byMail, mail }: ClockStanding): string =>
+  mail || (byMail && !clock)
+    ? !mail
+      ? 'No mailbox is chosen, so no email starts it.'
+      : clock!.state === 'suspended'
+        ? 'It stopped, because whose start it is may have none any more: they left the company, or no longer look after it. Choose the mailbox again, and it is yours.'
+        : `When an email comes to ${mail.address ?? 'a mailbox that you do not read'}${clock!.state === 'paused' ? ' (paused)' : ''}.`
+    : !byClock && !clock
+      ? 'It starts by something else.'
+      : !clock
+        ? 'No clock is set.'
+        : clock.state === 'suspended'
+          ? (STOPPED[clock.why ?? ''] ??
+            'It stopped, because its next time could not be worked out.')
+          : `${describeCalendarRecurrence(clock.rule) ?? 'Its rule cannot be read'}${clock.state === 'paused' ? ' (paused)' : ''}.`;
 
 /** The next time is worked out once, ahead: after a change of the company's zone
  * it still comes by the old one, and on a day the clocks change it may move. */
@@ -209,7 +232,7 @@ registerEngineSourceReader({
     const clocks = byPool.get(pool);
     if (!clocks) throw new Error('The clocks are not set up on this server');
     const standing = await clocks.standing(view, company);
-    const today = standing.some(({ clock }) => clock)
+    const today = standing.some(({ clock, mail }) => clock && !mail)
       ? await clocks.today(view, company)
       : null;
     const rows = standing
@@ -227,14 +250,14 @@ registerEngineSourceReader({
           [CLOCK_COLUMN.went]: missed(one)
             ? CLOCK_WENT.missed
             : CLOCK_WENT.well,
-          [CLOCK_COLUMN.lastAt]: one.last?.at ?? null,
+          [CLOCK_COLUMN.lastAt]: one.last?.at ?? one.mail?.lastAt ?? null,
           [CLOCK_COLUMN.state]: one.clock
             ? {
                 active: CLOCK_STATE.runs,
                 paused: CLOCK_STATE.paused,
                 suspended: CLOCK_STATE.stopped,
               }[one.clock.state]
-            : one.byClock
+            : one.byClock || one.byMail
               ? CLOCK_STATE.none
               : CLOCK_STATE.other,
           [CLOCK_COLUMN.clockOf]: one.clock?.ownerName ?? null,
@@ -273,7 +296,7 @@ export function workflowClockEngines(
       ...(row.clock
         ? [{ label: 'Whose clock', value: row.clock.ownerName ?? 'a person' }]
         : []),
-      ...(row.last
+      ...(row.last || row.mail
         ? [
             {
               label: 'The last time',
@@ -324,6 +347,7 @@ export function workflowClockEngines(
         ? { kind: 'done', says: [says] }
         : null;
   const SET = 'The clock is set, and it is yours.';
+  const AT_MAILBOX = 'An email starts it from now on, and the start is yours.';
   const STARTED =
     'It starts within a minute. What it does stands in “What your workflows did”.';
 
@@ -461,6 +485,92 @@ export function workflowClockEngines(
         };
       },
     }),
+    onClock('startAtMailbox', (row) => row.maySet, {
+      did: under(AT_MAILBOX),
+      read(view, row, company, given, filled) {
+        const says = (reason: string, sentence?: string): StepRefused => ({
+          ...refused(reason),
+          ...(sentence && { sentence }),
+        });
+        if (!row.byMail)
+          return Promise.resolve(
+            says(
+              'unavailable',
+              'No email starts this workflow: its version says that something else does.',
+            ),
+          );
+        if (!row.mailboxes.length)
+          return Promise.resolve(
+            says(
+              'unavailable',
+              'You read no mailbox of this company. Whoever connected one names who reads it, on the list of mailboxes.',
+            ),
+          );
+        const { clock, mail } = row;
+        const chosen = row.mailboxes.find(({ id }) => id === given.mailbox);
+        if (!filled || !chosen)
+          return Promise.resolve({
+            kind: 'ask' as const,
+            parts: [facts(row)],
+            starts: { mailbox: row.mailboxes[0]!.id },
+            choices: {
+              mailbox: row.mailboxes.map(({ id, address }) => ({
+                id,
+                label: address,
+              })),
+            },
+            problem: filled ? 'Choose a mailbox that you read.' : null,
+          });
+        const others = clock && clock.ownerId !== view.principalId;
+        return Promise.resolve({
+          kind: 'review' as const,
+          parts: [
+            facts(row),
+            {
+              kind: 'changes' as const,
+              rows: [
+                {
+                  label: 'When',
+                  now: whenWords(row),
+                  becomes: `When an email comes to ${chosen.address}.`,
+                },
+              ],
+            },
+            {
+              kind: 'follows' as const,
+              sentences: [
+                'It is your start from now on: what it starts has your rights of that day, within what was approved for the workflow, and reads the email because you may. If you lose one it needs, it stops and says so.',
+                'It starts for what comes from now on, once for each email, and only where all it was approved for fits.',
+                'What it makes of an email, such as a field that is filled from it, is seen by whoever may see that record, also if they do not read this mailbox.',
+                ...nobodyWords(row),
+                ...(others
+                  ? [`The start of ${clock.ownerName ?? 'somebody else'} ends.`]
+                  : mail
+                    ? ['The start there is now ends.']
+                    : []),
+              ],
+            },
+          ],
+          agreed: {
+            workflow: row.workflowId,
+            mailbox: chosen.id,
+            instead: clock?.clockId ?? null,
+            state: clock?.state ?? null,
+          },
+          locks: null,
+          run: async ({ requestKey }: { readonly requestKey: string }) =>
+            answered(
+              await clocks.atMailbox(view, company, {
+                key: requestKey,
+                workflowId: row.workflowId,
+                mailbox: chosen.id,
+                instead: clock?.clockId ?? null,
+              }),
+              [AT_MAILBOX],
+            ),
+        });
+      },
+    }),
     onClock('holdClock', (row) => row.maySet && row.clock !== null, {
       // One that stands as asked says so: there is nothing to do twice.
       did: () => Promise.resolve(null),
@@ -483,20 +593,35 @@ export function workflowClockEngines(
           };
         if (what === 'goOn' && clock.ownerId !== view.principalId)
           return refused('notYours');
-        const says = {
-          pause: 'It starts nothing until somebody lets it go on.',
-          goOn: 'It starts again from its next time on. The times in between are not made up for.',
-          end: 'It starts nothing any more. Set a new clock to begin again.',
-        }[what];
+        const says = row.mail
+          ? {
+              pause:
+                'No email starts it until somebody lets it go on. What comes meanwhile is not made up for.',
+              goOn: 'The next email starts it again. What came in between is not made up for.',
+              end: 'No email starts it any more, and what still waits for its turn does not either. Choose a mailbox to begin again.',
+            }[what]
+          : {
+              pause: 'It starts nothing until somebody lets it go on.',
+              goOn: 'It starts again from its next time on. The times in between are not made up for.',
+              end: 'It starts nothing any more. Set a new clock to begin again.',
+            }[what];
         return {
           kind: 'review',
           parts: [facts(row), { kind: 'follows', sentences: [says] }],
           agreed: { clock: clock.clockId, state: clock.state, what },
           locks: null,
           run: async () =>
-            answered(await clocks.hold(view, company, clock.clockId, what), [
-              says,
-            ]),
+            answered(
+              row.mail && what === 'goOn'
+                ? await clocks.atMailbox(view, company, {
+                    key: clock.clockId,
+                    workflowId: row.workflowId,
+                    mailbox: null,
+                    instead: null,
+                  })
+                : await clocks.hold(view, company, clock.clockId, what),
+              [says],
+            ),
         };
       },
     }),

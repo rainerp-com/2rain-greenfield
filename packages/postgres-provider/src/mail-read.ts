@@ -115,6 +115,25 @@ const SAYS_WHY = {
   noRoom: 'no room left in this mailbox',
   blanked: 'taken away',
 } as const;
+/** What became of an email for a workflow that begins at its mailbox. */
+const STARTED = {
+  waits: 'waits for its turn',
+  started: 'started',
+  copy: 'not started, the same email came before',
+  older: 'not started, it is older than the day this mailbox was connected',
+  checkFailed: 'not started, the check of its sender failed',
+  notChecked: 'not started, nobody checked its sender',
+  automatic: 'not started, a machine wrote it or it came back',
+  own: 'not started, it says it is from your own company',
+  paused: 'not started, it was paused',
+  ended: 'not started, its start or this mailbox was ended',
+  holder: 'not started, whose start it was may have none any more',
+  noRight: 'not started, whose start it is may not read this mailbox',
+  otherVersion:
+    'not started, the version that is live now asks for something else',
+  gone: 'not started, its words were taken away before its turn came',
+  failed: 'not started, something went wrong five times',
+} as const;
 /** What a reader has to know of an email, each as a sentence of its own. */
 const MIND: readonly (readonly [string, string])[] = [
   [
@@ -166,6 +185,7 @@ function received(
     )
     .join('\nUNION ALL\n');
   const steps = `mails AS MATERIALIZED (SELECT * FROM north_star_internal.mail_in_read($1::uuid, ${bind(at.period?.from ?? null)}::date, ${bind(only?.rowIds ?? null)}::uuid[], ${bind(records)}::uuid[], ${String(LISTED_WORDS + 1)})),
+    started AS MATERIALIZED (SELECT * FROM north_star_internal.mail_started_read($1::uuid, ARRAY(SELECT m.message_id FROM mails m))),
     answered AS MATERIALIZED (${answered || 'SELECT NULL::text AS type, NULL::uuid AS id, NULL::text AS title WHERE false'})`;
   const files = `(SELECT string_agg(coalesce(nullif(f->>'name', ''), 'A file without a name') || CASE WHEN f->>'why' IS NULL THEN ''
       ELSE ' (left out: ' || ${sqlOptions("f->>'why'", SAYS_WHY)} || ')' END, '; ' ORDER BY (f->>'no')::integer) FROM jsonb_array_elements(a.files) f)
@@ -179,6 +199,8 @@ function received(
              left(a.words, ${String(LISTED_WORDS)}) AS words, CASE WHEN a.blanked THEN NULL ELSE ${files} END AS files,
              coalesce(jsonb_array_length(a.files), 0) > 0 AS has_file,
              ${sqlOptions('a.sender_check', byKey(SENDER_CHECKS, senderCheck))} AS sender_check,
+             (SELECT string_agg(s.workflow_id || ': ' || ${sqlOptions('s.became', STARTED)}, '; ' ORDER BY s.workflow_id)
+                FROM started s WHERE s.message_id = a.message_id) AS started,
              nullif(concat_ws(' ', ${MIND.map(([when, says]) => `CASE WHEN ${when} THEN ${sqlText(says)} END`).join(', ')}), '') AS mind
         FROM mails a LEFT JOIN answered r ON (r.type, r.id) = (a.entity_id, a.record_id)
        WHERE ${records ? 'r.id IS NOT NULL' : partIds.includes(`${MAIL_PROVIDER}:part.received`) ? 'true' : 'r.id IS NOT NULL'}`,
@@ -198,6 +220,7 @@ function received(
       has_file: RECEIVED.hasFile,
       sender_check: RECEIVED.check,
       mind: RECEIVED.warning,
+      started: RECEIVED.started,
     },
   };
 }

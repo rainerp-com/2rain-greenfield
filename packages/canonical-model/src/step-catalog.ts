@@ -110,6 +110,7 @@ export type StepEngineKind =
   | 'stopRun'
   | 'tryAgain'
   | 'setClock'
+  | 'startAtMailbox'
   | 'startNow'
   | 'holdClock'
   | 'giveWorkflow'
@@ -1170,6 +1171,13 @@ const KEEPS_MAIL: readonly StepAsk[] = [
   {
     id: 'roomGb',
     label: 'Room for it in gigabytes, from 1 to 1000',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'startsHour',
+    label: 'Workflows its mail may start in an hour, up to 500',
     type: 'quantity',
     required: true,
     starts: 'now',
@@ -2386,6 +2394,34 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       ],
       refusals: CLOCK_REFUSALS,
       again: 'A second press finds the clock set and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
+  // MAIL-2: at which mailbox a workflow begins that an email may start.
+  startAtMailbox: engine('startAtMailbox', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Choose the mailbox',
+      does: 'It says at which mailbox of the company an email starts a workflow of your own. It then works with the rights of whoever chose it, as they are on that day, within what was approved for the workflow. Another start of the same workflow ends.',
+      asks: [
+        {
+          id: 'mailbox',
+          label: 'Mailbox',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and which mailboxes you read'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it chosen and changes nothing.',
       undo: { entry: 'holdClock' },
       compared: 'underLocks',
     },

@@ -117,6 +117,24 @@ export type WorkflowEvent =
       readonly recordTypeId: string;
       readonly recordId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      /** MAIL-2: what a stranger wrote; a value like any other, never a word of
+       * the program. */
+      readonly type: 'mail';
+      readonly eventId: string;
+      readonly mailId: string;
+      readonly arrivedAt: string;
+      readonly from: string;
+      readonly fromName: string;
+      readonly subject: string;
+      readonly text: string;
+      readonly files: string;
+      readonly senderCheck: 'failed' | 'passed' | 'notChecked';
+      /** The record whose email it answers; empty where it answers none. */
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -765,7 +783,7 @@ function assertKeys(
 }
 
 /**
- * START-1: why a workflow that starts by the clock without a record cannot be
+ * START-1: why a workflow that starts by the clock or an email, without a record, cannot be
  * saved: it may link what it makes to the record that began it and to no other
  * (ADR-0073 A1), and nothing began this one. Null: it links nothing.
  */
@@ -782,7 +800,7 @@ export function linksWithoutRecord(
   const { kind, each } = (
     typeof trigger === 'object' ? (trigger ?? {}) : {}
   ) as { readonly kind?: string; readonly each?: unknown };
-  if (kind !== 'clock' || each) return null;
+  if ((kind !== 'clock' || each) && kind !== 'mail') return null;
   const needs = catalog.find(
     ({ operationId, inputContract }) =>
       grants.operations.includes(operationId) &&
@@ -800,6 +818,8 @@ export function linksWithoutRecord(
       );
     }),
   );
+  if ((needs || links) && kind === 'mail')
+    return 'An email starts this workflow and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it propose this to a person.';
   return needs || links
     ? 'This workflow starts by the clock and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it start once for each record of a view, or let it propose this to a person.'
     : null;

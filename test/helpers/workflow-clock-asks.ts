@@ -114,7 +114,10 @@ export async function clockAskScenarios(t: Steps, desk: ClockDesk) {
       assert.equal((await desk.press(bea, 'sayYes', step)).said, 'no button');
       const [row] = await open(ada);
       assert.equal(row!.rowId, step);
-      assert.equal(row!.values[WORKFLOW_COLUMN.title], 'By the clock');
+      assert.equal(
+        row!.values[WORKFLOW_COLUMN.title],
+        'By the clock, or by an email',
+      );
       assert.equal(row!.values[WORKFLOW_COLUMN.says], 'Shall I count?');
       const yes = await desk.press(ada, 'sayYes', step);
       assert.match(yes.said, /The workflow does it now/u);

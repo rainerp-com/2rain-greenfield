@@ -74,6 +74,7 @@ import {
 import { viewRests } from '../../canonical-model/src/notice-source.js';
 import { pagesOf } from './notice-read.js';
 import type { ClockEach, ClockFound } from './workflow-clock-found.js';
+import { startedForPerson } from './workflow-person-run.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 
 /** What is asked with the rights of a run: a call of its body, or, before there
@@ -229,7 +230,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       return await this.#ask(run, call, idempotencyKey, loaded);
     } catch (error) {
       if (
-        run.kind === 'clock' &&
+        startedForPerson(run) &&
         error instanceof WorkflowEffectRefusal &&
         error.message === 'current-policy-refused'
       ) {
@@ -277,7 +278,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     // approved the workflow held on the day it went live. It READS as that
     // person, so that "own records only" finds theirs, and WRITES as its robot,
     // for them. Any other run has its robot's, within what its approver may today.
-    const byClock = run.kind === 'clock';
+    const byClock = startedForPerson(run);
     const [actor, approver] = await Promise.all([
       this.loadView({ ...scope, principalId: run.automation_principal_id }),
       this.loadView({
@@ -720,7 +721,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       if (
         error instanceof ModuleRuntimeInterpreterError &&
         (error.code === 'WORKFLOW_PERSON_BUSY' ||
-          (error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))
+          (error.code === 'WORKFLOW_POLICY_CHANGED' && startedForPerson(run)))
       )
         throw new WorkflowTryLater(error.message, { cause: error });
       if (

@@ -397,7 +397,8 @@ export function assertWorkflowTriggers(
   const engineMoves = engineTransitionMoves(operationsPayload);
   const transitions = workflowTransitionTargets(revision, engineMoves);
   for (const { trigger } of workflows) {
-    if (typeof trigger === 'string') continue;
+    // MAIL-2: an email names no record type of the design.
+    if (typeof trigger === 'string' || trigger.kind === 'mail') continue;
     if (trigger.kind === 'clock') {
       if (trigger.each) assertClockView(trigger.each, revision, storagePayload);
       continue;

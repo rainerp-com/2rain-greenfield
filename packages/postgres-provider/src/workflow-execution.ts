@@ -14,12 +14,14 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
+import { startedForPerson, type MailOfRun } from './workflow-person-run.js';
 import type { Pool, PoolClient } from 'pg';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
 import {
   CanonicalIdSchema,
   ClockTriggerSchema,
+  MailTriggerSchema,
   ConditionOnRecordTriggerSchema,
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,
@@ -176,6 +178,9 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
     readonly rearm: unknown;
   } | null;
   readonly definition_clock: { readonly each?: unknown } | null;
+  readonly definition_mail: { readonly where?: unknown } | null;
+  /** MAIL-2: read anew at every look, and never written down here. */
+  readonly mail: MailOfRun | null;
   readonly retry_authorized: boolean;
   readonly workflow_id: string;
   readonly status:
@@ -418,7 +423,19 @@ export class PostgresWorkflowExecution {
     const scopedRun = run.trigger_scope && { ...run, ...run.trigger_scope };
     // START-1: asked before every step of a run by the clock, whatever it is.
     const personGone =
-      scopedRun?.kind === 'clock' && scopedRun.to_state !== null;
+      scopedRun !== null &&
+      startedForPerson(scopedRun) &&
+      scopedRun.to_state !== null;
+    // MAIL-2: so is the email it began with: its words may be taken away, its
+    // mailbox ended, or the right to read it lost.
+    const mailGone =
+      scopedRun?.kind === 'mail'
+        ? !run.mail
+          ? 'mail-gone'
+          : 'why' in run.mail
+            ? run.mail.why
+            : null
+        : null;
     const pending = run.retry_authorized ? pendingDispatch(run, journal) : null;
     const recovered = pending && (await this.#readReceipt(pending));
     const attempts: string[] = [];
@@ -428,6 +445,7 @@ export class PostgresWorkflowExecution {
       recovered ||
       !scopedRun ||
       personGone ||
+      mailGone !== null ||
       !matchesPin(run, snapshot.pointer)
         ? null
         : await this.#replay(scopedRun, journal, attempts);
@@ -468,6 +486,10 @@ export class PostgresWorkflowExecution {
         }
         if (personGone) {
           await setStatus(client, current, 'SUSPENDED', CLOCK_NO_RIGHT);
+          return null;
+        }
+        if (mailGone !== null) {
+          await setStatus(client, current, 'SUSPENDED', mailGone);
           return null;
         }
         if (!decision) return null;
@@ -754,7 +776,7 @@ export class PostgresWorkflowExecution {
         .dispatch(run, read, workflowEffectId(run.instance_id, cursor))
         .catch((error: unknown) => {
           // For a run by the clock a lost right is no "not yet": it stops.
-          if (error instanceof WorkflowEffectRefusal && run.kind !== 'clock')
+          if (error instanceof WorkflowEffectRefusal && !startedForPerson(run))
             return null;
           throw error;
         });
@@ -1080,63 +1102,70 @@ export class PostgresWorkflowExecution {
               recordId,
               legalEntityId: run.legal_entity_id,
             }
-          : run.record_type
-            ? run.kind === 'condition'
-              ? {
-                  type: 'conditionOnRecord',
-                  eventId: run.event_id,
-                  recordTypeId: run.record_type,
-                  recordId,
-                  edgeGeneration: String(run.edge_generation),
-                  revision: String(run.edge_revision),
-                  legalEntityId: run.legal_entity_id,
-                }
-              : run.kind === 'scheduled'
+          : run.kind === 'mail'
+            ? {
+                ...(run.mail as Exclude<MailOfRun, { readonly why: string }>),
+                type: 'mail',
+                eventId: run.event_id,
+                legalEntityId: run.legal_entity_id,
+              }
+            : run.record_type
+              ? run.kind === 'condition'
                 ? {
-                    type: 'scheduledOnField',
+                    type: 'conditionOnRecord',
                     eventId: run.event_id,
                     recordTypeId: run.record_type,
                     recordId,
-                    fieldId: run.field_id!,
-                    anchor: run.anchor!,
-                    dueAt: new Date(run.due_at!).toISOString(),
+                    edgeGeneration: String(run.edge_generation),
+                    revision: String(run.edge_revision),
                     legalEntityId: run.legal_entity_id,
                   }
-                : run.kind === 'engineFact'
+                : run.kind === 'scheduled'
                   ? {
-                      type: 'engineFactChanged',
+                      type: 'scheduledOnField',
                       eventId: run.event_id,
-                      factId: run.fact_id!,
                       recordTypeId: run.record_type,
                       recordId,
-                      subjectId: run.subject_id!,
-                      fromValueId: run.from_state!,
-                      toValueId: run.to_state!,
+                      fieldId: run.field_id!,
+                      anchor: run.anchor!,
+                      dueAt: new Date(run.due_at!).toISOString(),
                       legalEntityId: run.legal_entity_id,
                     }
-                  : run.kind === 'transitioned'
+                  : run.kind === 'engineFact'
                     ? {
-                        type: 'recordTransitioned',
+                        type: 'engineFactChanged',
                         eventId: run.event_id,
+                        factId: run.fact_id!,
                         recordTypeId: run.record_type,
                         recordId,
-                        fromStateId: run.from_state!,
-                        toStateId: run.to_state!,
+                        subjectId: run.subject_id!,
+                        fromValueId: run.from_state!,
+                        toValueId: run.to_state!,
                         legalEntityId: run.legal_entity_id,
                       }
-                    : {
-                        type: 'recordCreated',
-                        eventId: run.event_id,
-                        recordTypeId: run.record_type,
-                        recordId,
-                        legalEntityId: run.legal_entity_id,
-                      }
-            : {
-                type: 'goodsReceiptPosted',
-                eventId: run.event_id,
-                legalEntityId: run.legal_entity_id,
-                receiptId: recordId,
-              };
+                    : run.kind === 'transitioned'
+                      ? {
+                          type: 'recordTransitioned',
+                          eventId: run.event_id,
+                          recordTypeId: run.record_type,
+                          recordId,
+                          fromStateId: run.from_state!,
+                          toStateId: run.to_state!,
+                          legalEntityId: run.legal_entity_id,
+                        }
+                      : {
+                          type: 'recordCreated',
+                          eventId: run.event_id,
+                          recordTypeId: run.record_type,
+                          recordId,
+                          legalEntityId: run.legal_entity_id,
+                        }
+              : {
+                  type: 'goodsReceiptPosted',
+                  eventId: run.event_id,
+                  legalEntityId: run.legal_entity_id,
+                  receiptId: recordId,
+                };
       const workflow = { executable: run.executable.toString(), sdk };
       const base = new InMemoryWorkflowRun(workflow, event);
       const decision = await retryWorkflowStep(
@@ -1326,6 +1355,7 @@ function runTrigger(
     | 'definition_schedule'
     | 'definition_condition'
     | 'definition_clock'
+    | 'definition_mail'
   >,
 ): WorkflowTrigger {
   if (run.definition_clock)
@@ -1333,6 +1363,12 @@ function runTrigger(
       kind: 'clock',
       triggerVersion: 'v1',
       ...run.definition_clock,
+    });
+  if (run.definition_mail)
+    return MailTriggerSchema.parse({
+      kind: 'mail',
+      triggerVersion: 'v1',
+      ...run.definition_mail,
     });
   if (!run.definition_record_type) return 'goodsReceiptPosted';
   const recordTypeId = CanonicalIdSchema.parse(run.definition_record_type);
@@ -1391,7 +1427,8 @@ async function loadRun(
         `SELECT r.*, d.record_type AS definition_record_type, d.to_state AS definition_to_state,
              d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
              d.field_id AS definition_field_id, d.schedule AS definition_schedule,
-             d.condition AS definition_condition, d.clock AS definition_clock, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.condition AS definition_condition, d.clock AS definition_clock, d.mail AS definition_mail,
+             CASE WHEN i.mail_id IS NOT NULL THEN platform.mail_of_run(r.run_id) END AS mail, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
              d.automation_principal_id,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(

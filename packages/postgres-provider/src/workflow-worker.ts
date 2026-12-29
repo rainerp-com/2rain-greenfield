@@ -14,6 +14,7 @@ import {
 } from './workflow-execution.js';
 import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
+import { startByMail } from './workflow-mail.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
 /** One scheduler pass. Separate pools keep enumeration off the request role. */
@@ -68,6 +69,12 @@ export class PostgresWorkflowWorker {
         // X4-check 5: the claim committed and only some date rows were
         // deferred (surfaced above); running runs still advance.
         if (!(error instanceof WorkflowDateRowsDeferred)) continue;
+      }
+      // MAIL-2: what an email starts, goes on in the same pass.
+      try {
+        await startByMail(this.workerPool, scope);
+      } catch (error) {
+        failures.push(error);
       }
       try {
         await this.#execution.tick(scope);

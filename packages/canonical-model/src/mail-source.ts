@@ -80,6 +80,7 @@ export const RECEIVED = {
   hasFile: `${P}:column.has_file`,
   check: `${P}:column.sender_check`,
   warning: `${P}:column.warning`,
+  started: `${P}:column.started`,
 } as const;
 /** What the company's own mail service said of the sender. */
 export const SENDER_CHECKS = {
@@ -401,6 +402,7 @@ registerEngineSourceProvider({
             options(SENDER_CHECKS, senderCheck),
           ),
           text(RECEIVED.warning, 'Mind'),
+          text(RECEIVED.started, 'What it started'),
         ],
         ...(types.length && { standsFor: { columnId: RECEIVED.record } }),
         parts: [
@@ -434,6 +436,7 @@ registerEngineSourceProvider({
                   RECEIVED.files,
                   RECEIVED.check,
                   RECEIVED.warning,
+                  RECEIVED.started,
                   ...(types.length ? [RECEIVED.title] : []),
                 ],
                 sort: [{ column: RECEIVED.came, direction: 'descending' }],

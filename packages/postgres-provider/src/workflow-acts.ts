@@ -208,7 +208,7 @@ export function workflowEngines(
   const onOf = async (view: RequestRuntimeView, one: FlowProposalShown) =>
     one.record
       ? named(view, one.record, one.company)
-      : 'No record: the clock started it';
+      : 'No record: the clock started it, or an email';
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
       ? answers.told(view, thing.rowId)
@@ -411,7 +411,9 @@ export function workflowEngines(
             ? await named(view, run.record, run.company)
             : run.kept
               ? 'A record that is not shown to you'
-              : 'The clock',
+              : run.byMail
+                ? 'An email'
+                : 'The clock',
         },
         ...(run.clock?.late
           ? [
@@ -456,7 +458,11 @@ export function workflowEngines(
           trace,
           {
             label: (id) => actLabel(view, id),
-            starts: run.clock ? 'The clock starts it.' : 'A record starts it.',
+            starts: run.clock
+              ? 'The clock starts it.'
+              : run.byMail
+                ? 'An email starts it.'
+                : 'A record starts it.',
           },
           marks,
         ),

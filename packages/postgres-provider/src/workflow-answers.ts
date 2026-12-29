@@ -266,6 +266,8 @@ export interface FlowRunTold {
   readonly record: FlowRecordNamed | null;
   /** For a run by the clock: the moment it was for, and whether it came late. */
   readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
+  /** MAIL-2: an email began it. Which one is told only where it stands. */
+  readonly byMail: boolean;
   /** A record began it that this person may not open: it is said, not named. */
   readonly kept: boolean;
   /** It is this person's to look after. */
@@ -1231,10 +1233,15 @@ export function createWorkflowAnswers(options: {
         company: row.company_id,
         record: namedOf(row),
         kept: false,
-        clock: row.planned_at && {
-          plannedAt: row.planned_at.toISOString(),
-          late: row.late === true,
-        },
+        // A run by an email names no lateness: it began when it came (0408).
+        clock:
+          row.planned_at && row.late !== null
+            ? {
+                plannedAt: row.planned_at.toISOString(),
+                late: row.late,
+              }
+            : null,
+        byMail: row.planned_at !== null && row.late === null,
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,

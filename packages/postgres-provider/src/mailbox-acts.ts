@@ -104,6 +104,7 @@ interface Box {
   /** MAIL-2: of one that is read; `people` for whoever connected it alone. */
   readonly keep_days: number | null;
   readonly room_gb: number | null;
+  readonly starts_hour: number | null;
   readonly checked_by: string | null;
   readonly mine: boolean;
   readonly people:
@@ -585,6 +586,7 @@ export function mailboxEngines(options: {
   const keepsOf = (given: StepAnswers) => ({
     keepDays: given.keepDays ?? '',
     roomGb: given.roomGb ?? '',
+    startsHour: given.startsHour ?? '',
     checkedBy: given.checkedBy?.trim().toLowerCase() || null,
   });
   const keepsProblem = (given: StepAnswers): string | null => {
@@ -596,14 +598,17 @@ export function mailboxEngines(options: {
       ? 'Mail is kept a whole number of days, from 30 to 3650.'
       : !whole(given.roomGb, 1, 1000)
         ? 'The room is a whole number of gigabytes, from 1 to 1000.'
-        : given.checkedBy && !/^[\w.-]+$/u.test(given.checkedBy.trim())
-          ? 'The name your mail service signs with is one word, such as mx.your-service.com.'
-          : null;
+        : !whole(given.startsHour, 1, 500)
+          ? 'Its mail may start a whole number of workflows in an hour, from 1 to 500.'
+          : given.checkedBy && !/^[\w.-]+$/u.test(given.checkedBy.trim())
+            ? 'The name your mail service signs with is one word, such as mx.your-service.com.'
+            : null;
   };
   const keepsShown = (keeps: ReturnType<typeof keepsOf>) =>
     [
       ['Mail is kept', `${keeps.keepDays} days`],
       ['Room', `${keeps.roomGb} GB`],
+      ['Workflows its mail may start', `${keeps.startsHour} an hour`],
       ['Its service signs checks as', keeps.checkedBy],
     ] as const;
   /** An email that came, for whoever reads its mailbox; to anybody else none. */
@@ -1158,7 +1163,7 @@ export function mailboxEngines(options: {
         const ask = (problem: string | null) => ({
           kind: 'ask' as const,
           parts: [follows(READS_ONLY)],
-          starts: { keepDays: '365', roomGb: '5' },
+          starts: { keepDays: '365', roomGb: '5', startsHour: '300' },
           problem,
         });
         if (!filled) return ask(null);
@@ -1280,6 +1285,7 @@ export function mailboxEngines(options: {
         const now = {
           keepDays: String(box.keep_days),
           roomGb: String(box.room_gb),
+          startsHour: String(box.starts_hour),
           checkedBy: box.checked_by,
         };
         const problem = filled ? keepsProblem(given) : null;
