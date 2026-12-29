@@ -92,6 +92,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    bulk: 'state',
     companyMove: 'changed',
     intercompany: 'billDiffers changed',
     booking:
@@ -129,6 +130,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     assistant: 'reviewUnavailable',
     bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
     billClaim: 'entitlementUnavailable voidUnavailable',
+    bulk: 'unavailable',
     calendar: 'readUnavailable',
     card: 'recordUnavailable unavailable',
     communication: 'unavailable',
@@ -216,6 +218,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   check: {
     agent: 'clock isolation kept',
     ai_employee: 'historyImmutable',
+    bulk: 'kept',
     companyMove: 'half tried',
     intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
