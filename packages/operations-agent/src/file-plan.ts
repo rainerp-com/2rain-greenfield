@@ -273,9 +273,9 @@ export function fileCard(
     ...(review.change
       ? [`Changes ${records(review.change)} that are there`]
       : []),
-    ...(review.back
+    ...(review.again
       ? [
-          `Brings back ${records(review.back)} that ${review.back === 1 ? 'was' : 'were'} brought in before and then archived, or taken back: ${review.backs.join(', ')}${review.back > review.backs.length ? ' and others' : ''}`,
+          `${records(review.again)} of them came in before and went when that import was taken back; they are made anew, as the file says now`,
         ]
       : []),
     ...(review.same

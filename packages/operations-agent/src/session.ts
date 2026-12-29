@@ -3081,7 +3081,7 @@ export class OperationsAgentSession {
       // is theirs to press.
       const facts = steps.flatMap((step) => {
         const one = this.#factsOf(step, partOf);
-        // A file may add, change and bring back: each is asked of the limits.
+        // A file may add and change: each is asked of the limits.
         return step.file
           ? step.file.kinds.map((kind) => ({ ...one, kind }))
           : [one];
@@ -4694,7 +4694,6 @@ export class OperationsAgentSession {
       : [
           'createRecordEffect',
           ...(review?.change ? ['updateRecordEffect'] : []),
-          ...(review?.back ? ['restoreRecordEffect'] : []),
         ];
     return [
       ...new Set(

@@ -220,6 +220,18 @@ export interface PlannedFile {
 }
 const NAMED = 50;
 
+/** What a row says, whatever the order of its columns: what it is known by
+ * where nothing else tells two rows apart. */
+export const fileRowContent = (
+  headers: readonly string[],
+  words: readonly string[],
+): string =>
+  canonicalize(
+    headers
+      .map((header, at) => [header, words[at]!])
+      .sort(([a], [b]) => (a! < b! ? -1 : 1)),
+  );
+
 /** Everything about the rows that needs no record: what each cell is, which
  * rows are wrong by themselves or beside another one, and which belong
  * together. */
@@ -407,17 +419,11 @@ export function plannedFile(
   if (request.repeats === 'one')
     for (const [first, ...more] of alike)
       for (const row of more) copies.set(row, first!);
-  const contentOf = (row: number) =>
-    canonicalize(
-      headers
-        .map((header, at) => [header, words[row - 2]![at]!])
-        .sort(([a], [b]) => (a! < b! ? -1 : 1)),
-    );
   const seen = new Map<string, number>();
   const records = groups
     .filter(({ rows: own }) => !copies.has(own[0]!))
     .map(({ key, rows: own }): PlannedRecord => {
-      const content = key ?? contentOf(own[0]!);
+      const content = key ?? fileRowContent(headers, words[own[0]! - 2]!);
       const same = key === null ? (seen.get(content) ?? 0) + 1 : 1;
       if (key === null) seen.set(content, same);
       const reasons = own.flatMap((row) =>

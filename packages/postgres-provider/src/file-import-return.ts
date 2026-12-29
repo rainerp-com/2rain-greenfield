@@ -866,7 +866,10 @@ export function sinceWords(
 }
 
 /** Somebody named one of these, or worked on it, while they were archived. */
-export class NamedMeanwhile extends Error {}
+export class NamedMeanwhile extends Error {
+  readonly sentence =
+    'Somebody used it, or worked on it, just when it was its turn, so it stays. Take it back again.';
+}
 
 export function typeLabel(view: RequestRuntimeView, entityId: string) {
   const { surfaces = [] } = view.projections.surface.payload as {

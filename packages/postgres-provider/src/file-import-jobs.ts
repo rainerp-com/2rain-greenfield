@@ -18,7 +18,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalize } from '@north-star/canonical-model';
+import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
 import { detectSpreadsheet } from '@north-star/runtime/file-table';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   add,
@@ -88,6 +90,7 @@ import {
   usesOf,
 } from './file-import-return.js';
 import {
+  fileRowContent,
   FILE_ROWS_LIMITS,
   FileRowsBusy,
   FileRowsRefusal,
@@ -125,12 +128,7 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
-import {
-  foldedKey,
-  recordsOfKeys,
-  takenIds,
-  type KeyColumn,
-} from './row-matches.js';
+import { foldedKey, recordsOfKeys, takenIds } from './row-matches.js';
 import { WRITE_FENCE_REFUSAL_CODE } from './write-fence.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 
@@ -183,11 +181,14 @@ interface RowOfJob {
   /** Where the field reads it otherwise. */
   readonly c?: Readonly<Record<string, string>>;
 }
-type Kind =
-  'waits' | 'new' | 'change' | 'back' | 'same' | 'wrong' | 'left' | 'undone';
+type Kind = 'waits' | 'new' | 'change' | 'same' | 'wrong';
 interface RecordOfJob extends Partial<RowOfJob> {
   readonly k: Kind;
   readonly n: number;
+  /** Which of the rows that are the same in every cell it is, from the second. */
+  readonly o?: number;
+  /** An import brought it in before, and was taken back. */
+  readonly r?: true;
   /** One record of several rows, which are its lines. */
   readonly rows?: readonly RowOfJob[];
   /** Its key, where rows belong to one record by it. */
@@ -339,6 +340,17 @@ export function fileImportJobs(parts: FileJobParts): {
     }
     return found;
   };
+  /** The right to read a type, as its own ordinary read asks for it. */
+  const readRightOf = (view: RequestRuntimeView, entityId: string) =>
+    (
+      recordReadQuery(
+        {
+          operations: rowsIn(view.projections.operation.payload, 'operations'),
+          queries: rowsIn(view.projections.query.payload, 'queries'),
+        },
+        entityId,
+      ) as { readonly permissionId?: string } | undefined
+    )?.permissionId ?? null;
   const operationOf = (
     view: RequestRuntimeView,
     kind: string,
@@ -1017,19 +1029,7 @@ export function fileImportJobs(parts: FileJobParts): {
         const key = `${field.fieldId} ${name}`;
         let looked = own.get(key) as ReturnType<typeof recordNamed> | undefined;
         if (!looked) {
-          looked = recordNamed(
-            queries,
-            view,
-            t.input.company,
-            {
-              entityId: field.linkTo,
-              label: field.label,
-              codes: uniqueFields(storage, field.linkTo).map(
-                ({ fieldId }) => fieldId,
-              ),
-            },
-            name,
-          );
+          looked = nameNow(view, t, storage, field, name);
           looked.catch(() => own.delete(key));
           own.set(key, looked);
         }
@@ -1044,12 +1044,14 @@ export function fileImportJobs(parts: FileJobParts): {
   }
 
   /** The record a missing name becomes, the same for every row and every file
-   * that has it: so it is made once. */
+   * that has it: so it is made once. `again`: how often it was made by a file
+   * before and went when that was taken back. */
   const madeId = (
     view: RequestRuntimeView,
     t: Target,
     entityId: string,
     name: string,
+    again: number,
   ) =>
     rows.derived([
       'northstar.file-import.link/v1',
@@ -1061,8 +1063,148 @@ export function fileImportJobs(parts: FileJobParts): {
         : null,
       entityId,
       foldedKey(name),
+      ...(again ? [again] : []),
     ]);
-  /** Makes what is missing; the links with it, or why it cannot be made. */
+  /** The record of this type and name, found as this person. */
+  const nameNow = (
+    view: RequestRuntimeView,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    field: { readonly linkTo?: string | undefined; readonly label: string },
+    name: string,
+  ) =>
+    recordNamed(
+      queries,
+      view,
+      t.input.company,
+      {
+        entityId: field.linkTo!,
+        label: field.label,
+        codes: uniqueFields(storage, field.linkTo!).map(
+          ({ fieldId }) => fieldId,
+        ),
+      },
+      name,
+    );
+
+  /** Of these archived records, those that went when an import was taken back,
+   * and that nobody touched since. For a file they are gone: its rows are made
+   * anew. Any other one was archived by a person, and stays as it is. */
+  async function wentBack(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    entityId: string,
+    ids: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    const permission =
+      entityId === t.input.entityId
+        ? t.part.permissionId
+        : readRightOf(view, entityId);
+    if (!ids.length || !permission) return new Set();
+    const { rows: found } = await client.query<{ id: string }>(
+      `SELECT a.id::text AS id FROM unnest($4::uuid[]) a(id)
+        CROSS JOIN LATERAL platform.file_import_of($1, $2, $3, a.id) o
+         JOIN platform.trust_business_change_documents d
+           ON (d.tenant_id, d.environment_id, d.change_document_id) = ($5, $6, o.returned_document)
+        WHERE NOT EXISTS (SELECT FROM platform.trust_business_change_documents l
+          WHERE (l.tenant_id, l.environment_id, l.record_type, l.record_id) = ($5, $6, $2, a.id::text)
+            AND l.revision > d.revision)`,
+      [
+        permission,
+        entityId,
+        t.input.company,
+        ids,
+        view.tenantId,
+        view.environmentId,
+      ],
+    );
+    return new Set(found.map(({ id }) => id));
+  }
+
+  /** A name as it stands at this moment: the record that has it, or the ID of
+   * the one that is made. */
+  type Name =
+    { readonly id: string; readonly make: boolean } | { readonly why: string };
+  /** The names of one piece, each looked up once. */
+  type Names = Map<string, Name>;
+  async function nameOf(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    names: Names,
+    /** At the yes the list is asked again: somebody may have added it by hand
+     * since the check, and then there would be two. */
+    anew: boolean,
+    fieldId: string,
+    name: string,
+  ): Promise<Name> {
+    const field = t.fields.find((one) => one.fieldId === fieldId)!;
+    const entityId = field.linkTo!;
+    const key = `${fieldId} ${foldedKey(name)}`;
+    const known = names.get(key);
+    if (known) return known;
+    const find = async (): Promise<Name | null> => {
+      const to = await nameNow(view, t, storage, field, name);
+      return 'id' in to
+        ? { id: to.id, make: false }
+        : to.none
+          ? null
+          : { why: `${field.label}: ${to.reason}` };
+    };
+    const decide = async (): Promise<Name> => {
+      const found = anew ? await find() : null;
+      if (found) return found;
+      for (let again = 0; ; again++) {
+        const id = madeId(view, t, entityId, name, again);
+        const there = (await takenIds(client, storage, entityId, [id])).get(id);
+        if (there === undefined) return { id, make: true };
+        if (there === 'stands')
+          return (
+            (anew ? null : await find()) ?? {
+              why: `${field.label}: “${name}” was added by a file before, and is called otherwise now or is not yours to open. Write the name it has now.`,
+            }
+          );
+        if (!(await wentBack(client, view, t, entityId, [id])).has(id))
+          return {
+            why: `${field.label}: “${name}” was added by a file before, and somebody archived it by hand. Bring it back first, or write another name.`,
+          };
+      }
+    };
+    const now = await decide();
+    names.set(key, now);
+    return now;
+  }
+  /** All of them for one row: its links, or why one cannot be. */
+  async function namesOf(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    names: Names,
+    anew: boolean,
+    made: Readonly<Record<string, string>>,
+  ): Promise<Linked | string> {
+    const links: Record<string, string> = {};
+    for (const [fieldId, name] of Object.entries(made)) {
+      const now = await nameOf(
+        client,
+        view,
+        t,
+        storage,
+        names,
+        anew,
+        fieldId,
+        name,
+      );
+      if ('why' in now) return now.why;
+      links[fieldId] = now.id;
+    }
+    return links;
+  }
+
+  /** Makes those that nobody made yet; what it made, or why one cannot be. */
   async function makeMissing(
     client: PoolClient,
     view: RequestRuntimeView,
@@ -1072,24 +1214,18 @@ export function fileImportJobs(parts: FileJobParts): {
     jobId: string,
     ordinal: number,
     made: Readonly<Record<string, string>>,
-  ): Promise<
-    | {
-        readonly links: Linked;
-        readonly fresh: readonly { e: string; r: string }[];
-      }
-    | string
-  > {
-    const links: Record<string, string> = {};
+    names: Names,
+  ): Promise<readonly { e: string; r: string }[] | string> {
     const fresh: { e: string; r: string }[] = [];
     for (const [index, [fieldId, name]] of Object.entries(made).entries()) {
+      const now = names.get(`${fieldId} ${foldedKey(name)}`)!;
+      if ('why' in now) return now.why;
+      if (!now.make) continue;
+      const { id } = now;
       const field = t.fields.find((one) => one.fieldId === fieldId)!;
       const entityId = field.linkTo!;
-      const id = madeId(view, t, entityId, name);
-      const there = (await takenIds(client, storage, entityId, [id])).get(id);
-      links[fieldId] = id;
-      if (there === 'stands') continue;
-      if (there === 'gone')
-        return `${field.label}: “${name}” was made by an import before and is archived. Bring it back first.`;
+      // A row before it, or another link of the same type, made it.
+      if ((await takenIds(client, storage, entityId, [id])).has(id)) continue;
       const create = operationOf(view, 'createRecordEffect', entityId);
       const label = recordLabelFields(view, entityId);
       const title = label.name ?? label.title;
@@ -1140,61 +1276,7 @@ export function fileImportJobs(parts: FileJobParts): {
       }
       fresh.push({ e: entityId, r: id });
     }
-    return { links, fresh };
-  }
-
-  /** An archived record as it stood; or why it is not brought back. */
-  async function bringBack(
-    view: RequestRuntimeView,
-    t: Target,
-    mode: RecordWriterMode,
-    key: string,
-    one: {
-      readonly entityId: string;
-      readonly recordId: string;
-      readonly revision: number;
-    },
-  ): Promise<number | string> {
-    const restore = operationOf(view, 'restoreRecordEffect', one.entityId);
-    if (!restore || !(await may(view, t, [restore.operationId])))
-      return 'Its record is archived, and you may not bring it back. Ask somebody who may.';
-    const input = { recordId: one.recordId, expectedRevision: one.revision };
-    try {
-      const done = await withRecordWriterChildRequest(view, (child) =>
-        operations.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: restore.operationId,
-            input,
-            confirmationGrant:
-              restore.confirmation === 'humanRequired'
-                ? mediation.issueOrdinaryGrant(
-                    child,
-                    restore.operationId,
-                    input,
-                  )
-                : null,
-            idempotencyKey: rows.derived([
-              'northstar.file-import.back/v1',
-              mode,
-              key,
-              one.recordId,
-            ]),
-          },
-          mediation.issueInvocation(
-            child,
-            'IMPORT',
-            t.owned ? t.input.company : null,
-          ),
-        ),
-      );
-      return done.outcome === 'succeeded'
-        ? (done.readBack?.revision ?? one.revision + 1)
-        : 'Its archived record could not be brought back.';
-    } catch (error) {
-      return `Its record is archived and could not be brought back. ${rows.refusal(error)}`;
-    }
+    return fresh;
   }
 
   /** The release and the rights as this turn read them, held to its end. */
@@ -1237,27 +1319,25 @@ export function fileImportJobs(parts: FileJobParts): {
     const work = async (client: PoolClient): Promise<Found[]> => {
       await hold(client, view, t);
       const answers: Found[] = [];
+      const names: Names = new Map();
       const linked = new Map<number, Linked>();
       const next: Waiting[] = [];
       for (const one of open) {
         const { links, made } = looked.get(one.ordinal)!;
-        const fresh = Object.keys(made).length
-          ? await makeMissing(
-              client,
-              view,
-              t,
-              storage,
-              'rehearsal',
-              job.jobId,
-              one.ordinal,
-              made,
-            )
-          : null;
-        if (typeof fresh === 'string') {
-          answers.push(wrong(one, fresh));
+        const more = await namesOf(
+          client,
+          view,
+          t,
+          storage,
+          names,
+          false,
+          made,
+        );
+        if (typeof more === 'string') {
+          answers.push(wrong(one, more));
           continue;
         }
-        linked.set(one.ordinal, { ...links, ...fresh?.links });
+        linked.set(one.ordinal, { ...links, ...more });
         next.push(one);
       }
       const stands = await standing(
@@ -1269,8 +1349,10 @@ export function fileImportJobs(parts: FileJobParts): {
         next,
         linked,
       );
-      const reader = readerOf(view, t);
-      const fresh: (Waiting & { readonly id: string })[] = [];
+      const fresh: (Waiting & {
+        readonly id: string;
+        readonly again: boolean;
+      })[] = [];
       for (const one of next) {
         const { links } = looked.get(one.ordinal)!;
         const l = Object.keys(links).length ? { l: links } : {};
@@ -1319,40 +1401,21 @@ export function fileImportJobs(parts: FileJobParts): {
                   },
                 ),
           );
-        } else if ('archived' in is) {
-          const { archived } = is;
-          const { records } = await reader(archived);
-          const [record] = records;
-          const differs =
-            record &&
-            rows.differs(t, chosen, cellsOf(one.record as RowOfJob), record);
-          const why = !record
-            ? 'This row cannot be brought in.'
-            : differs
-              ? `Its record is archived, and ${differs}. Bring it back by hand, and change it.`
-              : null;
-          const back =
-            why ??
-            (await bringBack(view, t, 'rehearsal', job.jobId, {
-              entityId: t.input.entityId,
-              recordId: archived,
-              revision: record!.revision,
-            }));
-          answers.push(
-            typeof back === 'string'
-              ? wrong(one, back)
-              : outcome(
-                  one,
-                  { k: 'back', ...l },
-                  {
-                    id: archived,
-                    revision: record!.revision,
-                    label: labelOf(view, t, record!),
-                    seen: digest([archived, record!.revision]),
-                  },
-                ),
+        } else {
+          const made = await makeMissing(
+            client,
+            view,
+            t,
+            storage,
+            'rehearsal',
+            job.jobId,
+            one.ordinal,
+            looked.get(one.ordinal)!.made,
+            names,
           );
-        } else fresh.push({ ...one, id: is.id });
+          if (typeof made === 'string') answers.push(wrong(one, made));
+          else fresh.push({ ...one, ...is });
+        }
       }
       if (fresh.length) {
         const came = await rows.create(client, 'rehearsal', view, t, {
@@ -1392,6 +1455,7 @@ export function fileImportJobs(parts: FileJobParts): {
               one,
               {
                 k: 'new',
+                ...(one.again && { r: true as const }),
                 ...(Object.keys(links).length && { l: links }),
                 ...(Object.keys(made).length && { m: made }),
                 ...(Object.keys(filled).length && { f: filled }),
@@ -1426,11 +1490,23 @@ export function fileImportJobs(parts: FileJobParts): {
   }
 
   type Stands =
-    | { readonly id: string }
+    | { readonly id: string; readonly again: boolean }
     | { readonly same: true }
-    | { readonly archived: string }
     | { readonly replaces: Replacing }
     | { readonly why: string };
+  /** The record of a row is archived, and no import took it back: a person did
+   * it. It is named, and nothing is done to it. */
+  async function archivedWords(
+    view: RequestRuntimeView,
+    t: Target,
+    recordId: string,
+  ): Promise<string> {
+    // One that this person may not open is not told.
+    const { records } = await readerOf(view, t)(recordId);
+    return records[0]
+      ? `Its record “${labelOf(view, t, records[0])}” is archived, and not because an import was taken back. It is left as it is: bring it back by hand, or leave this row out.`
+      : 'This row cannot be brought in.';
+  }
   /** What is there already for each row: by its key, or by its own content. */
   async function standing(
     client: PoolClient,
@@ -1442,6 +1518,7 @@ export function fileImportJobs(parts: FileJobParts): {
     linked: ReadonlyMap<number, Linked>,
   ): Promise<ReadonlyMap<number, Stands>> {
     const answer = new Map<number, Stands>();
+    const { entityId } = t.input;
     if (t.part.same) {
       const found = await rows.againstRecords(client, view, t, storage, {
         headers: file.headers!,
@@ -1454,11 +1531,43 @@ export function fileImportJobs(parts: FileJobParts): {
           links: linked.get(one.ordinal)!,
         })),
       });
+      const free = [...found.ids.keys()];
+      const alike = free.length
+        ? await recordsOfKeys(
+            client,
+            storage,
+            {
+              entityId,
+              company: t.owned ? t.input.company : null,
+              columns: rows.keyOf(t)!,
+              archived: true,
+            },
+            new Set(free.map((row) => found.keys.get(row)!)),
+          )
+        : new Map<string, never>();
+      const archived = new Map(
+        free.map((row) => [
+          row,
+          [
+            ...new Set([
+              ...(found.archived.get(row) ?? []),
+              ...(alike.get(found.keys.get(row)!) ?? []).map(({ id }) => id),
+            ]),
+          ],
+        ]),
+      );
+      const went = await wentBack(
+        client,
+        view,
+        t,
+        entityId,
+        [...archived.values()].flat(),
+      );
       for (const [at, one] of some.entries()) {
         const row = at + 2;
         const why = found.refused.filter((each) => each.row === row);
         const replaces = found.replaces.find((each) => each.row === row);
-        const archived = found.archived.get(row);
+        const byHand = archived.get(row)?.find((id) => !went.has(id));
         answer.set(
           one.ordinal,
           why.length
@@ -1473,29 +1582,57 @@ export function fileImportJobs(parts: FileJobParts): {
               ? { same: true }
               : replaces
                 ? { replaces }
-                : archived
-                  ? { archived }
-                  : { id: found.ids.get(row)! },
+                : byHand
+                  ? { why: await archivedWords(view, t, byHand) }
+                  : {
+                      id: found.ids.get(row)!,
+                      again: archived.get(row)!.length > 0,
+                    },
         );
       }
       return answer;
     }
-    const taken = await takenIds(
-      client,
-      storage,
-      t.input.entityId,
-      some.map(({ recordId }) => recordId),
-    );
-    for (const { ordinal, recordId } of some) {
-      const now = taken.get(recordId);
-      answer.set(
-        ordinal,
-        now === undefined
-          ? { id: recordId }
-          : now === 'gone'
-            ? { archived: recordId }
-            : { same: true },
+    // The first of its IDs that no record has: one that went with its import
+    // leaves the next one to its row.
+    for (let again = 0, open = some; open.length; again++) {
+      const ids = new Map(
+        open.map(({ ordinal, record }) => [
+          ordinal,
+          rows.rowId(
+            view,
+            t,
+            fileRowContent(file.headers!, record.w!),
+            record.o ?? 1,
+            again,
+          ),
+        ]),
       );
+      const taken = await takenIds(client, storage, entityId, [
+        ...ids.values(),
+      ]);
+      const went = await wentBack(
+        client,
+        view,
+        t,
+        entityId,
+        [...taken].flatMap(([id, now]) => (now === 'gone' ? [id] : [])),
+      );
+      const next: Waiting[] = [];
+      for (const one of open) {
+        const id = ids.get(one.ordinal)!;
+        const now = taken.get(id);
+        if (now === 'gone' && went.has(id)) next.push(one);
+        else
+          answer.set(
+            one.ordinal,
+            now === undefined
+              ? { id, again: again > 0 }
+              : now === 'stands'
+                ? { same: true }
+                : { why: await archivedWords(view, t, id) },
+          );
+      }
+      open = next;
     }
     return answer;
   }
@@ -1571,42 +1708,50 @@ export function fileImportJobs(parts: FileJobParts): {
       .join(' ') +
     (doubts.length > 12 ? ` And ${String(doubts.length - 12)} more.` : '');
 
-  /** Records of this key that are there, however they came; and the last that
-   * is archived. */
-  async function ofKey(
-    client: PoolClient,
+  /** The key of a record with lines as its type's records keep it: a link by
+   * the record it leads to. `null`: no record can have it. */
+  async function keyOfWhole(
     view: RequestRuntimeView,
     t: Target,
+    storage: StorageTargetPayloadV1,
     request: RecordWithLinesRequest,
-  ) {
-    const storage = await storageFor(view);
-    const columns: (KeyColumn & { column: string })[] = [...rows.keyOf(t)!];
-    const key = JSON.stringify(
-      columns.map(({ column, as }) =>
-        rows.compared(as, String(request.values?.[column] ?? '')),
-      ),
-    );
-    // A link in the key is known by its name here and by its ID there.
-    if (columns.some(({ column }) => request.links?.[column] !== undefined))
-      return { live: [], archived: [] };
-    const of = {
-      entityId: t.input.entityId,
-      company: t.owned ? t.input.company : null,
-      columns,
-    };
-    const [live, archived] = [
-      (await recordsOfKeys(client, storage, of, new Set([key]))).get(key) ?? [],
-      (
-        await recordsOfKeys(
-          client,
-          storage,
-          { ...of, archived: true },
-          new Set([key]),
-        )
-      ).get(key) ?? [],
-    ];
-    return { live, archived };
+  ): Promise<string | null> {
+    const parts: string[] = [];
+    for (const { column, as } of rows.keyOf(t)!) {
+      const name = request.links?.[column];
+      if (name === undefined)
+        parts.push(rows.compared(as, String(request.values?.[column] ?? '')));
+      else {
+        const field = t.fields.find((one) => one.fieldId === column)!;
+        const to = await nameNow(view, t, storage, field, String(name));
+        if (!('id' in to)) return null;
+        parts.push(to.id);
+      }
+    }
+    return JSON.stringify(parts);
   }
+  /** Records of this key, however they came: those that are live, or those
+   * that are archived. */
+  const ofKey = async (
+    client: PoolClient,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    key: string,
+    archived: boolean,
+  ) =>
+    (
+      await recordsOfKeys(
+        client,
+        storage,
+        {
+          entityId: t.input.entityId,
+          company: t.owned ? t.input.company : null,
+          columns: rows.keyOf(t)!,
+          ...(archived && { archived: true }),
+        },
+        new Set([key]),
+      )
+    ).get(key) ?? [];
 
   async function checkWhole(
     view: RequestRuntimeView,
@@ -1634,10 +1779,31 @@ export function fileImportJobs(parts: FileJobParts): {
             { k: 'same' },
             { id: numbered(job.jobId, one.ordinal), why: SAYS.same },
           );
-    const { live, archived } = await withTrustedRequestRead(
+    const storage = await storageFor(view);
+    const key = await keyOfWhole(view, t, storage, request);
+    const { live, archived, went } = await withTrustedRequestRead(
       pool,
       context(view),
-      (client) => ofKey(client, view, t, request),
+      async (client) => {
+        const [live, archived] =
+          key === null
+            ? [[], []]
+            : [
+                await ofKey(client, t, storage, key, false),
+                await ofKey(client, t, storage, key, true),
+              ];
+        return {
+          live,
+          archived,
+          went: await wentBack(
+            client,
+            view,
+            t,
+            t.input.entityId,
+            archived.map(({ id }) => id),
+          ),
+        };
+      },
     );
     if (live.length)
       return wrong(
@@ -1647,47 +1813,13 @@ export function fileImportJobs(parts: FileJobParts): {
     if (seen.status === 'doubts')
       return wrong(one, doubtsOf(record, seen.doubts));
     if (seen.status === 'refused') return wrong(one, seen.reason);
-    const reader = readerOf(view, t);
-    for (const { id } of archived) {
-      // One that this person may not open is not told.
-      const { records } = await reader(id);
-      if (!records[0]) continue;
-      const lines = await archivedLines(view, t, id);
-      const back = await rehearseRecordWrites(
-        pool,
-        context(view),
-        randomUUID(),
-        async (client) => {
-          await hold(client, view, t);
-          return backWhole(
-            view,
-            t,
-            'rehearsal',
-            job.jobId,
-            id,
-            records[0]!.revision,
-            lines,
-          );
-        },
-        LIMITS,
-      );
-      return typeof back === 'string'
-        ? wrong(one, back)
-        : outcome(
-            one,
-            { k: 'back' },
-            {
-              id,
-              revision: records[0].revision,
-              label: labelOf(view, t, records[0]),
-              seen: digest([id, records[0].revision]),
-            },
-          );
-    }
+    const byHand = archived.find(({ id }) => !went.has(id));
+    if (byHand) return wrong(one, await archivedWords(view, t, byHand.id));
     return outcome(
       one,
       {
         k: 'new',
+        ...(archived.length && { r: true as const }),
         kept: seen.kept,
         ...(seen.differs.length && {
           d: seen.differs
@@ -1706,72 +1838,6 @@ export function fileImportJobs(parts: FileJobParts): {
         seen: digest(seen.kept),
       },
     );
-  }
-
-  /** The archived lines of an archived record that went with it. */
-  async function archivedLines(
-    view: RequestRuntimeView,
-    t: Target,
-    recordId: string,
-  ): Promise<readonly { readonly id: string; readonly revision: number }[]> {
-    const storage = await storageFor(view);
-    const line = storage.entities.find(
-      (one) => one.entityId === t.lines!.entityId,
-    )!;
-    const link = storage.relations.find(
-      (one) =>
-        one.sourceEntityId === line.entityId &&
-        one.targetEntityId === t.input.entityId &&
-        one.ownership === 'parentScopedChild',
-    )!;
-    const { rows: found } = await withTrustedRequestRead(
-      pool,
-      context(view),
-      (client) =>
-        withModuleRuntimeRole(client, () =>
-          client.query<{ id: string; revision: string }>(
-            `SELECT ${quoted(line.recordIdentity.column)}::text AS id,
-                    ${quoted(line.optimisticRevision.column)}::text AS revision
-               FROM north_star_module.${quoted(line.physicalTableName)}
-              WHERE tenant_id = north_star_internal.trusted_tenant_id()
-                AND environment_id = north_star_internal.trusted_environment_id()
-                AND ${quoted(link.relationColumn.physicalName)} = $1::uuid
-                AND ${quoted(line.archive.archivedAtColumn)} IS NOT NULL
-              ORDER BY id`,
-            [recordId],
-          ),
-        ),
-    );
-    return found.map(({ id, revision }) => ({
-      id,
-      revision: Number(revision),
-    }));
-  }
-  /** The record first, then the lines that went with it. */
-  async function backWhole(
-    view: RequestRuntimeView,
-    t: Target,
-    mode: RecordWriterMode,
-    key: string,
-    recordId: string,
-    revision: number,
-    lines: readonly { readonly id: string; readonly revision: number }[],
-  ): Promise<number | string> {
-    let last = await bringBack(view, t, mode, key, {
-      entityId: t.input.entityId,
-      recordId,
-      revision,
-    });
-    for (const line of lines) {
-      if (typeof last === 'string') return last;
-      const came = await bringBack(view, t, mode, key, {
-        entityId: t.lines!.entityId,
-        recordId: line.id,
-        revision: line.revision,
-      });
-      if (typeof came === 'string') last = came;
-    }
-    return last;
   }
 
   // ---- The yes: what is written ------------------------------------------------
@@ -1824,20 +1890,44 @@ export function fileImportJobs(parts: FileJobParts): {
       state: BulkMark['state'],
       more: Partial<BulkMark> = {},
     ) => marks.push({ ordinal, state, ...more });
-    // A key somebody used since, also by hand.
-    const wanted = taken.filter((one) => recordOf(one).k === 'new');
-    const since =
-      t.part.same && wanted.length
-        ? await standing(
-            client,
-            view,
-            t,
-            storage,
-            file,
-            wanted.map(asWaiting),
-            new Map(wanted.map((one) => [one.ordinal, recordOf(one).l ?? {}])),
-          )
-        : null;
+    // What is missing by name, as it is now; then what the rows bring that
+    // somebody added since, also by hand.
+    const names: Names = new Map();
+    const linked = new Map<number, Linked>();
+    const wanted: BulkTaken[] = [];
+    for (const one of taken) {
+      const { k, l, m } = recordOf(one);
+      if (k !== 'new') continue;
+      const more = await namesOf(
+        client,
+        view,
+        t,
+        storage,
+        names,
+        true,
+        m ?? {},
+      );
+      if (typeof more === 'string') mark(one, 'failed', { why: more });
+      else {
+        linked.set(one.ordinal, { ...l, ...more });
+        wanted.push(one);
+      }
+    }
+    const since = await standing(
+      client,
+      view,
+      t,
+      storage,
+      file,
+      wanted.map(asWaiting),
+      linked,
+    );
+    /** Rows for which a name is made here. */
+    const making = new Set<number>();
+    const makes = (fieldId: string, name: string) => {
+      const now = names.get(`${fieldId} ${foldedKey(name)}`);
+      return now !== undefined && 'make' in now && now.make;
+    };
     const fresh: { one: BulkTaken; links: Linked }[] = [];
     for (const one of taken) {
       if (!goOn()) break;
@@ -1872,33 +1962,18 @@ export function fileImportJobs(parts: FileJobParts): {
         }
         continue;
       }
-      if (record.k === 'back') {
-        const came = record.rows
-          ? await backWhole(
-              view,
-              t,
-              'commit',
-              job.jobId,
-              one.recordId,
-              one.revision,
-              await archivedLines(view, t, one.recordId),
-            )
-          : await bringBack(view, t, 'commit', job.jobId, {
-              entityId: file.entityId,
-              recordId: one.recordId,
-              revision: one.revision,
-            });
-        if (typeof came === 'string') mark(one, 'failed', { why: came });
-        else mark(one, 'done', { revision: came });
+      const links = linked.get(one.ordinal);
+      if (!links) continue;
+      const is = since.get(one.ordinal)!;
+      if (!('id' in is && is.id === one.recordId)) {
+        mark(one, 'skipped', {
+          why: 'why' in is ? is.why.slice(0, 1990) : SAYS.addedMeanwhile,
+        });
         continue;
       }
-      const is = since?.get(one.ordinal);
-      if (is && !('id' in is && is.id === one.recordId)) {
-        mark(one, 'skipped', { why: SAYS.addedMeanwhile });
-        continue;
-      }
-      let links = record.l ?? {};
       if (record.m) {
+        if (Object.keys(record.m).some((id) => makes(id, record.m![id]!)))
+          making.add(one.ordinal);
         const made = await makeMissing(
           client,
           view,
@@ -1908,36 +1983,23 @@ export function fileImportJobs(parts: FileJobParts): {
           job.jobId,
           one.ordinal,
           record.m,
+          names,
         );
         if (typeof made === 'string') {
           mark(one, 'failed', { why: made });
           continue;
         }
-        links = { ...links, ...made.links };
-        for (const { e, r } of made.fresh) origins.push({ e, r, n: record.n });
+        for (const { e, r } of made) origins.push({ e, r, n: record.n });
       }
       fresh.push({ one, links });
     }
-    const there = fresh.length
-      ? await takenIds(
-          client,
-          storage,
-          file.entityId,
-          fresh.map(({ one }) => one.recordId),
-        )
-      : new Map();
-    const open = fresh.filter(({ one }) => {
-      if (!there.has(one.recordId)) return true;
-      mark(one, 'skipped', { why: SAYS.addedMeanwhile });
-      return false;
-    });
-    if (open.length) {
+    if (fresh.length) {
       const came = await rows.create(client, 'commit', view, t, {
         jobId: job.jobId,
         headers: file.headers!,
         chosen,
         file: saidOf(file),
-        rows: open.map(({ one, links }) => ({
+        rows: fresh.map(({ one, links }) => ({
           ordinal: one.ordinal,
           id: one.recordId,
           cells: cellsOf(recordOf(one) as RowOfJob),
@@ -1946,7 +2008,7 @@ export function fileImportJobs(parts: FileJobParts): {
         })),
         goOn,
       });
-      for (const { one } of open) {
+      for (const { one } of fresh) {
         const is = came.get(one.ordinal);
         if (!is) continue;
         if ('why' in is) mark(one, 'failed', { why: is.why });
@@ -1968,9 +2030,7 @@ export function fileImportJobs(parts: FileJobParts): {
         .filter(({ state }) => state === 'done')
         .map(({ ordinal }) => ordinal),
     );
-    const orphan = fresh.some(
-      ({ one }) => recordOf(one).m && !done.has(one.ordinal),
-    );
+    const orphan = [...making].some((ordinal) => !done.has(ordinal));
     if (orphan && taken.length > 1) throw new Together();
     if (orphan) throw new RowFailed(marks);
     await originOf(client, t, job, origins);
@@ -1996,7 +2056,10 @@ export function fileImportJobs(parts: FileJobParts): {
           kept: record.kept!,
           beside: async (client, came) => {
             const own = client as PoolClient;
-            const { live } = await ofKey(own, view, t, request);
+            const storage = await storageFor(view);
+            const key = await keyOfWhole(view, t, storage, request);
+            const live =
+              key === null ? [] : await ofKey(own, t, storage, key, false);
             if (live.some(({ id }) => id !== came.recordId))
               throw new KeyUsed();
             revision = came.revision;
@@ -2101,7 +2164,6 @@ export function fileImportJobs(parts: FileJobParts): {
       );
     const before = await since();
     const gone: { e: string; r: string }[] = [];
-    const backs = new Set<string>();
     for (const one of made) {
       const { ordinal, recordId, revision } = one.taken;
       const stays = (why: string) =>
@@ -2128,16 +2190,14 @@ export function fileImportJobs(parts: FileJobParts): {
       await client.query('SAVEPOINT file_job_back');
       let refused: string | null = null;
       for (const [step, part] of parts_.entries()) {
-        const main = part.recordId === recordId;
         refused = await archiveMade(
           { operations, mediation },
           view,
           company,
           part,
           {
-            revision: String(
-              main ? revision : await revisionOf(client, storage, part),
-            ),
+            // What came in with it is as the import left it, or it stays.
+            revision: String(part.recordId === recordId ? revision : 1),
             archived: false,
           },
           recordWriterRequestKey('commit', job.jobId, 1, ordinal, step + 1),
@@ -2149,11 +2209,9 @@ export function fileImportJobs(parts: FileJobParts): {
         stays(refused);
       } else {
         marks.push({ ordinal, state: 'done', revision: revision + 1 });
-        if (one.record.k === 'back') backs.add(recordId);
-        else
-          gone.push(
-            ...parts_.map((part) => ({ e: part.entityId, r: part.recordId })),
-          );
+        gone.push(
+          ...parts_.map((part) => ({ e: part.entityId, r: part.recordId })),
+        );
       }
       await client.query('RELEASE SAVEPOINT file_job_back');
     }
@@ -2263,6 +2321,42 @@ export function fileImportJobs(parts: FileJobParts): {
     return marks;
   }
 
+  /** The live record that this very import made for a name; none: somebody added
+   * it by hand, or another file did, and it is not this one's to take away. */
+  async function madeByThis(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    entityId: string,
+    name: string,
+    /** A record that came in with it. */
+    { recordId }: BulkTaken,
+  ): Promise<string | null> {
+    for (let again = 0; ; again++) {
+      const id = madeId(view, t, entityId, name, again);
+      const there = (await takenIds(client, storage, entityId, [id])).get(id);
+      if (there === undefined) return null;
+      if (there === 'gone') continue;
+      // One import has one moment; the database tells no page its ID.
+      const { rowCount } = await client.query(
+        `SELECT FROM platform.file_import_of($1, $2, $3, $4) n
+           JOIN platform.file_import_of($5, $6, $3, $7) own
+             ON (n.imported_at, n.file_name) = (own.imported_at, own.file_name)`,
+        [
+          readRightOf(view, entityId),
+          entityId,
+          t.input.company,
+          id,
+          t.part.permissionId,
+          t.input.entityId,
+          recordId,
+        ],
+      );
+      return rowCount ? id : null;
+    }
+  }
+
   /** Records that were made only because a row named them go with the last row
    * that did, if nothing else rests on them. */
   async function emptyNames(
@@ -2281,19 +2375,22 @@ export function fileImportJobs(parts: FileJobParts): {
         .filter(({ state }) => state === 'done')
         .map(({ ordinal }) => ordinal),
     );
-    const wanted = new Map<string, { e: string; r: string; ordinal: number }>();
     const t = await targetOf(view, job).catch(() => null);
     if (!t) return [];
+    const wanted = new Map<
+      string,
+      { e: string; name: string; taken: BulkTaken }
+    >();
     for (const { taken, record } of made)
       if (done.has(taken.ordinal))
         for (const [fieldId, name] of Object.entries(record.m ?? {})) {
           const e = t.fields.find((one) => one.fieldId === fieldId)?.linkTo;
-          if (!e) continue;
-          const r = madeId(view, t, e, name);
-          wanted.set(r, { e, r, ordinal: taken.ordinal });
+          if (e) wanted.set(`${e} ${foldedKey(name)}`, { e, name, taken });
         }
     const gone: { e: string; r: string }[] = [];
-    for (const { e, r, ordinal } of wanted.values()) {
+    for (const { e, name, taken } of wanted.values()) {
+      const r = await madeByThis(client, view, t, storage, e, name, taken);
+      if (r === null) continue;
       const uses = await withModuleRuntimeRole(client, async () => {
         await lockForMerge(client, r);
         return usesOf(client, storage, e, [r]);
@@ -2320,7 +2417,7 @@ export function fileImportJobs(parts: FileJobParts): {
           'commit',
           job.jobId,
           1,
-          ordinal,
+          taken.ordinal,
           30 + gone.length,
         ),
       );
@@ -2380,12 +2477,10 @@ export function fileImportJobs(parts: FileJobParts): {
       waits: 0,
       new: 0,
       change: 0,
-      back: 0,
       same: 0,
       wrong: 0,
-      left: 0,
-      undone: 0,
     };
+    let again = 0;
     const lines = { records: 0 };
     const makes = new Map<string, Set<string>>();
     const sums = new Map<
@@ -2394,17 +2489,16 @@ export function fileImportJobs(parts: FileJobParts): {
     >();
     const examples: { row: number; cells: string[]; more?: number }[] = [];
     const changes: FileJobReview['changes'][number][] = [];
-    const backs: string[] = [];
     const differs: string[] = [];
     let differing = 0;
     const own = new Set(t.lines?.fieldIds);
     for await (const some of allOf(view, job, ['open', 'skipped']))
       for (const each of some) {
         const record = recordOf(each);
-        const k =
-          each.state === 'skipped' && record.k === 'back' ? 'left' : record.k;
+        const { k } = record;
         count[k]++;
-        if (k !== 'new' && k !== 'change' && k !== 'back') continue;
+        if (record.r) again++;
+        if (k !== 'new' && k !== 'change') continue;
         const all = (record.rows ?? [record as RowOfJob]).map(cellsOf);
         lines.records += record.rows?.length ?? 0;
         for (const [fieldId, name] of Object.entries(record.m ?? {}))
@@ -2417,26 +2511,25 @@ export function fileImportJobs(parts: FileJobParts): {
           if (differs.length < 5)
             differs.push(...record.d.slice(0, 5 - differs.length));
         }
-        if (k !== 'back')
-          for (const [at, field] of chosen.entries()) {
-            if (field?.currency === undefined) continue;
-            const now = sums.get(at) ?? { sum: ZERO, filled: ZERO, without: 0 };
-            // What the record says once stands on each of its rows.
-            for (const cells of t.lines && !own.has(field.fieldId)
-              ? all.slice(0, 1)
-              : all) {
-              const value = parseStoredNumber(cells[at]!);
-              if (value) now.sum = add(now.sum, value);
-              else if (record.f?.[field.fieldId]) {
-                now.without++;
-                now.filled = add(
-                  now.filled,
-                  parseStoredNumber(record.f[field.fieldId]!) ?? ZERO,
-                );
-              }
+        for (const [at, field] of chosen.entries()) {
+          if (field?.currency === undefined) continue;
+          const now = sums.get(at) ?? { sum: ZERO, filled: ZERO, without: 0 };
+          // What the record says once stands on each of its rows.
+          for (const cells of t.lines && !own.has(field.fieldId)
+            ? all.slice(0, 1)
+            : all) {
+            const value = parseStoredNumber(cells[at]!);
+            if (value) now.sum = add(now.sum, value);
+            else if (record.f?.[field.fieldId]) {
+              now.without++;
+              now.filled = add(
+                now.filled,
+                parseStoredNumber(record.f[field.fieldId]!) ?? ZERO,
+              );
             }
-            sums.set(at, now);
           }
+          sums.set(at, now);
+        }
         if (k === 'new' && examples.length < 5)
           examples.push({
             row: record.n,
@@ -2455,16 +2548,13 @@ export function fileImportJobs(parts: FileJobParts): {
               to,
             })),
           });
-        if (k === 'back' && backs.length < 5)
-          backs.push(each.label ?? 'A record with no title');
       }
     return {
       new: count.new,
       change: count.change,
-      back: count.back,
+      again,
       same: count.same,
       wrong: count.wrong,
-      left: count.left,
       ...(t.lines && { lines: lines.records }),
       makes: [...makes].map(([fieldId, names]) => ({
         label: t.fields.find((f) => f.fieldId === fieldId)!.label,
@@ -2473,7 +2563,6 @@ export function fileImportJobs(parts: FileJobParts): {
       columns: chosen.flatMap((field) => (field ? [field.label] : [])),
       examples,
       changes,
-      backs,
       differs: { records: differing, some: differs },
       totals: [...sums].map(([at, { sum, filled, without }]) => ({
         label: chosen[at]!.label,
@@ -2527,13 +2616,13 @@ export function fileImportJobs(parts: FileJobParts): {
     for await (const some of allOf(view, job, ['skipped', 'failed']))
       for (const each of some) {
         const record = recordOf(each);
-        if (record.k === 'same' || record.k === 'left') continue;
+        if (record.k === 'same') continue;
         if (each.state === 'skipped' && record.k !== 'wrong' && !each.why)
           continue;
         const why = each.why ?? '';
         refused.push({ row: record.n, header: null, reason: why });
         for (const row of record.rows ?? [record as RowOfJob])
-          out.push(csvLine([...row.w, why]));
+          out.push(givenBackLine([...row.w, why]));
       }
     return {
       refused: refused.slice(0, LISTED),
@@ -2648,24 +2737,9 @@ export function fileImportJobs(parts: FileJobParts): {
     key: string,
     milliseconds: number,
   ): Promise<FileImportState> {
-    const job = await ownJob(view, input, jobId);
+    await ownJob(view, input, jobId);
     const { company } = input;
     switch (how) {
-      case 'beginNew':
-        // The archived ones stay where they are: said before the yes counts.
-        if (job.state === 'shown')
-          for await (const some of allOf(view, job, ['open'])) {
-            const marks = some
-              .filter((one) => recordOf(one).k === 'back')
-              .map(({ ordinal }) => ({
-                ordinal,
-                state: 'skipped' as const,
-                why: SAYS.left,
-              }));
-            if (marks.length) await jobs.leave(view, company, jobId, marks);
-          }
-        await jobs.begin(view, company, jobId, key);
-        break;
       case 'begin':
         await jobs.begin(view, company, jobId, key);
         break;
@@ -2721,7 +2795,7 @@ export function fileImportJobs(parts: FileJobParts): {
         jobId,
         next,
         some.map((one, at) => {
-          const { n, h, w, c, rows: own, key } = recordOf(one);
+          const { n, h, w, c, rows: own, key, o } = recordOf(one);
           return {
             id:
               t.lines || t.part.same
@@ -2738,6 +2812,7 @@ export function fileImportJobs(parts: FileJobParts): {
               ...(c && { c }),
               ...(own && { rows: own }),
               ...(key !== undefined && { key }),
+              ...(o !== undefined && { o }),
             }),
             seen: null,
             state: 'alone' as const,
@@ -2752,6 +2827,7 @@ export function fileImportJobs(parts: FileJobParts): {
 
   const doer: BulkDoer = {
     limits: LIMITS,
+    busy: SAYS.busy,
     most: (job) =>
       job.undoOf === null
         ? PIECE
@@ -2852,13 +2928,13 @@ export function fileImportJobs(parts: FileJobParts): {
 
 const SAYS = {
   same: 'It is in already, from an import before.',
-  left: 'It is archived, and was left so.',
   addedMeanwhile:
     'It was added since you read this, so it was not added again.',
   changedMeanwhile:
     'Somebody changed the record meanwhile. Check the rows again.',
   heldUp:
     'It could not be checked: something else held what it needs for too long. Bring it again.',
+  busy: 'Something else held what it needs each time it was its turn, so nothing was done to it. Do it again.',
   otherwise: 'It came out differently from what you read. It was not saved.',
 } as const;
 /** A row of several was refused after a name had been made for it. */
@@ -2902,9 +2978,8 @@ const withoutChoices = ({
   currencies: _currencies,
   ...file
 }: FileImportFile): FileImportFile => (void _choices, void _currencies, file);
-const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
-const csvLine = (cells: readonly string[]) =>
-  cells.map((cell) => '"' + cell.replaceAll('"', '""') + '"').join(',');
+const rowsIn = (payload: unknown, of: string) =>
+  ((payload as Record<string, unknown>)[of] ?? []) as readonly never[];
 
 const labelOf = (
   view: RequestRuntimeView,
@@ -2953,6 +3028,7 @@ function gathered(
   const record: RecordOfJob = {
     k: one.why === undefined ? 'waits' : 'wrong',
     ...(lines ? { rows, key: one.content } : rows[0]!),
+    ...(one.same > 1 && { o: one.same }),
     n: rows[0]!.n,
   };
   return {
@@ -3017,28 +3093,6 @@ const fileLines = (
     ? id
     : null;
 };
-const revisionOf = async (
-  client: PoolClient,
-  storage: StorageTargetPayloadV1,
-  {
-    entityId,
-    recordId,
-  }: { readonly entityId: string; readonly recordId: string },
-): Promise<string> => {
-  const entity = storage.entities.find((one) => one.entityId === entityId)!;
-  const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ revision: string }>(
-      `SELECT ${quoted(entity.optimisticRevision.column)}::text AS revision
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(entity.recordIdentity.column)} = $1::uuid`,
-      [recordId],
-    ),
-  );
-  return rows[0]?.revision ?? '1';
-};
-
 /** What has happened with each record since the press that left it so, asked of
  * every table that names one (`press_touched`, 0340). */
 async function happenedSince(

@@ -22,7 +22,6 @@ import { escapeHtml as h } from './html.js';
 
 export const FILE_JOB_PRESSES = [
   'begin',
-  'beginNew',
   'pause',
   'goOn',
   'stop',
@@ -155,8 +154,8 @@ function reviewStep(
   parts: FileJobParts,
 ): string {
   const { job } = state;
-  const { new: fresh, change, back, same, wrong, left } = review;
-  const all = fresh + change + back;
+  const { new: fresh, change, again, same, wrong } = review;
+  const all = fresh + change;
   const line = (term: string, value: string) =>
     `<dt>${h(term)}</dt><dd>${h(value)}</dd>`;
   const facts = [
@@ -165,8 +164,6 @@ function reviewStep(
       `${records(fresh)}${review.lines ? ` with ${counted(review.lines, 'line', 'lines')}` : ''}`,
     ),
     ...(change ? [line('Change', records(change))] : []),
-    ...(back ? [line('Archived, and brought back', records(back))] : []),
-    ...(left ? [line('Archived, and left so', records(left))] : []),
     line('In already, not added again', records(same)),
     line('Wrong, not saved', records(wrong)),
     ...review.makes.map(({ label, count }) =>
@@ -208,20 +205,16 @@ function reviewStep(
     ...(fresh ? [`add ${records(fresh)}`] : []),
     ...(change ? [`change ${n(change)}`] : []),
   ];
-  const yes = words(
-    [...does, ...(back ? [`bring back ${n(back)}`] : [])].join(', '),
-  );
+  const yes = words(does.join(', '));
   return `<section class="panel" data-import-review><h2>${
     all
-      ? h(
-          `${n(all)} of ${n(all + wrong + same + left)} can be saved${parts.into}`,
-        )
+      ? h(`${n(all)} of ${n(all + wrong + same)} can be saved${parts.into}`)
       : same && !wrong
         ? 'This file was read before: every row of it is in already'
         : 'Nothing to save'
   }</h2><p>Nothing has been saved. Read this first.</p>${review.notes.map((note) => `<p data-import-note>${h(note)}</p>`).join('')}<dl>${facts.join('')}</dl>${
-    back
-      ? `<p data-import-back>${h(`${records(back)} of this file ${back === 1 ? 'is' : 'are'} archived: ${back === 1 ? 'it was' : 'they were'} brought in before and then archived, or taken back. ${back === 1 ? 'It is' : 'They are'} brought back as ${back === 1 ? 'it was' : 'they were'}, unless you leave ${back === 1 ? 'it' : 'them'} out: ${review.backs.join(', ')}${back > review.backs.length ? ' and others' : ''}.`)}</p>`
+    again
+      ? `<p data-import-again>${h(`${records(again)} of this file came in before and went when that import was taken back. ${again === 1 ? 'It is made anew, as a new record,' : 'They are made anew, as new records,'} with exactly what the file says now. The archived ${again === 1 ? 'one stays' : 'ones stay'} archived.`)}</p>`
       : ''
   }${table(
     'data-import-examples',
@@ -266,19 +259,7 @@ function reviewStep(
       ? `<div data-import-differs><p>${h(`In ${records(review.differs.records)} your own setup says something else than the file, for example:`)}</p><ul>${review.differs.some.map((one) => `<li>${h(one)}</li>`).join('')}</ul></div>`
       : ''
   }${notSaved(state, parts)}${
-    all
-      ? form(job.jobId, [
-          button('begin', yes, true),
-          ...(back && does.length
-            ? [
-                button(
-                  'beginNew',
-                  words(`${does.join(', ')}, and leave the archived ones`),
-                ),
-              ]
-            : []),
-        ])
-      : ''
+    all ? form(job.jobId, [button('begin', yes, true)]) : ''
   }<p><a href="${h(parts.startHref)}">Choose another file</a></p></section>`;
 }
 

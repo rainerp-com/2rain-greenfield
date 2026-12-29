@@ -8,6 +8,10 @@ import type { FileTableCell } from '../file-table.mjs';
 import { parseAmount, toDecimalString } from './exact-decimal.js';
 import { currenciesNamed, NUMERIC_KINDS, type ImportField } from './plan.js';
 import { isoDateOf } from './profile.js';
+import { givenBackCell } from '../report-csv-cell.js';
+
+/** The column of a file of rows that were given back: why each was not saved. */
+export const REASON_COLUMN = 'Why it was not saved';
 
 /** A cell as a job keeps it: words, or what a spreadsheet says of one. */
 export type KeptCell =
@@ -312,18 +316,37 @@ export interface SheetRows {
   readonly notes: string[];
 }
 
+/** The rows that a page gave back to be corrected, saved as a workbook since:
+ * without its own column, and each cell as it was before it was quoted. */
+function asGiven(
+  kept: readonly KeptRow[],
+  headerRow: number,
+): readonly KeptRow[] {
+  const heading = kept.find(({ row }) => row === headerRow)?.cells ?? [];
+  const at = heading.indexOf(REASON_COLUMN);
+  return at < 0 || heading.filter(filled).length < 2
+    ? kept
+    : kept.map((row) => ({
+        ...row,
+        cells: row.cells.map((cell, i) =>
+          i === at ? '' : typeof cell === 'string' ? givenBackCell(cell) : cell,
+        ),
+      }));
+}
+
 export function sheetRows(
   sheet: Pick<
     KeptSheet,
     'name' | 'headerRow' | 'hiddenRows' | 'hiddenColumns'
   > & { readonly sheets: number },
-  all: readonly KeptRow[],
+  kept: readonly KeptRow[],
   /** By column, once the person chose: where it goes. */
   fields?: readonly (Pick<ImportField, 'kind' | 'month'> | null)[],
   reads: readonly (ColumnReads | null)[] = [],
 ): SheetRows {
   const { headerRow } = sheet;
   const where = sheet.name ? ` of “${sheet.name}”` : '';
+  const all = asGiven(kept, headerRow);
   const heading = all.find(({ row }) => row === headerRow);
   if (!heading?.cells.some(filled))
     throw new SheetRefusal(

@@ -50,6 +50,7 @@ import {
 } from '../../canonical-model/src/file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import { detectSpreadsheet } from '@north-star/runtime/file-table';
+import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
 import type { Across } from '../../runtime/src/import-profile/pasted-table.js';
 import type { ColumnProfile } from '../../runtime/src/import-profile/profile.js';
 import type { PlanHead } from './file-rows.js';
@@ -1316,7 +1317,7 @@ export function recordFileImport(
     // words since: the row is in, and never comes a second time.
     const ids = new Map<number, string>();
     const became = new Set<number>();
-    const archived = new Map<number, string>();
+    const archived = new Map<number, string[]>();
     let open = rows.map(({ row }) => row);
     for (let again = 0; open.length; again++) {
       const next = new Map(
@@ -1343,7 +1344,8 @@ export function recordFileImport(
       );
       for (const [row, id] of next) {
         const now = taken.get(id);
-        if (now === 'gone') archived.set(row, id);
+        if (now === 'gone')
+          archived.set(row, [...(archived.get(row) ?? []), id]);
         if (now === undefined) ids.set(row, id);
         else if (now === 'stands') {
           became.add(row);
@@ -1365,6 +1367,7 @@ export function recordFileImport(
       replaces,
       refused,
       archived,
+      keys,
     };
   }
 
@@ -2161,7 +2164,7 @@ export function recordFileImport(
     chosen: (t, choices, columns) => chosenFields(t.fields, choices, columns),
     problem: (t, headers, chosen, file) =>
       saidProblem({ headers }, chosen, file, t) ?? kindsProblem(t, file),
-    rowId: (view, t, content, same) =>
+    rowId: (view, t, content, same, again = 0) =>
       derivedUuid([
         'northstar.file-import.row/v1',
         view.tenantId,
@@ -2170,6 +2173,7 @@ export function recordFileImport(
         t.input.entityId,
         content,
         same,
+        ...(again ? [again] : []),
       ]),
     async againstRecords(
       client,
@@ -2272,17 +2276,6 @@ export function recordFileImport(
         }
       }
       return came;
-    },
-    differs(t, chosen, cells, record) {
-      for (const [at, field] of chosen.entries()) {
-        const cell = cells[at]!;
-        if (!field || field.linkTo || cell === '' || field.line !== undefined)
-          continue;
-        const now = record.values[field.fieldId];
-        if (now === undefined || sameValue(field, now, cell)) continue;
-        return `its ${field.label} is ${cellWords(field, typeof now === 'string' ? now : String((now ?? '') as string)) || 'empty'}, not ${cellWords(field, cell)}`;
-      }
-      return null;
     },
     otherAmount(t, chosen, cells, values, currencies) {
       for (const [at, field] of chosen.entries()) {
@@ -2682,12 +2675,14 @@ export interface RowsOfFile {
     chosen: readonly (Field | null)[],
     file: FileImportFile,
   ): string | undefined;
-  /** The record a row stands for, by its content; the same in every file. */
+  /** The record a row stands for, by its content; the same in every file.
+   * `again`: how often that one went when its import was taken back. */
   rowId(
     view: RequestRuntimeView,
     t: Target,
     content: string,
     same: number,
+    again?: number,
   ): string;
   againstRecords(
     client: PoolClient,
@@ -2713,8 +2708,10 @@ export interface RowsOfFile {
     readonly already: readonly number[];
     readonly replaces: readonly Replacing[];
     readonly refused: readonly CellRefusal[];
-    /** The last record of a row, where that one is archived. */
-    readonly archived: ReadonlyMap<number, string>;
+    /** The records a row had before, all of them archived. */
+    readonly archived: ReadonlyMap<number, readonly string[]>;
+    /** The key of a row, as `recordsOfKeys` compares it. */
+    readonly keys: ReadonlyMap<number, string>;
   }>;
   create(
     client: PoolClient,
@@ -2737,13 +2734,6 @@ export interface RowsOfFile {
       readonly goOn?: () => boolean;
     },
   ): Promise<ReadonlyMap<number, RowCame>>;
-  /** Where an archived record says something else than its row. */
-  differs(
-    t: Target,
-    chosen: readonly (Field | null)[],
-    cells: readonly string[],
-    record: SemanticRecordDto,
-  ): string | null;
   /** A figure that changed on its way into the record. */
   otherAmount(
     t: Target,
@@ -3168,15 +3158,13 @@ function givenBack(
       ...(reasons.get(row) ?? []),
       header ? `${header}: ${reason}` : reason,
     ]);
-  const line = (cells: readonly string[]) =>
-    cells.map((cell) => '"' + cell.replaceAll('"', '""') + '"').join(',');
   return {
     rows: reasons.size,
     name: file.name.replace(/\.csv$/iu, '') + ' - to correct.csv',
     csv: givenBackText(
       csv.headers,
       [...reasons].map(([row, why]) =>
-        line([...csv.rows[row - 2]!, why.join(' ')]),
+        givenBackLine([...csv.rows[row - 2]!, why.join(' ')]),
       ),
     ),
   };
@@ -3187,12 +3175,7 @@ const givenBackText = (
 ): string =>
   // The mark a spreadsheet needs to read the letters right.
   '\uFEFF' +
-  [
-    [...headers, REASON_COLUMN]
-      .map((cell) => '"' + cell.replaceAll('"', '""') + '"')
-      .join(','),
-    ...lines,
-  ].join('\r\n') +
+  [givenBackLine([...headers, REASON_COLUMN]), ...lines].join('\r\n') +
   '\r\n';
 
 /** The company's own name, for a person just found to create records in it. */

@@ -183,13 +183,11 @@ export interface FileJobSummary {
 export interface FileJobReview {
   readonly new: number;
   readonly change: number;
-  /** Their records are archived, and are brought back. */
-  readonly back: number;
+  /** Of the new ones: an import brought them in before, and was taken back. */
+  readonly again: number;
   /** They are in already. */
   readonly same: number;
   readonly wrong: number;
-  /** Archived, and left so by this person. */
-  readonly left: number;
   /** Rows that are lines of the records. */
   readonly lines?: number;
   /** Records that are made because a row names them. */
@@ -202,7 +200,6 @@ export interface FileJobReview {
     readonly more?: number;
   }[];
   readonly changes: readonly FileImportReplaced[];
-  readonly backs: readonly string[];
   /** Where the company's own setup works a given value out otherwise. */
   readonly differs: {
     readonly records: number;
@@ -264,14 +261,7 @@ export interface FileJobRead {
   readonly types: readonly string[];
 }
 export type FileJobPress =
-  | 'begin'
-  /** Without the records that are archived. */
-  | 'beginNew'
-  | 'pause'
-  | 'goOn'
-  | 'stop'
-  | 'rest'
-  | 'undo';
+  'begin' | 'pause' | 'goOn' | 'stop' | 'rest' | 'undo';
 
 export type FileImportState = {
   /** The company the records go into, by its name. */

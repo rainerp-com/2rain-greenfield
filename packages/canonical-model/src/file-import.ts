@@ -715,6 +715,8 @@ export function designProblemIn(
     const odd = one.same.columns.find((column) => own.has(column));
     if (odd !== undefined)
       return `Rows belong to one record by what the record says; ${label(odd)} is on its lines.`;
+    if (one.links?.length)
+      return 'Where rows are lines of one record, a name that no record has is always refused: leave out that a missing record may be made.';
   }
   for (const { column } of one.links ?? []) {
     if (!has(column) || choices.get(column)!.kind !== 'link')

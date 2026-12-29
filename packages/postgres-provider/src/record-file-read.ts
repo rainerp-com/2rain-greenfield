@@ -17,6 +17,8 @@ import {
   spread,
   type Across,
 } from '../../runtime/src/import-profile/pasted-table.js';
+import { REASON_COLUMN } from '../../runtime/src/import-profile/sheet-table.js';
+import { givenBackCell } from '../../runtime/src/report-csv-cell.js';
 import type { TableProfile } from '../../runtime/src/import-profile/profile.js';
 import {
   readImportCsv,
@@ -26,14 +28,16 @@ import {
 
 /** The column this page writes beside the rows it gave back. It is never a
  * field and never part of what makes a row the same row, so rows that were
- * corrected in that file and in the first one are the same rows. */
-export const REASON_COLUMN = 'Why it was not saved';
+ * corrected in that file and in the first one are the same rows. Words that
+ * were quoted there against a spreadsheet are as they were again. */
+export { REASON_COLUMN };
 export function withoutReasons<
   T extends { readonly headers: string[]; readonly rows: string[][] },
 >(csv: T): T {
   const at = csv.headers.indexOf(REASON_COLUMN);
   if (at < 0 || csv.headers.length === 1) return csv;
-  const without = (cells: string[]) => cells.filter((_, i) => i !== at);
+  const without = (cells: string[]) =>
+    cells.filter((_, i) => i !== at).map(givenBackCell);
   return {
     ...csv,
     headers: without(csv.headers),

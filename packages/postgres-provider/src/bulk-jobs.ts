@@ -223,6 +223,8 @@ export interface BulkMark {
  */
 export interface BulkDoer {
   readonly limits: Parameters<typeof commitRecordWrites>[4] & object;
+  /** What is said of a record that was held up every time. */
+  readonly busy: string;
   /** Records of one piece. */
   readonly most: (job: BulkJob) => number;
   /** Whether pieces may run beside each other. */
@@ -533,19 +535,6 @@ export class BulkJobs {
   }
   show(view: RequestRuntimeView, companyId: string, jobId: string) {
     return this.#ask<BulkJob>(view, 'bulk_job_show($1,$2)', [companyId, jobId]);
-  }
-  /** Records that the person leaves out of what they read, before the yes. */
-  leave(
-    view: RequestRuntimeView,
-    companyId: string,
-    jobId: string,
-    marks: readonly BulkMark[],
-  ) {
-    return this.#ask<BulkJob>(view, 'bulk_job_mark($1,$2,$3)', [
-      companyId,
-      jobId,
-      JSON.stringify(marks),
-    ]);
   }
 
   #ask<T>(
@@ -1619,7 +1608,11 @@ export class BulkJobs {
               beside = running - 1;
               break;
             }
-            mark = { ordinal, state: 'failed', why: BULK_SAYS.busy };
+            mark = {
+              ordinal,
+              state: 'failed',
+              why: 'busy' in how ? how.busy : BULK_SAYS.busy,
+            };
           }
           if (mark === null) {
             waits = wave !== null;
