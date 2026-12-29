@@ -161,6 +161,8 @@ function costedBy(definition: unknown): readonly string[] {
     )
     .map((q) => String(q.queryId))
     .sort();
+}
+
 /** SETS-1: the lines tables whose priced lines get the cost of their parts: the
  * type of the record, and of the lines that name a set. */
 function setsWithCost(definition: unknown) {
@@ -529,11 +531,7 @@ export function stockSources(
             parts: [
               {
                 ...parts[0]!,
-                rests: wholeLists([
-                  ...movements,
-                  ...holds,
-                  ...listRests,
-                ]),
+                rests: wholeLists([...movements, ...holds, ...listRests]),
               },
             ],
             speaksOf: 'now' as const,
