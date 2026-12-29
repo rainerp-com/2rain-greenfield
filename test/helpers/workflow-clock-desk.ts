@@ -551,9 +551,7 @@ export async function clockDesk(
               ? read.reason
               : read.kind === 'ask'
                 ? (read.problem ?? 'asked')
-                : 'says' in read
-                  ? read.says
-                  : read.kind,
+                : read.says,
           parts: '',
           picture: [],
         };
