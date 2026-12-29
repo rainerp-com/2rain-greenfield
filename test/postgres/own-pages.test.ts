@@ -457,7 +457,10 @@ test('a list that finds the one exact record shows it on the page', async () => 
     );
     assert.equal(page.status, 200);
     assert.doesNotMatch(page.main, /could not be read/u, q);
-    const part = page.main.split(`data-first-page-part="${find}"`)[1]!;
+    // Its own rows, not those of the list that stands after it.
+    const part = page.main
+      .split(`data-first-page-part="${find}"`)[1]!
+      .split('data-own-place=')[0]!;
     assert.match(part, /type="search"/u);
     // The record opens beside the page.
     return [

@@ -1,8 +1,8 @@
 # CHAT-BLOCK-1: a talk, a list of what runs and a list of tasks, as general blocks
 
-Status: BUILT, slices 1 to 4 of 5, with the cures of the read (section 15); the full CI has not run on it. Slice 5 is being built
+Status: BUILT, all five slices; joined with PAGES-1 and AI-BASE-1. The full CI has not run on it
 CI tier: pull request
-Branch `packet/CHAT-BLOCK-1` from `packet/AI-BASE-1`, joined with it at eaf4534ef. Migrations 0490 to 0493 are not used. Reader number 287 is provisional. Design accepted at be9f489e1 with six points (section 12).
+Branch `packet/CHAT-BLOCK-1`, joined with `packet/AI-BASE-1` at 555236cce4 and `packet/PAGES-1` at c563d73d57. Migrations 0490 to 0493 are not used. Readers 295 (rows by their form) and 296 (a page at the side) are provisional. Design accepted at be9f489e1 with six points (section 12).
 
 **GRANTS FOR THE OWNER: none.** No table, function, role or right. The real sign-in stays closed as it is.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The part that shows rows of any source (RECORD-PARTS-1, "What the system knows") and the parts of a role's first page, each widened by three ways to show rows: as a talk, by where they stand, and to tick off. Yes: by hand and by talking, on a page of its own, on types it made itself. The panel at the right becomes a place that holds such parts. `assistant-panel.ts` is gone, and its exception of 17 November 2026 is struck from the skill.
@@ -55,7 +55,7 @@ The other answer, a chat shared by a team, needs its own rule for whose rights i
 - On a record page: "What the system knows" offers a source with a form, and for it the way to show it. On a role's first page: "Talk: ...", "What runs: ...", "Tasks: ...". Both forms, and the assistant's two draft kinds for them, take their choices from the same list, so no new kind is needed and the first call to the assistant hardly grows (its test is green; the limit is 16,384 bytes).
 - On a record page named by the company, put in its order, changed and taken off like every other part. On a role's page a part carries the name of its source, as lists there do.
 - If a source goes away its part is idle and says nothing. **Customize offers a form only where a door of this server serves it** (`offered-forms.ts`), by hand and to the assistant; what stands on a page stays, to be moved or taken off. **Behind the real sign-in** nothing is served on a page, so nothing is offered; and nobody there can get such a part approved, because placing a part (`kind=placePart`) and changing a role's first page are both closed for a signed-in store (`staff-review-kinds.ts`).
-- The panel itself is arranged as one more page of a role, on PAGES-1's form. That waits for PAGES-1 and is the last slice.
+- The panel itself is one more page of the form PAGES-1 has: section 17.
 
 ## 6. Every refusal, in words
 | When | Words |
@@ -81,10 +81,7 @@ The other answer, a chat shared by a team, needs its own rule for whose rights i
 
 ## 8. What is stored, what it costs
 Stored: the way to show rows, one word more in a part, and one kind of part more on a first page. Nothing about who looked.
-A page holds one open connection for its one open talk, none while it is hidden, and reads its lists again every 2.5 seconds while something runs, every 15 while the panel is shut. A talk shows its newest 200, says that there are older ones and gives them at a press; a list shows its first 200 and says so. The size of the business does not matter: only the person's own rows are read. The script and styles are served only on pages that hold such a part.
-
-## 9. What fits PAGES-1, and is left to it
-How the panel stands beside a record on one side; that it sends its page, company and record in place of the address; that the conversation is kept. The place asks one function for "where am I"; PAGES-1 fills it. The part kind `known` goes into its `page-parts.ts` at the join, for staff only.
+A page holds one open connection for its one open talk, none while it is hidden, and reads its lists again every 2.5 seconds while something runs, every 15 while the panel is shut. A talk shows its newest 200, says that there are older ones and gives 200 more at each press; a list shows its first 200 and says so. The size of the business does not matter: only the person's own rows are read. The script and styles are served only on pages that hold such a part.
 
 ## 10. Left out
 Messages between colleagues (no store), a team's chat, erasing a chat, files in a talk, talks for people outside, imports as a source, the real sign-in: there the single talk of today is drawn by the same block, and nothing is opened.
@@ -100,7 +97,7 @@ The specs `assistant-chats` and `assistant-panel` pass, changed in selectors onl
 | b. Reading again is no activity | a sign-in lives on by two marks of a request; a talk sends neither (architecture) |
 | c. No database connection while it waits; a limit | 8 live talks for a person, 400 for a server; one more is told how the talk stands and asks again (PostgreSQL) |
 | d. Words are text | no way to markup in the script; every address goes through one look: a page of ours, or no link |
-| e. A waiting question when the talk is off the panel | **OPEN.** It cannot happen yet: no company can arrange the panel. It belongs to slice 5, with the list "Waits for a yes" of batch 286 |
+| e. A waiting question when the talk is off the panel | **It cannot be taken off yet, and Customize says why.** The list "Waits for a yes" (`northstar.approvals:source.waiting`) holds requests of the engine of approvals; what the AI asks stands in its own runs and is no row there. The rule goes by the form (`talksThatAsk`: a talk that takes an answer), not by a name |
 | f. Second company, right that ends | both shown nothing at the next reading (PostgreSQL) |
 
 ## 13. Where the design was wrong
@@ -130,7 +127,33 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 **Gates of the cures** (Node 22.22.2, PostgreSQL 16, the machine's Chromium). Green: types; eslint and prettier on what changed; `regen-shared --check`; `check-expected-red.sh`; PostgreSQL `live-parts` 13, `work-log-talk` 1, `first-page-clicks` 5, `record-parts-clicks` 1, `record-parts-rights` 5, `staff-chat-browser` 1, `staff-chat-deployed` 1; browser specs `look` 1, `assistant-panel` 2, `assistant-chats` 2; 13 unit and agent files that walk every source, part or change kind (188). The whole `test/architecture`: red are only the five that need a real Docker (`repository-hygiene` "matrix lock and legacy-process waits", `test-lock-observability` "the matrix refuses to run when it cannot record its lease", `dependency-boundaries` three of the "matrix" guard). **Not run:** the whole unit and PostgreSQL suites.
 **Reader's note for engines:** a list that takes `reorder` needs an order of its own, else it stands by the row's ID.
 
-## 16. For the join
-Named by the read: readers 287 to 291 are taken in batch 286, and PAGES-1 uses 291 too: new numbers for both. ASK-PERSON-1 and PAGES-1 change `assistant-panel.ts`, which is gone: never keep it; the cards "Asked" and "Answer of", and the page and company in place of the address, go into `live-parts-client.ts` under general names. A page part that is exchanged has to be bound again, and the old one stopped. "Untold", "elsewhere" and "reaches back" of batch 286 are said by this door too (`says` in `live-door.ts`). BULK-1: small 1 and 2 are done before its Stop comes.
-PAGES-1: `known` goes into `page-parts.ts`, staff only; the place asks `screenNow()` where the person is, and PAGES-1 fills that. The server's names `chats` and `task` stay beside `list` and `tick` until the tests of AI-BASE-1 use the new ones.
-**Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them.
+**Second read (REVISE at 1272954523), cured first in slice 5.** "Show older" was dead after the first press where there was more: the box is made anew. `live-parts.test.ts`: 430 calls, two presses by the keyboard. Its small points: the unit test asks the real door; what is offered to the assistant after an earlier change goes by the door too; and a **note for engines**: a talk needs an order in which a new row comes last (`source-forms.ts`).
+
+## 16. The join
+| Asked for | Now | Test |
+|---|---|---|
+| `known` in `page-parts.ts`, staff only | with its spelling and schema; `formSourcesOnPages` tells of first and own pages alike, for the readers and the engines in use | `own-page` (each kind by name, and that the outside door refuses it), `live-parts` |
+| A live part stays at every reading | by a sign of what the page draws: the same sign, the same node, also when the whole block is exchanged. `place()` gives back how it ends: connection, timers, listeners | `side-page-clicks`: words not sent, the running answer and the keyboard outlive a press on a list and an exchange; a part that is gone asks no more, and one that comes begins |
+| Turns with the record at the side | the place sends `northstar-side-open` | `own-pages-clicks` |
+| Where the person is | `data-page-tells`: the page and its company, or the record beside it; and what the page is called, which the AI is told | `side-page-clicks`: "the AI knows the page" |
+| What a talk changed | `northstar-changed`, never for what was done before the page was opened | `own-pages-clicks` |
+| `follows` (AI-BASE-1) | sent with each `list` for the talk on the screen, never by a place that is shut or a page nobody sees | `side-page-clicks`: open, out of sight, shut |
+| Every reason on the card | the sum of the amounts stands there | the same test |
+| "Untold", "elsewhere", "reaches back" | said by the door in the words of the lists | `live-parts` for the last; no source with a form has the other two yet |
+
+**Names:** the three marks of PAGES-1 had the assistant in their names, and a block names no engine: `northstar-assistant-open`, `northstar-assistant-did` and `data-assistant-page` are `northstar-side-open`, `northstar-changed` and `data-page-tells`. Tests of PAGES-1 changed in names only.
+**Not in a frame:** a record beside a page has no live part; "Open it in the whole window" shows them.
+Migrations 0398 and 0399 of AI-BASE-1 are 0403 and 0404 here, unchanged; both database pictures made anew are the same. The control `ba2-right-of-the-answer` quotes the joined line. `workflow-record-created-approval` (two red types), `kept-at-change` and `customization-validation-record-button` are as in batch 286. Left for ASK-PERSON-1: its cards "Asked" and "Answer of" go into `live-parts-client.ts`.
+
+## 17. Slice 5: a company arranges the panel
+**Which blocks, and can a company do it without us?** The page form of PAGES-1, by hand and by talking; no second form, no new kind of change. `ownPages` has one word more, `side`.
+- **For each role one panel**, with its name in the top bar. Who has several such roles has the one whose name comes first. In another company the roles held there count.
+- **Any part of an own page may stand in it.** The talk, its list and its tasks stay together as today; the rest stands above and below in the company's order. A list shows its first rows. Not offered, and the form says why: a view that a program of the company draws, for it has a width of its own.
+- **Nothing arranged:** the panel is as it was, to the byte, and no statement more is asked (`side-page` unit; the design alone is looked at).
+- **Emptied** ("Nothing"): no panel and no button, said before the yes. Today point e refuses it, because the AI's talk has to stay; it opens by itself once no talk asks for a yes in itself alone.
+- What the server draws is asked for when the panel is open, for the company of the page and with the person's rights, and again when a talk changed something.
+- **A release while somebody writes:** the words stay, also after the page is loaded again.
+- **Behind the real sign-in** nothing opens: the change kind is closed there, and a server whose doors serve the panel alone draws it as it comes.
+**Tests by clicking:** `test/postgres/side-page-clicks.test.ts`, on a made-up type and engine: a list above the talk, two roles, two companies, 390 px, the keyboard, by hand and by talking. Pictures: `claude/ai-base-pictures`, `pictures/panel/`.
+GATES17
+**Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them. Then "A page of your own, or the first of a role", "The panel at the right, for a role": a name, your role, a list, "Talk: A chat with the AI"; make it live and open any page.

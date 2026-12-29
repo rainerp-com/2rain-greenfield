@@ -7,6 +7,7 @@ import type {
   FormActs,
 } from '../../../packages/postgres-provider/src/form-act-engines.js';
 import { givesRows } from '../../../packages/postgres-provider/src/engine-source-reads.js';
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import {
   NOT_ALL_SHOWN,
@@ -162,7 +163,14 @@ const told = (
 type Read = NonNullable<Awaited<ReturnType<SourceRowsOfRecord>>>;
 /** What a reader must know of the rows, whichever they are: the words every
  * other block has for it. */
-const says = ({ leftOut, workedOut }: Read): readonly string[] => [
+const says = ({
+  leftOut,
+  workedOut,
+  reaches,
+  beside = [],
+}: Read): readonly string[] => [
+  ...(reaches ? [`${reachWords(reaches)}.`] : []),
+  ...beside,
   ...(workedOut ? [workedOutWords(workedOut)] : []),
   ...(leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
 ];

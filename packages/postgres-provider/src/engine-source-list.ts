@@ -117,6 +117,9 @@ export type SourceRowsOfRecord = (
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
    * as far as it can, because they are of one record alone. */
   readonly reaches?: { readonly days: number; readonly since: string };
+  /** CHAT-BLOCK-1: what is this person's and no row here, in the source's own
+   * words; only where it is asked about no record, as a list is. */
+  readonly beside?: readonly string[];
   /** CODE-READ-1: a company's program gave the rows. It stays beside them. */
   readonly workedOut?: WorkedOutMark;
 } | null>;
@@ -401,6 +404,17 @@ export function createSourceListReader(options: {
         columns.some(({ known }) => known === 'shown')
           ? await reader.shown(at, sourceId, page)
           : new Map<string, EngineRow>();
+      const outside =
+        asked.entityId === undefined && (source.untold || source.elsewhere)
+          ? await may.beside()
+          : null;
+      const beside = outside
+        ? [
+            source.untold && untoldWords(source.untold, outside.untold),
+            source.elsewhere &&
+              untoldWords(source.elsewhere, outside.elsewhere),
+          ].filter((one) => typeof one === 'string')
+        : [];
       return {
         columns,
         withheld: source.columns.filter(({ columnId }) =>
@@ -414,6 +428,7 @@ export function createSourceListReader(options: {
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
         ...(reaches && { reaches }),
+        ...(beside.length && { beside }),
         ...(before?.kind === 'rows' &&
           before.workedOut && { workedOut: before.workedOut }),
       };

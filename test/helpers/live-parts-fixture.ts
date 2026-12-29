@@ -91,6 +91,8 @@ registerEngineSourceProvider({
       {
         ...common(PUMPS, 'My pumps'),
         rows: 'mine',
+        // It grows for good, so whoever shows it says how far back it goes.
+        reaches: { column: ref('since'), days: 30, most: 90 },
         row: 'One pump that this person started.',
         columns: [
           text('pump', 'Pump'),

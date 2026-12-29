@@ -504,6 +504,8 @@ test(
               const pumps = (page: Page) => part(page, 'My pumps');
               const errands = (page: Page) => part(page, 'My errands');
               await has(pumps(hers), /Working[\s\S]*North pump[\s\S]*Pumping/u);
+              // How far back it goes is said, as every list says it.
+              await has(pumps(hers), /90 days/u);
               await pumps(hers)
                 .getByRole('button', { name: 'Stop North pump' })
                 .click();

@@ -234,6 +234,8 @@ test(
           const as = async (actor: DemoActor) => {
             const context = await browser.newContext({
               viewport: { width: 1440, height: 900 },
+              // Pictures are for a person to look at.
+              ...(process.env.LOOK_EVIDENCE_OUT && { deviceScaleFactor: 2 }),
             });
             await context.addCookies([
               { name: 'northstar-demo-actor', value: actor, url: app.baseUrl },
@@ -244,11 +246,14 @@ test(
             return page;
           };
           const [hers, his] = [await as('manager'), await as('buyer')];
-          const shoot = async (page: Page, name: string) => {
+          const shoot = async (page: Page, name: string, fullPage = false) => {
             const out = process.env.LOOK_EVIDENCE_OUT;
             if (!out) return;
             mkdirSync(out, { recursive: true });
-            await page.screenshot({ path: join(out, `${name}.png`) });
+            await page.screenshot({
+              path: join(out, `${name}.png`),
+              fullPage,
+            });
           };
           const open = (page: Page, id: string, company: string = COMPANY) =>
             page.goto(
@@ -698,7 +703,7 @@ test(
                 hers.locator('[data-offer-note]'),
                 /“A chat with the AI” stays in it/u,
               );
-              await shoot(hers, 'panel-customize-1440');
+              await shoot(hers, 'panel-customize-1440', true);
               const part = (at: number) =>
                 hers.locator(`select[name="parts:${String(at)}"]`);
               // Without the talk it is refused, in words. (The program that
