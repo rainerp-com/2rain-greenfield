@@ -497,7 +497,7 @@ export const LINK_CONDITION_OPERATION_READER = 264;
 
 /** TOTALS-RULE-1: a lower runtime would ask a limit on what is taken of its own
  * record alone, never of the records that take. Provisional. */
-export const TAKEN_LIMIT_OPERATION_READER = 284;
+export const TAKEN_LIMIT_OPERATION_READER = 292;
 export const declaresTakenLimits = (revision: unknown): boolean => {
   const rules = (revision as { formulaRules?: unknown } | null)?.formulaRules;
   return (
