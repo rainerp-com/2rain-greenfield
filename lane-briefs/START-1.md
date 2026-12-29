@@ -34,3 +34,13 @@ THE READ OF THE DESIGN: REVISE at 6adb50f58 (29 December, 02:00Z). Full text: `g
 - 13. Refused when drafted, in words.
 - 14. "Start now" on the clock's row, for the same people, once for each press.
 If this grows too large for one batch, cut it: A = the clock, its rights, its row, telling and "Start now"; B = going on after a failure; C = the picture. A is final first.
+
+THE READ OF THE RIGHTS PART: 569d63557 (29 December, 02:45Z). The rule stands; eight corrections, all taken by you without another read. Full text: `git show origin/claude/review-START-1-rights`. RULINGS:
+- 1. A run by the clock READS as the clock's person and WRITES as the robot, for that person.
+- 2 and 3. Permission and resource are compared, the company is none or the run's; what the approver was kept from stays kept from the run, beside what the person is kept from.
+- 4. Never wait for the account: skip and try at the next pass. One order of locks in the text.
+- 5. When the person is gone: stop the run, a new clock by somebody else, with the warning that steps already done may be done twice.
+- 6. One press ends the old clock and makes the new one.
+- 7. The table is completed and made true; the orchestrator looks at it with the words of 5 before the owner does: push "TABLE READY START-1".
+- 8. The `each` view is asked as the clock's person.
+Corrections 1 to 4 each get a test and, being rights, a control. Go on building part A.
