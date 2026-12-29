@@ -214,6 +214,8 @@ export interface BulkDoer {
   readonly limits: Parameters<typeof commitRecordWrites>[4] & object;
   /** Records of one piece. */
   readonly most: (job: BulkJob) => number;
+  /** Whether pieces may run beside each other. */
+  readonly beside: (job: BulkJob) => boolean;
   /** What the job rests on now; `null`: it cannot go on here. */
   contract(
     view: RequestRuntimeView,
@@ -1342,8 +1344,10 @@ export class BulkJobs {
   ): Promise<number | 'moved'> {
     const { total, done, skipped, failed } = job;
     const left = Math.ceil((total - done - skipped - failed) / TOGETHER.most);
+    const beside =
+      'together' in how && !(how as BulkDoer).beside(job) ? 1 : PIECES_BESIDE;
     const ended = await Promise.allSettled(
-      Array.from({ length: Math.min(PIECES_BESIDE, left) }, () =>
+      Array.from({ length: Math.min(beside, left) }, () =>
         this.#together(view, job, how),
       ),
     );

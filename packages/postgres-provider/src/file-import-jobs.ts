@@ -156,6 +156,9 @@ export interface FileOfJob {
   readonly kinds?: readonly string[];
   /** The type of the role beside each record. */
   readonly kindType?: string;
+  /** Its records are numbered: they come in one after another, as the file has
+   * them. */
+  readonly ordered?: true;
   readonly notes?: readonly string[];
   readonly leftOut?: PlanHead['leftOut'];
   readonly leftOutCount?: number;
@@ -216,7 +219,9 @@ const PIECE = 50;
 /** Records in one transaction when they are taken back: each asks every table
  * that could name it. */
 const PIECE_BACK = 20;
-const BESIDE = 2;
+/** Pieces that are checked beside each other. Nothing of them stands, so they
+ * hold little; the engine writes two beside each other. */
+const BESIDE = 3;
 const PAGE = 500;
 /** Rows a page looks at to propose where the columns go. */
 const LOOKED_AT = 200;
@@ -687,6 +692,10 @@ export function fileImportJobs(parts: FileJobParts): {
                   kinds: file.kinds,
                   kindType: t.part.companion.entityId,
                 }),
+              ...(operationOf(view, 'createRecordEffect', t.input.entityId)
+                ?.inputContract?.assignedFields?.length && {
+                ordered: true as const,
+              }),
               notes: head.notes,
               leftOut: head.leftOut,
               leftOutCount: head.leftOutCount,
@@ -904,7 +913,9 @@ export function fileImportJobs(parts: FileJobParts): {
             {
               entityId: field.linkTo,
               label: field.label,
-              codes: uniqueFields(storage, field.linkTo),
+              codes: uniqueFields(storage, field.linkTo).map(
+                ({ fieldId }) => fieldId,
+              ),
             },
             name,
           );
@@ -1970,6 +1981,7 @@ export function fileImportJobs(parts: FileJobParts): {
     const since = () =>
       happenedSince(
         client,
+        view,
         job.companyId,
         made.flatMap(({ taken: { recordId, revision }, lines, kinds }) => [
           { e: entityId, r: recordId, revision },
@@ -2178,8 +2190,11 @@ export function fileImportJobs(parts: FileJobParts): {
       });
       if (uses.size) continue;
       if (
-        (await happenedSince(client, job.companyId, [{ e, r, revision: 1 }]))
-          .size
+        (
+          await happenedSince(client, view, job.companyId, [
+            { e, r, revision: 1 },
+          ])
+        ).size
       )
         continue;
       await client.query('SAVEPOINT file_job_name');
@@ -2628,6 +2643,7 @@ export function fileImportJobs(parts: FileJobParts): {
   const doer: BulkDoer = {
     limits: LIMITS,
     most: ({ undoOf }) => (undoOf ? PIECE_BACK : PIECE),
+    beside: (job) => !fileOf(job).ordered,
     contract,
     check,
     together,
@@ -2780,28 +2796,44 @@ function gathered(
   };
 }
 
-/** The text fields of a type that are different on each of its records: each is
- * a code by which one is found. */
+/** The fields of a type that are different on each of its records, over the
+ * whole of its company: each is a code by which one is found. `folded`: capitals
+ * do not make two of them different. */
 export function uniqueFields(
   storage: StorageTargetPayloadV1,
   entityId: string,
-): readonly string[] {
+): readonly { readonly fieldId: string; readonly folded: boolean }[] {
   const entity = storage.entities.find((one) => one.entityId === entityId);
   if (!entity) return [];
-  const scope = new Set([
-    'tenant_id',
-    'environment_id',
-    ...(entity.legalEntity ? [entity.legalEntity.column] : []),
+  const scope = new Set<string>([
+    ...entity.scopeKeyColumns,
+    ...(entity.businessKeyScopeColumns ?? []),
   ]);
   const names = new Set(
-    [...entity.uniqueKeys.map(({ columns }) => columns)].flatMap((columns) => {
+    [
+      ...entity.uniqueKeys.map(({ columns }) => columns),
+      ...entity.indexes
+        .filter(({ indexKind }) => indexKind === 'scopedUnique')
+        .map(({ columnNames }) => columnNames),
+    ].flatMap((columns) => {
       const own = columns.filter((column) => !scope.has(column));
       return own.length === 1 ? own : [];
     }),
   );
-  return entity.columns
-    .filter(({ physicalName }) => names.has(physicalName))
-    .map(({ canonicalFieldId }) => canonicalFieldId);
+  const of = (
+    columns: readonly {
+      readonly physicalName: string;
+      readonly canonicalFieldId: string;
+    }[],
+    folded: boolean,
+  ) =>
+    columns
+      .filter(({ physicalName }) => names.has(physicalName))
+      .map(({ canonicalFieldId: fieldId }) => ({ fieldId, folded }));
+  return [
+    ...of(entity.foldedColumns ?? [], true),
+    ...of(entity.columns, false),
+  ];
 }
 
 /** The kind of lines this job made, from the page as it is now or was. */
@@ -2840,6 +2872,7 @@ const revisionOf = async (
  * every table that names one (`press_touched`, 0340). */
 async function happenedSince(
   client: PoolClient,
+  view: RequestRuntimeView,
   company: string,
   records: readonly {
     readonly e: string;
@@ -2854,12 +2887,13 @@ async function happenedSince(
        FROM platform.trust_business_change_documents d
        JOIN unnest($1::text[], $2::text[], $3::bigint[]) a(e, r, revision)
          ON (d.record_type, d.record_id, d.revision) = (a.e, a.r, a.revision)
-      WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-        AND d.environment_id = north_star_internal.trusted_environment_id()`,
+      WHERE d.tenant_id = $4 AND d.environment_id = $5`,
     [
       records.map(({ e }) => e),
       records.map(({ r }) => r),
       records.map(({ revision }) => revision),
+      view.tenantId,
+      view.environmentId,
     ],
   );
   const presses = new Map<string, { e: string[]; r: string[] }>();

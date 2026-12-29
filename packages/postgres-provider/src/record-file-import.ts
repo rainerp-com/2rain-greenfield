@@ -2242,6 +2242,7 @@ export function recordFileImport(
           provisional: t.provisional,
           keyOf: (row) => rows[row - 1]!.ordinal,
           rights: 'once',
+          asked: true,
           ...(asked.goOn && { goOn: asked.goOn }),
           ...(mode === 'commit' && {
             expected: (row: number) => rows[row - 1]!.seen ?? '',

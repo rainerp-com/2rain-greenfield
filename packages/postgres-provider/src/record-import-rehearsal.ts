@@ -70,6 +70,10 @@ interface ScalarRehearsal {
   readonly expected?: (row: number) => string;
   /** The number of a row in its job, where these are a part of it. */
   readonly keyOf?: (row: number) => number;
+  /** EXCEL-IN-1: the caller asked for all of these at once that none is there,
+   * under the same transaction. The operation's own read-back, which asks the
+   * same right, is then the one read of each row. */
+  readonly asked?: true;
   /** Asked after each row: whether the next one is still for this piece. */
   readonly goOn?: () => boolean;
   /** BULK-1: the rights are read once for each row. */
@@ -205,8 +209,7 @@ export async function evaluateScalarRecordRows(
     try {
       // Exercise the target's current read permission before a uniqueness
       // or validation refusal can describe one of its fields.
-      const prior = await read();
-      if (prior.outcome !== 'not-found')
+      if (!job.asked && (await read()).outcome !== 'not-found')
         throw new ImportTargetUnavailableError();
       const values = importRecordValues(
         columns,
@@ -263,7 +266,9 @@ export async function evaluateScalarRecordRows(
         );
       if (!result.trust || result.readBack?.recordId !== recordId)
         throw new ImportTargetUnavailableError();
-      const readBack = await read();
+      const readBack = job.asked
+        ? { outcome: 'exact' as const, records: [result.readBack] }
+        : await read();
       if (
         readBack.outcome !== 'exact' ||
         readBack.records.length !== 1 ||
@@ -276,7 +281,11 @@ export async function evaluateScalarRecordRows(
         .map((path) => ['records', '0', ...path.slice(1)]);
       const digest = createHash('sha256')
         .update(importResultDigest(result, job.provisional))
-        .update(importResultDigest(readBack, readProvisional))
+        .update(
+          'kind' in readBack
+            ? importResultDigest(readBack, readProvisional)
+            : '',
+        )
         .digest('hex');
       if (job.expected && job.expected(row) !== digest)
         throw new RecordImportInputError(

@@ -266,7 +266,7 @@ test('rows of one key are one record; one wrong row, or two different heads, lea
       currencies: [null, null, null, null],
       keyed: [{ column: 'number', as: 'text' }],
       lineFields: ['part', 'pieces'],
-      unique: ['number'],
+      unique: [{ fieldId: 'number', folded: true }],
     },
   );
   assert.deepEqual(
@@ -288,7 +288,9 @@ test('two rows of one key, and one value that must differ, are named over the wh
     'Code,Name,Bought,Price,Count,Sold\n' +
     Array.from({ length: 900 }, (_, i) => `C-${String(i)},Pot,,,,`).join('\n') +
     '\nC-3,Pan,,,,\n';
-  const unique = await planned(text, { unique: ['code'] });
+  const unique = await planned(text, {
+    unique: [{ fieldId: 'code', folded: true }],
+  });
   assert.match(unique.records.at(-1)!.why!, /^Code: Row 5 has “C-3” too/u);
   const keyed = await planned(text, {
     keyed: [{ column: 'code', as: 'text' }],

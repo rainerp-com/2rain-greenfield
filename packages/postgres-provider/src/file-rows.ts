@@ -165,8 +165,11 @@ export interface PlanRequest {
   })[];
   /** Rows of one key are one record; these fields are on its lines. */
   readonly lineFields?: readonly string[];
-  /** Text fields that are different on every record. */
-  readonly unique?: readonly string[];
+  /** Fields that are different on every record; `folded`: capitals do not count. */
+  readonly unique?: readonly {
+    readonly fieldId: string;
+    readonly folded: boolean;
+  }[];
   readonly repeats?: 'each' | 'one';
   /** The columns whose sum a person typed. */
   readonly totals?: readonly string[];
@@ -319,15 +322,16 @@ export function plannedFile(
 
   // The same value where each record has its own: the later one is refused.
   if (!request.lineFields)
-    for (const fieldId of request.unique ?? []) {
+    for (const { fieldId, folded } of request.unique ?? []) {
       const at = chosen.findIndex((field) => field?.fieldId === fieldId);
       const first = new Map<string, number>();
       if (at < 0 || keyed?.some((one) => one.column === fieldId)) continue;
       for (const row of data) {
         const value = cellsOf.get(row)?.[at]?.trim();
         if (!value) continue;
-        const other = first.get(value);
-        if (other === undefined) first.set(value, row);
+        const same = folded ? foldedKey(value) : value;
+        const other = first.get(same);
+        if (other === undefined) first.set(same, row);
         else
           refuse(
             row,
