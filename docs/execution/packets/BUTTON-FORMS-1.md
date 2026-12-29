@@ -1,6 +1,6 @@
 # BUTTON-FORMS-1 — the form of a button: one ask under the other, and a link that opens it filled in
 
-Status: BUILT
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/BUTTON-FORMS-1` from `packet/BATCH-286` 20055a1c5b. No migration, no function, right, role or package. The real sign-in is not opened wider.
 
@@ -19,19 +19,30 @@ One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the ma
 - It only fills. The address holds no step, yes, key or proof, and the gateway's `fill` can answer with the form, a refusal or "asks nothing", never with a review.
 - Each value is checked as if typed; a name must be one the form offers this very person. Else it is left empty with one sentence, the same for a hidden record and for one that does not exist. A name the form does not ask is said without repeating it.
 - Without the right: exactly the answer of a press.
-- Never in an address: an ask marked `private`, a type of ask that `MAY_STAND` says no to (a new type has to be put there by hand, or the types do not compile; no ask of today is `private`), a field in `hiddenFieldIds`. Fields marked confidential do not compile in this program at all.
+- Never in an address, on a record or over ticked rows: an ask marked `private`, a type of ask that `MAY_STAND` says no to (a new type has to be put there by hand, or the types do not compile; no ask of today is `private`), a field in `hiddenFieldIds`. Fields marked confidential do not compile in this program at all.
+- Over ticked rows the notice says that the link ticked them, and how many.
 - At most 4,000 signs; longer is refused, and one that comes in longer fills nothing and says so.
 - **A tightening:** an address with `start` went to the review for any button. Now it does so only for a button that the company put on a scan, with the one answer that scan gives; any other opens the form.
 - **The assistant has no new tool.** Whoever gives it one calls `buttonLink`.
 
 ## Limits
 - **A Task cannot be linked to filled in**: `buttonLink` says so. Opening a Task may put away an earlier refused one of the same person, so opening it is a change, and a link may change nothing.
+- **A scan's own address (`start`, with its one answer) opens the review at once** and does not say that the answer came from an address; it still takes a yes.
 - Over ticked rows: a list of records. For a list whose rows come from an engine the address does not hold the row's turn; not proven. The engine's own question there (one of several) is not filled in by a link.
 - No kind of ask is a file, or several choices in one box; the style holds for such a box, no button has one. Several choices are a group of lines.
 - `general-blocks.test.ts` sees addresses read in the apps alone. `START` left its list, as it is now read in `packages/`; `fill` is not on it for the same reason. For the orchestrator: that gate could look there too.
 
 - A value of a link for a line further down than the form draws is told as left empty by its number, without that line.
 - Of a refusal by an engine, most still stand above the form only, as their engine does not say the ask.
+
+## The read of the code: REVISE at c33b21755d, and what became of each point
+1. **After the yes, Back opened the form again: cured.** The forms over ticked rows name the list's own address, and a post to an address with a button in it is read without the button. The list's search, archived rows and company stay. By clicks: after the yes, a changed row, a missing value and rows that are not there, "Back to ..." is the plain list.
+   **The browser's own Back key**: it went to the link's address, where the form stood filled in again under a new key. Now the page's script puts the list's address in its place when the form is sent: Back finds first a page with neither form nor review, then the plain list (Chromium's own history; a page it kept whole in memory is loaded anew, which no test here reaches). Without script the form does come back filled in, and a second yes does the act again if the act allows it; there the notice says so before the form.
+2. **The rows were not said to be the link's: cured.** "The link ticked these 3 rows. Check that they are the ones you mean." Rows that are not there for this person: the sentence of a value left empty, no number; hidden, other company and nowhere read alike.
+3. **`buttonLink` over ticked rows: cured.** One place judges both; the control `link-secret` breaks both. The button names no engine, so if several engines ask a question of that name, all must allow it.
+4. Small points. Signs that show nothing: refused (also the one that colours some emoji). `problemAt`: with the engine's own sentence only. "* Required": only where something is. Marks: stay after Search, More lines, a refusal and Edit, by hidden fields believed for the mark alone; typed over, the mark goes. The review itself has none. `start`: under Limits. The first caller of `buttonLink` still has to give the true `hiddenFieldIds`. The boxes in each row still have no star.
+
+Not cured, by reading the code and not by a test: on a record the browser's Back key also finds the link's form filled in again; the page's own Back does not.
 
 ## For the join
 - **AI-BASE-1**: its button "Update the choices below" (`ask.decides`) goes into the `under` of `drawnAsk` in `step-button.ts`, not after the field; `optional` on a group needs nothing of the layout, but `problemOf` now gives `{ at, says }`. Its question (a): `buttonLink` is the way.
@@ -40,13 +51,16 @@ One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the ma
 - Shard 855 is provisional.
 
 ## Tests, on the final files unless said
-- **Done when:** `test/postgres/button-forms-clicks.test.ts` (9): every kind of ask by clicks and keys at 390 px and 1280 px on the made-up button; then the running application, two made-up types: a link, its reading, review and yes; opened again nothing changes (records and receipts compared); hidden, unknown and other-company records; without the right; ticked rows.
-- `test/unit/button-link.test.ts` 13. `step-buttons` 71. `learn-tour`, `document-send`, `ticked-button-customize` 29. Types (both projects), lint, format, `regen-shared --check`, `check-expected-red`: green.
+- **Done when:** `test/postgres/button-forms-clicks.test.ts` (11): every kind of ask by clicks and keys at 390 px and 1280 px on the made-up button; then the running application, two made-up types: a link, its reading, review and yes; opened again nothing changes (records and receipts compared); hidden, unknown and other-company records; without the right; ticked rows.
+- `test/unit/button-link.test.ts` 21. `step-buttons` 71. `learn-tour`, `document-send`, `ticked-button-customize` 29. Types (both projects), lint, format, `regen-shared --check`, `check-expected-red`: green.
 - **Controls** (rights): `link-hidden-choice`, `link-secret`; both run here, red as declared, restored.
 - **PostgreSQL files that open or fill such a form: 46 files green**, each once on the merged tree. After them came only style, the marks of a phone's lines and `leftAt`; `button-forms-clicks` and `company-moves-step` (lines) ran again after that.
 - **Not run**: 42 files that only share a helper with these (bank-file batch-270-joined batch-271-opening batch-272-monthly batch-282-linked-together bill-approval bill-control-old-bills books-gaps-money books-gaps-month buying-orders-counting buying-orders-safety buying-orders clock-corrections document-email-reminders document-sends-carried job-gaps-276 ledger-file-button line-prices-buying link-later lot-expiry-arrival made-plan-clicks made-plan-edges made-plan-yard made-plan merge-running-time open-documents own-company-bills-again own-company-bills-match own-numbering-edges own-numbering-large own-numbering own-result-manager payment-run pick-sheet-booked pick-sheet-lots pick-sheet-units pick-sheet role-papers-email shop-stock-expiry shop-stock-pick shop-stock-ship time-rules-approved); GitHub's full run has them.
 
+**After the read**, on the final program, each once: `button-forms-clicks` 11 by clicks; 12 unit files of the link, the buttons and the script, 186; `surface-assets`, `kept-records`, the page contract, `general-blocks`, `test-reachability`, 144; both controls red as declared, restored; types (both), lint, format, `regen-shared --check`, `check-expected-red`. PostgreSQL, green: ticked-rows, ticked-rows-clicks, ticked-moves, payment-run, open-documents, bill-approval, ready-to-check, buying-orders-safety, document-email-reminders, batch-271-opening, batch-272-monthly, bank-file, made-plan-edges, monthly-books-clicks, role-sends-email, board-held-money, step-buttons-clicks. On the code before the cures 10 of the unit tests and 4 of the steps by clicks are red. Node here was 22.24.0, not the pinned 22.22.2.
+
 **Every red seen, and its cause**
+- After the read: `payment-run`: my own change to the helper that reads a form did not know the form's new mark; cured, green. `step-buttons` (1): the form's reading has one part more; the test names it. `section-blocks-s1`: seven recorded pages hold the page's script, which has the new lines; written again, nothing else differs. `step-buttons-clicks`: its browser crashed when the machine ran out of memory beside other runs and a type check, which was killed too; alone green, 8. `button-forms-clicks`: this machine had no en_US locale at first.
 - `step-buttons-clicks`: looked for the asks by the old mark `label.field`; the test now takes the new one. Green, 8.
 - `owner-clicks-shop-stock`: its own limit of 600 s with three files beside it, before its first step; alone green, 6, in 376 s.
 - `section-blocks-s1`: ten recorded pages, written again; they differ in the address of the style sheet alone.
