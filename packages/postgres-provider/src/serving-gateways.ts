@@ -748,6 +748,12 @@ export function composeServingGateways(
         recordId,
         ...(companyId ? { companyId } : {}),
       }),
+    stepsOf: (view, operationId, recordId, companyId) =>
+      approvals.stepsOf(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
     linesOver: (view, operationId, recordId, companyId) =>
       approvals.linesOver(view, trustedContextForRequestRuntimeView(view), {
         operationId,

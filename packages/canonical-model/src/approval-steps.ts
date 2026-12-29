@@ -136,6 +136,8 @@ export type CompiledKnown = Omit<
 /** What a step in order adds to the step it is (`approval-amount.ts`). */
 export const CompiledStepOrderSchema = z.strictObject({
   round: z.int().min(1).max(MAX_STEPS_IN_ORDER),
+  /** The staff role's own name; absent for the owner's seat. */
+  who: z.string().min(1).max(200).optional(),
   when: conditionSchema(PLAIN_CONDITION_SCALARS).optional(),
   words: z.string().min(1).max(4_000).optional(),
   reads: z.array(z.string().min(1).max(600)).optional(),
@@ -341,12 +343,17 @@ export function compiledStepsInOrder(
   for (const step of declared.steps) {
     const { approver, when, onlyWhatItReads, withPrevious } = step;
     if (!withPrevious) round += 1;
+    const named =
+      approver.kind === 'role' &&
+      rows(design, 'staffRoles').find((one) => one.roleKey === approver.roleKey)
+        ?.label;
+    const who = typeof named === 'string' ? { who: named } : {};
     if (!when) {
       if (onlyWhatItReads)
         return {
           rule: 'A step that is always asked goes by nothing of its own, so its yes covers the whole record. Leave “this yes stays” off there, or give the step a condition.',
         };
-      steps.push({ approver, order: { round } });
+      steps.push({ approver, order: { round, ...who } });
       continue;
     }
     // The stages of a shared record are not named one after the other, so an
@@ -389,6 +396,7 @@ export function compiledStepsInOrder(
       approver,
       order: {
         round,
+        ...who,
         when,
         words: conditionWords(when, values),
         reads,

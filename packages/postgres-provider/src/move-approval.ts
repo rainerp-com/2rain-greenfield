@@ -392,6 +392,8 @@ export function stepImage(
   image: MoveApprovalImage,
   entityId: string,
   recordId: string,
+  /** The design it is asked under: another one asks again. */
+  { release, pointer }: Pick<RequestRuntimeView, 'pointer' | 'release'>,
 ): string {
   const at = approval.inOrder ? now?.steps?.[step - 1] : undefined;
   return at
@@ -400,6 +402,8 @@ export function stepImage(
           STEP_IMAGE_VERSION,
           entityId,
           recordId,
+          release.releaseId,
+          pointer.fence,
           step,
           at.goes,
           at.only ? null : image.digest,
@@ -584,6 +588,7 @@ export async function consumeMoveApproval(
             image,
             entity.entityId,
             recordId,
+            request.view,
           ),
         },
         request,

@@ -1,7 +1,7 @@
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
-import { linesOverHtml } from './surface-composition.js';
+import { approvalStepsHtml, linesOverHtml } from './surface-composition.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
@@ -5301,6 +5301,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(shown.stockQuestion && {
                     stockQuestion: shown.stockQuestion,
                   }),
+                  ...(shown.stepsOpen && { stepsOpen: shown.stepsOpen }),
+                  ...(shown.stepValues && { stepValues: shown.stepValues }),
                   ...(shown.status === 'preview' && {
                     sentences: shown.sentences,
                     ...(approvalSave === undefined &&
@@ -10842,9 +10844,21 @@ async function submitSurfaceRuntimeIntentInContext(
         approvalCompany,
       )
       .catch(() => undefined);
-    return over
-      ? linesOverHtml(over, 'These lines are above what they may be:')
-      : '';
+    // APPROVAL-STEPS-1: and every step, with what became of it.
+    const steps = await gateways
+      .recordApprovals!.stepsOf?.(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        approvalCompany,
+      )
+      .catch(() => undefined);
+    return (
+      (over
+        ? linesOverHtml(over, 'These lines are above what they may be:')
+        : '') +
+      (steps?.length ? approvalStepsHtml(steps, 'Who has to say yes:') : '')
+    );
   };
   /** What this person's requests for this record say, newest open one first. */
   const approvalStep = async (): Promise<{

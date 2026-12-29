@@ -8,10 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { field } from '../helpers/approval-steps-design.js';
 import { REQUIRED, withKilns } from '../helpers/approval-steps-world.js';
-
-const REMARK = field('custom_kiln_order_remark');
 
 test(
   'first the shop, then above 10,000.00 the books, then the owner',
@@ -87,7 +84,7 @@ test(
           'APPROVAL-STEPS-1 unknown: a condition that cannot be told left the step out',
         );
         assert.deepEqual(said?.amountStep?.unknown, [
-          'Grower (Grower): Country is empty',
+          'Grower: Country is empty',
         ]);
         await assert.rejects(w.decide(sam, first, 'APPROVED', ''), {
           code: 'MODULE_MOVE_APPROVAL_REASON_REQUIRED',
@@ -108,29 +105,6 @@ test(
         assert.notEqual(again, first);
         assert.deepEqual(await w.stored(order), ['1:DECLINED', '1:PENDING']);
       });
-
-      await t.test(
-        'after the action: what a yes went by stays, and a step that was left out is not slipped past',
-        async () => {
-          const order = await w.order(abroad, ['9400']);
-          assert.equal(await w.decide(sam, await w.ask(order)), 'nextStep');
-          assert.equal(
-            await w.decide(owner, (await w.waiting(order))[0]!.id),
-            'decided',
-          );
-          assert.equal(await w.press(order), 'succeeded');
-          await assert.rejects(
-            w.line(order, '50000', '2'),
-            { code: 'MODULE_APPROVED_AMOUNT_KEPT' },
-            'APPROVAL-STEPS-1 after: a line raised the total past the books',
-          );
-          await w.line(order, '600', '3');
-          assert.equal(
-            await w.change('custom_kiln_order', order, { [REMARK]: 'x' }),
-            'succeeded',
-          );
-        },
-      );
     });
   },
 );

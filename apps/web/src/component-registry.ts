@@ -9,6 +9,7 @@ import type {
 } from '../../../packages/runtime/src/line-put-back.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
+import { conditionRows } from './customize-condition.js';
 import {
   FILES_MEMBER,
   NOTICES_MEMBER,
@@ -474,6 +475,7 @@ import {
 import {
   STAFF_APPROVAL_CURRENCIES,
   STAFF_APPROVAL_LIMITS,
+  STAFF_APPROVAL_STEPS,
   STAFF_APPROVAL_LINES,
   STAFF_APPROVAL_OWNER,
   STAFF_APPROVAL_STAGES,
@@ -2985,6 +2987,123 @@ function approvalLimits(screen: StaffApprovalScreen): string {
   );
 }
 
+type InOrder = NonNullable<StaffApprovalChoice['inOrder']>;
+const stepBy = ({ approver }: InOrder['steps'][number]) =>
+  approver.kind === 'owner' ? STAFF_APPROVAL_OWNER : approver.roleKey;
+
+/** APPROVAL-STEPS-1: how many steps; then for each who says yes, and the rows
+ * every condition is said in. */
+function approvalSteps(screen: StaffApprovalScreen): string {
+  if (!screen.stepsOpen) return '';
+  const chosen = (screen.request ?? screen.saved)?.inOrder;
+  const count = chosen?.open ?? chosen?.steps.length ?? 0;
+  const option = (value: string, label: string, picked: boolean) =>
+    `<option value="${escapeHtml(value)}"${picked ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const at = screen.stepValues;
+  const drawn = chosen && at?.of === chosen.of ? count : 0;
+  const steps = Array.from({ length: drawn }, (_, index) => {
+    const n = String(index + 1);
+    const names = STAFF_APPROVAL_STEPS[index]!;
+    const step = chosen!.steps[index];
+    const tick = (name: string, on: boolean, words: string) =>
+      `<label><input type="checkbox" name="${name}" value="yes"${on ? ' checked' : ''}> ${escapeHtml(words)}</label>`;
+    return (
+      `<fieldset data-approval-step-form="${n}"><legend>Step ${n}</legend>` +
+      `<label>Who says yes (step ${n})<select name="${names.by}">` +
+      option('', 'Choose', !step || stepBy(step) === '') +
+      screen.roles
+        .map(({ roleKey, label }) =>
+          option(roleKey, label, !!step && stepBy(step) === roleKey),
+        )
+        .join('') +
+      option(
+        STAFF_APPROVAL_OWNER,
+        'The owner',
+        step?.approver.kind === 'owner',
+      ) +
+      '</select></label>' +
+      (index
+        ? tick(
+            names.beside,
+            step?.withPrevious === true,
+            `At the same time as step ${String(index)}`,
+          )
+        : '') +
+      conditionRows(at!.values, at!.ofCompany, step?.when, {
+        keep: `Step ${n} is asked when`,
+        id: `approval-step-${n}`,
+        legend: `When step ${n} is asked`,
+        prefix: names.prefix,
+        known: true,
+        note: 'With every row at “Nothing” the step is always asked. What cannot be told, because a value is empty or in another currency, is asked too. An amount below zero is less than any limit.',
+        ...(step?.said?.rows.length && {
+          typed: { match: step.said.match, rows: step.said.rows },
+        }),
+      }) +
+      tick(
+        names.stays,
+        step?.onlyWhatItReads === true,
+        'This yes stays when something else on the record changes. It then covers only what the condition reads; everything else, also who is paid, addresses, prices and files, can change without asking this step again.',
+      ) +
+      '</fieldset>'
+    );
+  }).join('');
+  return (
+    '<fieldset data-approval-steps-form><legend>In steps (optional)</legend>' +
+    '<p>Ask several people one after the other, each only when it is needed: by any field of the record, of a record it links to, or by its total. Leave “By amount” and “By its lines” empty then. Choose how many steps and preview; the form then asks for each.</p>' +
+    '<label>How many steps<select name="previewApprovalSteps">' +
+    ['None', '1', '2', '3', '4', '5']
+      .map((label, value) => option(String(value), label, value === count))
+      .join('') +
+    '</select></label>' +
+    (drawn
+      ? `<input type="hidden" name="previewApprovalStepsOf" value="${escapeHtml(`${chosen!.of}|${String(drawn)}`)}">${steps}` +
+        `<label><input type="checkbox" name="previewApprovalSeveral" value="yes"${chosen!.severalByOne ? ' checked' : ''}> One person may give several of these steps. Never of what they asked for themselves.</label>`
+      : '') +
+    '</fieldset>'
+  );
+}
+
+/** The same answers again, for Save and Send for review. */
+function hiddenSteps(
+  { of, steps, severalByOne }: InOrder,
+  hidden: (name: string, value: string) => string,
+): string {
+  return (
+    hidden('previewApprovalSteps', String(steps.length)) +
+    hidden('previewApprovalStepsOf', `${of}|${String(steps.length)}`) +
+    (severalByOne ? hidden('previewApprovalSeveral', 'yes') : '') +
+    steps
+      .map((step, at) => {
+        const { by, beside, stays, prefix } = STAFF_APPROVAL_STEPS[at]!;
+        return (
+          hidden(by, stepBy(step)) +
+          (step.withPrevious ? hidden(beside, 'yes') : '') +
+          (step.onlyWhatItReads ? hidden(stays, 'yes') : '') +
+          (step.said
+            ? hidden(`${prefix}_match`, step.said.match) +
+              (step.said.kept
+                ? hidden(`${prefix}_condition`, step.said.kept)
+                : '') +
+              step.said.rows
+                .map((row, index) =>
+                  (['of', 'is', 'a', 'b', 'currency'] as const)
+                    .map((part) =>
+                      hidden(
+                        `${prefix}_test_${String(index + 1)}_${part}`,
+                        row[part],
+                      ),
+                    )
+                    .join(''),
+                )
+                .join('')
+            : '')
+        );
+      })
+      .join('')
+  );
+}
+
 type ByLines = NonNullable<StaffApprovalChoice['byLines']>;
 const figureValue = (
   { of, relationId }: Pick<ByLines, 'of' | 'relationId'>,
@@ -3182,6 +3301,7 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
           })
           .join('')
       : '') +
+    (choice.inOrder ? hiddenSteps(choice.inOrder, hidden) : '') +
     (choice.stock?.takeIn ?? [])
       .map((stage, at) =>
         hidden(
@@ -3246,11 +3366,12 @@ export function approvalForm(
           readonly requesterMayDecide: boolean;
           readonly byAmount?: true;
           readonly byLines?: true;
+          readonly inOrder?: true;
         }
       | undefined,
   ) =>
     approval
-      ? ` (approved by ${approval.byLines ? (approval.byAmount ? 'its lines and by amount' : 'its lines') : approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      ? ` (approved ${approval.inOrder ? 'in steps' : `by ${approval.byLines ? (approval.byAmount ? 'its lines and by amount' : 'its lines') : approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}`}${approval.requesterMayDecide ? ', the asker too' : ''})`
       : '';
   const refusal = (field: 'move' | 'approver') =>
     screen.refusal?.field === field
@@ -3301,6 +3422,7 @@ export function approvalForm(
       )
       .join('') +
     `</select></label>${refusal('approver')}` +
+    approvalSteps(screen) +
     approvalLimits(screen) +
     approvalLines(screen) +
     '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +

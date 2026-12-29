@@ -31,6 +31,7 @@ export const KILN_DESIGN = [
       { label: 'Promised', type: 'date' },
       { label: 'Delivery', type: 'date' },
       { label: 'Remark', type: 'text' },
+      { label: 'Fee', ...CAD },
     ],
   },
   {
@@ -98,8 +99,8 @@ export const ABROAD = isCondition(
   'notEqual',
   text(`${NS}:option.custom_grower_country_here`),
 );
-export const above = (amount: string, currency = 'CAD') =>
-  isCondition(own('total'), 'greaterThan', {
+export const above = (amount: string, currency = 'CAD', of = 'total') =>
+  isCondition(own(of), 'greaterThan', {
     kind: 'literal',
     ...v6,
     scalar: {

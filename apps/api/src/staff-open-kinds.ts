@@ -41,6 +41,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   approvalAmount: 'Who approves depends on the amount',
   approvalLines:
     'A line above what was agreed waits until somebody lets it through',
+  approvalSteps:
+    'Who has to say yes depends on any field of the record, in steps that follow each other',
   supplierMoney:
     'Money paid to a supplier before the bill stands on its own account, and comes back',
   roleChoices: 'A company ticks what each of its own roles may see and do',

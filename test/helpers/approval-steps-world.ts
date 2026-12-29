@@ -149,23 +149,24 @@ export async function withKilns(
           ...KILN_DESIGN,
           { kind: 'requireApproval', entity: KILN, action: 'Agree' },
         ]);
-        await publish(
-          (['Shop', 'Books'] as const).map((label) => ({
-            kind: 'saveStaffRole',
-            role: {
-              roleKey: label.toLowerCase(),
-              label,
-              applicationPermissions: [
-                permission('custom_kiln_order_approve_agree'),
-                permission('custom_kiln_order_action_agree'),
-                permission('custom_kiln_order_read'),
-                permission('custom_kiln_order_lines_read'),
-                permission('custom_grower_read'),
-                permission('legal_entity_read'),
-              ],
+        for (const label of ['Shop', 'Books'])
+          await publish([
+            {
+              kind: 'saveStaffRole',
+              role: {
+                roleKey: label.toLowerCase(),
+                label,
+                applicationPermissions: [
+                  permission('custom_kiln_order_approve_agree'),
+                  permission('custom_kiln_order_action_agree'),
+                  permission('custom_kiln_order_read'),
+                  permission('custom_kiln_order_lines_read'),
+                  permission('custom_grower_read'),
+                  permission('legal_entity_read'),
+                ],
+              },
             },
-          })),
-        );
+          ]);
         if (steps.length) await publish(steps);
 
         const made = async (

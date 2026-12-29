@@ -27,6 +27,47 @@ export interface ApprovalBlocked {
   readonly names?: readonly string[];
 }
 
+/** APPROVAL-STEPS-1: one step of an action as the record is now. */
+export interface ApprovalStepTold {
+  readonly step: number;
+  /** Steps of one round are asked at the same time. */
+  readonly round: number;
+  /** The staff role's name; null: the owner. */
+  readonly who: string | null;
+  /** The reader may not see what this step goes by: nothing of it is told, and
+   * its state only once there is a request. */
+  readonly hidden?: true;
+  /**
+   * `yes`: approved and it counts. `waits`: asked now. `sentBack`: declined.
+   * `lapsed`: approved by somebody who no longer counts. `askAgain`: what it
+   * covers changed since. `toAsk`: nobody asked yet. `next`: after the others.
+   */
+  readonly state?:
+    | 'askAgain'
+    | 'lapsed'
+    | 'next'
+    | 'notNeeded'
+    | 'sentBack'
+    | 'toAsk'
+    | 'waits'
+    | 'yes';
+  readonly by?: string;
+  readonly at?: string;
+  readonly reason?: string;
+  /** Who can answer it now, and whether nobody can. */
+  readonly deciders?: readonly string[];
+  readonly nobody?: true;
+  readonly because?: 'always' | 'holds' | 'unknown' | 'not';
+  readonly words?: string;
+  readonly unknown?: readonly string[];
+  readonly values?: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly shown: string;
+  }[];
+  readonly only?: true;
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -461,6 +502,15 @@ export interface RecordApprovalGateway {
     recordId: string,
     companyId?: string | null,
   ): Promise<number | null | undefined>;
+  /** APPROVAL-STEPS-1: the steps of an action by conditions, in order, for who
+   * may press it or is told its requests; undefined to anybody else, and where
+   * the record is in another stage. */
+  stepsOf?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    companyId?: string | null,
+  ): Promise<readonly ApprovalStepTold[] | undefined>;
   /**
    * BILL-CONTROL-1: the lines of the record that are over a limit now, for
    * whoever may press the action; without `rows` for a person who may not read
@@ -479,6 +529,9 @@ export interface RecordApprovalGateway {
 /** APPROVE-BY-AMOUNT-1: said to an approver who may not see the amount. */
 export const APPROVAL_AMOUNT_HIDDEN_SENTENCE =
   'You may not see the amount of this record, and this approval goes by the amount, so you cannot approve it. You can decline it, or somebody who may see the amount approves it. To change this, the owner adds the permission to read the record and its lines to your staff role in Customize, and then gives you that role again.';
+/** APPROVAL-STEPS-1: the same of any other value a step goes by. */
+export const APPROVAL_STEP_HIDDEN_SENTENCE =
+  'This step goes by something you may not see, so you cannot approve it. Somebody who may see it approves it. To change this, the owner adds the permission to read it to your staff role in Customize, and then gives you that role again.';
 /** The amount was emptied after the request, or can no longer be worked out. */
 export const APPROVAL_AMOUNT_MISSING_SENTENCE =
   'The amount of this record is missing or cannot be worked out now, so nobody can approve it. Fill in the missing price or amount and ask for the approval again.';
@@ -490,10 +543,16 @@ export const APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE =
 export function approvalAmountSentence(
   request: Pick<
     RecordApprovalRequest,
-    'amountHidden' | 'amountUnread' | 'status'
+    'amountHidden' | 'amountStep' | 'amountUnread' | 'status'
   >,
 ): string | null {
   if (!request.amountHidden) return null;
+  if (request.amountStep?.inOrder)
+    return `${
+      request.amountUnread
+        ? 'What this step goes by could not be read just now, so you cannot approve it. Try again in a moment.'
+        : APPROVAL_STEP_HIDDEN_SENTENCE
+    }${request.status === 'PENDING' ? ' You can send it back.' : ''}`;
   if (!request.amountUnread) return APPROVAL_AMOUNT_HIDDEN_SENTENCE;
   const why =
     request.amountUnread === 'missing'

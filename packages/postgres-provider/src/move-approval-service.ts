@@ -43,6 +43,7 @@ import type { TrustedRequestContext } from '../../runtime/src/request-context.js
 import type {
   ApprovalBlocked,
   ApprovalDeparture,
+  ApprovalStepTold,
   RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
 import {
@@ -535,6 +536,52 @@ const toldStep = ({
     ...(only && { only }),
   }),
 });
+
+interface StepRequestRow {
+  readonly step: ApprovalStepBinding;
+  readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
+  readonly withdrawn: boolean;
+  readonly lapsed: string | null;
+  readonly by: string | null;
+  readonly at: Date | null;
+  readonly reason: string | null;
+  readonly deciders: readonly string[] | null;
+  readonly nobody: boolean;
+}
+
+/** What became of each step, from its request for the record as it is. */
+function stepStates(
+  steps: readonly StepNow[],
+  requests: readonly {
+    readonly now: StepRequestRow | undefined;
+    readonly before: boolean;
+  }[],
+): readonly NonNullable<ApprovalStepTold['state']>[] {
+  const own = steps.map(({ asked }, at) => {
+    if (!asked) return 'notNeeded' as const;
+    const { now, before } = requests[at]!;
+    switch (now?.status) {
+      case 'APPROVED':
+        return now.lapsed ? ('lapsed' as const) : ('yes' as const);
+      case 'PENDING':
+        return 'waits' as const;
+      case 'DECLINED':
+        return 'sentBack' as const;
+      default:
+        return before ? ('askAgain' as const) : null;
+    }
+  });
+  const open = steps.find(
+    (_, at) => own[at] !== 'yes' && own[at] !== 'notNeeded',
+  )?.round;
+  return own.map((state, at) =>
+    state === null || (state === 'askAgain' && steps[at]!.round !== open)
+      ? steps[at]!.round === open
+        ? 'toAsk'
+        : 'next'
+      : state,
+  );
+}
 
 /** Whoever approved a step that still counts, and asks for the others. */
 export const APPROVAL_ASKED_BY_GIVER =
@@ -1491,6 +1538,183 @@ export class PostgresMoveApprovalService {
     });
   }
 
+  /**
+   * APPROVAL-STEPS-1: every step of an action as the record is now: which are
+   * asked and why, who said yes, what comes next. Told to who may press it and
+   * to whom its requests are told already, and to nobody else. Of a step that
+   * goes by something this person may not see they get who approves, and what
+   * became of a request once there is one.
+   */
+  async stepsOf(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    },
+  ): Promise<readonly ApprovalStepTold[] | undefined> {
+    const target = approvable(view, input.operationId);
+    if (target.kind !== 'move' || !target.approval.inOrder) return undefined;
+    const { approval, move } = target;
+    if (
+      this.mayTouch &&
+      !(await this.mayTouch(view, target.headerEntityId, input.recordId))
+    )
+      return undefined;
+    const found = await this.#begin(
+      view,
+      context,
+      false,
+      async (client, storage) => {
+        const entity = entityOf(storage, target.headerEntityId);
+        const record =
+          entity &&
+          (await lockApprovalRecord(
+            client,
+            entity,
+            input.recordId,
+            input.companyId,
+            move.stateFieldId,
+          ));
+        if (!record || record.archived || record.state !== move.fromStateId)
+          return undefined;
+        const { rows } = await client.query<StepRequestRow>(
+          `SELECT staged_input->'approvalStep' AS step, approval_status AS status, withdrawn, lapsed,
+                  decided_by_name AS by, decided_at AS at, decision_reason AS reason, deciders, blocked IS NOT NULL AS nobody
+             FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)
+            WHERE operation_id = $6 AND staged_input#>'{approvalStep,inOrder}' = 'true'::jsonb`,
+          [
+            JSON.stringify(approvalBindings(view, entity.entityId)),
+            input.recordId,
+            record.company,
+            view.release.releaseId,
+            view.pointer.fence,
+            input.operationId,
+          ],
+        );
+        const holds = (
+          permissionId: string,
+          resourceId: string,
+          narrowing: ReturnType<typeof deciderNarrowing>,
+        ) =>
+          this.#callerHolds(
+            client,
+            permissionId,
+            resourceId,
+            record.company,
+            narrowing,
+          );
+        if (
+          !rows.length &&
+          !(await holds(
+            target.definition.permissionId,
+            entity.entityId,
+            requesterNarrowing(view, target.definition),
+          )) &&
+          !(await holds(
+            approval.deciderPermissionId,
+            approval.deciderResourceId,
+            deciderNarrowing(view, approval.deciderPermissionId),
+          ))
+        )
+          return undefined;
+        const image = await moveApprovalImage(
+          client,
+          storage,
+          entity,
+          input.recordId,
+          record.company,
+        );
+        const { now } = await this.#stepsNow(
+          client,
+          storage,
+          view,
+          target,
+          input.recordId,
+          record.company,
+        );
+        if (!image || !now?.steps) return undefined;
+        return {
+          company: record.company,
+          steps: now.steps,
+          requests: now.steps.map(({ step }) => {
+            const of = rows.filter((row) => row.step.step === step);
+            const covers = stepImage(
+              approval,
+              now,
+              step,
+              image,
+              entity.entityId,
+              input.recordId,
+              view,
+            );
+            return {
+              // Oldest first: the newest that is for the record as it is.
+              now: of.findLast(
+                (row) =>
+                  !row.withdrawn && row.step.live?.[String(step)] === covers,
+              ),
+              before: of.length > 0,
+            };
+          }),
+        };
+      },
+    );
+    if (!found) return undefined;
+    const queries =
+      view.principalId === context.principalId ? this.queries : undefined;
+    const said = stepStates(found.steps, found.requests);
+    return Promise.all(
+      found.steps.map(async (one, at): Promise<ApprovalStepTold> => {
+        const { approver, order } = approval.steps![at]!;
+        const request = found.requests[at]!.now;
+        const base = {
+          step: one.step,
+          round: one.round,
+          who:
+            approver.kind === 'owner' ? null : (order!.who ?? approver.roleKey),
+        };
+        const state = said[at]!;
+        const told = {
+          state,
+          ...(request?.by ? { by: request.by } : {}),
+          ...(request?.at ? { at: request.at.toISOString() } : {}),
+          ...(request?.reason ? { reason: request.reason } : {}),
+          ...(state === 'waits' && request?.deciders
+            ? { deciders: request.deciders }
+            : {}),
+          ...(state === 'waits' && request?.nobody
+            ? { nobody: true as const }
+            : {}),
+        };
+        const shown = await this.#stepRead(
+          view,
+          queries,
+          target,
+          { recordId: input.recordId, companyId: found.company },
+          one.step,
+        );
+        if (shown !== 'shown')
+          return {
+            ...base,
+            hidden: true,
+            // That a step is left out would tell what its condition reads.
+            ...(request && state !== 'notNeeded' ? told : {}),
+          };
+        return {
+          ...base,
+          ...told,
+          because: one.because,
+          values: one.values,
+          ...(one.words !== undefined && { words: one.words }),
+          ...(one.unknown && { unknown: one.unknown }),
+          ...(one.only && { only: one.only }),
+        };
+      }),
+    );
+  }
+
   /** Whether the approvals of the steps before this one stand, as the press
    * would ask, undone at once. */
   async #earlierStand(
@@ -1669,6 +1893,7 @@ export class PostgresMoveApprovalService {
           image,
           entity.entityId,
           input.recordId,
+          view,
         );
       const live = Object.fromEntries(
         needed.map((step) => [String(step), imageOf(step)]),
@@ -2236,6 +2461,7 @@ export class PostgresMoveApprovalService {
           image!,
           entity.entityId,
           input.recordId,
+          view,
         );
       const live = Object.fromEntries(
         image ? (needed ?? []).map((at) => [String(at), imageOf(at)]) : [],

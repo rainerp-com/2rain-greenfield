@@ -420,6 +420,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and BILL-CONTROL-1, rights by what a line says (migration 0396):
  *   approvalLines  who lets a line through that is above what was agreed
+ * and APPROVAL-STEPS-1, rights by any condition (migration 0404):
+ *   approvalSteps  who says yes, in steps that follow each other
  * and money (migration 0396):
  *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -454,6 +456,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'companyMoves',
   'approvalAmount',
   'approvalLines',
+  'approvalSteps',
   'supplierMoney',
   'roleChoices',
   'rolePapers',
@@ -530,6 +533,12 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
         one.kind === 'requireApproval' && one.lines !== undefined,
     )
       ? ['approvalLines' as const]
+      : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; inOrder?: unknown }) =>
+        one.kind === 'requireApproval' && one.inOrder !== undefined,
+    )
+      ? ['approvalSteps' as const]
       : []),
     ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
@@ -781,6 +790,7 @@ export function mayLoosenApproval(
           // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
           (member.steps !== undefined ||
             member.lines !== undefined ||
+            member.inOrder !== undefined ||
             (change.kind === 'changeSet' &&
               (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),
