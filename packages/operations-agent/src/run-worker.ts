@@ -25,8 +25,13 @@ import {
   type ModelPrices,
 } from './metering.js';
 import type { ModelAdapter, ToolCall } from './model.js';
-import { planConfirmationClasses } from './risk.js';
-import { aiMay, type AiLimit, type AiMay } from './run-rights.js';
+import {
+  aiMay,
+  planMay,
+  whyNot,
+  type AiLimit,
+  type AiMay,
+} from './run-rights.js';
 import {
   applyRunEvent,
   nextRunAct,
@@ -152,7 +157,7 @@ export interface RunPerson {
   model(request: string): Promise<ModelAdapter | { unavailable: string }>;
   prices(model: ModelAdapter): ModelPrices | null;
   /** What the person reads before a yes. `digest` is what the yes is bound to. */
-  card(plan: KeptPlan, company: string): PanelEvent;
+  card(plan: KeptPlan, company: string): PanelEvent | Promise<PanelEvent>;
   /** What goes with an answer: links, and what was changed. */
   outcome(answer: string, planIds: ReadonlySet<string>): Promise<PanelEvent>;
   /** Drafts a change to the application, on the money of this talk. */
@@ -168,6 +173,8 @@ export interface RunHost extends AskHost {
   person(held: HeldRun, keeper: DeedKeeper): Promise<RunPerson>;
   /** The limits of the company, read now. */
   limits(held: HeldRun): Promise<readonly AiLimit[]>;
+  /** Whether its person is in this chat now (`SomebodyThere`). */
+  somebodyThere(runId: string): boolean;
   /** The gateway's receipt of this operation under this key, in any release. */
   receipt(
     held: HeldRun,
@@ -496,7 +503,7 @@ class Work {
         aiMay(await host.limits(hand.held), {
           kinds: ['askPerson'],
           recordTypeIds: [],
-          somebodyThere: hand.run.chain === 0,
+          somebodyThere: host.somebodyThere(hand.run.runId),
           amount: null,
         }),
     );
@@ -524,23 +531,11 @@ class Work {
   };
 
   async #may(steps: readonly DeedFacts[], size: number): Promise<AiMay> {
-    const limits = await this.host.limits(this.hand.held);
-    const bulk = planConfirmationClasses(
-      Array.from({ length: size }, () => 'read' as const),
-    ).filter((kind) => kind === 'bulk');
-    const answers = steps.map(({ kind, recordTypeIds, amount }) =>
-      aiMay(limits, {
-        kinds: [kind, ...bulk],
-        recordTypeIds,
-        // A talk that only other chats keep going has nobody in it.
-        somebodyThere: this.hand.run.chain === 0,
-        // Not known: a limit above an amount then counts for it.
-        amount,
-      }),
-    );
-    return (
-      answers.find(({ may }) => may === 'never') ??
-      answers.find(({ may }) => may === 'ask') ?? { may: 'do' }
+    return planMay(
+      await this.host.limits(this.hand.held),
+      this.host.somebodyThere(this.hand.run.runId),
+      steps,
+      size,
     );
   }
 
@@ -557,13 +552,8 @@ class Work {
       ? // Their yes answers a limit that asks. One that forbids still counts.
         await this.#mayStill(deed, plan.kept.steps.length)
       : await this.#may([deed], plan.kept.steps.length);
-    if (may.may === 'never')
-      return { refused: 'Your company does not let the AI do this.' };
-    if (may.may === 'ask')
-      return {
-        refused:
-          'Your company now wants a person to say yes to this. Plan it again.',
-      };
+    const refused = whyNot(may);
+    if (refused !== null) return { refused };
     if (hand.run.status !== 'open')
       return {
         refused: 'stopped by the person before this step; it did not run',
@@ -1233,7 +1223,7 @@ class Work {
               words: [
                 word,
                 ...(learned ? [learned] : []),
-                card(person.card(kept, hand.talk.company)),
+                card(await person.card(kept, hand.talk.company)),
               ],
             });
           return false;
@@ -1394,7 +1384,7 @@ class Work {
             steps: [
               {
                 text: shown?.operationLabel ?? shown?.effect ?? 'A change',
-                target: shown?.targetLabel ?? shown?.target ?? null,
+                target: shown?.targetText ?? shown?.targetLabel ?? null,
                 inputs: [],
               },
             ],

@@ -20,6 +20,7 @@ import {
   RunTalk,
   RunWorker,
   runStanding,
+  SomebodyThere,
   SONNET_MODEL,
   SONNET_PRICES,
   takeNewWords,
@@ -84,6 +85,8 @@ export interface AssistantRunsOptions extends Pick<
   readonly pollMilliseconds?: number;
   readonly beatMilliseconds?: number;
   readonly tryCallAgain?: readonly number[];
+  /** For tests: with a clock of their own. */
+  readonly somebodyThere?: SomebodyThere;
   readonly onTrouble?: (error: unknown, runId: string | null) => void;
 }
 
@@ -139,6 +142,12 @@ const rests = (run: RunState) =>
 /** Its own person can answer it. What somebody else was asked, only they can. */
 const forItsPerson = (it: RunState['waits'][number]['for']) =>
   it.kind === 'yes' || (it.kind === 'person' && it.who !== 'another');
+/**
+ * It has said its answer, also when that asks the person how to go on: nobody
+ * waits for more. Stop still reaches it, as `rests` is not said of it.
+ */
+const answered = (run: RunState) =>
+  rests(run) || runStanding(run).now === 'waitsForPerson';
 
 /** Where a chat stands in the list, and what the list says of it. */
 const LISTED: Record<
@@ -182,6 +191,7 @@ export function createAssistantRuns(
   // None at the start: a chat goes on for as long as its work needs. What it
   // has cost is always shown.
   const capUsd = options.capUsd ?? null;
+  const there = options.somebodyThere ?? new SomebodyThere();
   const eligibility = new Map<string, Map<string, boolean>>();
   const watching = new Map<string, Set<(event: LiveEvent) => void>>();
   const steps = new Map<string, string>();
@@ -233,6 +243,7 @@ export function createAssistantRuns(
     },
     limits: ({ companyId }) =>
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
+    somebodyThere: (runId) => there.in(runId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
     async person({ ownerId, companyId }: HeldRun, keeper) {
       const cookie = await cookieOf(ownerId);
@@ -264,7 +275,11 @@ export function createAssistantRuns(
           (model.modelId === SONNET_MODEL
             ? SONNET_PRICES
             : ASSISTANT_DEFAULT_PRICES),
-        card: (plan, company) => planCard(plan.shown, plan.digest, company),
+        card: async (plan, company) =>
+          planCard(plan.shown, plan.digest, company, {
+            surfaces: await surfaces(),
+            companyId,
+          }),
         async outcome(answer, planIds) {
           const receipts = session
             .changes()
@@ -396,12 +411,19 @@ export function createAssistantRuns(
     try {
       const stored = await inCompany(request, async (runs) => {
         // Whether it is theirs is asked every time, whatever is known here.
-        const now = await runs.open(runId, known?.stored);
-        await takeNewWords(talk, (after, most) =>
-          runs.words(runId, after, most, NOT_SHOWN),
-        );
+        let now = await runs.open(runId, known?.stored);
+        for (;;) {
+          await takeNewWords(talk, (after, most) =>
+            runs.words(runId, after, most, NOT_SHOWN),
+          );
+          if (talk.seq <= now.seq) break;
+          // Written in between: a question would be shown as if nobody asked
+          // it, and the page would put its card away. So how it stands is read
+          // again, and then what was said until then.
+          now = await runs.open(runId, now);
+        }
         // What is not shown lies in between; it is not looked for again.
-        talk.seq = Math.max(talk.seq, now.seq);
+        talk.seq = now.seq;
         return now;
       });
       remember(key, talk, stored);
@@ -510,6 +532,7 @@ export function createAssistantRuns(
           said.words,
         ),
       );
+      there.asked(runId);
       return { runId, stored };
     };
     const asked = String(body.conversation ?? '');
@@ -529,6 +552,7 @@ export function createAssistantRuns(
             known?.stored,
           ),
         );
+        there.asked(asked);
         return { runId: asked, stored };
       } catch (error) {
         if (!(error instanceof AgentRunNotThere)) throw error;
@@ -612,7 +636,7 @@ export function createAssistantRuns(
           if (label) write({ type: 'step', label });
           if (event.event.kind === 'delta' || event.event.kind === 'text')
             write({ type: event.event.kind, text: event.event.text });
-        } else if (event.seq >= seq && rests(event.run)) done();
+        } else if (event.seq >= seq && answered(event.run)) done();
       };
       early.forEach((event) => hear(event));
       if (closed) done();
@@ -656,6 +680,7 @@ export function createAssistantRuns(
     let sent = whole(body.after);
     const first = await look(request, runId);
     if (!first) return json(response, 204);
+    there.asked(runId);
     response.statusCode = 200;
     response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
     response.setHeader('cache-control', 'no-store');
@@ -746,6 +771,9 @@ export function createAssistantRuns(
       cards: await runs.list(200),
       tasks: body.tasks === true ? await tasksOf(request, runs) : undefined,
     }));
+    // The chat that is open on this page. Only one of their own counts.
+    const open = cards.find(({ runId }) => runId === body.follows);
+    if (open) there.asked(open.runId);
     json(response, 200, {
       company: company.label,
       chats: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
@@ -925,6 +953,7 @@ export function createAssistantRuns(
   async function decide(request: RunRequest, runId: string): Promise<void> {
     const { body, response } = request;
     const now = await look(request, runId);
+    if (now) there.asked(runId);
     const open = now && waiting(now);
     if (
       !open ||
@@ -1015,7 +1044,8 @@ export function createAssistantRuns(
         return json(response, 204);
       }
       const now = theirs ? await look(request, runId) : null;
-      const running = now !== null && !rests(now.run);
+      if (now) there.asked(runId);
+      const running = now !== null && !answered(now.run);
       if (action === 'latest') {
         const last = now?.talk.shown.findLast(
           ({ type }) => type === 'answer' || type === 'error',

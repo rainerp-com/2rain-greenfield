@@ -49,6 +49,10 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
+import {
+  recordLabelFields,
+  recordNumberAndName,
+} from '../../postgres-provider/src/record-labels.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -116,7 +120,14 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
-import { deedAmount, type AiDeed, type AiMay } from './run-rights.js';
+import {
+  deedAmount,
+  planMay,
+  whyNot,
+  type AiDeed,
+  type AiLimit,
+  type AiMay,
+} from './run-rights.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 
 // Tenant-defined scalar lookups are release-specific. Only the active
@@ -150,7 +161,10 @@ export type AgentRuntime = Pick<
   'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
 > &
   Partial<
-    Pick<ComposedApplicationRuntime, 'recordTemplates' | 'documentSends'>
+    Pick<
+      ComposedApplicationRuntime,
+      'recordTemplates' | 'documentSends' | 'partOfTypes'
+    >
   >;
 
 export interface PlanForApproval {
@@ -172,8 +186,15 @@ export interface PlanForApproval {
     /** BOOKING-EDGES-1: the owner's warnings before this move. */
     readonly warnings?: readonly string[];
     readonly target: string;
-    /** The target's number or name as the host read it at planning. */
+    /** The target's number and name as the host read them at planning. */
     readonly targetLabel: string | null;
+    /**
+     * The record as a person reads it, never by its id: `null` for one that is
+     * only made. Absent in plans kept before there was one.
+     */
+    readonly targetText?: string | null;
+    /** The type of an existing target, for the link to its page. */
+    readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
@@ -182,6 +203,7 @@ export interface PlanForApproval {
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
+  /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount; else `null`. */
   readonly amount: AiDeed['amount'];
@@ -353,6 +375,15 @@ export interface OperationsAgentSessionOptions {
   /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
   readonly keeper?: DeedKeeper;
   /**
+   * AI-BASE-1: the limits of the company, for a session without a keeper; one
+   * that has a keeper asks it. Read live, for each plan and before each deed. A
+   * limit only takes away: what it asks, no setting of an AI employee answers.
+   */
+  readonly limits?: {
+    read(): Promise<readonly AiLimit[]>;
+    somebodyThere(): boolean;
+  };
+  /**
    * AI-BASE-1: the answers of the eligibility previews, shared by the sessions
    * of one process. Each is for one person, company, policy and release.
    */
@@ -421,6 +452,7 @@ export type UndoOutcome =
   | { readonly outcome: 'refused'; readonly reason: string };
 
 type StepRef = string | { readonly fromStep: number };
+type PartOfTypes = (entityId: string) => readonly string[];
 
 interface PlanStep {
   /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
@@ -443,7 +475,7 @@ interface PlanStep {
    * yes binds them; execution re-reads them and refuses on any drift.
    */
   readonly children?: readonly ChildSnapshot[];
-  /** The existing target's number or name, read by the host at planning. */
+  /** The existing target's number and name, read by the host at planning. */
   readonly targetLabel?: string | null;
   /** For an update of an existing record: the patched fields' values before. */
   readonly prior?: Readonly<Record<string, ImmutableJsonValue>>;
@@ -1464,28 +1496,55 @@ export class OperationsAgentSession {
     return results;
   }
 
-  #factsOf(step: PlanStep): DeedFacts {
+  #factsOf(step: PlanStep, partOf: PartOfTypes): DeedFacts {
     const money = step.issue?.review.money ?? step.amount;
+    const types = [
+      step.entity,
+      ...(step.opening ? [step.opening.entityId] : []),
+    ];
     return {
       amount: deedAmount(money?.currency, money?.total),
       kind: confirmationClassOf(step.operation, step.risk),
       recordTypeIds: [
-        step.entity,
-        ...(step.opening ? [step.opening.entityId] : []),
+        ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
       ],
     };
+  }
+
+  /** The same right before the deed: with the amount that it has now. */
+  async #factsNow(
+    view: RequestRuntimeView,
+    { amount: _planned, ...step }: PlanStep,
+    recordId: string,
+  ): Promise<DeedFacts> {
+    void _planned;
+    const now = await this.#declaredAmount(
+      view,
+      pinnedCatalog(view),
+      step,
+      recordId,
+    );
+    return this.#factsOf({ ...step, ...now }, await this.#partOf(view));
+  }
+
+  /** Which types a type of lines is part of, as the release has it. */
+  async #partOf(view: RequestRuntimeView): Promise<PartOfTypes> {
+    const { partOfTypes } = this.#options.runtime;
+    return partOfTypes ? partOfTypes(view) : () => [];
   }
 
   /**
    * The amount that the operation declares for its approval (`amount` of
    * `approval`), read as the person reads it. Nothing where it declares none,
    * or they may not read it, or the record is not there yet: then nobody
-   * knows it, and a limit above an amount asks.
+   * knows it, and a limit above an amount asks. Read when the plan is made and
+   * again right before the deed: what was done in between counts.
    */
   async #declaredAmount(
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
-    { operation, recordId }: PlanStep,
+    { operation }: PlanStep,
+    recordId: StepRef,
   ): Promise<Pick<PlanStep, 'amount'>> {
     const { effect } = operation;
     const declared =
@@ -2583,15 +2642,32 @@ export class OperationsAgentSession {
         steps[index] = { ...step, issue };
       }
       const keeper = this.#options.keeper;
+      const { limits } = this.#options;
+      const partOf = await this.#partOf(view);
       // AI-BASE-1: a key that lets something be booked is never kept.
-      if (keeper)
+      if (keeper || limits)
         for (const [index, step] of steps.entries())
-          if (step.issue)
-            steps[index] = { ...step, issue: { review: step.issue.review } };
-          else
+          if (step.issue) {
+            if (keeper)
+              steps[index] = { ...step, issue: { review: step.issue.review } };
+          } else if (
+            // What an earlier step makes of it is not known yet.
+            !steps
+              .slice(0, index)
+              .some(
+                (earlier) =>
+                  earlier.recordId === step.recordId ||
+                  partOf(earlier.entity).includes(step.entity),
+              )
+          )
             steps[index] = {
               ...step,
-              ...(await this.#declaredAmount(view, catalog, step)),
+              ...(await this.#declaredAmount(
+                view,
+                catalog,
+                step,
+                step.recordId,
+              )),
             };
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
@@ -2618,16 +2694,23 @@ export class OperationsAgentSession {
           : 'needsYes';
       // Asked of the company's limits, not of the model. The person's own Undo
       // is theirs to press.
-      const may =
-        keeper && !personsUndo
-          ? await keeper.may(steps.map((step) => this.#factsOf(step)))
-          : null;
+      const facts = steps.map((step) => this.#factsOf(step, partOf));
+      const may = personsUndo
+        ? null
+        : keeper
+          ? await keeper.may(facts)
+          : limits
+            ? planMay(await limits.read(), limits.somebodyThere(), facts)
+            : null;
       if (may?.may === 'never')
         return {
           outcome: 'refused',
           reason: 'Your company does not let the AI do this.',
           note: 'nothing was written; the plan was not created. Tell the person that a limit of their company forbids it; do not try another way round.',
         };
+      // With a keeper nothing asks because of what it is, so no card says so.
+      // Only a record opened beside a step still waits for its own sake.
+      const byKind = !keeper || steps.some((step) => step.opening);
       const reasons = [
         ...new Set([
           ...(may?.may === 'ask'
@@ -2635,15 +2718,15 @@ export class OperationsAgentSession {
             : []),
           ...warned,
           ...steps
-            .filter((step) => step.risk.riskClass !== 'reversible')
+            .filter((step) => byKind && step.risk.riskClass !== 'reversible')
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (only?.risk.riskClass === 'reversible' && !only.prior)
+      if (byKind && only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
           'Undo needs the previous value of every changed field, so this needs your OK.',
         );
-      if (steps.length > 1)
+      if (byKind && steps.length > 1)
         reasons.push('This plan has multiple steps, so it needs your OK.');
       const presentation: PlanForApproval = {
         planId,
@@ -2694,6 +2777,7 @@ export class OperationsAgentSession {
           ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
+          ...targetWords(step),
           confirmation: step.operation.confirmation,
           inputs: {
             ...(step.values ? { values: step.values } : {}),
@@ -2718,6 +2802,7 @@ export class OperationsAgentSession {
         riskClass === 'reversible' &&
         !personsUndo &&
         this.#options.autoApproveReversible === true &&
+        may?.may !== 'ask' &&
         !ai;
       // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
       // class decides, read live now; the model never sees or sets it.
@@ -2727,6 +2812,8 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        // Nor past a limit of the company that asks.
+        may?.may !== 'ask' &&
         // A warning is for a person: no setting confirms past it.
         !warned.length &&
         // Nor past a record the step opens beside itself.
@@ -3057,7 +3144,7 @@ export class OperationsAgentSession {
             cells.join(' · '),
             ...(preview.notes ?? []),
           ].join(' '),
-          targetLabel: recordLabel(record),
+          targetLabel: numberAndName(view, record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',
       };
@@ -3106,7 +3193,7 @@ export class OperationsAgentSession {
         // Undo pins the revision the agent's write left; otherwise the
         // revision read now.
         pinnedRevision: pins?.get(target) ?? record.revision,
-        targetLabel: recordLabel(record),
+        targetLabel: numberAndName(view, record),
         ...(patch &&
         Object.keys(patch).every((id) => Object.hasOwn(record.values, id))
           ? {
@@ -3614,12 +3701,30 @@ export class OperationsAgentSession {
             step.templateRequest?.key ?? derivedKey(planId, key, step.step);
           let input = operationInput;
           let grant = step.issue?.grant;
+          const { limits } = this.#options;
+          const facts =
+            keeper || limits
+              ? await this.#factsNow(view, step, recordId)
+              : null;
+          if (limits && !keeper && !this.#undoPlans.has(planId)) {
+            // A limit that came since the plan was made counts too. A yes of
+            // the person answers one that asks, never one that forbids.
+            const may = planMay(
+              await limits.read(),
+              limits.somebodyThere(),
+              [facts!],
+              plan.steps.length,
+            );
+            if (may.may === 'never' || !plan.approvedByPerson)
+              notBegun = whyNot(may);
+            if (notBegun !== null) return null;
+          }
           if (keeper) {
             // AI-BASE-1: written down first, under the key of the run.
             if (step.issue) grant = await this.#freshGrant(view, step);
             const written = await kept(() =>
               keeper.begin({
-                ...this.#factsOf(step),
+                ...facts!,
                 planId,
                 step: step.step,
                 operationId: step.operation.operationId,
@@ -4129,6 +4234,26 @@ function actionLabel(operation: RegisteredOperationDefinition): string {
   const words = localName(operation.operationId).split('_');
   const verb = words.pop()!;
   return [verb.charAt(0).toUpperCase() + verb.slice(1), ...words].join(' ');
+}
+
+/** Its number and name, as far as this person may see them. */
+const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
+  recordNumberAndName(record, recordLabelFields(view, record.entityId));
+
+/** How the card for a yes names the record of a step. */
+function targetWords(step: PlanStep) {
+  if (typeof step.recordId !== 'string')
+    return { targetText: refText(step.recordId) };
+  // A record that is only made has no number yet, and no page.
+  if (effectKind(step.operation) === 'createRecordEffect')
+    return { targetText: null };
+  const kind = step.noun ?? 'record';
+  return {
+    targetText:
+      step.targetLabel ??
+      `${kind.charAt(0).toUpperCase()}${kind.slice(1)} without a name`,
+    targetEntityId: step.entity,
+  };
 }
 
 /** A record's human name: its number, name, SKU or code, when it has one. */

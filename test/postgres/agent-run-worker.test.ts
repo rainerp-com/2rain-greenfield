@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 300 s)
+// postgres-suite: postgres-850 (estimate 300 s)
 // AI-BASE-1: the worker of the AI's runs, on the real database and the real
 // operation gateway. The model is scripted: it goes by what it reads in the
 // conversation, never by how often it was called, as a new process would.
@@ -20,6 +20,7 @@ import type {
   ModelAdapter,
   RunStore,
 } from '../../packages/operations-agent/src/index.js';
+import { SomebodyThere } from '../../packages/operations-agent/src/run-there.js';
 import {
   RUN_LIMITS,
   runStanding,
@@ -280,6 +281,13 @@ function around(
   };
 }
 
+const untilTrue = async (is: () => Promise<boolean>) => {
+  for (const began = performance.now(); !(await is());) {
+    assert.ok(performance.now() - began < 20_000, 'it never came to that');
+    await new Promise((done) => setTimeout(done, 10));
+  }
+};
+
 // -------------------------------------------------------------------- the page
 
 class Page {
@@ -451,6 +459,14 @@ test('the worker of the AI on the real gateway', async (t) => {
         model: chosen.model,
         company: () =>
           Promise.resolve({ companyId: COMPANY, label: 'Foothills Supply' }),
+        aiEmployees: runtime.aiEmployees,
+        aiLimits: (cookie, companyId) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            runtime.agentRuns!.limitsOf(view, companyId).list(),
+          ),
+        ...(chosen.somebodyThere
+          ? { somebodyThere: chosen.somebodyThere }
+          : {}),
         ...(runs ? { runs } : {}),
       });
       const server = createServer((request, response) => {
@@ -690,10 +706,10 @@ test('the worker of the AI on the real gateway', async (t) => {
         );
         const before = await process(adapter(answers));
         const { id, card } = await before.page().untilCard('order PATIENT');
-        assert.match(
-          JSON.stringify(card.reasons),
-          /Your company wants a person to say yes to this/u,
-        );
+        // Nothing else: several steps or a new record ask nobody by themselves.
+        assert.deepEqual(card.reasons, [
+          'Your company wants a person to say yes to this.',
+        ]);
         await before.close();
         assert.equal((await stateOf(id)).worker, null);
         const app = await process(adapter(answers));
@@ -741,6 +757,78 @@ test('the worker of the AI on the real gateway', async (t) => {
           await limits('manager', (them) => them.lift(limitId));
         }
       });
+
+      await t.test(
+        'a question written while the page is reading comes whole: its card is never shown without it',
+        async () => {
+          const limitId = await limits('manager', (them) =>
+            them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
+          );
+          const go = Promise.withResolvers<undefined>();
+          // Between how the chat stands and its words, once.
+          let between: (() => Promise<unknown>) | null = null;
+          const app = await process(
+            adapter(async (what) => {
+              await go.promise;
+              return answers(what);
+            }),
+            {
+              runtime: {
+                ...runtime,
+                agentRuns: {
+                  ...runtime.agentRuns!,
+                  ofPerson: (view, companyId) =>
+                    new Proxy(runtime.agentRuns!.ofPerson(view, companyId), {
+                      get(target, name) {
+                        const value = Reflect.get(
+                          target,
+                          name,
+                          target,
+                        ) as unknown;
+                        if (typeof value !== 'function') return value;
+                        if (name !== 'words')
+                          return value.bind(target) as unknown;
+                        return async (
+                          ...asked: Parameters<typeof target.words>
+                        ) => {
+                          const now = between;
+                          between = null;
+                          await now?.();
+                          return target.words(...asked);
+                        };
+                      },
+                    }),
+                },
+              },
+            },
+          );
+          try {
+            const page = app.page();
+            const { id } = await page.get('say', {
+              text: 'order BETWEEN',
+              startId: randomUUID(),
+            });
+            between = async () => {
+              go.resolve(undefined);
+              await untilTrue(
+                async () => runStanding(await stateOf(id!)).now === 'needsYes',
+              );
+            };
+            const open = (await page.history(id!))!;
+            assert.equal(between, null);
+            const card = open.transcript.find(({ type }) => type === 'plan');
+            assert.ok(card);
+            assert.deepEqual(open.pending, card);
+            assert.equal(await page.decide(id!, card, false), 204);
+            await page.rested(id!);
+            assert.deepEqual(troubles, []);
+          } finally {
+            go.resolve(undefined);
+            await app.close();
+            await limits('manager', (them) => them.lift(limitId));
+          }
+        },
+      );
 
       await t.test(
         'a closed page stops nothing; words are read while it works; one slow chat holds up no other',
@@ -1192,6 +1280,288 @@ test('the worker of the AI on the real gateway', async (t) => {
         },
       );
 
+      await t.test(
+        'a chat with an AI employee asks the limits too, whatever its settings allow',
+        async () => {
+          const owner = { headers: { cookie: cookie('manager') } };
+          const { aiEmployees } = runtime;
+          const rae = await aiEmployees.create(owner, 'Rae');
+          await aiEmployees.assignRole(
+            owner,
+            rae,
+            'local-demo-full-release',
+            null,
+          );
+          const { settings } = await aiEmployees.settings(owner, rae);
+          await aiEmployees.setSettings(owner, rae, {
+            ...settings,
+            confirmation: Object.fromEntries(
+              Object.keys(settings.confirmation).map((kind) => [kind, 'run']),
+            ) as typeof settings.confirmation,
+          });
+          /** A stock document that is ready to be posted. */
+          const draft = async () => {
+            const recordId = randomUUID();
+            const at = new Date().toISOString();
+            await world.create(
+              'inventory_transaction',
+              {
+                actor_id: 'arranged',
+                recorded_at: at,
+                source_id: recordId,
+                source_type: 'inventoryTransaction',
+                state: `${NS}:option.inventory_transaction_state_draft`,
+                effective_at: at,
+                reason_code: 'SETUP',
+                reason_narrative: 'Made up',
+                type: `${NS}:option.inventory_transaction_type_adjustment`,
+              },
+              {},
+              recordId,
+            );
+            await world.create(
+              'inventory_transaction_line',
+              {
+                from_location_id: null,
+                to_location_id: ids().calgary,
+                item_id: ids().notebook,
+                line_number: '1',
+                quantity: '1',
+                unit_id: 'EA',
+              },
+              { transaction: recordId },
+            );
+            return recordId;
+          };
+          const posted = async (recordId: string) =>
+            String(
+              (await world.read('inventory_transaction', recordId)).values[
+                f('inventory_transaction_state')
+              ],
+            ).endsWith('_posted');
+          const posts = (what: Seen): Asked[] | string => {
+            const which = /^post (.+)$/mu.exec(what.said)![1]!.split(' ');
+            if (what.results.length === 0)
+              return which.map((recordId) => ({
+                name: 'erp_query',
+                input: {
+                  queryId: q('inventory_transaction_get'),
+                  arguments: { recordId },
+                },
+              }));
+            if (what.results.length === which.length)
+              return [
+                plan(
+                  ...which.map((target) => ({
+                    operationId: op('inventory_transaction_post'),
+                    target,
+                  })),
+                ),
+              ];
+            const last = what.results.at(-1)!;
+            // What a setting lets it do, this AI does itself.
+            if (String(last.next).startsWith('call erp_execute'))
+              return [
+                {
+                  name: 'erp_execute',
+                  input: {
+                    planId: last.planId,
+                    executionIdempotencyKey: randomUUID(),
+                  },
+                },
+              ];
+            const { steps = [] } = (last.execution ?? last) as {
+              steps?: { outcome: string; error?: string }[];
+            };
+            return [
+              String(last.reason ?? last.error ?? 'done'),
+              ...steps.map(({ outcome, error = '' }) => `${outcome} ${error}`),
+            ].join('; ');
+          };
+          let after = (): Promise<unknown> => Promise.resolve();
+          const app = await process(adapter(posts), {
+            runtime: around(runtime, async (_operation, work) => {
+              const done = await work();
+              await after();
+              return done;
+            }),
+          });
+          const page = app.page();
+          const ask = async (...which: string[]) => {
+            const response = await page.post('ask', {
+              text: `post ${which.join(' ')}`,
+              startId: randomUUID(),
+              employee: rae,
+            });
+            const events: Card[] = [];
+            let rest = '';
+            for await (const chunk of response.body!.pipeThrough(
+              new TextDecoderStream(),
+            )) {
+              rest += chunk;
+              const lines = rest.split('\n');
+              rest = lines.pop()!;
+              for (const line of lines) {
+                const event = JSON.parse(line) as Card;
+                events.push(event);
+                if (event.type === 'plan')
+                  assert.equal(
+                    await page.decide(String(events[0]!.id), event, true),
+                    204,
+                  );
+              }
+            }
+            return {
+              asked: events.filter(({ type }) => type === 'plan').length,
+              text: String(
+                events.findLast(({ type }) => type === 'answer')!.text,
+              ),
+            };
+          };
+          const NEVER = {
+            kinds: ['moneyMoving'],
+            recordTypeIds: 'all',
+            how: 'never',
+            when: 'always',
+            above: null,
+          } as const;
+          const under = async (
+            limit: Omit<Parameters<Limits['add']>[0], 'limitId'>,
+            work: () => Promise<void>,
+          ) => {
+            const limitId = await limits('manager', (them) =>
+              them.add({ ...limit, limitId: randomUUID() }),
+            );
+            await work().finally(() =>
+              limits('manager', (them) => them.lift(limitId)),
+            );
+          };
+          try {
+            // Its settings let it post by itself.
+            const free = await draft();
+            const alone = await ask(free);
+            assert.equal(alone.asked, 0);
+            assert.equal(await posted(free), true, alone.text);
+
+            const one = await draft();
+            await under(NEVER, async () => {
+              const { asked, text } = await ask(one);
+              assert.equal(asked, 0);
+              assert.match(text, /^Your company does not let the AI do this/u);
+              assert.equal(await posted(one), false);
+            });
+            await under({ ...NEVER, how: 'ask' }, async () => {
+              assert.equal((await ask(one)).asked, 1, 'nobody was asked');
+              assert.equal(await posted(one), true);
+            });
+
+            // One that comes after the first of two deeds stops the second.
+            const [first, second] = [await draft(), await draft()];
+            let late: string | null = null;
+            after = async () => {
+              late ??= await limits('manager', (them) =>
+                them.add({ ...NEVER, limitId: randomUUID() }),
+              );
+            };
+            const { text } = await ask(first, second);
+            await limits('manager', (them) => them.lift(late!));
+            assert.match(
+              text,
+              /; succeeded ; not-run Your company does not let the AI do this/u,
+            );
+            assert.deepEqual(
+              [await posted(first), await posted(second)],
+              [true, false],
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
+
+      await t.test(
+        'nobody is in the chat when its page is closed, whoever wrote last',
+        async () => {
+          let time = 0;
+          const there = new SomebodyThere(() => time);
+          const limitId = await limits('manager', (them) =>
+            them.add({
+              ...ASK_BEFORE_ORDERS,
+              when: 'nobodyThere',
+              limitId: randomUUID(),
+            }),
+          );
+          let looks = (): Promise<unknown> => Promise.resolve();
+          /** The work takes an hour; now and then a page asks, or none does. */
+          const slow = (think: typeof answers) => async (what: Seen) => {
+            const next = think(what);
+            if (
+              Array.isArray(next) &&
+              next.some(({ name }) => name === 'erp_plan')
+            )
+              for (let minutes = 0; minutes < 60; minutes += 1) {
+                time += 60_000;
+                await looks();
+              }
+            return next;
+          };
+          /** Has another chat look first, then makes the order itself. */
+          const afterHelper = (what: Seen) =>
+            /^lead (\S+)/mu.test(what.said) || what.said.includes('"text":"job')
+              ? together(what)
+              : /"text":"found (\S+?)"/u.test(what.said)
+                ? answers({
+                    ...what,
+                    said: `order ${/"text":"found (\S+?)"/u.exec(what.said)![1]!}`,
+                  })
+                : answers(what);
+          const app = await process(adapter(slow(afterHelper)), {
+            somebodyThere: there,
+          });
+          const page = app.page();
+          const ends = async (id: string) => {
+            for (const began = performance.now(); ;) {
+              // The list alone: that a page is open somewhere is not enough.
+              const { chats } = await page.get('chats');
+              const { now } = chats!.find((chat) => chat.id === id)!;
+              if (now === 'resting' || now === 'needsYes') return now;
+              assert.ok(performance.now() - began < 20_000, now);
+              await new Promise((done) => setTimeout(done, 20));
+            }
+          };
+          try {
+            for (const [words, name] of [
+              ['order', 'GONE'],
+              ['lead', 'HELPED'],
+            ] as const) {
+              looks = () => Promise.resolve();
+              const closed = await page.get('say', {
+                text: `${words} ${name}`,
+              });
+              assert.equal(await ends(closed.id!), 'needsYes', name);
+              assert.equal(await orders(name), '0 order, 0 lines');
+              const id = randomUUID();
+              looks = () => page.get('chats', { follows: id });
+              await page.get('say', { startId: id, text: `${words} ${name}2` });
+              assert.equal(await ends(id), 'resting', name);
+              assert.equal(await orders(`${name}2`), '1 order, 2 lines');
+              // Somebody else who names this chat is not in it.
+              looks = () => app.page('manager').get('chats', { follows: id });
+              await page.get('say', {
+                conversation: id,
+                text: `order ${name}3`,
+              });
+              assert.equal(await ends(id), 'needsYes', name);
+            }
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+            await limits('manager', (them) => them.lift(limitId));
+          }
+        },
+      );
+
       const beginWith = (runId: string, text: string) =>
         asPerson('buyer', LONG_AGO, (person) =>
           person.begin({ runId, limit: null, mayWrite: true }, [
@@ -1317,12 +1687,14 @@ test('the worker of the AI on the real gateway', async (t) => {
           try {
             const page = app.page();
             const wise = await page.whole('wise');
-            assert.equal(wise.answer.text, 'found another way after 5');
+            // The first answer is news. Told with the fourth repeat, the fifth
+            // result; the sixth is of the other way.
+            assert.equal(wise.answer.text, 'found another way after 6');
 
             const { id, answer } = await page.whole('stubborn');
             assert.match(String(answer.text), /Tell me how to go on/u);
             const run = await stateOf(id);
-            assert.equal(run.steps.length, RUN_LIMITS.circle);
+            assert.equal(run.steps.length, 1 + RUN_LIMITS.circle);
             assert.equal(runStanding(run).now, 'waitsForPerson');
             // What the person says is an answer to it, and it begins afresh.
             const after = await page.whole('leave it', id);
@@ -1333,7 +1705,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             const lead = await page.whole('ask the other');
             assert.match(
               JSON.stringify(lead.events),
-              /the same answer (?:came|comes) back/u,
+              /what I ask brings the same answer again and again/u,
             );
             const helper = (await stateOf(lead.id)).helpers[0]!;
             assert.equal(

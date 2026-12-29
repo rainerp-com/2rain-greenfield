@@ -50,6 +50,7 @@ const suiteDefinitions = [
       'test/unit/agent-run-rights.test.ts',
       'test/unit/agent-run-state.test.ts',
       'test/unit/agent-run-talk.test.ts',
+      'test/unit/agent-run-there.test.ts',
       'test/unit/agent-task-list.test.ts',
       'test/unit/agreed-prices.test.ts',
       'test/unit/ai-builder-parity.test.ts',

@@ -684,7 +684,7 @@ test('a new name changes nothing of what comes next, whatever the run does', () 
     assert.deepEqual(at(run), { ...run, at: at(run).at });
 });
 
-test('ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, and that is not the presence of its own person', () => {
+test('ASK-PERSON-1: somebody else is asked: it may rest, and their answer wakes it', () => {
   const ask: Loose = {
     kind: 'waits',
     waitId: 'a1',
@@ -698,7 +698,6 @@ test('ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, 
   );
   assert.equal(runStanding(rests).now, 'waitsForAnother');
   assert.equal(nextRunAct(rests, 'w2', 999).do, 'nothing');
-  assert.equal(rests.chain, 0);
   const answer = (over: Record<string, unknown>): Loose => ({
     kind: 'answered',
     waitId: 'a1',
@@ -710,8 +709,8 @@ test('ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, 
   const heard = play([answer({ at: 5_000, givenAt: 999 })], rests);
   assert.equal(heard.waits[0]!.state, 'answered');
   assert.equal(heard.asleep, null);
-  assert.equal(heard.chain, 1);
-  assert.equal(play([{ kind: 'said' }], heard).chain, 0);
+  // It is no word of its own person, and nothing is unread.
+  assert.equal(heard.unread, 0);
   refused(rests, answer({ at: 5_000, givenAt: 1_000 }), 'badWait');
   refused(rests, answer({ at: 500, givenAt: 501 }), 'badWait');
   refused(rests, answer({ at: 5_000 }), 'badWait');
@@ -729,7 +728,7 @@ test('ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, 
     'badWait',
   );
   const late = play([{ kind: 'timeUp', waitId: 'a1', at: 1_000 }], rests);
-  assert.deepEqual([late.asleep, late.chain], [null, 1]);
+  assert.equal(late.asleep, null);
   // Its own person's card is said first, whatever else is open.
   const both = play(
     [

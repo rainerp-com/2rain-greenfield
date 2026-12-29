@@ -672,7 +672,8 @@ test('X1: the plan card names the operation, the record as the host read it, and
   ]);
   const [amend, location, post, cancel] = await shownSteps(model);
   assert.match(amend!.text, /^Amend ordered quantity: /u);
-  assert.match(amend!.target, /^P-2016 \(/u);
+  // Its number and name, never its id.
+  assert.equal(amend!.target, 'P-2016 · Lethbridge Millwork');
   assert.deepEqual(
     amend!.inputs.map(({ field, value }) => [field, value]),
     [['purchase order line ordered quantity', '"10.25"']],
@@ -1374,7 +1375,14 @@ test("X9: the conversation works in the page's proved company, names it on the c
     }
     assert.equal(alpha.plan?.planId, RECORD);
     assert.equal(beta.plan?.planId, RECORD);
-    assert.deepEqual(beta.plan?.steps, alpha.plan?.steps);
+    // The same steps; only the link names the company that it opens in.
+    const steps = (plan: unknown, company: string) =>
+      JSON.stringify((plan as { steps: unknown }).steps).replaceAll(
+        `legal_entity_scope=${company}`,
+        '',
+      );
+    assert.match(JSON.stringify(beta.plan?.steps), /scope=company-b/u);
+    assert.equal(steps(beta.plan, 'company-b'), steps(alpha.plan, 'company-a'));
     assert.notEqual(beta.plan?.digest, alpha.plan?.digest);
     // A page that settles on no company: nothing runs.
     const none = await ask('?surface=s', beta.id);

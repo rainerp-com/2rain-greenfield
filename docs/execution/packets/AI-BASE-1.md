@@ -1,8 +1,106 @@
 # AI-BASE-1: the base every AI in 2rain runs on
 
+Status: BUILT (gates green in lane; the full run is the pull request's)
 CI tier: pull request
 
-Status: BUILDING, 28 December 2026. Slices 1, 2 and 3 are built. In the local demo the assistant's chats run on them, many side by side; behind the real sign-in everything is as it was, and closed. Owner, 28 December 2026: "our ai must be able to do everythign ... work really quickly on small tasks and work long term on long compelx tasks and set up routnies"; "just worry about the architecture and impeletnation within the software". It widens S2 of [AI-EMPLOYEE](../../design-notes/AI-EMPLOYEE.md), section 3, and keeps ADR-0009 and ADR-0095.
+Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's chats run on them, many side by side; behind the real sign-in everything is as it was, and closed. Owner, 28 December 2026: "our ai must be able to do everythign ... work really quickly on small tasks and work long term on long compelx tasks and set up routnies"; "just worry about the architecture and impeletnation within the software". It widens S2 of [AI-EMPLOYEE](../../design-notes/AI-EMPLOYEE.md), section 3, and keeps ADR-0009 and ADR-0095.
+
+**RULE ZERO. Which blocks make this, and can a company build the same without us?** The list of limits and its two buttons: yes, from the general part and button. The chat panel: no, it is drawn for itself under the owner's exception of 17 November for the demo, not widened here; a lane of its own turns it into blocks.
+
+## Everything new in the database, for the owner
+
+**Logins: none is new**, and no role, permission or right on a table. "The pages" are the login `north_star_runtime`; "the worker" is `north_star_workflow_worker`, which exists already. **Neither can read or write one of the nine tables directly**, only through the functions below.
+
+**Migrations** `0403_agent_runs.sql` and `0404_agent_limits.sql`. The loader refuses a gap, so here they follow main (batch 285) and are numbered again when they land. The reserved 0480 to 0483 are not used (orchestrator, 28 December). No reader number is taken: no release changes its shape.
+
+Nine tables:
+- `agent_runs`: one row for each chat, job or helper: whose, which company, how far, when to look again.
+- `agent_run_events`: what happened in it, step by step, in names, numbers and fingerprints, without text; never changed or removed.
+- `agent_run_contents`: the text of it, which the person can erase.
+- `agent_run_saves`: how a long run stood at one moment, so that it need not be counted from its first event.
+- `agent_messages`: which message of one chat reached which other.
+- `agent_task_lists`: one row for each shared list of tasks.
+- `agent_task_events`: what happened to the tasks; never changed or removed.
+- `agent_task_contents`: what the tasks say, which the person can erase.
+- `agent_limits`: what a company does not want its AI to do by itself; a limit is lifted, never changed or removed.
+
+Seventeen functions that a login may call. Granted to the pages and the worker:
+- `agent_run_open` reads one run and its history: the pages only the person's own in this company, the worker any.
+- `agent_run_append` adds what happened: the pages only what a person does, the worker only what the AI does.
+- `agent_run_words` reads the text of a run: the pages only the person's own, the worker any.
+- `agent_runs_of` lists chats: the pages the person's own, the worker those of the person whose run it works on.
+- `agent_tasks_open` reads a list of tasks: the pages the person's own, the worker those of the run's person.
+- `agent_tasks_append` adds what happened to a task: the pages for the person, the worker only for its own run.
+- `agent_task_lists_of` says which lists of tasks there are, with the same bounds.
+- `agent_limits_of` reads the limits that hold now in one company.
+
+Granted to the pages only:
+- `agent_run_erase` erases the text of the person's own run that has ended.
+- `agent_task_erase` erases the text of the person's own task that is over.
+- `agent_limits_mine` says whether the signed-in person may change the limits.
+- `agent_limit_add` adds a limit, only for an owner of the business; the same form sent twice adds one.
+- `agent_limit_lift` lifts a limit, only for an owner of the business.
+
+Granted to the worker only:
+- `agent_run_due` says which run needs a worker next.
+- `agent_run_heard` says "I am still here" for a run it has.
+- `agent_run_save` keeps how a long run stands.
+- `agent_task_lists_worked` says where a run took tasks.
+
+Eight functions that no login may call, used only inside those: `agent_caller` finds who asks; `agent_run_of` and `agent_tasks_of` find a run or a list if it is theirs; `agent_may_lock` refuses to hold a row in a kind of transaction that would read old values; `agent_clock` tells the time; `agent_limit_owner` asks whether this is a person, in this company, and an owner; `agent_history_kept` and `agent_limit_kept` refuse to change history and limits, also for the installer.
+
+**The widest new reach: the worker reads the runs of everybody in an installation**, also their text, because it does the work of all.
+
+## What is not proven
+
+- No real AI service was used, only a made-up model: how well a real one uses the chat tools, or sums up a long talk, is not known.
+- A new release between the kill of a worker and its restart was not tried.
+- Two versions of the program at once were not tried.
+- The database sees no difference between a person and the AI that talks in their name; the wall against changing limits is that no tool leads there (test: `agent-run-rights`).
+- Amounts of a plan are not added up: ten payments of 1,000 do not ask at a limit of 5,000.
+- The store adds about 40 ms to an answer; the target of 20 is not met.
+- Not run here: the whole suite, and five architecture tests that this sandbox cannot run (below).
+
+## What the finishing round found, 28 December 2026
+
+Seen red, each with its cause:
+
+| Red | Cause | Now |
+|---|---|---|
+| browser, `assistant-panel`: "Yes, do it" stayed dead, once in four runs | **a fault of the program.** A page read how the chat stands, then its words; a question written in between was shown without being open, and the panel put its card away for good | read again until both agree; a test forces that moment, seen red first |
+| browser, `assistant-panel`, the resized panel: ended by its time limit | **a fault of the program.** It never shut down while a page with the panel was open: the page asks every 2.5 seconds, a connection is kept 5 | resting connections are let go at the end |
+| browser, `assistant-chats`: keyboard lost after "Move up" | **a fault of the program.** A pressed button is off until its answer comes, and the browser takes the keyboard from it | its place is kept; the same for Stop and the ticks |
+| `agent-run-worker`, going round: hung | **a fault of the program.** The answer to a word (`ask`) did not end when the AI asks the person how to go on | it ends there |
+| the same test: "after 6", not 5; 9 steps, not 8; another sentence | the test counted the first answer as a repeat and quoted older words. Red on the branch before main was merged, and in no report | the test says what the rule and the unit test say |
+| type check, `agent-run-store.test.ts` | a variable typed too narrowly after a claimed run got a new field | typed |
+| `test-reachability`, one shard over its time | main and this branch filled the same shard | a shard of its own for run store and worker |
+| control `BOOKING-EDGES-1#be-assistant-setting-skips-the-warning` | the line it takes out stands twice in `session.ts` now | it quotes the line above too; run here: red as declared, restored |
+| `dependency-boundaries`, 3 tests; `repository-hygiene`, 1 | the sandbox: its stand-in for Docker has no `docker ps` | for a machine with Docker: "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition", "matrix lock and legacy-process waits fail busy at their bounded deadline" |
+| `test-lock-observability`, 1 | the sandbox: it runs as root, who may write everywhere | for a user who is not root: "the matrix refuses to run when it cannot record its lease" |
+
+Mended after a look at the pictures: a card for a yes named reasons that no longer hold ("This plan has multiple steps, so it needs your OK"); it names the limit, a warning, or a record opened beside a step. Shadows under the rows of the list, the field for a task out of line, "Full width" that did not show it was on. Pictures: branch `claude/ai-base-pictures`.
+
+For `packet/BULK-1`: `tools.ts` is not changed in this round. `run-worker.ts`: `person.card` may answer later, and `askAbout` uses `targetText`. `session.ts`: the reasons of a card, and the words of a target (`targetWords`, `numberAndName`).
+
+**From the orchestrator's note, done.** A card for a yes names its record by number and name, "P-1001 · name", as a link to its page, never by its id. Both come from what the type declares (`recordNumberAndName`), on types a company made too, and only as far as this person may see them; with neither it says "Customer without a name". The button that takes a limit away is "Remove limit". Proven: a made-up type with either or both hidden (`ui-gaps-1`), a hidden name through the assistant's own plan (`business-map`), a type a company made on PostgreSQL (`returned-unit-assistant`), the link in the browser (`assistant-chats`). Not proven: a hidden name on PostgreSQL. The question after a restart ("was this done?") has the same words, without the link.
+
+## Test counts, on the final files
+
+All on a cloud machine with PostgreSQL 16 and a scripted model; Node 22.22.2.
+
+| What | Passed |
+|---|---|
+| every file in `test/agent` | 111 of 111 |
+| `test/unit/agent-*`, `step-buttons`, `ui-gaps-1` | 88 of 88 |
+| PostgreSQL: `agent-run-worker` 20, `agent-run-store` 11, `ai-limits-button` 5 | 36 of 36 |
+| PostgreSQL beside it: `returned-unit-assistant` 8, `staff-chat` 1, `ai-employee` 11 | all |
+| PostgreSQL, run before batch 285 and the change of the card: `staff-assistant-spending`, `staff-chat-browser`, `agent-dev-tasks` | 3 of 3 |
+| browser: `assistant-chats` 2, `assistant-panel` 2, `look` 1 (run before batch 285 and the change of the card) | 5 of 5 |
+| `test/architecture`, all files | all but the five that the sandbox cannot run, above; `preflight` 11 of 11 |
+| types of the whole project, eslint and prettier on touched files, `regen-shared --check`, controls still find their lines (8,641) | clean |
+| both schema snapshots, made again after the merge of batch 285 | the full replay is byte for byte that of main: it holds only the tables of modules |
+
+The browser specs ran with the Chromium of the machine, not the version the project pins.
 
 **In one line.** Everything an AI does is a run: a list of events in the database. A talk, a job of two days, a routine and a helper are the same thing with other settings.
 
@@ -17,11 +115,11 @@ Read in batch 284. A talk, its plans and the open question "may I?" live in the 
 | **State** `run-state.ts` | which event may follow; what comes next. Fixed code | **built, slice 1** |
 | **Rights** `run-rights.ts` | may the AI do this deed: yes, unless a person set a limit | **built, slice 1** |
 | **Task list** `task-list.ts` | tasks that several chats and people share | **built, slice 1** |
-| **Store** `agent-run-store.ts`, migration `0403` | the events, append only, one head row for each run; behind the company walls | **built, slice 2** |
+| **Store** `agent-run-store.ts`, migration `agent_runs` | the events, append only, one head row for each run; behind the company walls | **built, slice 2** |
 | **Content** | what was said, plans, exact inputs; apart from the events, so it can be erased while the history stays | **built, with the store** |
 | **Worker** `run-worker.ts` | takes a run, asks `nextRunAct`, does it, writes it down | **built, slice 2** |
 | **Turn** `turn.ts`, `run-talk.ts` | one call of the model; and the talk, read back from what was written | **built, slice 2** |
-| **Limits** `agent-limits.ts`, migration `0404` | what a company does not want its AI to do by itself. Begins empty | **built, slice 2** |
+| **Limits** `agent-limits.ts`, migration `agent_limits` | what a company does not want its AI to do by itself. Begins empty | **built, slice 2** |
 | **Chats and tasks** `run-chats.ts`, `task-board.ts` | what one chat may do with the others of its person, and with their one list of tasks | **built, slice 3** |
 | **Panel** `assistant-panel.ts`, `assistant-runs.ts` | the list of chats, the talk, Stop, the tasks | **built, slice 3** |
 | **Page for limits** `ai-limits-source.ts`, `ai-limits-action.ts` | a part and two buttons on the page of the company, from the general blocks | **built, slice 3** |
@@ -88,48 +186,10 @@ What the database itself keeps, whatever the program above it does:
 
 **Erasing.** The person erases a run that has ended, with its helpers; and a task that is over. What another chat wrote to it is that chat's and stays there.
 
-### For the owner: everything new in the database
-
-No new login, role, permission or right on a table. Eight tables, which neither login can read or write directly:
-
-| Table | What is in it |
-|---|---|
-| `agent_runs` | one row for each chat, job or helper: whose, which company, how far, when to look again |
-| `agent_run_events` | what happened in it, step by step. Names, numbers, fingerprints of inputs; no text |
-| `agent_run_contents` | the text: what was said, plans, inputs. Can be erased |
-| `agent_run_saves` | how a long run stood at one moment, one row for each run, so that it need not be counted from its first event. No text. Can always be made again |
-| `agent_messages` | which message of one chat reached which other |
-| `agent_task_lists` | one row for each shared list of tasks |
-| `agent_task_events` | what happened to the tasks |
-| `agent_task_contents` | what the tasks say. Can be erased |
-
-Thirteen functions that may be called. "Pages" is `north_star_runtime`, "worker" is `north_star_workflow_worker`:
-
-| Function | What it does | Pages | Worker |
-|---|---|---|---|
-| `agent_run_open` | reads one run and its history | own, in this company | yes |
-| `agent_run_append` | adds what happened | only what a person does | only what the AI does |
-| `agent_run_words` | reads the text of a run | own | yes |
-| `agent_runs_of` | the list of my chats | own | the chats of the person of a run it works on: they may write to each other |
-| `agent_run_erase` | erases the text of an ended run | own | no |
-| `agent_run_save` | keeps how a long run stands | no | yes |
-| `agent_run_due` | the next run that needs a worker | no | yes |
-| `agent_run_heard` | "I am still here" | no | yes |
-| `agent_tasks_open` | reads a list of tasks | own | lists of the run's person |
-| `agent_tasks_append` | adds what happened to a task | own | only for its own run |
-| `agent_task_lists_of` | which lists there are | own | lists of the run's person |
-| `agent_task_lists_worked` | where a run took tasks | no | yes |
-| `agent_task_erase` | erases the text of a task that is over | own | no |
-
-Five more are used only inside these and can be called by nobody: `agent_caller` (who asks), `agent_run_of`, `agent_tasks_of`, `agent_may_lock`, `agent_clock`. One guards the history: `agent_history_kept`.
-
-**The worker reads the runs of everybody in an installation**, also their text: it does the work of all. That is the widest new reach here.
-
 ### Where the design of the store was wrong
 
 - **"I am still here" is no event.** Every few seconds for two days would be most of the history. It is kept on the head row; `runHeard` puts it into the state.
 - **A lead whose money is all with its helpers was taken and put down without end.** `nextRunAct` said "take" before it saw that there was nothing to do. And a sleeping run whose worker never let go of it would have been looked at again and again. Both mended, with tests.
-- **The number `0394` was also that of batch 284.** The loader refuses a gap, so a branch cannot leave one out. `scripts/renumber-migrations.mjs` moves it when it lands.
 
 ## The worker and the turn
 
@@ -166,25 +226,10 @@ Five more are used only inside these and can be called by nobody: `agent_caller`
 On the page of a company, from the general blocks only:
 
 - **The list** is a part that an engine fills ("AI limits", source `northstar.ailimits`), like "Due" or "Changes". It stands on that page while nobody arranged it; a company moves, renames or removes it. Whoever may open the page and works in that company sees it.
-- **"Add an AI limit" and "Lift this AI limit"** are two acts of the catalogue. A company puts them on the page in Customize, with its own words. Until then only the list is there: **the buttons do not appear by themselves.**
+- **"Add an AI limit" and "Remove limit"** are two acts of the catalogue. A company puts them on the page in Customize, with its own words. Until then only the list is there: **the buttons do not appear by themselves.**
 - **A new mark in the catalogue, `ownerOnly`**: no operation carries the right, the engine asks the database whether this is an owner of the business: when the button is drawn, when it is read and at the yes. Such an act can be no step, no ticked row, no row of an import and nothing a rule proposes. The person who approves the button in Customize reads "Only an owner of the business sees it and can use it".
 - **Offered are only the kinds of deed the AI has**: changes that can be undone, adding and changing, many at once, removing, sending out, money and stock. It has no tool yet for the design, for rights or for signing; a limit on those would hold nothing. "Everything it does" will cover them.
 - **`agent-run-rights.test.ts` names every file that may touch the limits.** A tool, an operation or a function for company code would stand in another file, and the test fails.
-
-### For the owner: what is new in the database for limits
-
-No new login, role or permission. One table, `agent_limits`: which company, which kinds of deed, which record types, ask or never, only when nobody is there, above which amount, who added it and when, who lifted it and when. Neither login can read or write it directly.
-
-Four functions that may be called:
-
-| Function | What it does | Pages | Worker |
-|---|---|---|---|
-| `agent_limits_of` | the limits that hold now in one company | yes | yes |
-| `agent_limits_mine` | may the signed-in person change them: yes or no. The page shows its buttons by it | yes | no |
-| `agent_limit_add` | adds one; the same form sent twice adds one | only an owner of the business | no |
-| `agent_limit_lift` | lifts one. It stays readable | only an owner of the business | no |
-
-Two are used only inside these: `agent_limit_owner` (is this a person, in this company, and an owner?) and `agent_limit_kept` (a limit is never changed or removed, only lifted; also for the installer). An older guard (`standing_never_a_person`) also looks at both names.
 
 **What keeps the AI from changing limits, exactly.** An AI employee is refused, also with all the rights of its owner. The worker's login has no function for it. And the AI has no tool and the gateway no operation for it. One thing the database cannot see: in a talk the AI works in the person's own name, so the database cannot tell the two apart. There the wall is that no tool leads to it. **Whoever adds such a tool later opens this door**; company code must not get one either.
 
@@ -224,9 +269,9 @@ Owner, 28 December 2026: no limits on how long the AI can run.
 
 **What was taken out**, for the kept chats: 500 calls in one run, 40 turns for one word, USD 1.50 for one chat, 10 minutes to answer a question, 5 helpers, 10,000 lines of a list of work, 100 waits. What a chat has cost is still counted and shown. The program that hosts the worker can set a money limit for each chat (`capUsd`); none is set, and there is **no page for it yet**.
 
-**Going round in circles** is seen by what comes back, never by a count of steps. A call counts when the same call brought the same answer within the last 40 steps. A new answer, a deed that was done or a word of the person begins the count again; waiting for another chat does not count.
+**Going round in circles** is seen by what comes back, never by a count of steps. A call counts when the same call brought the same answer within the last 40 steps, so the first answer does not count. A new answer, a deed that was done or a word of the person begins the count again; waiting for another chat does not count.
 
-| Same answers | What happens |
+| Repeats | What happens |
 |---|---|
 | 4 | the AI is told with the answer: this brings nothing new, try another way |
 | 8 | the person is asked how to go on. What was done stays done. A chat that another chat opened tells that one instead, and ends |
@@ -237,7 +282,7 @@ Owner, 28 December 2026: no limits on how long the AI can run.
 
 **An AI service that does not answer** is asked again after 2 seconds, 15 seconds and a minute. After that the person is told, and a word takes the work up again.
 
-**What changed in migration `0403` for this**, after the first version of it (it has landed nowhere; the branch of the bulk changes has the older text and takes this one when it joins): the table `agent_run_saves` and the function `agent_run_save` are new; `agent_run_open` gives the saved state and only the events after it; `agent_run_words` can leave out kinds of text that a page does not show. A run may have no money limit.
+**What changed in migration `agent_runs` for this**, after the first version of it (it has landed nowhere; the branch of the bulk changes has the older text and takes this one when it joins): the table `agent_run_saves` and the function `agent_run_save` are new; `agent_run_open` gives the saved state and only the events after it; `agent_run_words` can leave out kinds of text that a page does not show. A run may have no money limit.
 
 **What still holds a long run back behind the real sign-in**, left as it is: 40 turns for one word, USD 1.50 for one conversation, 10 minutes to answer a question, the monthly spending limit, and that the talk lives in the memory of one process, so a restart ends it.
 
@@ -290,7 +335,6 @@ A short answer, without the time of the AI service, on the laptop while other wo
 - One list of tasks is of one person in one company. A list of a team: not built.
 - **Whether a real AI uses the six chat tools well** (opens too many chats, waits when it need not) is not known: only a made-up model used them.
 - **Amounts of a plan are not added up**, see Rights in practice.
-- The snapshot of a full replay (`fresh-tenant-full-replay-schema.snapshot.json`) is made when it lands, after the number is final. The same goes for the number of `0395`.
 
 ## How the wishes rest on it
 
@@ -308,7 +352,7 @@ A short answer, without the time of the AI service, on the laptop while other wo
 | | What a person notices | Waits for |
 |---|---|---|
 | **1. State** | nothing yet | done |
-| **2. Store, worker, turn** | in the demo: a talk and its open question survive a restart and a closed page; nothing asks unless the company wants it | built. To land: batches 283 and 284 on `main`; one full read: rights and money |
+| **2. Store, worker, turn** | in the demo: a talk and its open question survive a restart and a closed page; nothing asks unless the company wants it | built. To land: one full read: rights and money |
 | **3. The chat panel** | a list of chats that go on when closed, with Stop; chats that write to each other; the shared task list | built. To land: with 2; one read of the new right on the page |
 | **4. Ask a person** | tasks with a proper answer: done, not done and why, somebody else, no reply | 2 |
 | **5. Routines** | "every Monday", "if this did not happen" | 2, and the block of `packet/START-1`. It builds no clock of its own: it uses that block (workflows that begin by the clock, or because something did not happen), which the orchestrator's lane builds from `origin/packet/BATCH-286` |

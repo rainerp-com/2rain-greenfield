@@ -116,7 +116,7 @@
       "kills": [
         {
           "file": "test/unit/agent-run-state.test.ts",
-          "name": "ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, and that is not the presence of its own person",
+          "name": "ASK-PERSON-1: somebody else is asked: it may rest, and their answer wakes it",
           "expected": "badWait"
         }
       ]

@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/company-code-gives-way.test.ts',
+    'test/unit/agent-run-there.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

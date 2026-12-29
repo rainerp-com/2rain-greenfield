@@ -2849,7 +2849,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     button: {
       version: 1,
       on: { row: AI_LIMITS_SOURCE },
-      label: 'Lift this AI limit',
+      label: 'Remove limit',
       does: 'It ends one limit of the AI in this company. The AI may then do again what the person it works for may do. Who set it and who lifted it stays on record.',
       asks: [],
       ownerOnly: true,

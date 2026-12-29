@@ -273,7 +273,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
-      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
+      if (step.target) {
+        const on = item.appendChild(element('div', 'On: ', 'assistant-muted'));
+        const name = on.appendChild(element(step.href ? 'a' : 'span', step.target));
+        if (step.href) name.href = step.href;
+      }
       if (step.review && step.review.rows.length) {
         // Label and value pairs, as every page that posts shows on a phone: this
         // panel is as narrow on a desktop, and a figure must not be broken.
@@ -749,14 +753,30 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (minutes < 60 * 24) return Math.round(minutes / 60) + ' h';
     return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
+  // A pressed button is off until its answer is there, and the browser takes the
+  // keyboard from a button that is off. So its place is kept until then.
+  let held = null;
+  const switchOff = (one) => {
+    if (document.activeElement === one) held = one.dataset.key;
+    one.disabled = true;
+  };
+  const switchOn = (one) => {
+    one.disabled = false;
+    if (held === one.dataset.key && document.activeElement === document.body) one.focus();
+    held = null;
+  };
   const keepFocus = (within, change) => {
     const at = document.activeElement;
-    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : null;
+    const lost = at === document.body && held && within.querySelector('[data-key="' + CSS.escape(held) + '"]');
+    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? held : null;
+    if (place) held = null;
     const top = within.scrollTop;
     change();
     within.scrollTop = top;
-    if (place && !within.contains(document.activeElement))
-      within.querySelector('[data-key="' + CSS.escape(place) + '"]')?.focus();
+    if (!place || within.contains(document.activeElement)) return;
+    const back = within.querySelector('[data-key="' + CSS.escape(place) + '"]');
+    // At the top a task cannot go up any more: its row keeps the keyboard.
+    (back?.disabled ? back.closest('li')?.querySelector('[data-key]:not(:disabled)') : back)?.focus();
   };
   const keyed = (node, name) => { node.dataset.key = name; return node; };
   let listed = '';
@@ -791,7 +811,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
           const by = one.leadId && nameNow(one.leadId);
           open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'assistant-muted'));
           if (group === 'needsYou' || group === 'working') {
-            const end = keyed(row.appendChild(button('Stop', null, () => { end.disabled = true; halt(one.id); })), 'stop-' + one.id);
+            const end = keyed(row.appendChild(button('Stop', null, () => { switchOff(end); halt(one.id); })), 'stop-' + one.id);
             end.setAttribute('aria-label', 'Stop ' + one.name);
             end.disabled = one.now === 'stopping';
           }
@@ -857,7 +877,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       tick.type = 'checkbox';
       tick.checked = task.state === 'done';
       tick.setAttribute('aria-label', task.title);
-      tick.addEventListener('change', () => { tick.disabled = true; changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      tick.addEventListener('change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
       item.appendChild(tick);
       const words = item.appendChild(element('div'));
       words.appendChild(element('span', task.title, 'assistant-task-name'));
@@ -871,7 +891,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'assistant-error' : 'assistant-muted'));
       const does = item.appendChild(element('div', null, 'assistant-task-does'));
       const act = (text, name, what, off) => {
-        const one = keyed(does.appendChild(button(text, null, () => { one.disabled = true; changeTask({ ...what, task: task.taskId }).then((done) => { if (!done) one.disabled = false; }); })), name + task.taskId);
+        const one = keyed(does.appendChild(button(text, null, () => { switchOff(one); changeTask({ ...what, task: task.taskId }).then((done) => { if (done) held = null; else switchOn(one); }); })), name + task.taskId);
         one.setAttribute('aria-label', (name === 'up-' ? 'Move up: ' : name === 'down-' ? 'Move down: ' : text + ': ') + task.title);
         one.disabled = Boolean(off);
       };
@@ -912,7 +932,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (document.hidden) return;
     let went = true;
     try {
-      const answer = await wants('chats', { tasks: !root.hidden });
+      const answer = await wants('chats', { tasks: !root.hidden, follows: root.hidden ? undefined : conversation });
       if (round !== polls) return;
       chats = answer.chats;
       if (answer.tasks) { tasks = answer.tasks; showTasks(); }
@@ -1141,6 +1161,7 @@ const PANEL_STYLES = `
 .assistant-error{color:var(--status-blocked-ink)}
 .assistant-links{display:flex;flex-wrap:wrap;gap:6px 10px}
 .assistant-links a,.assistant-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
+.assistant-plan li a{font-family:inherit}
 .assistant-links a:hover,.assistant-plan a:hover{text-decoration:underline}
 .assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
 .assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
@@ -1181,6 +1202,8 @@ const PANEL_STYLES = `
 .assistant-between{padding:8px 12px;border-left:3px solid var(--rule-2);background:var(--sheet);color:var(--ink-2)}
 .assistant-between p{margin:0 0 4px}
 .assistant-panel button.assistant-link{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.assistant-panel :is(button.assistant-link,button.assistant-chat){box-shadow:none}
+.assistant-panel [data-assistant-wide][aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
 .assistant-panel button.assistant-link:hover{text-decoration:underline}
 .assistant-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
 .assistant-panel .assistant-side>header{min-height:44px}
@@ -1234,7 +1257,7 @@ const PANEL_STYLES = `
   .assistant-resize::after{content:"";position:absolute;inset:0 auto 0 4px;width:1px;background:var(--rule)}
   .assistant-resize:is(:hover,:focus)::after{width:3px;background:var(--accent)}
 }
-@media (min-width:801px){.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
+@media (min-width:801px){.assistant-panel .assistant-tasks form button[type=submit]{height:30px}.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
 @media (max-width:800px){.assistant-panel [data-assistant-wide]{display:none}.assistant-panel button.assistant-link{height:auto;min-height:0;padding:0}.assistant-panel input:not([type=checkbox]){height:44px;font-size:16px}.assistant-panel textarea{font-size:16px}.assistant-panel{width:100%;border-left:0}.assistant-panel button,.assistant-panel form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.assistant-toggle--inline{height:36px}}
 `;
 
