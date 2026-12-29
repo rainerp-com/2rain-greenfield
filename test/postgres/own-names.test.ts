@@ -15,7 +15,7 @@ import {
   MAIN,
   OPENS,
 } from '../helpers/own-names-fixture.js';
-import { field, JOB, ownJobs, shop } from '../helpers/role-reads-fixture.js';
+import { JOB, ownJobs, shop } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorld } from '../helpers/role-reads-world.js';
 
 test('OWN-NAMES-1: a step that takes a record, or opens one, and "only their own" are refused together', () => {
