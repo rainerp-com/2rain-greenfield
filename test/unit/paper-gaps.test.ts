@@ -13,6 +13,7 @@ import {
   type DocumentTemplateTarget,
 } from '../../packages/customization/src/index.js';
 import { materializeDocumentTemplate } from '../../packages/postgres-provider/src/document-template-sources.js';
+import { valueWords } from '../../packages/runtime/src/value-words.js';
 
 const N = 'northstar.app:';
 const entityId = `${N}entity.custom_eel_traps`;
@@ -289,5 +290,68 @@ test('an empty field: nothing, no line, or no paper', async () => {
   await assert.rejects(
     print(sheet(), record, rows, [note]),
     /A required template value or source record is unavailable/u,
+  );
+});
+
+test('a value says what the page calls it, never the ID it is kept by', () => {
+  const stage = `${N}derived_state_field.machine.custom_eel_traps`;
+  const stored = `${N}option.custom_grade_rough`;
+  const view = {
+    projections: {
+      surface: {
+        payload: {
+          surfaces: [
+            {
+              fields: [
+                {
+                  fieldId: grade,
+                  kind: 'enumFieldType',
+                  // Renamed by the company: the ID keeps its first name.
+                  options: [{ optionId: stored, label: 'Coarse' }],
+                },
+                { fieldId: stage, kind: 'enumFieldType', options: [] },
+                { fieldId: note, kind: 'booleanFieldType' },
+                { fieldId: number, kind: 'textFieldType' },
+              ],
+              documentEditor: {
+                headerFields: [
+                  {
+                    fieldId: bait,
+                    presentation: {
+                      kind: 'choice',
+                      options: [
+                        { value: 'w', label: 'Worm' },
+                        { value: 'CAD', label: 'CAD · Canadian dollar' },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    },
+  } as unknown as Parameters<typeof valueWords>[0];
+  const said = (fieldId: string, value: unknown) =>
+    valueWords(view, fieldId, value);
+  assert.equal(said(grade, stored), 'Coarse');
+  // The design no longer has it.
+  assert.equal(said(grade, `${N}option.custom_grade_gone`), 'Unknown choice');
+  assert.equal(said(stage, `${N}state.custom_gone`), 'Unknown status');
+  assert.equal(said(note, true), 'Yes');
+  assert.equal(said(note, false), 'No');
+  assert.equal(said(bait, 'w'), 'Worm');
+  // A code its own words begin with stays short, and a text stays its own.
+  assert.equal(said(bait, 'CAD'), undefined);
+  assert.equal(said(number, 'ET-1'), undefined);
+  assert.equal(said(grade, null), undefined);
+  // A field that no page shows is asked of the design.
+  assert.equal(
+    valueWords(view, depth, 'fine', () => ({
+      kind: 'enumFieldType',
+      options: [{ optionId: 'fine', label: 'Smooth' }],
+    })),
+    'Smooth',
   );
 });
