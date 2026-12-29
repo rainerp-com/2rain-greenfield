@@ -145,7 +145,7 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 **Not in a frame:** a record beside a page has no live part; "Open it in the whole window" shows them.
 Migrations 0398 and 0399 of AI-BASE-1 are word for word as they are there. They stand as 0403 and 0404, because PAGES-1 brings a 0398 and a 0399 of its own; both database pictures made anew are the same. The control `ba2-right-of-the-answer` quotes the joined line. `workflow-record-created-approval` (two red types), `kept-at-change` and `customization-validation-record-button` are as in batch 286. **Red on PAGES-1's own tip c563d73d57, cured here:** `own-pages`, "a list that finds the one exact record": its last test makes two clients, and the older one counted the rows of the list after its own. Left for ASK-PERSON-1: its cards "Asked" and "Answer of" go into `live-parts-client.ts`.
 
-## 17. Slice 5: a company arranges the panel
+## 17. Slice 5: a company arranges the panel, to read as 1272954523..f322091276
 **Which blocks, and can a company do it without us?** The page form of PAGES-1, by hand and by talking; no second form, no new kind of change. `ownPages` has one word more, `side`.
 - **For each role one panel**, with its name in the top bar. Who has several such roles has the one whose name comes first. In another company the roles held there count.
 - **Any part of an own page may stand in it.** The talk, its list and its tasks stay together as today; the rest stands above and below in the company's order. A list shows its first rows. Not offered, and the form says why: a view that a program of the company draws, for it has a width of its own.
@@ -164,7 +164,7 @@ Migrations 0398 and 0399 of AI-BASE-1 are word for word as they are there. They 
 - PostgreSQL: `side-page-clicks` 10, `live-parts` 13, `own-pages` 20, `own-pages-clicks` 19, `own-pages-talk` 3, `first-page-clicks` 5, `agent-limits-amount` 22, `ai-limits-button` 7, `record-parts-clicks` 1, `staff-chat-browser` 1, `work-log-talk` 1. Before "Other chats" and that merge: `first-page` 11, `kept-at-change` 13, `customization-validation-record-button` 2, `workflow-record-created-approval` 1, `staff-chat-deployed` 1, `agent-run-worker` 25.
 - Browser specs: `assistant-chats` 2, `assistant-panel` 2, `look` 1, `planner-map` 3, `meta-sales` 2.
 - Types, eslint and prettier on all that changed, `regen-shared --check`, `check-expected-red.sh`; the control `ba2-right-of-the-answer` red and green again. Both database pictures made anew: no difference.
-- The unit files, in two runs, all but the `part-pairs`: what was red of ours is cured (coverage decision, list of readers, times of unit files, pinned words: only what this packet and the limit button touch moved).
+- The unit files, in two runs (up to `part-pairs` at e69d14411a, before "Other chats"; the rest at 377b70b666), all but the `part-pairs`: what was red of ours is cured (coverage decision, list of readers, times of unit files, pinned words: only what this packet and the limit button touch moved).
 - `test/architecture`, whole: what was red of ours is cured (the two lines above).
 
 **Red on PAGES-1 alone too, cured on BATCH-286 by a5b7a30d7a, which changes a migration, so left:** `link-set-later` "only the listed doors", `role-shared-tables` "every table that names a record".
