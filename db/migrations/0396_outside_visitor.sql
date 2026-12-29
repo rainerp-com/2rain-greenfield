@@ -256,6 +256,8 @@ DO $$ DECLARE fn regprocedure; BEGIN
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(bigint),
   pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer), pg_try_advisory_xact_lock_shared(bigint)
   TO north_star_runtime, north_star_module_runtime;
+-- It drafts a change under a lock that outlives one transaction.
+GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_unlock(bigint) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION pg_advisory_lock(integer, integer), pg_advisory_unlock(integer, integer), pg_advisory_xact_lock(bigint),
   pg_try_advisory_xact_lock(bigint) TO north_star_module_materializer;
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO north_star_identity;
