@@ -24,6 +24,7 @@ import {
 } from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
@@ -1457,9 +1458,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'rolePress.field':
     'Your role does not fill in one of these fields. Leave it empty, or ask the owner.',
   'rolePress.kind':
-    'Your role adds customers and suppliers only. Choose one of the two.',
+    'Your role does not choose this. Choose one of those the form offers.',
   'rolePress.usedElsewhere':
-    'Your role does not change this contact, because another company uses it or nobody uses it yet. Ask the owner.',
+    'Your role does not change this record, because another company uses it or nobody uses it yet. Ask the owner.',
   'schedule.backlogTooLong':
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
@@ -1738,6 +1739,8 @@ function elsewhere(error: Error): string | null {
       );
       return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
     }
+    case 'recordCode':
+      return recordCodeSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

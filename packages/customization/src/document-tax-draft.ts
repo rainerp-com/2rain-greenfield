@@ -8,6 +8,7 @@ import {
   PRINTED_TAX_LIMIT_MAXIMUM,
   TAX_CODE_PATTERN,
 } from '../../canonical-model/src/document-tax.js';
+import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { isTenantId } from './apply/shared.js';
 import type { CustomizationPatch } from './patch.js';
@@ -142,6 +143,8 @@ export function salesTaxTargets(
             (one) =>
               one.credits === undefined &&
               one.returned === undefined &&
+              // BOOKS-GAPS-1: what writes off never carries tax.
+              !writesOffIn(def, String(one.entityId)) &&
               sameParty(one),
           )
           .map(named),

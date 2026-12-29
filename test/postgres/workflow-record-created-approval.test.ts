@@ -22,7 +22,15 @@ import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workfl
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import {
+  WORKFLOW_COLUMN,
+  WORKFLOW_ELSEWHERE,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../packages/canonical-model/src/workflow-sources.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { engineGateway } from '../helpers/engine-press.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -262,6 +270,13 @@ test(
               },
             ],
           );
+          // SOURCES-MORE-1: the same plans as rows of a list the company makes.
+          const offered = (await service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === WORKFLOW_OPEN_SOURCE,
+          )?.ofSource?.ready?.[0];
+          assert.ok(offered, 'Customize offers no list of waiting plans');
+          await activate({ kind: 'changeSet', patches: offered.patches });
+
           // Links a record with the trigger's ID through a relation whose
           // target is ANOTHER type: refused even though the ID matches.
           await declare(
@@ -413,6 +428,56 @@ test(
               [waiting],
             )
           ).rows[0]!;
+          const planned = async (company: string) =>
+            (
+              await readSourceView(
+                runtime.queryGateway,
+                await gateways.loadView(operator),
+                `${NS}:surface.custom_proposed_by_a_workflow_list`,
+                'Waiting for an answer',
+                company,
+              )
+            ).rows.map(({ rowId, recordId, values, text }) => [
+              rowId,
+              recordId,
+              text[WORKFLOW_COLUMN.says],
+              values[WORKFLOW_COLUMN.workflow],
+            ]);
+          // It stands on the record that started it.
+          assert.deepEqual(await planned(otherCompany), [
+            [`${waiting}.0`, south, 'Create a follow-up', 'follow-up-approval'],
+          ]);
+          assert.deepEqual(await planned(COMPANY), []);
+          // The list of the company where nothing waits says that one waits
+          // elsewhere, and no word more; where it waits, nothing is left out.
+          const beside = async (company: string) => {
+            let untold: string | undefined;
+            await readSourceView(
+              {
+                invoke: async (...asked) => {
+                  const answer = await runtime.queryGateway.invoke(...asked);
+                  untold = answer.listCoverage?.untold;
+                  return answer;
+                },
+              },
+              await gateways.loadView(operator),
+              `${NS}:surface.custom_proposed_by_a_workflow_list`,
+              'Waiting for an answer',
+              company,
+            );
+            return untold;
+          };
+          assert.equal(await beside(COMPANY), `1 ${WORKFLOW_ELSEWHERE.one}.`);
+          assert.equal(await beside(otherCompany), undefined);
+          const { asked } = await oneListAway({
+            admin: pool,
+            gateway: runtime.queryGateway,
+            run: async (work) => work(await gateways.loadView(operator)),
+            company: otherCompany,
+            // Told and answered only by who may read all of it; below: `withheld`.
+            emptied: [WORKFLOW_COLUMN.says],
+          });
+          assert.deepEqual(asked, [WORKFLOW_OPEN_SOURCE]);
           const worklist = (runId = waiting) =>
             withTrustedRequestTransaction(
               runtimePool,
@@ -573,14 +638,49 @@ test(
               )
             ).rows[0]!;
             await membership(COMPANY);
+            // SOURCES-MORE-1: answered beside its row in the company's list.
+            const press = engineGateway(runtime);
+            const own = await gateways.loadView(operator);
+            const at = async (does: string) => ({
+              surfaceId: `${NS}:surface.custom_proposed_by_a_workflow_list`,
+              actionId: (
+                await runtime.stepButtons.offered(own, {
+                  surfaceId: `${NS}:surface.custom_proposed_by_a_workflow_list`,
+                  company: COMPANY,
+                  recordId: null,
+                })
+              ).find(({ label }) => label === does)!.actionId,
+              company: COMPANY,
+              recordId: null,
+              rowId: `${declined}.0`,
+            });
+            const approving = await press.read(own, await at('Say yes'), null);
+            assert.ok(approving?.kind === 'review', JSON.stringify(approving));
+            const told = JSON.stringify(approving.parts);
+            assert.match(told, /Create a follow-up/u);
+            assert.match(told, /Call back/u);
+            const back = await at('Say no');
+            const reason = { reason: 'Not this week.' };
+            const seen = await press.read(own, back, reason);
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            const key = randomUUID();
+            const no = await press.agree(own, back, reason, seen, key);
+            assert.equal(no?.kind, 'done', JSON.stringify(no));
+            const again = await press.agree(own, back, reason, seen, key);
+            assert.ok(
+              again?.kind === 'done' &&
+                /Nothing was done a second time/u.test(again.says.join(' ')),
+              JSON.stringify(again),
+            );
             assert.equal(
               await decide(
                 declined,
                 northPlan.fence,
                 northPlan.plan_digest,
-                'DECLINED',
+                'APPROVED',
               ),
-              true,
+              false,
+              'the plan was still open',
             );
             await membership(null);
             assert.equal(await settle(declined), 'COMPLETED');

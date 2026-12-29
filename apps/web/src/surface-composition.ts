@@ -32,17 +32,15 @@ import {
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
-import {
-  billsHoursOf,
-  clockOperations,
-  NAMED_WORK_CHARGE,
-} from '../../../packages/canonical-model/src/clock-starts.js';
-import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
+import { clockAsksOf } from '../../../packages/canonical-model/src/clock-asks.js';
 import {
   correctedRecordWords,
   correctionNotes,
   timeEntriesQuery,
   correctTimeOperation,
+  answerWords,
+  askedWords,
+  designOf,
   type CorrectedEntryView,
 } from '../../../packages/runtime/src/time-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
@@ -52,6 +50,15 @@ import {
   type StepButtonGateway,
   type StepButtonShown,
 } from './step-button.js';
+import {
+  taskCompanyOf,
+  taskForCompany,
+  tasksOfNamed,
+  tickedTask,
+  type OpenedTask,
+  type TickedTask,
+  type TickOffers,
+} from './tick-press.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import {
   popupOperationId,
@@ -176,10 +183,7 @@ import {
   renderChoice,
   renderSeries,
 } from './control-semantics.js';
-import {
-  offsetLabel,
-  SavedDateTimeSchema,
-} from '../../../packages/canonical-model/src/date-time-field.js';
+import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
   timeTotalNote,
   withRunningClocks,
@@ -377,17 +381,13 @@ import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/lin
 import {
   duration,
   entityWords,
-  hours,
   clockOverSentence,
   clockStageSentence,
   clockWorkAsk,
   timeClockSentence,
-  wallDay,
   wallTime,
-  type MyDayView,
-  type MyTimeRowView,
-  type MyTimeView,
   type TimeClockMineView,
+  type TimeClockOpenEntryView,
   type PayRateRowView,
   type TimeClockPageGateway,
   type TimeEntryRowView,
@@ -421,20 +421,26 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
-  approvalAmountSentence,
   approvalFormOffered,
-  approvalOtherStepSentence,
-  APPROVAL_READ_CHANGE_SENTENCE,
-  APPROVAL_VALUE_HIDDEN_SENTENCE,
-  approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
+  approvalFactRows,
+  approvalFieldLabels as recordApprovalFieldLabels,
+  approvalFieldWords as stepFieldLabels,
+  approvalLabel as recordApprovalLabel,
+  approvalLinesOver,
+  approvalRefusal,
+  approvalTargetRows,
+  groupedAmount,
+  linesNotShown,
+  linesOverTable,
   nameApprovalSteps,
-  recordApprovalSteps,
-  recordApprovalStepRefusal,
-} from './approval-linked-step.js';
+  recordTypeWords,
+  type ApprovalRow,
+} from '../../../packages/runtime/src/approval-card.js';
+import { recordApprovalSteps } from './approval-linked-step.js';
 
 /**
  * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
@@ -564,15 +570,6 @@ export interface CompositionData {
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
-  /** CLOCKS-1: the type whose record a person makes by naming what they do. */
-  clockNamed?:
-    | {
-        readonly entityId: string;
-        readonly label: string;
-        readonly key: string;
-        readonly charge: keyof typeof NAMED_WORK_CHARGE;
-      }
-    | undefined;
   clockAsk?: {
     readonly sentence: string;
     readonly work: readonly LineLink[];
@@ -585,6 +582,8 @@ export interface CompositionData {
   exchangeReasons?: readonly ExchangeReasonNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  /** ROLE-SHARED-2: those among them that only a tick of the role opens. */
+  ticked?: ReadonlyMap<string, TickedTask>;
   /** RETURN-CREDIT-1: what can be credited of what came back, on the record
    * and on its return. */
   returnCredits?: readonly ReturnCreditOffer[];
@@ -629,6 +628,11 @@ export interface CompositionData {
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
     readonly corrected?: readonly CorrectedEntryView[];
+    /** TIME-RULES-1: what its clock asks, in the company's words. */
+    readonly words?: {
+      readonly asked: (about: string) => string;
+      readonly answer: (about: string, value: string) => string;
+    };
     /** The zone in which added time is read now. */
     readonly zone?: string;
   };
@@ -1285,83 +1289,6 @@ export function firstStepGuardHolds(
  * says so. A stage this person may not read, or that has no name, keeps the
  * offer: the clock's writer decides under the record's lock either way.
  */
-/** CLOCKS-1: the Clock in of a type whose records a person may name. */
-export function namedClockOf(
-  view: RequestRuntimeView,
-  entityId: string,
-): {
-  readonly operationId: string;
-  readonly entityId: string;
-  readonly relationId: string;
-  readonly createOperationId: string;
-  readonly stages: readonly ClockStageRule[];
-} | null {
-  const found = clockOperations({
-    operations: parsePinnedOperationCatalog(view.projections.operation.payload),
-  }).find(
-    ({ clock }) => clock.named !== undefined && clock.entityId === entityId,
-  );
-  return found
-    ? {
-        ...found.clock.named!,
-        operationId: found.operationId,
-        entityId,
-        stages: found.clock.stages ?? [],
-      }
-    : null;
-}
-
-/**
- * CLOCKS-1: what a person may name on this record while clocking in, where the
- * company chose that, for whoever may add it and clock in on it, and not where
- * the work is over or the owner lets no clock start.
- */
-async function clockNamed(
-  view: RequestRuntimeView,
-  record: SemanticRecordDto,
-  scope: string | null,
-  gateways: CompositionGateways,
-): Promise<CompositionData['clockNamed']> {
-  if (record.archived) return undefined;
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const { surfaces, documentGenerations } = view.projections.surface
-    .payload as {
-    readonly surfaces?: unknown;
-    readonly documentGenerations?: unknown;
-  };
-  for (const { clock } of clockOperations({ operations })) {
-    const rule = clock.named && namedClockOf(view, clock.entityId);
-    if (!rule || clock.named!.parentEntityId !== record.entityId) continue;
-    const stage = (fieldId: string) => record.values[fieldId];
-    const over = overStagesOf(operations, surfaces, record.entityId);
-    const chosen = rule.stages.find((one) => one.entityId === record.entityId);
-    if (
-      (over && over.stateIds.includes(String(stage(over.stateFieldId)))) ||
-      (chosen && !chosen.stateIds.includes(String(stage(chosen.stateFieldId))))
-    )
-      continue;
-    const may = await gateways.operationGateway
-      .previewTaskEligibility(
-        view,
-        [rule.operationId, rule.createOperationId],
-        scope,
-      )
-      .catch(() => null);
-    if (may === 'eligible')
-      return {
-        entityId: rule.entityId,
-        label: resourceLabel(view, rule.entityId),
-        key: randomUUID(),
-        charge: billsHoursOf(documentGenerations, rule.entityId)
-          ? ('hours' as const)
-          : ('none' as const),
-      };
-  }
-  return undefined;
-}
-
 async function clockStageStop(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -1752,7 +1679,7 @@ export function tickCompanyOf(
   operationId: string,
 ): string | null {
   return isCompanyEntity(record.entityId) &&
-    pressTickOf(operationId) === 'prepareMonth'
+    pressTickOf({ operationId }) === 'prepareMonth'
     ? record.recordId
     : null;
 }
@@ -1804,6 +1731,8 @@ export async function loadSurfaceComposition(
   const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
   if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
+  const byTick = new Map<string, OpenedTask>();
+  const tickOffers: TickOffers = new Map();
   if (gateways.stockDifferences && scope && postsStock(record.entityId))
     data.stockBooked = await gateways
       .stockDifferences(view, scope, record.entityId, record.recordId)
@@ -1815,6 +1744,17 @@ export async function loadSurfaceComposition(
     data.returnCredits = await gateways
       .returnCredit(view, scope, record)
       .catch(() => []);
+  const opensByTick = async (action: Action): Promise<boolean> => {
+    const task = await tickedTask(
+      view,
+      gateways.operationGateway,
+      action,
+      scope,
+      tickOffers,
+    );
+    if (task) byTick.set(action.actionId, task);
+    return task !== null;
+  };
   await Promise.all(
     composition.actions
       .filter((action) => !action.navigate)
@@ -1838,13 +1778,14 @@ export async function loadSurfaceComposition(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
             firstStepGuardHolds(view, surface, record, action) &&
-            (await mayPress(
+            ((await mayPress(
               view,
               gateways.operationGateway,
               record,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) &&
+            )) ||
+              (await opensByTick(action))) &&
             !(await putBackStepBlock(
               view,
               surface,
@@ -1861,6 +1802,11 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  if (byTick.size) {
+    data.ticked = await tasksOfNamed(view, gateways.queryGateway, byTick);
+    for (const actionId of byTick.keys())
+      if (!data.ticked.has(actionId)) offeredActionIds.delete(actionId);
+  }
   const offers = (operationId: string) =>
     composition.actions.some(
       (action) =>
@@ -1921,7 +1867,6 @@ export async function loadSurfaceComposition(
     )
   )
     data.clockAsk = ask;
-  data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries === 'withheld') data.timeWithheld = true;
   else if (timeEntries)
@@ -2385,40 +2330,6 @@ export async function loadSurfaceComposition(
 /* BILL-CONTROL-1: the lines of a record that are above their limit, each with
  * both figures, wherever they are told: on the record, before the action that
  * waits for them, and to whoever lets them through. */
-const overFigure = (
-  value: string | null,
-  currency: string | null,
-  none: string,
-  unit?: string | null,
-) =>
-  value === null
-    ? none
-    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? ` ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
-
-/** Exact, with thousands; an amount has its cents. */
-function overGrouped(value: string, money: boolean): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const part = (match[3] ?? '').replace(/0+$/u, '');
-  const cents = money ? part.padEnd(2, '0') : part;
-  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}${cents && `.${cents}`}`;
-}
-
-/** Why a line that cannot be compared stands in the list. */
-function overBecause(one: LineOver): string {
-  if (one.value === null) return 'This line has no such figure yet.';
-  if (one.limit === null)
-    return 'It names no such record, or that record has no such figure.';
-  if (one.currency !== one.theirCurrency)
-    return 'The currencies differ, so they are not compared.';
-  if (one.unit === undefined) return '';
-  if (one.unit === null || !one.theirUnit)
-    return 'A unit is missing on one side, so they are not compared.';
-  return one.unit.toLowerCase() !== one.theirUnit.toLowerCase()
-    ? 'Different units, so they are not compared.'
-    : '';
-}
-
 export function linesOverHtml(
   over: {
     readonly count: number;
@@ -2428,21 +2339,16 @@ export function linesOverHtml(
 ): string {
   if (!over.count) return '';
   if (!over.rows)
-    return `<section data-lines-over><p role="note">${h(lead)} You may not read what these lines are compared with, so the figures are not shown to you: ${String(over.count)}.</p></section>`;
+    return `<section data-lines-over><p role="note">${h(lead)} ${h(linesNotShown(over.count))}</p></section>`;
+  const { columns, rows } = linesOverTable(over.rows);
   return (
     `<section data-lines-over><p role="note">${h(lead)}</p>` +
-    '<div class="data-table-wrap"><table><thead><tr><th>Line</th><th>What</th><th>Here</th><th>Compared with</th><th>There</th></tr></thead><tbody>' +
-    over.rows
-      .map((one) => {
-        const why = overBecause(one);
-        return (
-          `<tr data-line-over><td>${h(one.line)}</td>` +
-          `<td>${h(one.what)}${one.together ? ' (all lines that name the same record)' : ''}</td>` +
-          `<td>${h(overFigure(one.value, one.currency, 'None', one.unit))}</td>` +
-          `<td>${h(one.against)}${why ? `. ${h(why)}` : ''}</td>` +
-          `<td>${h(overFigure(one.limit, one.theirCurrency, 'None', one.theirUnit))}</td></tr>`
-        );
-      })
+    `<div class="data-table-wrap"><table><thead><tr>${columns.map((label) => `<th>${h(label)}</th>`).join('')}</tr></thead><tbody>` +
+    rows
+      .map(
+        (row) =>
+          `<tr data-line-over>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`,
+      )
       .join('') +
     '</tbody></table></div></section>'
   );
@@ -2632,6 +2538,8 @@ function timeClockValue(
       return here?.revision ?? null;
     case 'myOpenSince':
       return here?.startedAt ?? null;
+    case 'myBreakSince':
+      return here?.onBreakSince ?? null;
     case 'myOpenElsewhere':
       return elsewhere
         ? (elsewhere.title ?? `a ${entityWords(elsewhere.entityId)}`)
@@ -2678,6 +2586,7 @@ export async function loadTimeEntries(
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
   const label = 'Time';
+  const design = designOf(view);
   const metric = query.readModel?.resultFields.entries;
   try {
     const companyScope = query.legalEntityScope;
@@ -2702,6 +2611,13 @@ export async function loadTimeEntries(
         ? (rows as unknown as TimeEntryRowView[])
         : null,
       values: read.records[0]?.values ?? {},
+      ...(clockAsksOf(design, record.entityId) && {
+        words: {
+          asked: (about: string) => askedWords(design, record.entityId, about),
+          answer: (about: string, value: string) =>
+            answerWords(design, record.entityId, about, value),
+        },
+      }),
     };
   } catch (error) {
     // A viewer without the Time read sees no list (§6.3); a part its company
@@ -4588,13 +4504,6 @@ export function renderCompositionActions(
           ]
         : [],
     )
-    .concat(
-      data.clockNamed
-        ? [
-            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price: ${NAMED_WORK_CHARGE[data.clockNamed.charge]}.</p></form>`,
-          ]
-        : [],
-    )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .concat(
       (data.exchangeReasons ?? []).map(
@@ -4884,8 +4793,7 @@ export function recordTypeLabel(
   view: RequestRuntimeView,
   entityId: string,
 ): string {
-  const label = resourceLabel(view, entityId);
-  return label === 'unit' ? 'linked record' : label;
+  return recordTypeWords(view, entityId) ?? 'linked record';
 }
 const bookingZone = (data: CompositionData) =>
   data.bookings?.status === 'ready' ? data.bookings.zone : null;
@@ -5104,6 +5012,8 @@ interface TaskRun {
 }
 interface TaskSession {
   action: Action;
+  /** ROLE-SHARED-2: for which company a tick presses it, written out. */
+  companyLine?: string;
   surfaceId: string;
   data: CompositionData;
   identity: string;
@@ -5844,10 +5754,10 @@ async function resumeTask(
       refusal:
         '<div role="alert" data-task-journal-refusal><p>The application went live in another version since this task started. The steps done stay done; it is not finished under the new version.</p></div>',
     };
-  const action = surface.composition?.actions.find(
+  const declared = surface.composition?.actions.find(
     (candidate) => candidate.actionId === claimed.actionId,
   );
-  if (!action) return null;
+  if (!declared) return null;
   const frame = claimed.frame as unknown as TaskJournalFrame;
   const read = await query(
     view,
@@ -5867,6 +5777,7 @@ async function resumeTask(
     frame.scope,
     gateways,
   );
+  const action = data.ticked?.get(declared.actionId)?.action ?? declared;
   // TASKS-SURVIVE-3 (M1): the steps still to run bind what was reviewed and
   // confirmed, not what the record or its lines say now. A door's own
   // revision and state checks refuse a step whose record has moved on.
@@ -6231,14 +6142,14 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${session.companyLine ?? ''}${popup && phase === 'entry' && !session.companyLine ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
       );
     }
     return renderTask(
-      `<section class="panel" data-composition-task>${session ? `<h1>${h(taskLabel(session.action, renderData))}</h1>` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
+      `<section class="panel" data-composition-task>${session ? `<h1>${h(taskLabel(session.action, renderData))}</h1>${session.companyLine ?? ''}` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
       renderData,
       renderData ? 200 : 422,
     );
@@ -6412,7 +6323,7 @@ async function submitTaskStage(
       return taskDocument(() =>
         compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
-    const action = surface.composition!.actions.find(
+    const declared = surface.composition!.actions.find(
       (candidate) => candidate.actionId === submission.compositionAction,
     );
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -6424,7 +6335,7 @@ async function submitTaskStage(
       scope,
       recordArguments(view, surface, url.searchParams.get('record')),
     );
-    if (!action || !result.records[0])
+    if (!declared || !result.records[0])
       return taskDocument(() =>
         compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
@@ -6436,6 +6347,9 @@ async function submitTaskStage(
       scope,
       gateways,
     );
+    const ticked = data.ticked?.get(declared.actionId);
+    const forCompany = ticked && taskForCompany(ticked);
+    const action = forCompany?.action ?? declared;
     const popup = surface.popupActions?.find(
       (p) => p.revision.actionId === action.actionId,
     );
@@ -6449,6 +6363,7 @@ async function submitTaskStage(
             scope,
             gateways.operationGateway,
             compositionValueResolver(data),
+            data.ticked,
           )
         ).length) ||
       !applicable(action, data) ||
@@ -6561,6 +6476,7 @@ async function submitTaskStage(
       created: now,
       busy: false,
       committedWithheld: false,
+      ...(forCompany?.companyLine && { companyLine: forCompany.companyLine }),
     };
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
@@ -6647,6 +6563,7 @@ async function submitTaskStage(
           current.data.scope,
           gateways.operationGateway,
           compositionValueResolver(current.data),
+          current.data.ticked,
         )
       ).length
     ) {
@@ -8948,10 +8865,11 @@ async function submitTaskStage(
             : null;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
-        const tickCompany = tickCompanyOf(
-          current.data.record,
-          operation.operationId,
-        );
+        const tickCompany =
+          taskCompanyOf(
+            current.data.ticked?.get(current.action.actionId),
+            current.inputs,
+          ) ?? tickCompanyOf(current.data.record, operation.operationId);
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -9176,6 +9094,20 @@ async function submitTaskStage(
           here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
           elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
           stageStop: current.data.clockStop ?? null,
+          asked: (
+            clockAsksOf(designOf(view), current.data.record.entityId)?.atEnd ??
+            []
+          )
+            .filter(
+              ({ kind }) =>
+                clockCode !== 'timeClock.photoMissing' || kind === 'photo',
+            )
+            .filter(({ fieldId }) => {
+              const { missing } = failure as { missing?: readonly string[] };
+              return !missing || missing.includes(fieldId);
+            })
+            .map(({ label }) => `“${label ?? ''}”`),
+          approved: (failure as { said?: { by: string; at: string } }).said,
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,
@@ -10410,6 +10342,14 @@ export function renderTimeClockIndicator(
   returnTo?: string,
   /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
   askJobToo = false,
+  /** TIME-RULES-1: what its clock asks of this person, in the company's words,
+   * and the page of the record, where it is answered. */
+  asked: (entry: TimeClockOpenEntryView) => {
+    readonly words: readonly string[];
+    readonly href: string | null;
+    /** Breaks are not asked for here any more: a running one ends here. */
+    readonly endBreak?: boolean;
+  } = () => ({ words: [], href: null }),
 ): string {
   if (!mine || mine.entries.length === 0) return '';
   const onJob = mine.entries.find((entry) => !entry.day);
@@ -10424,8 +10364,12 @@ export function renderTimeClockIndicator(
         ? entry.day
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
-        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
+        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}${entry.onBreakSince ? ` · on a break since ${wallTime(entry.onBreakSince, entry.zone)}` : ''}`;
+      const { words: owed, href, endBreak } = asked(entry);
+      const answer = owed.length
+        ? ` <span data-time-clock-asks>To be filled in: ${h(owed.join(', '))}${href ? ` <a href="${h(href)}">Open it</a>` : ''}</span>`
+        : '';
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span>${answer}<form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}${entry.onBreakSince && endBreak ? ' <button type="submit" name="breakOnly" value="yes">End the break</button>' : ''}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10484,86 +10428,6 @@ export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
     )
     .join('');
   return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
-}
-
-const TIME_ENTRY_HEADS =
-  '<th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th><th scope="col">Note</th>';
-/** An entry's cells after its first column: when, how long, marks and its note. */
-function timeEntryCells(row: TimeEntryRowView): string {
-  const from = wallTime(row.startedAt, row.zone);
-  const to = row.endedAt
-    ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
-    : '';
-  const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
-  return `<td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td><td>${row.note ? `<span class="work-log-body">${h(row.note)}</span>` : ''}</td>`;
-}
-
-/**
- * CLOCK-FIX-1: the viewer's days: from when to when, how much of each was on
- * jobs, and how much on none. The two parts add up to the day, to the minute.
- */
-function renderMyDays(
-  days: readonly MyDayView[],
-  hrefOf: (row: MyTimeRowView) => string | null,
-): string {
-  const minutes = (count: number) => duration(count * 60);
-  let unknown = false;
-  const body = days
-    .map((day) => {
-      const words = h(day.title ?? entityWords(day.entityId));
-      const href = hrefOf(day);
-      const whole = Math.floor(day.daySeconds / 60);
-      const jobs =
-        day.jobSeconds === null ? null : Math.floor(day.jobSeconds / 60);
-      unknown ||= jobs === null;
-      const ended = day.endedAt
-        ? `${wallTime(day.endedAt, day.zone)}${wallDay(day.endedAt, day.zone) !== wallDay(day.startedAt, day.zone) ? ' +1 day' : ''}`
-        : 'still running';
-      return `<tr data-my-day="${h(day.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td><td>${h(day.workDay)}</td><td>${h(wallTime(day.startedAt, day.zone))}</td><td>${h(ended)}</td><td>${h(minutes(whole))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(jobs))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(whole - jobs))}</td><td>${h(day.marks.join(' · '))}</td></tr>`;
-    })
-    .join('');
-  return `<section class="panel time-entries" data-my-days><h2>Your days</h2><table><thead><tr><th scope="col">Record</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Length</th><th scope="col">On jobs</th><th scope="col">On no job</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table><p>On jobs counts only what lies inside the day. A day or a job that still runs counts up to now.</p>${unknown ? '<p>Not worked out: some time of that day is on a record whose time you may not see, or is older than your latest entries.</p>' : ''}</section>`;
-}
-
-/**
- * TIME-NOTES-1: My time, the viewer's own latest entries across records.
- * What is left out is said, so missing hours never look unrecorded.
- */
-export function renderMyTimeEntries(
-  mine: MyTimeView | null,
-  hrefOf: (row: MyTimeRowView) => string | null,
-): string {
-  const open = '<section class="panel time-entries" data-my-time>';
-  if (mine === null)
-    return `${open}<p>Your time could not be read. Try again.</p></section>`;
-  const body = mine.rows
-    .map((row) => {
-      const words = h(row.title ?? entityWords(row.entityId));
-      const href = hrefOf(row);
-      return `<tr data-time-entry="${h(row.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td>${timeEntryCells(row)}</tr>`;
-    })
-    .join('');
-  const hidden =
-    mine.hidden === 0
-      ? ''
-      : `<p>${mine.hidden === 1 ? '1 of your entries is' : `${String(mine.hidden)} of your entries are`} not listed, because you may not see time on ${mine.hidden === 1 ? 'its record' : 'those records'}.</p>`;
-  const archived =
-    mine.archived === 0
-      ? ''
-      : `<p>${mine.archived === 1 ? '1 of your entries is not listed, because its record is archived' : `${String(mine.archived)} of your entries are not listed, because their records are archived`}.</p>`;
-  const older = mine.more
-    ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
-    : '';
-  const days = mine.days?.length ? renderMyDays(mine.days, hrefOf) : '';
-  const table =
-    mine.rows.length > 0
-      ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
-      : mine.hidden + mine.archived === 0
-        ? days
-          ? '<p>You have not recorded any time on a job yet.</p>'
-          : '<p>You have not recorded any time yet.</p>'
-        : '';
-  return `${days}${open}${table}${archived}${hidden}${older}</section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {
@@ -10770,28 +10634,19 @@ function renderLotExpiry(page: LotExpiryShown): string {
               lots
                 .map(
                   (lot) =>
-                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}${
-                      read.mayDate
-                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}">${lot.expires ? ` <input name="reason" minlength="3" maxlength="300" autocomplete="off" required placeholder="Why it changes" aria-label="${h(`Why the date of lot ${lot.lot} changes`)}">` : ''} <button type="submit">Save the date</button></form>`
-                        : ''
-                    }</td></tr>`,
+                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}</td></tr>`,
                 )
                 .join(''),
             )
           : '<p>No lot of this item is on hand.</p>'
-      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. Leave the day empty to take a date off. A date that is there changes only with a reason; the old one stays below.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
+      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. A person who may bring stock in here enters or changes it on the page of the item, with “Date of a lot”; the old day stays below.</p></section>`
     : '';
   const expired = lots.filter((lot) => lot.expired);
   const allow = !expired.length
     ? ''
     : rule.refuse
       ? '<p class="panel" data-lot-refused>This company does not let an expired lot go out.</p>'
-      : `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
-          .map(
-            (lot) =>
-              `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
-          )
-          .join('')}</section>`;
+      : '<p class="panel" data-lot-allow>An expired lot is not shipped or taken without a yes. It is given on the page of the item, with “Take an expired lot”, for one shipment or slip of the same person within a day.</p>';
   const yeses = item.yeses.length
     ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
         ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
@@ -10876,7 +10731,9 @@ export async function withTimeClockIndicator<
         : `<p class="time-clock-notice" role="status">${h(
             outcome === 'clockedOut'
               ? `${mine.name ?? 'You'} clocked out.`
-              : timeClockSentence(outcome, { name: mine.name }),
+              : outcome === 'breakEnded'
+                ? `The break of ${mine.name ?? 'you'} ended.`
+                : timeClockSentence(outcome, { name: mine.name }),
           )}</p>`;
       return (
         notice +
@@ -10886,6 +10743,33 @@ export async function withTimeClockIndicator<
           new Date(),
           `${url.pathname}${url.search}`,
           outcome === 'timeClock.jobRunning',
+          (entry) => {
+            const design = designOf(view);
+            const ends =
+              outcome !== null &&
+              /^timeClock\.(?:toFillIn|photoMissing|jobToFillIn)$/u.test(
+                outcome,
+              )
+                ? (clockAsksOf(design, entry.entityId)?.atEnd ?? []).map(
+                    ({ fieldId }) => fieldId,
+                  )
+                : [];
+            const page = lineRecordPage(view, entry.entityId);
+            return {
+              endBreak: !clockAsksOf(design, entry.entityId)?.breaks?.pressed,
+              words: [...ends, ...(entry.owed ?? [])].map((about) =>
+                askedWords(design, entry.entityId, about),
+              ),
+              href: page
+                ? linePageHref(
+                    view,
+                    page,
+                    entry.recordId,
+                    entry.companyId ?? null,
+                  )
+                : null,
+            };
+          },
         )
       );
     });
@@ -10962,200 +10846,37 @@ export function clockedTotalCells(
  * The Record approvals page and the record page's own rail share it, so
  * neither offers Approve without saying what is approved (OWNER-APPROVER-1).
  */
-/** The label the application's own screens give each field, by field ID. */
-export function recordApprovalFieldLabels(
-  view: RequestRuntimeView | undefined,
-): ReadonlyMap<string, string> {
-  type Placed = { fieldId?: unknown; label?: unknown };
-  const surfaces = (
-    view?.projections.surface.payload as
-      | {
-          surfaces?: readonly {
-            form?: { fields?: readonly Placed[] };
-            documentEditor?: { headerFields?: readonly Placed[] };
-            list?: {
-              columns?: readonly { field?: unknown; label?: unknown }[];
-            };
-          }[];
-        }
-      | undefined
-  )?.surfaces;
-  const labels = new Map<string, string>();
-  for (const surface of surfaces ?? [])
-    for (const { fieldId, label } of [
-      ...(surface.form?.fields ?? []),
-      ...(surface.documentEditor?.headerFields ?? []),
-      // A list's own column heading is how every page names the field.
-      ...(surface.list?.columns ?? []).map(({ field, label }) => ({
-        fieldId: field,
-        label,
-      })),
-    ])
-      if (typeof fieldId === 'string' && typeof label === 'string')
-        labels.set(fieldId, label);
-  return labels;
-}
+export {
+  groupedAmount,
+  recordApprovalFieldLabels,
+  recordApprovalLabel,
+  stepFieldLabels,
+};
 
-/** STEPS-2 (a): what the pages call a field, and each choice of one. */
-export function stepFieldLabels(
-  view: RequestRuntimeView | undefined,
-): (id: string) => string {
-  const labels = new Map(recordApprovalFieldLabels(view));
-  const surfaces = (
-    view?.projections.surface.payload as
-      { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
-  )?.surfaces;
-  for (const surface of surfaces ?? []) {
-    for (const field of surface.fields ?? [])
-      for (const { optionId, label } of 'options' in field ? field.options : [])
-        labels.set(optionId, label);
-    // BATCH-272: a field that only the lines of a document's form show.
-    for (const { fieldId, label } of surface.documentEditor?.lineFields ?? [])
-      if (!labels.has(fieldId)) labels.set(fieldId, label);
-  }
-  return (id) => labels.get(id) ?? stateLabelFromId(id);
-}
-
-const operationOf = (
-  operations: readonly RegisteredOperationDefinition[],
-  request: RecordApprovalRequest,
-) =>
-  operations.find((candidate) => candidate.operationId === request.operationId);
-
-export function recordApprovalLabel(
-  operations: readonly RegisteredOperationDefinition[],
-  request: RecordApprovalRequest,
-): string {
-  return (
-    operationOf(operations, request)?.label ??
-    (request.kind === 'move' ? 'Action' : 'Record change')
-  );
-}
-
-const row = (label: string, value: string, attribute = '') =>
-  `<div><dt>${h(label)}</dt><dd${attribute}>${h(value)}</dd></div>`;
+const cardRows = (rows: readonly ApprovalRow[]) =>
+  rows
+    .map(
+      ({ label, value, mark }) =>
+        `<div><dt>${h(label)}</dt><dd${mark ? ` ${mark.name}${mark.value === undefined ? '' : `="${h(mark.value)}"`}` : ''}>${h(value)}</dd></div>`,
+    )
+    .join('');
 
 /** The line a request is about, when it is not the record itself. */
-export function recordApprovalTarget(request: RecordApprovalRequest): string {
-  return request.reviewedLine
-    ? row('Line', request.reviewedLine.number) +
-        request.reviewedLine.references
-          .map(({ label, value }) => row(label, value))
-          .join('')
-    : request.targetRecordId && request.targetRecordId !== request.recordId
-      ? row('Target record', request.targetRecordId)
-      : '';
-}
+export const recordApprovalTarget = (request: RecordApprovalRequest): string =>
+  cardRows(approvalTargetRows(request));
 
 /** Who asked, and every proposed value (or why none is shown). */
-export function recordApprovalFacts(
+export const recordApprovalFacts = (
   request: RecordApprovalRequest,
   labels: ReadonlyMap<string, string>,
-): string {
-  const values =
-    request.kind === 'change' ? request.input?.patch : request.input;
-  const inputs =
-    values && typeof values === 'object' && !Array.isArray(values)
-      ? Object.entries(values)
-          .map(([field, value]) => {
-            const label =
-              request.reviewedLine?.fieldLabels?.[field] ??
-              labels.get(field) ??
-              field.split(':field.').at(-1)!.replaceAll('_', ' ');
-            const dateTime = SavedDateTimeSchema.safeParse(
-              request.resolvedDateTimes?.[field],
-            ).data;
-            const display = dateTime
-              ? `${dateTime.civil.replace('T', ' ')} ${dateTime.zone} (${dateTime.instant})`
-              : typeof value === 'string'
-                ? value
-                : value === null
-                  ? '—'
-                  : JSON.stringify(value);
-            return row(label, display, ` data-approval-field="${h(field)}"`);
-          })
-          .concat(
-            (request.withheldFieldIds ?? []).map((field) =>
-              row(
-                request.reviewedLine?.fieldLabels?.[field] ??
-                  labels.get(field) ??
-                  field.split(':field.').at(-1)!.replaceAll('_', ' '),
-                request.hiddenFromRole?.includes(field)
-                  ? NOT_SHOWN_FOR_ROLE
-                  : NAME_NOT_SHOWN,
-                ' data-approval-field-withheld',
-              ),
-            ),
-          )
-          .join('')
-      : request.valuesHidden
-        ? row(
-            'Proposed values',
-            request.readRefused === 'policy'
-              ? 'Not shown: you may not read this record.'
-              : request.readRefused === 'undeclared'
-                ? 'Not shown: nobody can read this record here.'
-                : 'Not shown: this record could not be read just now.',
-            ' data-approval-values-hidden',
-          )
-        : '';
-  // APPROVE-BY-AMOUNT-1: what is approved, and which of the steps this is.
-  const { amountStep } = request;
-  const over = amountStep?.over
-    ? linesOverHtml(
-        { count: amountStep.over.length, rows: amountStep.over },
-        'These lines are above what they may be. A yes lets them through as they are now:',
-      )
-    : amountStep?.overCount
-      ? linesOverHtml(
-          { count: amountStep.overCount },
-          'Lines of this record are above what they may be.',
-        )
-      : '';
-  const amount = amountStep
-    ? (amountStep.amount === undefined
-        ? ''
-        : amountStep.amount === null
-          ? row(
-              'Amount',
-              request.amountUnread === 'missing'
-                ? 'The amount is missing.'
-                : request.amountUnread
-                  ? 'Not shown: it could not be read just now.'
-                  : 'Not shown: you may not see it.',
-              ' data-approval-amount-hidden',
-            )
-          : row(
-              'Amount',
-              `${groupedAmount(amountStep.amount ?? '')}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
-              ' data-approval-amount',
-            )) +
-      (request.amountNow
-        ? row(
-            'Changed since',
-            `Approved at ${groupedAmount(amountStep.amount ?? '')}, now ${request.amountNow.amount === null ? 'without an amount' : groupedAmount(request.amountNow.amount)}. Ask for the approval again before a bill or an order is made from this.`,
-            ' data-approval-amount-now',
-          )
-        : '') +
-      (amountStep.of > 1
-        ? row('Step', `${String(amountStep.step)} of ${String(amountStep.of)}`)
-        : '')
-    : '';
+): string => {
+  const over = approvalLinesOver(request);
   return (
-    row('Requested by', request.requestedByName ?? request.requestedBy) +
-    amount +
-    (over && `<div data-approval-lines-over>${over}</div>`) +
-    inputs
+    cardRows(approvalFactRows(request, labels)) +
+    (over &&
+      `<div data-approval-lines-over>${linesOverHtml(over, over.lead)}</div>`)
   );
-}
-
-/** An exact amount with cents and thousands, never through a float. */
-export function groupedAmount(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '').padEnd(2, '0');
-  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
-}
+};
 
 /** What the request says about who decides or decided it, or nothing. */
 export function recordApprovalDecider(request: RecordApprovalRequest): string {
@@ -11173,35 +10894,13 @@ export function recordApprovalForm(
   request: RecordApprovalRequest,
   attribute = '',
 ): string {
-  type MayDecide = { readonly requesterMayDecide?: boolean };
-  const operation = operationOf(operations, request);
-  const requesterMayDecide =
-    (operation as { readonly changeApproval?: MayDecide } | undefined)
-      ?.changeApproval?.requesterMayDecide ??
-    (operation?.effect as { readonly approval?: MayDecide } | undefined)
-      ?.approval?.requesterMayDecide ??
-    false;
   const replacement = request.status === 'APPROVED';
-  const stepRefusal = recordApprovalStepRefusal(request);
-  // READ-RIGHT-1: only where a right is what is missing, on a waiting request.
-  const readChange =
-    request.status === 'PENDING' &&
-    (request.valuesHidden
-      ? request.readRefused === 'policy'
-      : request.linkedSteps?.some(({ access }) => access === 'policy'));
-  const unseen = request.withheldFieldIds?.length
-    ? APPROVAL_VALUE_HIDDEN_SENTENCE
-    : null;
-  // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
-  const amountRefusal =
-    approvalAmountSentence(request) ?? approvalOtherStepSentence(request);
+  const refusal = approvalRefusal(operations, request);
   const buttons = `${
-    // READ-SCOPE-1 with APPROVE-BY-AMOUNT-1: a value this person may not see is
-    // said first; the sentence about the amount would tell of it.
-    amountRefusal && !request.valuesHidden && !unseen
-      ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`
-      : request.valuesHidden || stepRefusal || unseen
-        ? `<p data-approval-read-required>${h(stepRefusal ?? unseen ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+    refusal?.for === 'amount'
+      ? `<p data-approval-amount-refused>${h(refusal.sentence)}</p>`
+      : refusal
+        ? `<p data-approval-read-required>${h(refusal.sentence)}</p>${refusal.change ? `<p data-approval-read-change>${h(refusal.change)}</p>` : ''}`
         : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
@@ -11236,11 +10935,8 @@ export function fillableFieldIds(
     operation.inputFields.map((field) => [field.fieldId, field]),
   );
   const writable = new Set(contract.writableFieldIds);
-  // Fields a write assigns, derives or resolves itself are never an input.
   const owned = new Set<string>([
-    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
-    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
-    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+    ...writerFilledFieldIds(view, operation.operationId),
     ...(operation.derivedFields ?? []).map((field) => field.fieldId),
     ...(mode === 'edit'
       ? [
@@ -11278,6 +10974,19 @@ function recordPickingFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
       ),
     ),
   );
+}
+
+/** Fields a write assigns, derives or resolves itself: never an input. */
+export function writerFilledFieldIds(
+  view: RequestRuntimeView,
+  operationId: string,
+): ReadonlySet<string> {
+  const contract = fillInputContract(view, operationId);
+  return new Set([
+    ...(contract?.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract?.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract?.resolvedValues ?? []).map((rule) => rule.fieldId),
+  ]);
 }
 
 function fillInputContract(
@@ -11577,9 +11286,21 @@ export const resolveFormFillTarget = async (
       if (offered.length === 0) return refuse();
     }
   }
-  const eligible = await options.operationGateway
+  const own = await options.operationGateway
     .previewTaskEligibility(view, [operationId], scope)
     .catch(() => 'ineligible');
+  // ROLE-SHARED-2: whom a tick lets save it fills what the tick may write.
+  const ticked =
+    own === 'eligible' || popup
+      ? null
+      : await options.operationGateway
+          .previewTickPress(
+            view,
+            operationId,
+            mode === 'edit' ? str('record') : null,
+          )
+          .catch(() => null);
+  const eligible = ticked?.companyIds.length ? 'eligible' : own;
   if (eligible !== 'eligible')
     throw new FileReadRefusal(
       403,
@@ -11597,7 +11318,7 @@ export const resolveFormFillTarget = async (
     popup
       ? popupFillableFieldIds(view, popup)
       : fillableFieldIds(view, surface, operation!, formMode, labelOf),
-  );
+  ).filter(({ fieldId }) => !ticked || ticked.fields.has(fieldId));
   const filled = new Set(fields.map((field) => field.fieldId));
   const drawn = popup
     ? (popup.task?.inputs ?? []).map((input) => input.inputId)
@@ -11607,6 +11328,13 @@ export const resolveFormFillTarget = async (
     fields,
     others: drawn
       .filter((fieldId) => !filled.has(fieldId))
+      // Nor is a name told that the form does not draw for them.
+      .filter(
+        (fieldId) =>
+          !ticked ||
+          ticked.fields.has(fieldId) ||
+          fieldId === ticked.relationId,
+      )
       .map((fieldId) => ({
         label: labelOf(fieldId),
         ...countedIn(view, fieldId),

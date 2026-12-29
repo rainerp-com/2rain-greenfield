@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { engineForm, placedButton } from '../helpers/engine-press.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -281,20 +282,21 @@ test('on the pages: the review says why a price is empty, the added lines hold i
       );
     };
     const url = page(SHEET, await w.sheet(await w.kit('CAD'), 'USD'));
-    const review = await post(url, {
-      lineFill: id('operation', 'sheet_fill_pattern'),
-    });
+    const fillForm = {
+      stepButton: placedButton('fillLines', SHEET, 'detail'),
+      stepStage: 'review',
+      'ask:from': id('operation', 'sheet_fill_pattern'),
+    };
+    const review = await post(url, fillForm);
     const said =
       '“Price” is left empty on 2 lines: it is in CAD there and in USD here. Nothing is converted.';
     assert.ok(words(review).includes(said), words(review).slice(-900));
-    const added = await post(url, hiddenOf(review, 'previewDigest'));
-    assert.match(words(added), /Lines added/u);
+    const added = await post(url, engineForm(review, 'review'));
+    assert.match(words(added), /3 lines were added/u);
     assert.ok(words(added).includes(said), words(added).slice(-900));
 
     const same = page(SHEET, await w.sheet(await w.kit('CAD'), 'CAD'));
-    const priced = words(
-      await post(same, { lineFill: id('operation', 'sheet_fill_pattern') }),
-    );
+    const priced = words(await post(same, fillForm));
     assert.match(priced, /Price/u);
     assert.match(priced, /18\.50?/u);
     assert.doesNotMatch(priced, /left empty/u);

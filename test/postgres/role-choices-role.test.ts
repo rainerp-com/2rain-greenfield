@@ -125,14 +125,15 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
         // A box waits for a name of its own; sent all the same it is not
-        // previewed (ROLE-PDF-1, ROLE-SEND-1, ROLE-SHARED-1). Adding contacts is offered under
-        // no name, and ONE-SHOP-ROLE-1's box needs a part this company has not.
+        // previewed (ROLE-PDF-1, ROLE-SEND-1, ROLE-SHARED-1 and 2), and
+        // ONE-SHOP-ROLE-1's box needs a part this company has not.
         const own = [
           ['rolePapers', 'makePapers'],
           ['roleSends', 'sendPapers'],
           ['roleMonthPrepare', 'prepareMonth'],
+          ['rolePartiesAdd', 'addParties'],
         ] as const;
-        const never = ['addParties', 'ownResult'];
+        const never = ['ownResult'];
         const first = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(
@@ -165,7 +166,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         const opened = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(opened.includes(label), !never.includes(tick), label);
-        for (const tick of ['addParties', 'ownResult'] as const) {
+        for (const tick of ['ownResult'] as const) {
           const shut = await visit(builder, await form(['customers', tick]));
           assert.ok(
             !shut.html.includes('name="previewSave"'),

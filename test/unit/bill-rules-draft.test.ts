@@ -311,10 +311,16 @@ test('LAST-RULES-1: the supplier’s bill as what a line did cost', () => {
 });
 
 test('LAST-RULES-1: only a release that reads suppliers’ bills needs it', () => {
+  // BUTTON-ACTS-2: the buttons that come with invoices need a later reader of
+  // their own, which would hide this one.
+  const withoutButtons = (design: Record<string, unknown>) => {
+    for (const surface of design.surfaces as { popupActions?: unknown }[])
+      delete surface.popupActions;
+  };
   const needsIt = (by?: string) =>
-    JSON.stringify(initialOf(composeSteps(tripSteps(by))).compiled).includes(
-      `"minimumVersion":${String(DOCGEN_BOUGHT_SURFACE_READER)}`,
-    );
+    JSON.stringify(
+      initialOf(composeSteps(tripSteps(by)), withoutButtons).compiled,
+    ).includes(`"minimumVersion":${String(DOCGEN_BOUGHT_SURFACE_READER)}`);
   assert.equal(needsIt(), false);
   assert.equal(needsIt(BY_ERRAND), true);
 });

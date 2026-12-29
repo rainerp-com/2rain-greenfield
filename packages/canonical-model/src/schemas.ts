@@ -1,3 +1,4 @@
+import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
@@ -84,6 +85,7 @@ import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
+import { recordCodeSchemas } from './record-codes.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import {
@@ -2349,7 +2351,13 @@ export const SurfaceListSchema = z.strictObject({
    * and not the records of the surface's query, which only says in which
    * company the page is. Each column's `field` is then a column of the source.
    */
-  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
+  source: z
+    .strictObject({
+      sourceId: CanonicalIdSchema,
+      /** How many days back its rows go, where its engine has no end. */
+      days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
+    })
+    .optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -3872,6 +3880,8 @@ const changeHistory = {
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
+// SCAN-1: the record types whose records can have codes.
+const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4446,6 +4456,7 @@ const v6NormalizedShape = {
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
+  ...recordCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,
@@ -4649,6 +4660,7 @@ const v6AuthoredShape = {
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
+  ...recordCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,

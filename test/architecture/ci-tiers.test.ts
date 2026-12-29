@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -30,6 +31,19 @@ function probe(module: string, expression: string, cwd = process.cwd()) {
 }
 const selector = '.github/scripts/ci-selection.mjs';
 const windowGate = 'scripts/check-merge-window.mjs';
+
+test('no job of a workflow is written down twice: GitHub then refuses the whole file and runs nothing', () => {
+  for (const file of readdirSync('.github/workflows')) {
+    const jobs = readFileSync(join('.github/workflows', file), 'utf8')
+      .split(/^jobs:$/mu)[1]!
+      .match(/^ {2}[\w-]+:$/gmu)!;
+    assert.deepEqual(
+      jobs.filter((job, at) => jobs.indexOf(job) !== at),
+      [],
+      file,
+    );
+  }
+});
 
 test('unknown and shared files force full, including a rename or deletion', () => {
   for (const path of [

@@ -1687,6 +1687,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
+  // SCAN-1: the same form; parity is asserted in
+  // declare-record-codes-customize.test.ts.
+  'declareRecordCodes',
   // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
   // asserted in declare-budget-customize.test.ts.
   'declareBudget',
@@ -1706,6 +1709,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
   'declareClockStart',
+  // TIME-RULES-1: and in clock-asks.test.ts.
+  'declareClockAsks',
   // And in time-corrections.test.ts.
   'declareTimeCorrections',
   // And in day-clock.test.ts.

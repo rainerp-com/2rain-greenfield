@@ -305,6 +305,8 @@ interface ReferenceRenderContext extends RenderContext {
   readonly lookup: ReferenceLookup | null;
   readonly createOffered: boolean;
   readonly noun: string;
+  /** SCAN-1: the record type this box takes, so that a scan can fill it. */
+  readonly takes?: string | undefined;
   /** Selection generation: a select or create based on another is stale. */
   readonly generation: number;
   /** The field's latest lookup request number, from which a client continues. */
@@ -365,7 +367,7 @@ export function renderReferenceControl(
   const dependents = context.dependents?.length
     ? ` data-reference-dependents="${h(context.dependents.join(' '))}"`
     : '';
-  return `<div class="reference-field" id="${h(id)}-field" data-reference-field data-reference-row="${h(row.id)}" data-reference-generation="${context.generation}"${dependents}>${hidden}<div class="reference-control" id="${h(id)}" data-reference-control data-reference-results="${h(resultsId)}"><div class="reference-search"><input type="text" role="combobox" id="${h(id)}-input" form="draft-editor-form" name="${h(searchName)}" value="${h(term)}" placeholder="${h(`Search ${context.noun.toLowerCase()} by name or number`)}" aria-label="${h(label)}" aria-autocomplete="list" aria-expanded="${context.lookup ? 'true' : 'false'}" aria-controls="${h(resultsId)}" autocomplete="off" enterkeyhint="search" data-reference-search${shown ? ` data-selected-label="${h(shown.label)}"` : ''}${searchFocus}${context.error ? ' aria-invalid="true"' : ''} aria-describedby="${h(describedBy.join(' '))}"><button class="secondary-action" ${action('search')} data-reference-submit>Search</button>${clear}${renderReferenceLookup({ ...context, focusResults: toResults })}</div>${shown?.detail ? `<small class="reference-selected-detail">${h(shown.detail)}</small>` : ''}${error.html}</div></div>`;
+  return `<div class="reference-field" id="${h(id)}-field" data-reference-field data-reference-row="${h(row.id)}" data-reference-generation="${context.generation}"${context.takes ? ` data-takes="${h(context.takes)}" data-takes-label="${h(label)}"` : ''}${dependents}>${hidden}<div class="reference-control" id="${h(id)}" data-reference-control data-reference-results="${h(resultsId)}"><div class="reference-search"><input type="text" role="combobox" id="${h(id)}-input" form="draft-editor-form" name="${h(searchName)}" value="${h(term)}" placeholder="${h(`Search ${context.noun.toLowerCase()} by name or number`)}" aria-label="${h(label)}" aria-autocomplete="list" aria-expanded="${context.lookup ? 'true' : 'false'}" aria-controls="${h(resultsId)}" autocomplete="off" enterkeyhint="search" data-reference-search${shown ? ` data-selected-label="${h(shown.label)}"` : ''}${searchFocus}${context.error ? ' aria-invalid="true"' : ''} aria-describedby="${h(describedBy.join(' '))}"><button class="secondary-action" ${action('search')} data-reference-submit>Search</button>${clear}${renderReferenceLookup({ ...context, focusResults: toResults })}</div>${shown?.detail ? `<small class="reference-selected-detail">${h(shown.detail)}</small>` : ''}${error.html}</div></div>`;
 }
 
 const referenceAction =
@@ -539,6 +541,8 @@ export interface PossibleDuplicates {
   }[];
   /** More existing records match than are listed. */
   readonly more: boolean;
+  /** ROLE-SHARED-2: records spelled another way could not be looked for. */
+  readonly unchecked?: boolean;
 }
 
 /**
@@ -551,14 +555,18 @@ export interface PossibleDuplicates {
 function renderPossibleDuplicates(
   duplicates: PossibleDuplicates | null,
 ): string {
-  if (!duplicates || !duplicates.records.length) return '';
+  if (!duplicates) return '';
+  const unchecked = duplicates.unchecked
+    ? '<p class="muted" data-same-name="notMade">Whether a record is there already whose name is only spelled another way could not be checked.</p>'
+    : '';
+  if (!duplicates.records.length) return unchecked;
   const items = duplicates.records
     .map(
       (record) =>
         `<li><strong>${h(record.label)}</strong>${record.detail ? ` <span class="muted">${h(record.detail)}</span>` : ''} — ${record.offered ? 'already offered in this field; cancel and choose it instead' : 'exists, but is not offered in this field'}</li>`,
     )
     .join('');
-  return `<section class="editor-create__duplicates" data-editor-create-duplicates aria-labelledby="editor-create-duplicates-heading"><p id="editor-create-duplicates-heading"><strong>Existing records match “${h(duplicates.term)}”</strong></p><ul>${items}</ul>${duplicates.more ? '<p class="muted">More records match; refine the name to see them.</p>' : ''}<p class="muted">Create and use makes a new, separate record.</p></section>`;
+  return `<section class="editor-create__duplicates" data-editor-create-duplicates aria-labelledby="editor-create-duplicates-heading"><p id="editor-create-duplicates-heading"><strong>Existing records match “${h(duplicates.term)}”</strong></p><ul>${items}</ul>${duplicates.more ? '<p class="muted">More records match; refine the name to see them.</p>' : ''}${unchecked}<p class="muted">Create and use makes a new, separate record.</p></section>`;
 }
 
 /** A text area's maxlength: its field's declared maximum length, if any. */

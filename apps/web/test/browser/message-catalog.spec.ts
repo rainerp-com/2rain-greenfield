@@ -847,6 +847,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Requires a stored list whose engine the running platform no longer has. The catalog shell has no list over an engine; this census observes its registered text.',
   SCAN_NO_MATCH:
     'A launcher scan that opens nothing; inventory-warehouse-mode.spec.ts drives it through the Warehouse against real PostgreSQL. The shell fixture this census serves declares no launcher.',
+  SCAN_NOT_READ:
+    'A launcher scan whose reads failed; test/postgres/record-codes-clicks.test.ts drives it against real PostgreSQL with a table that is not there. The shell fixture this census serves declares no launcher.',
+  SCAN_SEVERAL:
+    'A launcher scan that names several records; test/postgres/record-codes.test.ts drives it over HTTP against real PostgreSQL. The shell fixture this census serves declares no launcher.',
   SCAN_NOT_EXACT:
     'A launcher scan that matches only a name; inventory-warehouse-mode.spec.ts drives it through the Warehouse against real PostgreSQL. The shell fixture this census serves declares no launcher.',
   COMPOSITION_INPUT_INVALID:

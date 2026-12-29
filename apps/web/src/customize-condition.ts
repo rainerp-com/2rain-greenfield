@@ -44,14 +44,18 @@ export function conditionRows(
   ofCompany: boolean,
   now?: Condition,
   /** What keeps to it, and an ID of its own where a page has several. */
-  asked = { keep: 'Keep a record when', id: 'saved-view' },
+  asked: {
+    readonly keep: string;
+    readonly id: string;
+    readonly legend?: string;
+  } = { keep: 'Keep a record when', id: 'saved-view' },
 ): string {
   if (!values.length) return '';
   const said = now ? rowsOfCondition(now, values) : null;
   // One that no rows can say stays as it is until the person says another.
   const kept =
     now && !said
-      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">This view keeps only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
+      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">Now it is only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
       : '';
   const option = (value: string, words: string, chosen?: string) =>
     `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
@@ -111,7 +115,7 @@ export function conditionRows(
       ],
       Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
     );
-  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. ${ofCompany ? 'Today is the own day of each record’s company. ' : ''}An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+  return `<fieldset class="panel"><legend>${escapeHtml(asked.legend ?? 'By a condition')}</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. ${ofCompany ? 'Today is the own day of each record’s company. ' : ''}An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
 }
 
 /** The condition a form describes; Customize judges it. */

@@ -4,6 +4,7 @@
  * named functions; apply.ts dispatches each member here). The role itself is
  * declared in `../open-item-role.ts`.
  */
+import { copyEngineButtons } from './engine-buttons.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   applyDeclareOpenItem,
@@ -16,7 +17,9 @@ export function declareOpenItem(
   patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItem' }>,
 ): Outcome | null {
   const problem = applyDeclareOpenItem(authored, patch);
-  return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
+  if (problem) return refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem);
+  copyEngineButtons(authored, patch.buttons);
+  return null;
 }
 
 export function declareOpenItemApplication(

@@ -97,6 +97,7 @@ test('lists that know what is due', async (t) => {
       `data-view-id="${viewId(type, view)}"[^>]*><span>[^<]*</span><span class="list-view__count" data-view-count="(\\d+)"`,
       'u',
     ).exec(html)?.[1];
+  const NAME = `${NS}:field.${BILL}_name`;
   const BILLS = ['Pump', 'Saw', 'Lamp', 'Mower', 'Drill'];
   try {
     await t.test(
@@ -416,6 +417,43 @@ test('lists that know what is due', async (t) => {
           cut.body,
           /This view chooses its rows by Depot, which you may not see/u,
         );
+      },
+    );
+
+    // SOURCES-MORE-1: Today had two tables of its own for this.
+    await t.test(
+      'what is due in the next days, past 25 late ones, and what is new',
+      async () => {
+        for (let one = 1; one <= 25; one += 1)
+          await w.made(BILL, {
+            name: `Late ${String(one)}`,
+            due: `2026-05-${String((one % 20) + 1).padStart(2, '0')}`,
+            left: '1',
+          });
+        for (const name of ['Next A', 'Next B', 'Next C'])
+          await w.made(BILL, { name, due: '2026-07-01', left: '1' });
+        const by = async (
+          from: number,
+          to: number,
+          direction: 'ascending' | 'descending',
+        ) => {
+          const found = await w.list(w.ana, BILL, {
+            pageSize: 6,
+            conditions: {
+              where: all(
+                compare(value(DUE), 'greaterThanOrEqual', today(from)),
+                compare(value(DUE), 'lessThanOrEqual', today(to)),
+              ),
+            },
+            sort: [{ fieldId: DUE, direction }],
+          });
+          assert.equal(found.listCoverage!.totalCount, found.records.length);
+          return found.records.map(({ values }) => String(values[NAME]));
+        };
+        const due = await by(0, 7, 'ascending');
+        assert.equal(due[0], 'Saw', 'what is due today comes first');
+        assert.deepEqual(due.slice(1).sort(), ['Next A', 'Next B', 'Next C']);
+        assert.deepEqual(await by(-7, 0, 'descending'), ['Saw', 'Pump']);
       },
     );
   } finally {

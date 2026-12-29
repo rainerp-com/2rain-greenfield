@@ -8,6 +8,8 @@ import {
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { customerAccessEngine } from '../../packages/postgres-provider/src/customer-access-action.js';
+import { DocumentRequestError } from '../../packages/runtime/src/document-gateway.js';
 import type pg from 'pg';
 import { parseContactChoice } from '../../apps/api/src/contact-identity.js';
 import {
@@ -22,10 +24,7 @@ import {
   spkiOf,
 } from '../../packages/postgres-provider/src/signature-receipt.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import {
-  contactCommandButtons,
-  renderSignaturesSection,
-} from '../../apps/web/src/surface-runtime.js';
+import { renderSignaturesSection } from '../../apps/web/src/surface-runtime.js';
 
 // X14 slice 4a-1: the HTTP edges of signing, without PostgreSQL.
 const realm = {
@@ -414,38 +413,93 @@ test('the published key set holds only keys that chain from a pinned root', asyn
   }
 });
 
-test("D1 the Record's button for a sign link asks for a signature", () => {
+test("D1 the Record's button for a sign link asks for a signature", async () => {
   const version = randomUUID(),
     prior = randomUUID();
-  const command = (kind: 'view' | 'decide' | 'sign') => ({
-    definitionId: 'northstar.app:link.' + kind,
-    kind,
-    canEnroll: false,
-    label: 'Agreement',
-    versions: [{ id: version, label: 'Agreement.pdf' }],
-    grants: [
-      { id: prior, recipient: 'Morgan', publication: 'P', version: 'v1' },
-    ],
-  });
-  const asked = (kind: 'view' | 'decide' | 'sign') => {
-    const seen: string[] = [];
-    contactCommandButtons(command(kind), (action, v, p) => {
-      seen.push([action, v ?? '', p ?? ''].join(' '));
-      return '#';
+  const thing = {
+    entityId: 'northstar.app:entity.custom_job',
+    surfaceId: 'northstar.app:surface.custom_job_detail',
+    company: randomUUID(),
+    recordId: randomUUID(),
+    rowId: null,
+  };
+  const engine = (kind: 'view' | 'decide' | 'sign') =>
+    customerAccessEngine({
+      contactAccess: () =>
+        Promise.resolve({
+          events: [],
+          commands: [
+            {
+              definitionId: 'northstar.app:link.' + kind,
+              kind,
+              canEnroll: false,
+              label: 'Agreement',
+              versions: [{ id: version, label: 'Agreement.pdf' }],
+              grants: [
+                {
+                  id: prior,
+                  recipient: 'Morgan',
+                  publication: 'P',
+                  version: 'v1',
+                },
+              ],
+            },
+          ],
+        }),
     });
+  const asked = async (kind: 'view' | 'decide' | 'sign') => {
+    const { read } = engine(kind);
+    const given = { filled: false, search: {} };
+    const first = await read({} as never, thing, {}, given);
+    assert.ok(first.kind === 'ask');
+    const seen: string[] = [];
+    for (const { id } of first.choices!.act!) {
+      const on = await read({} as never, thing, { act: id }, given);
+      assert.ok(on.kind === 'ask');
+      for (const one of on.choices!.on!) {
+        const there = await read(
+          {} as never,
+          thing,
+          { act: id, on: one.id },
+          { filled: true, search: {} },
+        );
+        assert.ok(there.kind === 'onward');
+        const { values } = there.to;
+        assert.equal(values.company, thing.company);
+        assert.equal(values.record, thing.recordId);
+        seen.push(
+          [values.action, values.version ?? '', values.predecessor ?? ''].join(
+            ' ',
+          ),
+        );
+      }
+    }
     return seen;
   };
   assert.deepEqual(
-    asked('sign'),
+    await asked('sign'),
     [
       `request-signature ${version} `,
-      `revoke  ${prior}`,
       `reissue ${version} ${prior}`,
+      `revoke  ${prior}`,
     ],
     'a sign link offered an update instead of a signature request',
   );
   for (const kind of ['view', 'decide'] as const)
-    assert.equal(asked(kind)[0], `issue ${version} `, kind);
+    assert.equal((await asked(kind))[0], `issue ${version} `, kind);
+  // An invitation nobody was offered here leads nowhere, and nor does
+  // anything where the record is not this person's to open.
+  const forged = await engine('view').read(
+    {} as never,
+    thing,
+    { act: 'revoke', on: `northstar.app:link.view||${randomUUID()}` },
+    { filled: true, search: {} },
+  );
+  assert.equal(forged.kind, 'ask');
+  const closed = customerAccessEngine({
+    contactAccess: () => Promise.reject(new DocumentRequestError(403, 'no')),
+  });
+  assert.equal(await closed.may({} as never, thing, {}), false);
 });
 
 test('D5 a reader who takes longer than ten minutes still holds the page flow', async () => {

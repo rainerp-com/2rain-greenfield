@@ -14,6 +14,7 @@ import {
   type FindType,
 } from '../../canonical-model/src/find-source.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
+import { pinnedRecordCodes } from '../../canonical-model/src/record-codes.js';
 import {
   normalizeSearchText,
   parseSearchText,
@@ -23,6 +24,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
   type SharedListMatchMode,
 } from '../../runtime/src/list-behavior/index.js';
+import { recordsNamed } from '../../runtime/src/named-records.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
   registeredQueryFromPinnedView,
@@ -36,6 +38,7 @@ import {
   type EnginePrepareAsk,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { recordCodesOn } from './record-codes.js';
 import { searchKeyServesText } from './search-key-predicate.js';
 
 /** What stays of a read's time for its page, after the search: what was found is
@@ -364,21 +367,108 @@ async function find(
   };
 }
 
+/**
+ * SCAN-1: the records whose code this text is, by the one lookup every scan has
+ * (`recordsNamed`), which reads each as this person. The code is the record's
+ * own, so it stands first, as exactly it. Their own numbers the lists find.
+ */
+async function coded(
+  { view, company, queryGateway, pool }: EnginePrepareAsk,
+  lists: readonly Asked[],
+  text: string,
+): Promise<{ readonly rows: Rows; readonly unread: readonly string[] }> {
+  const types = new Set(
+    pinnedRecordCodes(view.projections.surface.payload).map(
+      ({ entityId }) => entityId,
+    ),
+  );
+  const those = lists.filter(({ entityId }) => types.has(entityId));
+  const codes = recordCodesOn(pool);
+  if (!codes || !those.length) return { rows: [], unread: [] };
+  try {
+    const { records } = await recordsNamed(
+      { view, company, queries: queryGateway, codes, only: 'codes' },
+      text,
+    );
+    return {
+      rows: records.flatMap((one) => {
+        const asked = those.find(({ entityId }) => entityId === one.entityId);
+        const record = `${one.entityId} ${one.recordId}`;
+        return asked && !one.archived
+          ? [
+              {
+                rowId: record,
+                values: {
+                  [FIND.record]: record,
+                  [FIND.title]: asked.unnamed ? NAME_KEPT : one.label,
+                  [FIND.type]: one.entityId,
+                  [FIND.where]: one.trackingNumber
+                    ? `Code of ${one.trackingNumber}: ${text}`
+                    : `Code: ${text}`,
+                  [FIND.fit]: FITS.exact,
+                },
+              },
+            ]
+          : [];
+      }),
+      unread: [],
+    };
+  } catch {
+    // What the lists find is told all the same, and that this is missing.
+    return { rows: [], unread: those.map(({ partId }) => partId) };
+  }
+}
+
+/** Both answers as one: a record that both have stands once, with its code. */
+function together(
+  codes: Awaited<ReturnType<typeof coded>>,
+  found: EngineRelation,
+): EngineRelation {
+  if (found.kind !== 'rows' || !(codes.rows.length + codes.unread.length))
+    return found;
+  const { sure: _sure, ...rest } = found;
+  void _sure;
+  const own = new Set(codes.rows.map(({ rowId }) => rowId));
+  const rows = [
+    // One record, also where two of its units have codes that read alike.
+    ...codes.rows.filter(
+      ({ rowId }, at) =>
+        codes.rows.findIndex((one) => one.rowId === rowId) === at,
+    ),
+    ...found.rows.filter(({ rowId }) => !own.has(rowId)),
+  ].slice(0, FIND_LIMIT);
+  const unread = [...new Set([...codes.unread, ...(found.unread ?? [])])];
+  return {
+    ...rest,
+    rows,
+    ...(unread.length && { unread }),
+    ...(!found.more &&
+      !unread.length &&
+      rows.length === 1 &&
+      rows[0]!.values[FIND.fit] === FITS.exact && { sure: true as const }),
+  };
+}
+
 registerEngineSourceReader({
   provider: FIND_PROVIDER,
   prepare: async (at) => {
     const text = (at.text ?? '').trim().slice(0, LONGEST);
     if (parseSearchText(text).compact === '') return { kind: 'rows', rows: [] };
     const lists = await listsToAsk(at);
+    const codes = await coded(at, lists, text);
     // One or two letters are in nearly every text: only what begins with them.
     const short = !searchKeyServesText(text);
     const found = await find(at, lists, text, short ? 'begins' : 'substring');
     // Not where a type could not be read: the right word may stand there.
-    return !short &&
-      found.kind === 'rows' &&
-      found.rows.length === 0 &&
-      !found.unread
-      ? find(at, lists, text, 'nearly')
-      : found;
+    return together(
+      codes,
+      !short &&
+        !codes.rows.length &&
+        found.kind === 'rows' &&
+        found.rows.length === 0 &&
+        !found.unread
+        ? await find(at, lists, text, 'nearly')
+        : found,
+    );
   },
 });

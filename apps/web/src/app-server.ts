@@ -1,3 +1,19 @@
+import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_UNTOLD,
+} from '../../../packages/canonical-model/src/approval-source.js';
+import {
+  APPROVAL_OUTCOMES,
+  approvalLabel,
+  changeRefusal,
+} from '../../../packages/runtime/src/approval-card.js';
+import {
+  approvalFormOffered,
+  waitsForReader,
+  type RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { companyCodeRefused } from '../../../packages/canonical-model/src/company-code.js';
 import {
   answerFrame,
@@ -60,8 +76,6 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
-  renderLinkChange,
-  renderRecordMerge,
   returnShown,
   withLandingNotice,
   openAccountsCompanies,
@@ -78,13 +92,18 @@ import {
 } from './daily-stock.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINK_CHANGE_PARAMETER } from './link-change.js';
-import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
-import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
+import { SURFACE_CLIENT_CSP_HASH, withPageScript } from './surface-client.js';
+import {
+  CAMERA_HEADERS,
+  CAMERA_PATH,
+  cameraPage,
+  NO_CAMERA,
+} from './scan-camera.js';
+import { cameraReads } from '../../../packages/canonical-model/src/record-codes.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
@@ -141,11 +160,8 @@ import {
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
-  renderMyTime,
-  clockInNamed,
-  recordApprovalWarnings,
   renderStockNumberPage,
-  renderRecordApprovals,
+  renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
   withLocalDemoIdentity,
@@ -351,6 +367,21 @@ export function createSurfaceRuntimeServer(
   ) => Promise<CustomizeScreenService | null>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
+  const offersList: SurfaceRuntimeGateways['offersList'] = async (
+    view,
+    sourceId,
+  ) => {
+    const service = await customize?.(view);
+    const targets = await service?.targets(
+      trustedContextForRequestRuntimeView(view),
+    );
+    return (targets?.lists ?? []).some(
+      ({ surfaceId, ofSource }) =>
+        surfaceId === sourceId &&
+        ofSource?.isNew === true &&
+        ofSource.ready !== undefined,
+    );
+  };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
@@ -363,6 +394,8 @@ export function createSurfaceRuntimeServer(
   const origins = options.mapDisplay;
   const frames = options.mapFrames ?? {};
   return createServer((request, response) => {
+    // SCAN-1: the camera is for the one page that scans (`scan-camera.ts`).
+    response.setHeader('permissions-policy', NO_CAMERA);
     if (origins && request.headers.host === origins.maps.host) {
       const name = /^\/basemap\/([a-z0-9-]{1,64})$/u.exec(
         request.url ?? '',
@@ -468,7 +501,7 @@ export function createSurfaceRuntimeServer(
       const page = () =>
         handleRequest(
           entry,
-          gateways,
+          gateways && { ...gateways, offersList },
           request,
           response,
           demoActors,
@@ -1480,6 +1513,22 @@ async function handleRequest(
     }))
   )
     return;
+  if (
+    url.pathname === CAMERA_PATH &&
+    request.method === 'GET' &&
+    gateways &&
+    (await entry
+      .run({ headers: request.headers }, (view) =>
+        Promise.resolve(cameraReads(view.projections.surface.payload)),
+      )
+      .catch(() => false))
+  ) {
+    for (const [name, value] of Object.entries(CAMERA_HEADERS))
+      response.setHeader(name, value);
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.end(cameraPage(SURFACE_STYLESHEET.href));
+    return;
+  }
   if (url.pathname !== '/') {
     writeHtml(
       response,
@@ -1526,6 +1575,7 @@ async function handleRequest(
   const fragmentRequest = request.headers[FRAGMENT_REQUEST_HEADER];
   const taskFragment = fragmentRequest === 'task';
   const mapRequest = fragmentRequest === 'map';
+  if (gateways) livePages.add(response);
   const fragment =
     request.method === 'POST' &&
     gateways !== undefined &&
@@ -1657,79 +1707,6 @@ async function handleRequest(
       );
       return;
     }
-    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
-    if (
-      gateways?.recordMerges &&
-      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.mergeToken ||
-          !submission.mergeDigest ||
-          !submission.mergeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderRecordMerge(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
-    if (
-      gateways?.linkChanges &&
-      url.searchParams.has(LINK_CHANGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.linkChangeToken ||
-          !submission.linkChangeDigest ||
-          !submission.linkChangeRevision ||
-          !submission.linkChangeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLinkChange(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // SALES-TAX-T8: reads only; its print and its spreadsheet too.
     if (
       gateways?.taxReport &&
@@ -1822,6 +1799,11 @@ async function handleRequest(
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
+          const asked =
+            submission &&
+            (await approvalGateway.worklist(view)).find(
+              ({ approvalId }) => approvalId === id,
+            );
           const outcome = !submission
             ? null
             : id &&
@@ -1829,46 +1811,76 @@ async function handleRequest(
                 (decision === 'APPROVED' || decision === 'DECLINED') &&
                 reason &&
                 reason.length <= 1000
-              ? await approvalGateway
-                  .decide(view, id, decision, reason)
-                  .catch((error: unknown) => {
-                    if (
-                      error instanceof Error &&
-                      (error.name === 'ModuleRuntimeInterpreterError' ||
-                        error.name === 'InventoryPostingError') &&
-                      'code' in error &&
-                      error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
-                      'details' in error &&
-                      error.details &&
-                      typeof error.details === 'object' &&
-                      'receivedBefore' in error.details &&
-                      typeof error.details.receivedBefore === 'string'
-                    )
-                      return { receivedQuantity: error.details.receivedBefore };
-                    throw error;
-                  })
-              : 'invalid';
-          const waiting = await approvalGateway.worklist(view);
+              ? // Nobody answers a request they may not read.
+                asked?.valuesHidden
+                ? APPROVAL_OUTCOMES.notDecidable
+                : await approvalGateway
+                    .decide(view, id, decision, reason)
+                    .then((answer) => APPROVAL_OUTCOMES[answer])
+                    .catch((error: unknown) => {
+                      const said = changeRefusal(error);
+                      if (said === null) throw error;
+                      return said;
+                    })
+              : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
-          return renderRecordApprovals(
+          const operations = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          );
+          const after = (one: RecordApprovalRequest) =>
+            approvalFormOffered(one)
+              ? ''
+              : one.viewerMayDecide
+                ? ` (an earlier yes no longer counts${one.companyId === null ? '' : '; it is given again from the list'})`
+                : ' (nobody can answer it now; the record says why)';
+          return renderListAddress(
             view,
-            await nameRecordApprovals(view, gateways, waiting),
-            outcome,
-            await gateways.recordMerges?.landing(
-              view as never,
-              waiting
-                .filter((one) => !one.valuesHidden)
-                .map((one) => ({
-                  entityId: one.recordType,
-                  recordId: one.recordId,
-                  company: one.companyId,
-                })),
-            ),
-            await recordApprovalWarnings(
-              view,
-              waiting,
-              gateways.operationGateway,
-            ),
+            gateways,
+            APPROVAL_SOURCES.waiting,
+            {
+              title: 'Approvals',
+              none: 'No requests are waiting for your decision.',
+              named: 'These wait for you. Open one to read and answer it:',
+              instead: 'A request is read and answered on its record.',
+              untold: APPROVALS_UNTOLD,
+            },
+            {
+              ...(outcome !== null && {
+                done: {
+                  sentence: outcome,
+                  from:
+                    asked && !asked.valuesHidden
+                      ? {
+                          entityId: asked.recordType,
+                          recordId: asked.recordId,
+                          company: asked.companyId,
+                        }
+                      : undefined,
+                },
+              }),
+              beside: async (told) => {
+                const waiting = await approvalGateway.worklist(view, told);
+                return {
+                  kept: waiting.flatMap((one) =>
+                    one.valuesHidden && approvalFormOffered(one)
+                      ? [one.companyId]
+                      : [],
+                  ),
+                  waits: waiting
+                    .filter(
+                      (one) =>
+                        !one.valuesHidden &&
+                        waitsForReader(one, view.principalId),
+                    )
+                    .map((one) => ({
+                      label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
+                      entityId: one.recordType,
+                      recordId: one.recordId,
+                      company: one.companyId,
+                    })),
+                };
+              },
+            },
           );
         },
       );
@@ -1884,10 +1896,10 @@ async function handleRequest(
       );
       return;
     }
-    // TIME-NOTES-1: the viewer's own entries, read as their Time lists read them.
+    // My time is a list of the company's own over the clocked time.
     if (
       request.method === 'GET' &&
-      gateways?.timeClock?.myTime &&
+      gateways?.timeClock &&
       url.searchParams.has('myTime')
     ) {
       const clock = gateways.timeClock;
@@ -1895,10 +1907,10 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           await loadShellMenu(view, gateways);
-          return renderMyTime(
-            view,
-            await clock.myTime!(view as never).catch(() => null),
-          );
+          return renderListAddress(view, gateways, TIME_SOURCES.entries, {
+            title: 'My time',
+            instead: 'The time on a record stands on its own page.',
+          });
         },
       );
       writeHtml(
@@ -2125,43 +2137,20 @@ async function handleRequest(
           entryId: submission.entryId ?? '',
           entryRevision: Number(submission.entryRevision),
           ...(submission.jobToo === 'yes' && { jobToo: true }),
+          ...(submission.breakOnly === 'yes' && { breakOnly: true }),
         }),
       );
       // The outcome travels in a short-lived cookie this post sets, never in
       // the link, so a crafted URL cannot make the page say a clock stopped.
       response.appendHeader(
         'set-cookie',
-        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
+        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : submission.breakOnly === 'yes' ? 'breakEnded' : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
       );
       writeHtml(response, {
         statusCode: 303,
         html: '',
         location: timeClockReturnTo(submission.returnTo),
       });
-      return;
-    }
-    // CLOCKS-1: a person says what they do on this record and clocks in on it.
-    if (
-      gateways &&
-      url.searchParams.get('timeClock') === 'named' &&
-      submission &&
-      !Object.hasOwn(submission, 'localDemoActAs')
-    ) {
-      if (!sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      writeHtml(
-        response,
-        await entry.run({ headers: request.headers }, (view) =>
-          clockInNamed(
-            view,
-            gateways,
-            submission,
-            timeClockReturnTo(submission.returnTo),
-          ),
-        ),
-      );
       return;
     }
     if (
@@ -3147,6 +3136,8 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** SCAN-1: the pages a signed-in person works on; the others run no script. */
+const livePages = new WeakSet<ServerResponse>();
 
 async function acceptsImportMultipart(
   request: IncomingMessage,
@@ -3368,6 +3359,8 @@ function writeHtml(
 ): void {
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
+  if (livePages.has(response))
+    result = { ...result, html: withPageScript(result.html) };
   response.statusCode = result.statusCode;
   const secure =
     (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===
@@ -3411,7 +3404,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

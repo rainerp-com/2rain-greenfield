@@ -30,6 +30,9 @@ export async function availablePopups(
    * read), the condition fails closed, as before.
    */
   resolve?: (value: CompiledConditionValue) => unknown,
+  /** ROLE-SHARED-2: the actions a tick of the person's role opens, asked by the
+   * page of every one of its Tasks alike. */
+  byTick?: { has(actionId: string): boolean },
 ) {
   if (record.archived) return [];
   const operations = parsePinnedOperationCatalog(
@@ -79,9 +82,10 @@ export async function availablePopups(
         )
           return [];
       }
-      return (await gateway
-        .previewTaskEligibility(view, [op.operationId], scope)
-        .catch(() => 'ineligible')) === 'eligible'
+      return byTick?.has(p.revision.actionId) ||
+        (await gateway
+          .previewTaskEligibility(view, [op.operationId], scope)
+          .catch(() => 'ineligible')) === 'eligible'
         ? [p]
         : [];
     }),

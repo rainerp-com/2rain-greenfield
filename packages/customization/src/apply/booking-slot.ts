@@ -1,3 +1,4 @@
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   applyBookableResource,
   applyBookingSlot,
@@ -44,7 +45,11 @@ export function addBookingSlotTasks(
   previous: readonly SingleCustomizationPatch[],
 ): Outcome | null {
   const problem = applyBookingSlotTasks(authored, patch, previous);
-  return problem
-    ? refusal('CUSTOMIZE_BOOKING_SLOT_CONFLICT', bookingSlotMessage(problem))
-    : null;
+  if (problem)
+    return refusal(
+      'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
+      bookingSlotMessage(problem),
+    );
+  copyEngineButtons(authored, patch.buttons);
+  return null;
 }

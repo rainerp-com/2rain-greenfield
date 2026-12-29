@@ -30,6 +30,10 @@ import {
   type RequestRuntimeViewLoadErrorCode,
 } from '@north-star/postgres-provider/request-runtime-view-service';
 
+import {
+  approvalFactRows,
+  approvalFieldLabels,
+} from '../../../packages/runtime/src/approval-card.js';
 import * as listBehavior from '../../../packages/runtime/src/list-behavior/index.js';
 import { ModuleRuntimeInterpreterError } from '../../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
@@ -91,7 +95,6 @@ import {
 } from '../src/list-declaration.js';
 import {
   offeredSurfaceOperations,
-  renderRecordApprovals,
   renderSurfaceRuntime,
   savedPayablePrefill,
   taskRecoveryNotice,
@@ -260,41 +263,38 @@ test('navigation is emitted only from the compiled surface projection', async ()
   );
 });
 
-test('the approval worklist displays the reviewed instant and zone for a staged date-time entry', async () => {
+test('the card of a request says the reviewed instant and zone for a staged date-time entry', async () => {
   const field = 'northstar.app:field.expense_due';
-  const html = await demoEntry().run(
-    {},
-    (view) =>
-      renderRecordApprovals(
-        view,
-        [
-          {
-            approvalId: '10000000-0000-4000-8000-000000000001',
-            kind: 'change',
-            recordId: '10000000-0000-4000-8000-000000000002',
-            recordType: 'northstar.app:entity.expense',
-            companyId: '10000000-0000-4000-8000-000000000003',
-            operationId: 'northstar.app:operation.expense_update',
-            requestedBy: '10000000-0000-4000-8000-000000000004',
-            input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
-            resolvedDateTimes: {
-              [field]: {
-                schemaVersion: 'northstar.date-time-value/v1',
-                instant: '2027-01-12T14:00:00.000Z',
-                civil: '2027-01-12T09:00:00.000',
-                offsetSeconds: -18_000,
-                zone: 'America/Toronto',
-                tzdbVersion: '2026b',
-                zoneSource: { kind: 'perRecordIana' },
-              },
-            },
-            status: 'PENDING',
-            decidedBy: null,
-            decisionReason: null,
+  const html = await demoEntry().run({}, (view) =>
+    approvalFactRows(
+      {
+        approvalId: '10000000-0000-4000-8000-000000000001',
+        kind: 'change',
+        recordId: '10000000-0000-4000-8000-000000000002',
+        recordType: 'northstar.app:entity.expense',
+        companyId: '10000000-0000-4000-8000-000000000003',
+        operationId: 'northstar.app:operation.expense_update',
+        requestedBy: '10000000-0000-4000-8000-000000000004',
+        input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
+        resolvedDateTimes: {
+          [field]: {
+            schemaVersion: 'northstar.date-time-value/v1',
+            instant: '2027-01-12T14:00:00.000Z',
+            civil: '2027-01-12T09:00:00.000',
+            offsetSeconds: -18_000,
+            zone: 'America/Toronto',
+            tzdbVersion: '2026b',
+            zoneSource: { kind: 'perRecordIana' },
           },
-        ],
-        null,
-      ).html,
+        },
+        status: 'PENDING',
+        decidedBy: null,
+        decisionReason: null,
+      },
+      approvalFieldLabels(view),
+    )
+      .map(({ label, value }) => `${label}: ${value}`)
+      .join('\n'),
   );
   assert.match(
     html,
@@ -3009,10 +3009,12 @@ test('the message catalog honours the vocabulary it declares', () => {
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
   // HELD-SESSION-2 adds the wait for another change that was ended.
+  // SCAN-1 adds the question when a scan names several records, and a scan that
+  // could not be looked up.
   // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
   // rows nothing gives any more.
   // CODE-FLOW-1 took the five of the Approvals page with that page.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 72);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

@@ -144,16 +144,132 @@ function shapeOf(
 }
 
 /** An open document as it stands now. */
-interface OpenRow {
+export interface OpenRow {
   readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
   readonly partyId: string;
   readonly currency: string;
   readonly balance: string;
+  /** Its own date, where it has one. */
+  readonly day: string | null;
 }
 
-const units = (amount: string, scale: number): bigint => {
+/** Exactly these documents of one company: those still open, or all. */
+export async function readOpenRows(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  opens: readonly { readonly item: OpenItemTypeBinding }[],
+  company: string,
+  only: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+  open: boolean,
+): Promise<readonly OpenRow[]> {
+  const found: OpenRow[] = [];
+  for (const { item } of opens) {
+    const ids = only.flatMap(({ entityId, recordId }) =>
+      entityId === item.entityId ? [recordId] : [],
+    );
+    if (ids.length)
+      found.push(...(await readType(client, target, item, company, ids, open)));
+  }
+  return found.sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
+}
+async function readType(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  item: OpenItemTypeBinding,
+  company: string,
+  only: readonly string[],
+  open: boolean,
+): Promise<readonly OpenRow[]> {
+  const storage = new LineStockStorage(target);
+  const entity = storage.entity(item.entityId);
+  const stored = (fieldId: string) =>
+    entity.derivedStateFields?.find((d) => d.fieldId === fieldId)?.physicalName;
+  const column = (fieldId: string) =>
+    `x.${stored(fieldId) ? `"${stored(fieldId)!}"` : storage.column(entity, fieldId)}`;
+  const { rows } = await client.query<OpenRow>(
+    `SELECT $5::text AS "entityId", x.${storage.id(entity)}::text AS "recordId",
+            x.${storage.revision(entity)}::int AS revision,
+            x.${storage.relation(entity, item.counterpartyRelationId)}::text AS "partyId",
+            ${column(item.currencyFieldId)}::text AS currency,
+            ${column(item.balanceFieldId)}::text AS balance,
+            ${item.posting ? `to_char(${column(item.posting.documentDateFieldId)}, 'YYYY-MM-DD')` : 'NULL::text'} AS day
+       FROM ${storage.table(entity)} x
+      WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
+        AND x.environment_id = north_star_internal.trusted_environment_id()
+        AND x.${storage.company(entity)} = $1::uuid AND x.${storage.archived(entity)} IS NULL
+        AND (NOT $4::boolean OR (${column(item.stateFieldId)}::text = ANY($3::text[])
+                                 AND ${column(item.balanceFieldId)} > 0))
+        AND x.${storage.id(entity)} = ANY($2::uuid[])
+      ORDER BY 1`,
+    [
+      company,
+      only,
+      [item.states.open, item.states.partiallySettled],
+      open,
+      item.entityId,
+    ],
+  );
+  return rows;
+}
+
+/**
+ * These documents, held until the transaction ends, as they stand now: the keys
+ * of their parties, then documents and parties in one order, then a second read.
+ * One that is not as it was read ends the press.
+ */
+export async function holdOpenRows(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  {
+    opens,
+    partyEntityId,
+  }: Pick<Shape, 'partyEntityId'> & {
+    readonly opens: Parameters<typeof readOpenRows>[2];
+  },
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+  wanted: readonly Pick<TickedRow, 'entityId' | 'recordId' | 'revision'>[],
+): Promise<readonly OpenRow[]> {
+  const read = () =>
+    withModuleRuntimeRole(client, () =>
+      readOpenRows(client, target, opens, company, wanted, true),
+    );
+  // Apply takes the party's key before its documents; so does this, for all.
+  const parties = [...new Set((await read()).map((row) => row.partyId))].sort();
+  for (const text of parties
+    .map((id) => counterpartyLockText(scope, company, id))
+    .sort())
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [text],
+    );
+  await withModuleRuntimeRole(client, () =>
+    lockStepRecords(
+      client,
+      target,
+      scope,
+      wanted.map(({ entityId, recordId }) => ({ entityId, recordId })),
+      parties.map((recordId) => ({ entityId: partyEntityId, recordId })),
+    ),
+  );
+  const now = await read();
+  const left = wanted.filter(
+    ({ entityId, recordId, revision }) =>
+      !now.some(
+        (one) =>
+          one.entityId === entityId &&
+          one.recordId === recordId &&
+          one.revision === revision &&
+          parties.includes(one.partyId),
+      ),
+  );
+  if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
+  return now;
+}
+
+export const units = (amount: string, scale: number): bigint => {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount);
   const part = (match?.[3] ?? '').replace(/0+$/u, '');
   if (!match || part.length > scale) throw new RangeError('not an amount');
@@ -161,7 +277,7 @@ const units = (amount: string, scale: number): bigint => {
   return match[1] ? -value : value;
 };
 /** Without zeros at its end, as a stored amount is given to a form. */
-const decimal = (value: bigint, scale: number): string => {
+export const decimal = (value: bigint, scale: number): string => {
   const digits = value.toString().padStart(scale + 1, '0');
   const part = scale ? digits.slice(-scale).replace(/0+$/u, '') : '';
   return `${scale ? digits.slice(0, -scale) : digits}${part && `.${part}`}`;
@@ -234,67 +350,6 @@ export function settleRows(
     return !!read && !hidden.length;
   };
 
-  /** Exactly these documents of one company: those still open, or all. */
-  const readRows = async (
-    client: PoolClient,
-    target: StorageTargetPayloadV1,
-    { opens }: Pick<Shape, 'opens'>,
-    company: string,
-    only: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
-    open: boolean,
-  ): Promise<readonly OpenRow[]> => {
-    const found: OpenRow[] = [];
-    for (const { item } of opens) {
-      const ids = only.flatMap(({ entityId, recordId }) =>
-        entityId === item.entityId ? [recordId] : [],
-      );
-      if (ids.length)
-        found.push(
-          ...(await readType(client, target, item, company, ids, open)),
-        );
-    }
-    return found.sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
-  };
-  const readType = async (
-    client: PoolClient,
-    target: StorageTargetPayloadV1,
-    item: OpenItemTypeBinding,
-    company: string,
-    only: readonly string[],
-    open: boolean,
-  ): Promise<readonly OpenRow[]> => {
-    const storage = new LineStockStorage(target);
-    const entity = storage.entity(item.entityId);
-    const stored = (fieldId: string) =>
-      entity.derivedStateFields?.find((d) => d.fieldId === fieldId)
-        ?.physicalName;
-    const column = (fieldId: string) =>
-      `x.${stored(fieldId) ? `"${stored(fieldId)!}"` : storage.column(entity, fieldId)}`;
-    const { rows } = await client.query<OpenRow>(
-      `SELECT $5::text AS "entityId", x.${storage.id(entity)}::text AS "recordId",
-              x.${storage.revision(entity)}::int AS revision,
-              x.${storage.relation(entity, item.counterpartyRelationId)}::text AS "partyId",
-              ${column(item.currencyFieldId)}::text AS currency,
-              ${column(item.balanceFieldId)}::text AS balance
-         FROM ${storage.table(entity)} x
-        WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
-          AND x.environment_id = north_star_internal.trusted_environment_id()
-          AND x.${storage.company(entity)} = $1::uuid AND x.${storage.archived(entity)} IS NULL
-          AND (NOT $4::boolean OR (${column(item.stateFieldId)}::text = ANY($3::text[])
-                                   AND ${column(item.balanceFieldId)} > 0))
-          AND x.${storage.id(entity)} = ANY($2::uuid[])
-        ORDER BY 1`,
-      [
-        company,
-        only,
-        [item.states.open, item.states.partiallySettled],
-        open,
-        item.entityId,
-      ],
-    );
-    return rows;
-  };
-
   /** A result is known by whom and what it is for, never by its place. */
   const partOf = (one: {
     readonly partyId: string;
@@ -334,46 +389,7 @@ export function settleRows(
         throw new TickRefusal(
           'The date is after today. The books take it on that day or later.',
         );
-      const read = () =>
-        withModuleRuntimeRole(client, () =>
-          readRows(client, target, shape, company, wanted, true),
-        );
-      // Apply takes the party's key before its documents; so does this, for all.
-      const parties = [
-        ...new Set((await read()).map((row) => row.partyId)),
-      ].sort();
-      for (const text of parties
-        .map((id) => counterpartyLockText(scope, company, id))
-        .sort())
-        await client.query(
-          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-          [text],
-        );
-      await withModuleRuntimeRole(client, () =>
-        lockStepRecords(
-          client,
-          target,
-          scope,
-          wanted.map(({ entityId, recordId }) => ({ entityId, recordId })),
-          parties.map((recordId) => ({
-            entityId: shape.partyEntityId,
-            recordId,
-          })),
-        ),
-      );
-      const now = await read();
-      const left = wanted.filter(
-        ({ entityId, recordId, revision }) =>
-          !now.some(
-            (one) =>
-              one.entityId === entityId &&
-              one.recordId === recordId &&
-              one.revision === revision &&
-              parties.includes(one.partyId),
-          ),
-      );
-      if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
-      return now;
+      return holdOpenRows(client, target, shape, scope, company, wanted);
     });
     const groups = [
       ...Map.groupBy(
@@ -600,7 +616,7 @@ export function settleRows(
         trustedContextForRequestRuntimeView(view),
         (client) =>
           withModuleRuntimeRole(client, () =>
-            readRows(client, target, shape, company, rows, false),
+            readOpenRows(client, target, shape.opens, company, rows, false),
           ),
       );
       const parts = [...new Set(documents.map(partOf))];

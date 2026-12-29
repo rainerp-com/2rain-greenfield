@@ -112,7 +112,11 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
-import type { StepEngines, StepPart } from './step-engines.js';
+import {
+  plainSentence,
+  type StepEngines,
+  type StepPart,
+} from './step-engines.js';
 import {
   cleanWords,
   comparedAs,
@@ -1663,13 +1667,39 @@ export function recordFileImport(
     // Every row is tried whole, its record and its step, each in a transaction
     // of its own that is undone: the ledger takes one opening entry in each.
     const tried = new Map<number, Tried>();
-    for (const one of first.planned)
+    // Two rows that bring the step the same are each good alone. Where the list
+    // says when rows are the same, they were compared already.
+    const key = t.part.same ? [] : t.part.step!.key;
+    const seats = new Map<string, number>();
+    for (const one of first.planned) {
+      const said = JSON.stringify(
+        key.map((column) =>
+          cleanWords(
+            one.cells[choices.findIndex((f) => f?.fieldId === column)] ?? '',
+          )
+            .normalize('NFKC')
+            .toLowerCase(),
+        ),
+      );
+      const other = key.length ? seats.get(said) : undefined;
+      if (other !== undefined) {
+        const names = key.map(
+          (column) =>
+            choices.find((f) => f?.fieldId === column)?.label ?? column,
+        );
+        tried.set(one.row, {
+          reason: `The same ${names.join(' and ')} as row ${String(seatOf(csv, other))}. One of the two is too many.`,
+        });
+        continue;
+      }
+      seats.set(said, one.row);
       tried.set(
         one.row,
         await rehearseConfirmedSteps(pool, context, randomUUID(), () =>
           stepRow(view, t, file, choices, one, null),
         ).catch(refusalOf),
       );
+    }
     const now = await once(tried);
     const good = first.planned.filter(({ row }) =>
       now.ids.some((id) => id.row === row),
@@ -2003,9 +2033,12 @@ export function recordFileImport(
           throw new RowRefused(
             reading.kind === 'nothing'
               ? reading.says
-              : reading.kind === 'refused'
-                ? (reading.sentence ?? 'This step cannot be done here.')
-                : (reading.problem ?? 'This step asks for more.'),
+              : reading.kind === 'onward'
+                ? reading.says
+                : reading.kind === 'refused'
+                  ? (reading.sentence ?? 'This step cannot be done here.')
+                  : (reading.kind === 'ask' && reading.problem) ||
+                    'This step asks for more.',
           );
         const hash = (value: unknown) =>
           createHash('sha256')
@@ -2089,7 +2122,7 @@ export function recordFileImport(
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
             follows: reading.parts.flatMap((part) =>
-              part.kind === 'follows' ? part.sentences : [],
+              part.kind === 'follows' ? part.sentences.map(plainSentence) : [],
             ),
           }),
         },
@@ -2405,7 +2438,7 @@ function followsOf(
           );
         }
       else if (part.kind === 'follows')
-        for (const one of part.sentences) sentences.add(one);
+        for (const one of part.sentences) sentences.add(plainSentence(one));
       else if (part.kind === 'table')
         entries.push({
           row,

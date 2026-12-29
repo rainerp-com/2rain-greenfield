@@ -15,6 +15,9 @@ export interface TickedRow {
   /** The record type: a list over an engine's source holds several. */
   readonly entityId: string;
   readonly recordId: string;
+  /** SOURCES-MORE-1: the row of an engine's source that was ticked. The act is on
+   * it; the record is what it stands for. */
+  readonly rowId?: string;
   readonly revision: number;
   /** Rows with the same turn go in the order they are given; once one of them is
    * not done, those after it wait. */
@@ -153,6 +156,37 @@ export interface TickedHalf {
     run: Pick<TickRun, 'view' | 'company' | 'action'>,
     rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
   ): Promise<ReadonlySet<string>>;
+}
+
+/** SCAN-1: a paper of the ticked rows, and where it opens. */
+export interface TickPaper {
+  readonly label: string;
+  /** How many of the rows are on it. */
+  readonly count: number;
+  readonly href: string;
+}
+/** SCAN-1: the half of an engine whose act only opens papers of the ticked rows
+ * (`TickedRows.opens`). It writes nothing, so nobody is asked for a yes. */
+export interface TickedPapers {
+  /** What a ticked row stands for is called, where the row has no name of its
+   * own; null for what this person may not open. */
+  called?(
+    run: Pick<TickRun, 'view' | 'company'>,
+    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+  ): Promise<string | null>;
+  /** Whether this person may open such a paper of rows of this type. */
+  may(
+    run: Pick<TickRun, 'view' | 'company'>,
+    entityId: string,
+  ): Promise<boolean>;
+  open(run: Pick<TickRun, 'view' | 'company' | 'rows'>): Promise<{
+    readonly papers: readonly TickPaper[];
+    /** Rows that are on none of them, each with why. */
+    readonly left: readonly {
+      readonly recordId: string;
+      readonly why: TickRefusal;
+    }[];
+  }>;
 }
 
 /** Rows that are no longer as they were read. Nothing was done. */

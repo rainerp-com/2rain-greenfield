@@ -147,6 +147,7 @@ export const BLOCKS = {
       'setTimeClockRules',
       'declareClockStages',
       'declareClockStart',
+      'declareClockAsks',
       'declareTimeCorrections',
       'declareDayClock',
       'addWorkLog',
@@ -205,6 +206,7 @@ export const BLOCKS = {
       'declareChangeHistory',
       'declareFarDates',
       'declareFileImport',
+      'declareRecordCodes',
       'declareBudget',
       'declareMonthlyBooks',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.

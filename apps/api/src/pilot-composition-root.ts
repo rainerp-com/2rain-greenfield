@@ -1,3 +1,4 @@
+import { staffMakesLists } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import {
@@ -253,10 +254,10 @@ export async function createPilotApplication(options: {
       heldRoles,
       ownResult,
       recordChanges,
+      recordCodes,
       fileImports,
       pressTold,
       recordMerges,
-      linkChanges,
       engines,
       stepButtons,
       figuresOfRecord,
@@ -401,7 +402,10 @@ export async function createPilotApplication(options: {
           starterInvite: staffStarterInvite(pool, STARTERS),
         }),
         ...(options.customize &&
-          options.drafting && { customizePage: true as const }),
+          options.drafting && {
+            customizePage: true as const,
+            listsAreMade: staffMakesLists(),
+          }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -506,6 +510,7 @@ export async function createPilotApplication(options: {
         heldRoles: heldRoles as never,
         ownResult: ownResult as never,
         recordChanges: recordChanges as never,
+        recordCodes: recordCodes as never,
         // IMPORT-FILE-1: a missing column goes through the Builder's own draft
         // and review, for whoever may propose changes.
         fileImport: fileImports(
@@ -520,7 +525,6 @@ export async function createPilotApplication(options: {
         ),
         pressTold,
         recordMerges: recordMerges as never,
-        linkChanges: linkChanges as never,
         stepButtons,
         // TICK-ACT-1: only a design that was installed has such a button here: a
         // signed-in owner may not draft one yet (STAFF_PARTS_CLOSED).

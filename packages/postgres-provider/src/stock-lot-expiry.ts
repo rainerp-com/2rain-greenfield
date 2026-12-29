@@ -114,12 +114,12 @@ export function expiredLotRefusal(
   if (message === 'stockLot.refused')
     return new InventoryPostingError(
       'INVENTORY_LOT_EXPIRED',
-      `Lot ${details.lot!} expired on ${details.expiresOn!}, and this company does not let an expired lot go out, so nothing was taken. Take another lot. If the day itself is wrong, correct it on the page of the item, under "Expiry dates of its lots".`,
+      `Lot ${details.lot!} expired on ${details.expiresOn!}, and this company does not let an expired lot go out, so nothing was taken. Take another lot. If the day itself is wrong, correct it on the page of the item, with "Date of a lot".`,
       details,
     );
   return new InventoryPostingError(
     'INVENTORY_LOT_EXPIRED',
-    `Lot ${details.lot!} expired on ${details.expiresOn!}, so nothing was taken. Take another lot. Or, to take ${details.quantity!} of it all the same, open the item, then "Expiry dates of its lots", and give your yes and the reason under "Take an expired lot". Then confirm this again.`,
+    `Lot ${details.lot!} expired on ${details.expiresOn!}, so nothing was taken. Take another lot. Or, to take ${details.quantity!} of it all the same, open the item and give your yes and the reason with "Take an expired lot". Then confirm this again.`,
     details,
   );
 }

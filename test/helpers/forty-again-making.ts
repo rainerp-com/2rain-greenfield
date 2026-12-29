@@ -150,8 +150,14 @@ export async function whatFiveNeed(shop: Shop, { omar }: Maker) {
     await omar.removeOnlyLine();
     await omar.press('Save draft');
     const address = omar.address();
-    await omar.press('Fill lines from custom work orders list');
-    await omar.press('Confirm fill');
+    // BUTTON-ACTS-2: a button of the work order; its one link is filled in.
+    await omar.press('Fill lines');
+    await omar.press('Review');
+    const review = await omar.text();
+    for (const part of ['Frame', 'Steel bar', 'Hinge kit'])
+      assert.ok(review.includes(part), `the fill does not say ${part}`);
+    await omar.press('Fill lines');
+    assert.match(await omar.text(), /2 lines were added\./u);
     await omar.visit(address);
     await move(omar, 'Open');
     await omar.visit(address);

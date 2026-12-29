@@ -94,7 +94,7 @@
     },
     {
       "name": "tio-deposit-as-income",
-      "file": "packages/canonical-model/src/open-item.ts",
+      "file": "packages/canonical-model/src/held-money-role.ts",
       "claim": "In a company that also sells and repairs, a rental deposit is owed back and never income: were a hold posted to another account, the review of the hold would show it.",
       "original": "  'northstar.ledger:role.other_current_liability' as const;",
       "replacement": "  'northstar.ledger:role.other_income' as never;",

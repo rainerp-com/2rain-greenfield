@@ -11,6 +11,7 @@ import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   DRAFT_CUSTOMIZATION_TOOL,
   matchesCustomerCreditRefund,
+  withoutEngineButtons,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
@@ -242,7 +243,10 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
         (await session.active()).definition,
       ) as unknown as Record<string, unknown>;
       assert.ok(
-        matchesCustomerCreditRefund(parent, JSON.parse(recorded.payload)),
+        matchesCustomerCreditRefund(
+          parent,
+          withoutEngineButtons(JSON.parse(recorded.payload)),
+        ),
         'the saved refund would not pass staff review',
       );
       assert.equal((await session.active()).release, paid.release);
@@ -344,7 +348,7 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       assert.equal(screenRows.length, after.length + 1);
       const screenPatch = JSON.parse(screenRows.at(-1)!.payload);
       assert.ok(
-        matchesCustomerCreditRefund(parent, screenPatch),
+        matchesCustomerCreditRefund(parent, withoutEngineButtons(screenPatch)),
         'the saved Builder refund would not pass staff review',
       );
       assert.match(screenRows.at(-1)!.payload, /Screen refund/u);
@@ -790,7 +794,7 @@ test('a signed-in author drafts a listed customer refund in plain English, and a
               string,
               unknown
             >,
-            JSON.parse(after.at(-1)!.payload),
+            withoutEngineButtons(JSON.parse(after.at(-1)!.payload)),
           ),
           'the guided refund would not pass staff review',
         );

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-850 (estimate 200 s)
+// postgres-suite: postgres-855 (estimate 200 s)
 /**
  * LIST-SPEED-1: a list that works figures out stays fast, for a record type no
  * code names (kilns) and for the built-in items. Not a time is asked, which

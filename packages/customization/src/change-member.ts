@@ -131,6 +131,8 @@ const KIND_EFFECTS: Readonly<
   declareFarDates: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
+  // SCAN-1: whoever may edit a record may put a code on it.
+  declareRecordCodes: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -158,6 +160,7 @@ const KIND_EFFECTS: Readonly<
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
   declareClockStart: LIFECYCLE,
+  declareClockAsks: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
   declareDayClock: PERMISSION,
   // MONEY-ASKS-1: more than the price is refused, or shown.
@@ -272,6 +275,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareClockStages: 'Limits where a clock may start',
   declareClockStart: 'Says how a clock starts',
+  declareClockAsks: 'Says what a clock asks',
   declareTimeCorrections: 'Lets named people correct time',
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',
@@ -280,6 +284,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
+  declareRecordCodes: 'Lets records have codes to scan',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',

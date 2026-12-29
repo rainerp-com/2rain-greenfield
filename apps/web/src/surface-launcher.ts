@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
@@ -7,6 +8,7 @@ import type {
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
+import type { NamedRecord } from '../../../packages/runtime/src/named-records.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -24,7 +26,6 @@ import {
   orderedColumns,
   declaredCellText,
   needsWithheldName,
-  startOfTodayUtc,
 } from './list-declaration.js';
 import {
   engineColumnsOf,
@@ -42,6 +43,7 @@ import {
   type CompiledSurfaceDefinition,
   surfaceSourceEntityId,
 } from './surface-contract.js';
+import type { ScanChoice } from './scan-starts.js';
 
 /**
  * A launcher Task (canonical `surface.launcher`, WAREHOUSE-MODE): the tiles
@@ -52,7 +54,8 @@ import {
  */
 
 /** Why a scanned code opened nothing. The code stays in the box. */
-export type ScanOutcomeCode = 'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT';
+export type ScanOutcomeCode =
+  'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT' | 'SCAN_NOT_READ' | 'SCAN_SEVERAL';
 
 export interface LauncherTile {
   readonly tileId: string;
@@ -78,6 +81,7 @@ export interface LauncherTile {
     readonly withoutLabels: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: true;
+    readonly untold?: string;
   };
 }
 
@@ -97,12 +101,6 @@ export interface LauncherRenderData {
     readonly parameterId: string;
     readonly value: string;
   } | null;
-  /**
-   * UI-POLISH-1: what Today shows under its queues, read through the same
-   * Lists its tiles open and only those the person may read. Absent on any
-   * other launcher.
-   */
-  readonly digest?: LauncherDigest;
   /** SIGNIN-CARE-1: on Today, the journals this person still has to reverse. */
   readonly reversals?: ReversalsWaiting;
   /** STARTER-INSTALL-1: the way to the starter app, while nothing is entered. */
@@ -111,6 +109,8 @@ export interface LauncherRenderData {
   readonly scan: {
     readonly code: string;
     readonly outcome: ScanOutcomeCode;
+    /** The records it names, when it names several. */
+    readonly choices?: readonly ScanChoice[];
   } | null;
 }
 
@@ -149,8 +149,14 @@ const notWhole = (
   [
     ...(coverage?.workedOut ? [workedOutWords(coverage.workedOut)] : []),
     // Never a number that is not whole without saying so.
-    ...(coverage?.partly ? [NOT_ALL_SHOWN] : []),
-  ].join(' ') || undefined;
+    [
+      ...(coverage?.partly ? [NOT_ALL_SHOWN] : []),
+      ...(coverage?.untold ? [coverage.untold.replace(/\.$/u, '')] : []),
+      ...(coverage?.reaches ? [reachWords(coverage.reaches)] : []),
+    ].join('. '),
+  ]
+    .filter(Boolean)
+    .join(' ') || undefined;
 
 export async function launcherMetrics(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -238,258 +244,38 @@ export async function launcherMetrics(
   return cards;
 }
 
-/** One row of Today's digest: a record from a tile's List. */
-export interface LauncherDigestRow {
-  readonly kind: string;
-  readonly title: string;
-  readonly href: string | null;
-  readonly date: string;
-  readonly instant: number;
-  readonly status: string | null;
-  readonly statusRole: string | null;
-}
-
 /**
- * Today's digest (UI-POLISH-1): the newest documents of the Lists its tiles
- * open, by each List's own default date order, and the open work of each
- * tile's view whose due date falls in the next seven days. `null` says a
- * section could not be read; `undefined` says no read ran (no company, no
- * permission, no List to read): its panel is left out. An empty array says
- * the read ran and nothing is there.
+ * STARTER-INSTALL-1: whether the Lists its tiles open hold no document at all,
+ * counted as the person may read them. One that cannot be counted now is not
+ * called empty.
  */
-export interface LauncherDigest {
-  readonly recent: readonly LauncherDigestRow[] | null | undefined;
-  readonly due: readonly LauncherDigestRow[] | null | undefined;
-  /** What a panel's rows, or its being empty, do not say by themselves. */
-  readonly notes?: {
-    readonly recent: readonly string[];
-    readonly due: readonly string[];
-  };
-}
-
-const DIGEST_ROWS = 6;
-const DIGEST_DAYS = 7;
-const DIGEST_DUE_PAGE = 25;
-/** At most this many pages of a queue are read past its late rows. */
-const DIGEST_DUE_PAGES = 8;
-
-/**
- * Reads Today's digest through each tile's List query, under the request's
- * policy and company, after the same eligibility check its count makes. No
- * new read: a List the person may not read contributes nothing.
- */
-export async function launcherDigest(
+export async function nothingEntered(
   view: RuntimeViewContract.RequestRuntimeView,
   launcher: SurfaceLauncher,
   surfaces: readonly CompiledSurfaceDefinition[],
-  company: string | null,
-  queryGateway: SemanticQueryGateway,
-  now: Date,
-  recordPage: (
-    list: CompiledSurfaceDefinition,
-  ) => CompiledSurfaceDefinition | undefined,
-  present?: Parameters<typeof declaredCellText>[2],
-): Promise<LauncherDigest> {
-  const recent: LauncherDigestRow[] = [];
-  const due: LauncherDigestRow[] = [];
-  const notes = { recent: new Set<string>(), due: new Set<string>() };
-  let failed = false;
-  let recentRan = false;
-  let dueRan = false;
-  const today = startOfTodayUtc(now).getTime();
-  const horizon = today + DIGEST_DAYS * 86_400_000;
-  const seen = new Set<string>();
-  const tiles = [...launcher.tiles].sort(
-    (left, right) => left.orderKey - right.orderKey,
+  ...rest: [string | null, SemanticQueryGateway, Date]
+): Promise<boolean> {
+  const documents = surfaces.filter(({ surfaceId, list }) => {
+    const sorted = list?.defaultSort?.[0]?.columnId;
+    return (
+      launcher.tiles.some((tile) => tile.surface === surfaceId) &&
+      list?.columns.some(
+        ({ columnId, format }) => columnId === sorted && format === 'date',
+      )
+    );
+  });
+  const counted = await launcherMetrics(
+    view,
+    documents.map(({ surfaceId, label }) => ({
+      metricId: surfaceId,
+      label,
+      surface: surfaceId,
+      view: 'all',
+    })) as never,
+    surfaces,
+    ...rest,
   );
-  for (const tile of tiles) {
-    const surface = surfaces.find(
-      (candidate) => candidate.surfaceId === tile.surface,
-    );
-    const list = surface?.list;
-    if (!surface || !list) continue;
-    try {
-      const binding = readCompiledSurfaceDataBinding(view, surface);
-      const scope = binding.query.legalEntityScope?.operand.parameterId;
-      if (scope && !company) continue;
-      const withoutLabels = await withheldListNames(
-        view,
-        queryGateway,
-        list,
-        scope && company ? [company] : [],
-      );
-      const page = recordPage(surface);
-      const pageParameter = page ? companyParameterFor(view, page) : null;
-      const columns = orderedColumns(list);
-      const title =
-        columns.find((column) => column.role === 'title') ?? columns[0];
-      const status = columns.find((column) => column.role === 'status');
-      const dates = columns.filter((column) => column.format === 'date');
-      const sorted = list.defaultSort?.[0]?.columnId;
-      const documentDate = dates.find((column) => column.columnId === sorted);
-      // The due date is read in ascending order, so its column must be
-      // sortable (an unsortable one would be read in the List's own order),
-      // and only a tile's open-work view counts as work waiting.
-      const dueDate =
-        dates.find((column) => column.overdue && column.sortable) ??
-        dates.find((column) => column !== documentDate && column.sortable);
-      const openWork =
-        !!tile.view &&
-        list.views.some((entry) => entry.viewId === tile.view && entry.open);
-      const read = async (
-        panel: keyof typeof notes,
-        parameters: URLSearchParams,
-        size: number,
-        pageOffset = 0,
-      ) => {
-        const state = readDeclaredListState(
-          list,
-          new URL(`http://launcher.local/?${parameters.toString()}`),
-        );
-        if (needsWithheldName(list, state, state.viewId, withoutLabels))
-          return null;
-        const args = declaredListArguments({ ...list, pageSize: size }, state, {
-          mode: 'page',
-          withoutLabels,
-          now,
-          pageOffset,
-          queryId: binding.query.queryId,
-          scopeArguments: scope ? { [scope]: company } : {},
-          viewId: state.viewId,
-        });
-        if (
-          !(await countEligible(
-            view,
-            queryGateway,
-            surface,
-            [binding.query.queryId, ...namedQueries(args)],
-            scope ? company : null,
-          ))
-        )
-          return null;
-        const { listCoverage, records } = requireSharedListResult(
-          await queryGateway.invoke(view, {
-            arguments: args,
-            queryId: binding.query.queryId,
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          }),
-        );
-        const said = notWhole(listCoverage);
-        if (said) notes[panel].add(`${surface.label}: ${said}`);
-        return records;
-      };
-      const row = (
-        record: SemanticRecordDto,
-        date: NonNullable<typeof dueDate>,
-      ): LauncherDigestRow | null => {
-        const value = record.values[date.field];
-        const instant = typeof value === 'string' ? Date.parse(value) : NaN;
-        if (!Number.isFinite(instant)) return null;
-        const parameters = new URLSearchParams({
-          surface: page?.surfaceId ?? '',
-          record: record.recordId,
-        });
-        if (pageParameter && company) parameters.set(pageParameter, company);
-        return {
-          kind: surface.label,
-          title:
-            (title &&
-              declaredCellText(title, record, present, withoutLabels)) ??
-            record.recordId.slice(0, 8),
-          href: page ? `/?${parameters.toString()}` : null,
-          date: declaredCellText(date, record, present) ?? '',
-          instant,
-          status: status
-            ? declaredCellText(status, record, present, withoutLabels)
-            : null,
-          statusRole:
-            status?.statusRoles?.find(
-              (entry) => entry.value === record.values[status.field],
-            )?.role ?? null,
-        };
-      };
-      if (documentDate?.sortable && !seen.has(surface.surfaceId)) {
-        seen.add(surface.surfaceId);
-        // Newest first, whatever the List's own default direction is.
-        const records = await read(
-          'recent',
-          new URLSearchParams({
-            surface: surface.surfaceId,
-            view: 'all',
-            sort: documentDate.columnId,
-            dir: 'desc',
-          }),
-          DIGEST_ROWS,
-        );
-        if (records) recentRan = true;
-        for (const record of records ?? []) {
-          const found = row(record, documentDate);
-          if (found) recent.push(found);
-        }
-      }
-      if (dueDate && openWork) {
-        // The List's query has no lower bound, so the late rows that sort
-        // first are paged past until the horizon: a queue holding many
-        // overdue documents still shows what is due this week.
-        for (let pageIndex = 0; pageIndex < DIGEST_DUE_PAGES; pageIndex += 1) {
-          const records = await read(
-            'due',
-            new URLSearchParams({
-              surface: surface.surfaceId,
-              view: tile.view!,
-              sort: dueDate.columnId,
-              dir: 'asc',
-            }),
-            DIGEST_DUE_PAGE,
-            pageIndex * DIGEST_DUE_PAGE,
-          );
-          if (!records) break;
-          dueRan = true;
-          let last = -Infinity;
-          for (const record of records) {
-            const found = row(record, dueDate);
-            if (!found) continue;
-            last = found.instant;
-            if (found.instant >= today && found.instant < horizon)
-              due.push(found);
-          }
-          if (records.length < DIGEST_DUE_PAGE || last >= horizon) break;
-        }
-      }
-    } catch {
-      failed = true;
-    }
-  }
-  const unique = (rows: LauncherDigestRow[]) =>
-    rows.filter(
-      (row, index) =>
-        rows.findIndex(
-          (other) => other.href === row.href && other.title === row.title,
-        ) === index,
-    );
-  return {
-    recent:
-      failed && recent.length === 0
-        ? null
-        : !recentRan
-          ? undefined
-          : unique(recent.sort((a, b) => b.instant - a.instant)).slice(
-              0,
-              DIGEST_ROWS,
-            ),
-    due:
-      failed && due.length === 0
-        ? null
-        : !dueRan
-          ? undefined
-          : unique(due.sort((a, b) => a.instant - b.instant)).slice(
-              0,
-              DIGEST_ROWS,
-            ),
-    ...(notes.recent.size + notes.due.size > 0 && {
-      notes: { recent: [...notes.recent], due: [...notes.due] },
-    }),
-  };
+  return counted.every(({ value }) => value === '0');
 }
 
 /**
@@ -564,33 +350,6 @@ function starterInvitePanel(invite: StarterInvitation): string {
   );
 }
 
-/** Today's two digest panels, each a short table of linked records. */
-export function renderLauncherDigest(digest: LauncherDigest): string {
-  const panel = (
-    label: string,
-    rows: readonly LauncherDigestRow[] | null | undefined,
-    dateLabel: string,
-    empty: string,
-    notes: readonly string[] = [],
-  ) => {
-    if (rows === undefined) return '';
-    const body =
-      rows === null
-        ? '<p role="status">These records are unavailable. Open a queue to try again.</p>'
-        : rows.length === 0
-          ? `<p class="muted">${h(empty)}</p>`
-          : `<div class="data-table-wrap"><table><thead><tr><th scope="col">Record</th><th scope="col">Type</th><th scope="col">${h(dateLabel)}</th><th scope="col">Status</th></tr></thead><tbody>${rows
-              .map(
-                (row) =>
-                  `<tr data-compact-card="true"><td data-column-label="Record" data-cell-role="title">${row.href ? `<a class="record-link" href="${h(row.href)}">${h(row.title)}</a>` : h(row.title)}</td><td data-column-label="Type" data-card-slot="fact-1">${h(row.kind)}</td><td data-column-label="${h(dateLabel)}" data-cell-kind="date" data-card-slot="fact-2">${h(row.date)}</td><td data-column-label="Status" data-cell-role="status">${row.status ? `<span class="status-pill"${row.statusRole ? ` data-status-role="${h(row.statusRole)}"` : ''}>${h(row.status)}</span>` : '<span class="muted">—</span>'}</td></tr>`,
-              )
-              .join('')}</tbody></table></div>`;
-    return `<section class="panel launcher-digest" aria-label="${h(label)}"><header class="panel__heading"><h2>${h(label)}</h2></header>${notes.map((note) => `<p class="muted" role="status">${h(note)}</p>`).join('')}${body}</section>`;
-  };
-  if (digest.recent === undefined && digest.due === undefined) return '';
-  return `<div class="launcher-digests" data-launcher-digest>${panel('Recent documents', digest.recent, 'Date', 'Nothing has been entered yet.', digest.notes?.recent)}${panel('Due this week', digest.due, 'Due', 'Nothing is due in the next seven days.', digest.notes?.due)}</div>`;
-}
-
 /** Read queue or tab counts through the request's pinned query and read snapshot. */
 export async function loadDeclaredListCounts(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -607,7 +366,7 @@ export async function loadDeclaredListCounts(
 }
 
 /** The longest code a scan box accepts; longer input is no barcode. */
-export const SCAN_CODE_MAXIMUM_LENGTH = 120;
+const SCAN_CODE_MAXIMUM_LENGTH = 120;
 
 /**
  * The parameter a page carries its company under: its own query's scope, or,
@@ -765,6 +524,9 @@ export async function launcherTiles(
               viewId: state.viewId,
               withoutLabels,
               ...(result.listCoverage.partly && { partly: true as const }),
+              ...(result.listCoverage.untold && {
+                untold: result.listCoverage.untold,
+              }),
               rows: engineRowsWritten(
                 engineColumnsOf(view, list),
                 result.records,
@@ -846,67 +608,53 @@ async function countEligible(
 }
 
 /**
- * The record a scanned or typed code names: each declared target in turn
- * resolves the code through its own resolve query, in the page's company
- * where the query is scoped to one, and the first that matches exactly one
- * record by an identifier opens it on its record page. A name, or more than
- * one record, never opens anything. A target current policy withholds, or one
- * that cannot answer, is passed over without saying so -- a refusal would
- * tell a reader that a document it may not see exists.
+ * SCAN-1: the pages of the records a text names (`recordsNamed` is the one
+ * answer to which those are), in the company the page works in. A record
+ * without a page of its own is no answer.
  */
-export async function resolveLauncherScan(
+export function scanChoices(
   view: RuntimeViewContract.RequestRuntimeView,
-  launcher: SurfaceLauncher,
   surfaces: readonly CompiledSurfaceDefinition[],
   company: string | null,
-  queryGateway: SemanticQueryGateway,
-  code: string,
-): Promise<
-  { readonly location: string } | { readonly outcome: ScanOutcomeCode }
-> {
-  const text = code.trim();
-  let notExact = false;
-  if (text && text.length <= SCAN_CODE_MAXIMUM_LENGTH && launcher.scan)
-    for (const target of launcher.scan.targets) {
-      const definition = registeredSemanticQueryFromPinnedView(
-        view,
-        target.query,
-      );
-      const page = surfaces.find(
-        (candidate) => candidate.surfaceId === target.surface,
-      );
-      if (!definition || definition.queryType !== 'resolve' || !page) continue;
-      const scope = definition.legalEntityScope?.operand.parameterId;
-      if (scope && !company) continue;
-      let result;
-      try {
-        result = await queryGateway.invoke(view, {
-          arguments: {
-            includeArchived: false,
-            limit: definition.maximumResultCount,
-            text,
-            ...(scope ? { [scope]: company } : {}),
-          },
-          queryId: target.query,
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        });
-      } catch {
-        continue;
-      }
-      const [record] = result.records;
-      if (result.outcome === 'exact' && result.records.length === 1 && record) {
-        const parameters = new URLSearchParams({
-          surface: page.surfaceId,
-          record: record.recordId,
-        });
-        const parameter = company ? companyParameterFor(view, page) : null;
-        if (parameter && company) parameters.set(parameter, company);
-        return { location: `/?${parameters.toString()}` };
-      }
-      if (result.records.length > 0) notExact = true;
-    }
-  return { outcome: notExact ? 'SCAN_NOT_EXACT' : 'SCAN_NO_MATCH' };
+  records: readonly NamedRecord[],
+): ScanChoice[] {
+  return records.flatMap((record) => {
+    const page = surfaces.find(
+      (candidate) =>
+        candidate.surfaceRole === 'record' &&
+        surfaceSourceEntityId(view, candidate) === record.entityId,
+    );
+    if (!page) return [];
+    const parameters = new URLSearchParams({
+      surface: page.surfaceId,
+      record: record.recordId,
+    });
+    const parameter = company ? companyParameterFor(view, page) : null;
+    if (parameter && company) parameters.set(parameter, company);
+    if (record.archived) parameters.set('archived', 'yes');
+    return [
+      {
+        entityId: record.entityId,
+        recordId: record.recordId,
+        href: `/?${parameters.toString()}`,
+        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
+        ...(record.trackingNumber && { trackingNumber: record.trackingNumber }),
+      },
+    ];
+  });
 }
+
+/** What the page's own script reads of a scan: the records it names, each with
+ * its type and its page; an empty list where it names none. */
+export const renderScanAnswer = (
+  choices: readonly ScanChoice[],
+  nameOnly: boolean,
+  /** What a company lets a scan of it start here. */
+  startsOf: (
+    one: ScanChoice,
+  ) => readonly { readonly href: string; readonly label: string }[] = () => [],
+): string =>
+  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}"${one.trackingNumber ? ` data-number="${h(one.trackingNumber)}"` : ''}${startsOf(one).length ? ` data-starts="${h(JSON.stringify(startsOf(one)))}"` : ''}>${h(one.label)}</a></li>`).join('')}</ul>`;
 
 /** The one scan form on a launcher page; the primary action submits it. */
 export function launcherScanFormId(surface: CompiledSurfaceDefinition): string {
@@ -967,7 +715,7 @@ export function renderQueuePreview(
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${tile.note ? `<p class="muted" role="status">${h(tile.note)}</p>` : ''}${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${preview.untold ? `<p role="status" data-list-untold>${h(preview.untold)}</p>` : ''}${tile.note ? `<p class="muted" role="status">${h(tile.note)}</p>` : ''}${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */
@@ -1011,7 +759,7 @@ export function renderLauncherTiles(
     declaresPrimaryAction(surface) || previews
       ? ''
       : '<p class="launcher-empty">Pick a queue to start, or search for any order, document or item above.</p>'
-  }${previews}${data.digest ? renderLauncherDigest(data.digest) : ''}`;
+  }${previews}`;
 }
 
 /**
@@ -1032,8 +780,13 @@ export function renderLauncherScan(
   // (LOOK-1 round 3: Today): its scan box appears only to report what a
   // search opened nothing for.
   if (!outcome && !declaresPrimaryAction(surface)) return '';
-  return `<section class="panel launcher-scan"><form id="${h(launcherScanFormId(surface))}" class="launcher-scan__form" method="get" action="/" role="search"><input type="hidden" name="surface" value="${h(surface.surfaceId)}">${data.scope ? `<input type="hidden" name="${h(data.scope.parameterId)}" value="${h(data.scope.value)}">` : ''}<label class="launcher-scan__field"><span>${h(scan.label)}</span><input name="scan" value="${h(data.scan?.code ?? '')}" data-scan-input="true" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="${String(SCAN_CODE_MAXIMUM_LENGTH)}" required autofocus${outcome ? ` aria-invalid="true" aria-describedby="${h(messageId)}"` : ''}></label>${outcome ? `<div id="${h(messageId)}" class="launcher-scan__message" role="alert" ${messageAttributes({ code: outcome })}>${messageBody({ code: outcome }, scan.label, 'h2')}</div>` : ''}</form></section>`;
+  return `<section class="panel launcher-scan"><form id="${h(launcherScanFormId(surface))}" class="launcher-scan__form" method="get" action="/" role="search"><input type="hidden" name="surface" value="${h(surface.surfaceId)}">${data.scope ? `<input type="hidden" name="${h(data.scope.parameterId)}" value="${h(data.scope.value)}">` : ''}<label class="launcher-scan__field"><span>${h(scan.label)}</span><input name="scan" value="${h(data.scan?.code ?? '')}" data-scan-input="true" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="${String(SCAN_CODE_MAXIMUM_LENGTH)}" required autofocus${outcome ? ` aria-invalid="true" aria-describedby="${h(messageId)}"` : ''}></label>${outcome ? `<div id="${h(messageId)}" class="launcher-scan__message" role="alert" ${messageAttributes({ code: outcome })}>${messageBody({ code: outcome }, scan.label, 'h2')}</div>${renderScanChoices(data.scan?.choices ?? [])}` : ''}</form></section>`;
 }
+
+const renderScanChoices = (choices: readonly ScanChoice[]) =>
+  choices.length
+    ? `<ul class="launcher-scan__choices">${choices.map(({ href, label }) => `<li><a href="${h(href)}">${h(label)}</a></li>`).join('')}</ul>`
+    : '';
 
 /** The sticky primary action: submits the scan box. */
 export function renderLauncherAction(

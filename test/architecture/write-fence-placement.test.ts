@@ -137,8 +137,10 @@ test('the approval service fences its writing transactions before any pinned rea
   // ONE-DOOR-1: the second is the read of an approved action's linked step.
   // APPROVE-BY-AMOUNT-1: the third reads how many approvals an amount asks for.
   // APPROVED-AMOUNT-1: and one reads whether an approved amount is another now.
+  // SOURCES-MORE-1: the first reads what waits for a person, for the sentence of a list.
   // BILL-CONTROL-1: and one reads which lines are above their limit.
   assert.deepEqual(flags, [
+    'false',
     'false',
     'false',
     'false',

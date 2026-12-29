@@ -115,6 +115,12 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'last_done',
     'in_progress',
   ]),
+  part(
+    'body, every page',
+    'Codes',
+    ['codes/live', 'table', ['code', 'came', 'part', 'added']],
+    ['codes/taken_off', 'table', ['code', 'added', 'off'], 'Taken off'],
+  ),
   part('body', 'Raised from', 'origin/raised_from', 'sentence', [
     'type',
     'record',
@@ -289,7 +295,21 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     [
       'time/entries',
       'table',
-      ['who', 'day', 'from', 'to', 'hours', 'status', 'marks', 'note'],
+      [
+        'who',
+        'day',
+        'from',
+        'to',
+        'hours',
+        'status',
+        'marks',
+        'note',
+        // TIME-RULES-1: declared only where the clock of the type asks.
+        'break',
+        'answers',
+        'owed',
+        'approved',
+      ],
     ],
     [
       'time/corrected',
