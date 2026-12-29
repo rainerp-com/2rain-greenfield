@@ -178,6 +178,20 @@ test('neither the AI nor company code can reach the limits', () => {
         assert.doesNotMatch(readFileSync(`${folder}/${file}`, 'utf8'), buttons);
 });
 
+test('ASK-PERSON-1: a question moves no amount: a limit above one is not about it', () => {
+  const ask = {
+    kinds: ['askPerson'],
+    recordTypeIds: [],
+    amount: null,
+  } as const;
+  const above = { currency: 'CAD', amount: 500_000n };
+  assert.equal(may([limit({ kinds: 'all', above })], ask), 'do');
+  assert.equal(may([limit({ kinds: ['askPerson'], above })], ask), 'do');
+  assert.equal(may([limit({ kinds: 'all' })], ask), 'ask');
+  assert.equal(may([limit({ kinds: ['askPerson'] })], ask), 'ask');
+  assert.equal(may([limit({ kinds: ['moneyMoving'] })], ask), 'do');
+});
+
 test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a person', () => {
   // The database cannot tell a person's own assistant from them: it works in
   // their name. So nothing of the AI may lead to the press.

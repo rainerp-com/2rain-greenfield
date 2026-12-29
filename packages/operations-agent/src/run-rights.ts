@@ -141,6 +141,8 @@ function holds(limit: AiLimit, deed: AiDeed): boolean {
   )
     return false;
   if (limit.when === 'nobodyThere' && deed.somebodyThere) return false;
+  // A question moves no amount, so one above an amount is not about it.
+  if (above && deed.kinds.every((kind) => kind === 'askPerson')) return false;
   if (above && deed.amount && deed.amount.currency === above.currency) {
     const { amount } = deed.amount;
     // Money out may be written as a minus: its size counts.
