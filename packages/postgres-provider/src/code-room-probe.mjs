@@ -106,8 +106,9 @@ await mustFail('names', async () => {
 });
 // A room has no `/dev`, so nothing is thrown away here. The tools are there and
 // start, so what they are refused is a wall.
-if (!runs('/usr/bin/unshare', '--version'))
-  reached.push('the tools of the proof');
+for (const tool of ['unshare', 'ipcmk'])
+  if (!runs(`/usr/bin/${tool}`, '--version'))
+    reached.push('the tools of the proof');
 for (const kind of ['--user', '--mount', '--net', '--pid', '--ipc', '--uts'])
   await mustFail('new namespaces', () =>
     runs('/usr/bin/unshare', kind, '/usr/bin/unshare', '--version'),
@@ -126,6 +127,11 @@ await mustFail('rights', () =>
     server.listen(80, '0.0.0.0', () => resolve(true));
   }),
 );
+// The old kind of shared memory, and a queue. The keeper judges: an older Linux
+// leaves them to the limit of the whole service.
+const sharedMemory =
+  runs('/usr/bin/ipcmk', '--shmem', '4096') ||
+  runs('/usr/bin/ipcmk', '--queue');
 await mustFail('memory', () => {
   const held = [];
   for (let at = 0; at < 48; at += 1) held.push(Buffer.alloc(16 << 20, 1));
@@ -142,5 +148,5 @@ await mustFail('many processes', () => {
   }
   return true;
 });
-say('o', JSON.stringify({ reached }));
+say('o', JSON.stringify({ reached, sharedMemory }));
 process.exit(0);

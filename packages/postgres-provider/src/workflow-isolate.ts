@@ -89,7 +89,8 @@ export async function runWorkflowIsolate(
     },
   );
   if (said.kind === 'time-limit') throw new WorkflowWatchdogExpired();
-  // A room that the step ended, or that says nonsense, is the step's own doing.
+  // A room that the step ended, or that says nonsense, is the step's own doing;
+  // one that ended because other rooms took all memory is `no-room` above.
   if (said.kind !== 'outcome') return { kind: 'execution-failed' };
   try {
     return Outcome.parse(JSON.parse(said.outcome)) as WorkflowIsolateOutcome;

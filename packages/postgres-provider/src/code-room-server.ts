@@ -47,6 +47,8 @@ function least(tree: string, group: string | undefined, file: string): number {
  */
 export function groupLimits(): {
   readonly memoryBytes: number;
+  /** Infinity only where the server has swap and nothing limits it. */
+  readonly swapBytes: number;
   readonly tasks: number;
 } {
   const tree = '/sys/fs/cgroup';
@@ -56,11 +58,37 @@ export function groupLimits(): {
       least(tree, groups.get(''), 'memory.max'),
       least(`${tree}/memory`, groups.get('memory'), 'memory.limit_in_bytes'),
     ),
+    swapBytes: hasSwap()
+      ? Math.min(
+          least(tree, groups.get(''), 'memory.swap.max'),
+          // The older groups count memory and swap together.
+          least(
+            `${tree}/memory`,
+            groups.get('memory'),
+            'memory.memsw.limit_in_bytes',
+          ),
+        )
+      : 0,
     tasks: Math.min(
       least(tree, groups.get(''), 'pids.max'),
       least(`${tree}/pids`, groups.get('pids'), 'pids.max'),
     ),
   };
+}
+
+/** Whether anything can be put out of memory onto a disk of this server. */
+const hasSwap = () => (text('/proc/swaps') ?? '').split('\n').length > 1;
+
+/** How many processes of this service ended because its memory ran out. */
+export function endedForMemory(): number {
+  const tree = '/sys/fs/cgroup';
+  const groups = groupsOf('self');
+  const said =
+    text(join(tree, groups.get('') ?? '', 'memory.events')) ??
+    text(
+      join(tree, 'memory', groups.get('memory') ?? '', 'memory.oom_control'),
+    );
+  return Number(/^oom_kill (\d+)$/mu.exec(said ?? '')?.[1] ?? 0);
 }
 
 /** The first process of a room as the server numbers it, or null. */
@@ -77,9 +105,28 @@ const parentOf = (pid: number): number | null => {
 export const standsUnder = (pid: number, outer: number): boolean =>
   parentOf(pid) === outer;
 
-/** Resident memory of the first process of a room. */
-export const residentBytes = (pid: number): number =>
-  Number(text(`/proc/${pid}/statm`)?.split(' ')[1] ?? 0) * 4096;
+const childrenOf = (pid: number): number[] => {
+  try {
+    return readdirSync(`/proc/${pid}/task`).flatMap((thread) =>
+      (text(`/proc/${pid}/task/${thread}/children`) ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map(Number),
+    );
+  } catch {
+    return [];
+  }
+};
+/** Resident memory of all processes of a room, by its first one. */
+export const residentBytes = (first: number): number =>
+  [first, ...childrenOf(first)].reduce(
+    (all, pid) =>
+      all +
+      (pid === first
+        ? Number(text(`/proc/${pid}/statm`)?.split(' ')[1] ?? 0) * 4096
+        : residentBytes(pid)),
+    0,
+  );
 
 const depthOf = (status: string) =>
   /^NSpid:\s+(.*)$/mu.exec(status)?.[1]?.split(/\s+/u).length ?? 1;

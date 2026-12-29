@@ -2522,11 +2522,14 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
  */
 async function refuseReleaseFailingItsExamples(
   release: ParsedRelease,
+  /** Its places in the rooms are counted as this company's own. */
+  company: string,
 ): Promise<void> {
   const logicIssues = await releaseLogicBlockIssues(
     JSON.parse(
       Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
     ) as object,
+    { company },
   );
   if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
 }
@@ -2543,7 +2546,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2593,7 +2596,7 @@ export async function admitReleaseVerifiedHere(
     readonly record: (resultSetDigest: string) => Promise<void>;
   },
 ): Promise<void> {
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   const verification = new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,

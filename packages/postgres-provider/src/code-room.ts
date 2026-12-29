@@ -24,6 +24,7 @@ import { z } from 'zod';
 
 import { RoomPlaces, type PlaceLimits } from './code-room-places.js';
 import {
+  endedForMemory,
   firstInside,
   groupLimits,
   residentBytes,
@@ -68,9 +69,11 @@ export const ROOM_LIMITS = Object.freeze({
   startMs: 10_000,
   /** A program's own time runs from when it says that it begins. */
   beginMs: 5_000,
-  /** Seen from outside every 100 ms: it counts shared memory too. */
+  /** All processes of a room, seen from outside every 100 ms: it counts shared
+   * memory too. */
   residentMegabytes: { run: 320, step: 320, compile: 1_600, probe: 1_600 },
-  connections: 128,
+  /** Each may send 16 MB, so together a third of the service's memory. */
+  connections: 64,
 });
 
 type Said =
@@ -90,6 +93,12 @@ class Room {
   /** Its first process: when that one dies the kernel ends all others. */
   #first: number | null = null;
   #ending = false;
+  /** Seen over its own limit, and when it was last looked at. */
+  #tooBig = false;
+  #seenAt = 0;
+  /** It ended, and not by the keeper. How its first process ended nobody says:
+   * `unshare` tells it apart from an ordinary end in some versions only. */
+  #endedAlone = false;
   #hears: (letter: string | null, body?: Buffer) => void = () => undefined;
   #most = 0;
 
@@ -100,7 +109,10 @@ class Room {
     this.#outer = builder.raise(use);
     const most = ROOM_LIMITS.residentMegabytes[use] * 1024 * 1024;
     const watch = setInterval(() => {
-      if (this.#first !== null && residentBytes(this.#first) > most) this.end();
+      if (this.#first === null) return;
+      this.#tooBig ||= residentBytes(this.#first) > most;
+      this.#seenAt = performance.now();
+      if (this.#tooBig) this.end();
     }, 100);
     this.gone = new Promise((resolve) => {
       const ended = async () => {
@@ -115,7 +127,10 @@ class Room {
         this.#hears(null);
         resolve();
       };
-      this.#outer.once('close', () => void ended());
+      this.#outer.once('close', () => {
+        this.#endedAlone = !this.#ending;
+        void ended();
+      });
       this.#outer.once('error', () => void ended());
     });
     // A room that is gone takes its input with it.
@@ -153,9 +168,24 @@ class Room {
     );
   }
 
+  /**
+   * It was ended because the memory of all rooms together ran out while it kept
+   * within its own: another room's doing, and no word about its program. One
+   * that nobody could look at just before is not excused.
+   */
+  #endedForOthers(before: number): boolean {
+    return (
+      this.#endedAlone &&
+      !this.#tooBig &&
+      performance.now() - this.#seenAt < 500 &&
+      endedForMemory() > before
+    );
+  }
+
   /** Its one question. The first whole answer counts; then the room ends. */
   ask(question: object, wallMs: number, most: number): Promise<Said> {
     this.#most = most;
+    const before = endedForMemory();
     return new Promise<Said>((resolve) => {
       let began = false;
       const answer = (one: Said) => {
@@ -175,7 +205,13 @@ class Room {
           clock = setTimeout(() => answer({ kind: 'time-limit' }), wallMs);
         } else if (letter === 'o' && began)
           answer({ kind: 'outcome', text: body! });
-        else answer({ kind: began ? 'ended' : 'no-room' });
+        else
+          answer({
+            kind:
+              began && !(letter === null && this.#endedForOthers(before))
+                ? 'ended'
+                : 'no-room',
+          });
       };
       if (this.over) answer({ kind: 'no-room' });
       else this.#outer.stdin!.end(framed('q', JSON.stringify(question)));
@@ -232,10 +268,9 @@ class ReadyRooms {
 
   /** A ready one, or one that is made while the question waits. */
   take(): Room {
-    const room = this.#standing.shift() ?? new Room(this.builder, this.use);
     // After this question is under way: making a room takes processor time too.
     setImmediate(() => this.#fill());
-    return room;
+    return this.#standing.shift() ?? new Room(this.builder, this.use);
   }
 
   #fill(): void {
@@ -244,7 +279,14 @@ class ReadyRooms {
       this.#standing.length + this.#coming.size <
       ROOM_LIMITS.ready[this.use]
     ) {
-      const room = new Room(this.builder, this.use);
+      let room: Room;
+      try {
+        room = new Room(this.builder, this.use);
+      } catch {
+        // The server starts no process at all just now.
+        this.#failed();
+        return;
+      }
       this.#coming.add(room);
       void room.warm.then((warm) => this.#came(room, warm));
       void room.gone.then(() => {
@@ -264,6 +306,10 @@ class ReadyRooms {
       this.#standing.push(room);
       return;
     }
+    this.#failed();
+  }
+
+  #failed(): void {
     // Longer after each failure; then the keeper stops, to be started anew.
     this.#failures += 1;
     if (this.#failures > 12) this.broken();
@@ -308,8 +354,15 @@ export function loginsInReach(
   ].sort();
 }
 
+/** How a room is kept from the old kind of shared memory; said at the start. */
+export type SharedMemoryHeld =
+  'off in each room' | 'held by the memory limit of the service';
+
 /** The probe goes through a room of its own and names what it could reach. */
-async function proveWalls(builder: RoomBuilder, folder: string): Promise<void> {
+async function proveWalls(
+  builder: RoomBuilder,
+  folder: string,
+): Promise<SharedMemoryHeld> {
   const file = join(folder, 'outside');
   writeFileSync(file, 'outside', { mode: 0o644 });
   // One by its name in the file system, one by a name of the network alone.
@@ -353,13 +406,18 @@ async function proveWalls(builder: RoomBuilder, folder: string): Promise<void> {
       throw new RoomWallsMissing(
         `the walls could not be proved (${said.kind})`,
       );
-    const { reached } = z
-      .strictObject({ reached: z.array(z.string()) })
+    const { reached, sharedMemory } = z
+      .strictObject({ reached: z.array(z.string()), sharedMemory: z.boolean() })
       .parse(JSON.parse(said.text.toString('utf8')));
+    if (sharedMemory && builder.shutsSharedMemory)
+      reached.push('shared memory');
     if (reached.length)
       throw new RoomWallsMissing(
         `a room reaches ${[...new Set(reached)].join(', ')}`,
       );
+    return sharedMemory
+      ? 'held by the memory limit of the service'
+      : 'off in each room';
   } finally {
     for (const server of all) server.close();
     rmSync(file, { force: true });
@@ -369,6 +427,7 @@ async function proveWalls(builder: RoomBuilder, folder: string): Promise<void> {
 
 export interface CodeRoomKeeper {
   readonly health: () => RoomHealth;
+  readonly sharedMemory: SharedMemoryHeld;
   /** Settles when the keeper can make no rooms any more. */
   readonly broken: Promise<void>;
   close(): Promise<void>;
@@ -396,19 +455,25 @@ export async function startCodeRoom(
       `the keeper of the rooms holds no login, but ${held.join(', ')} is in its reach`,
     );
   const around = groupLimits();
-  if (!Number.isFinite(around.memoryBytes) || !Number.isFinite(around.tasks))
-    throw new RoomWallsMissing(
-      `the service has no limit on its ${Number.isFinite(around.memoryBytes) ? 'processes' : 'memory'}: start it with the unit file (MemoryMax, TasksMax)`,
-    );
+  for (const [what, limit] of [
+    ['memory', around.memoryBytes],
+    ['swap', around.swapBytes],
+    ['processes', around.tasks],
+  ] as const)
+    if (!Number.isFinite(limit))
+      throw new RoomWallsMissing(
+        `the service has no limit on its ${what}: start it with the unit file (MemoryMax, MemorySwapMax, TasksMax)`,
+      );
   await clearSocket(socketPath);
   await endRoomsLeftBehind();
   // Made here, and holds only what this keeper writes.
   const folder = mkdtempSync(join(options.folder ?? tmpdir(), 'code-room-'));
   const clean = () => rmSync(folder, { recursive: true, force: true });
   let builder: RoomBuilder;
+  let sharedMemory: SharedMemoryHeld;
   try {
     builder = (options.builder ?? roomBuilder)(folder);
-    await proveWalls(builder, folder);
+    sharedMemory = await proveWalls(builder, folder);
   } catch (error) {
     clean();
     throw error;
@@ -445,6 +510,7 @@ export async function startCodeRoom(
       ask.company,
       ask.rank,
       ask.waitMs,
+      onLeave,
     );
     const waitedMs = performance.now() - came;
     const none = { said: { kind: 'no-room' } as const, waitedMs };
@@ -453,10 +519,17 @@ export async function startCodeRoom(
       release();
       return none;
     }
-    const room =
-      ask.kind === 'compile'
-        ? new Room(builder, 'compile')
-        : ready[ask.kind].take();
+    let room: Room;
+    try {
+      room =
+        ask.kind === 'compile'
+          ? new Room(builder, 'compile')
+          : ready[ask.kind].take();
+    } catch {
+      // Not even its process could be started; the next one may.
+      release();
+      return none;
+    }
     alive.add(room);
     // The place is free when the last process of the room has ended.
     void room.gone.then(() => {
@@ -495,6 +568,8 @@ export async function startCodeRoom(
       socket.end();
     };
     socket.on('error', () => undefined);
+    // A caller says nothing after its question, so its end is its going away.
+    socket.once('end', () => socket.destroy());
     socket.once('close', () => {
       gone = true;
       sockets.delete(socket);
@@ -537,11 +612,13 @@ export async function startCodeRoom(
           (how) => {
             end = how;
           },
-        ).then(({ said, waitedMs }) =>
-          tell(
-            { kind: said.kind, waitedMs },
-            said.kind === 'outcome' ? said.text : undefined,
-          ),
+        ).then(
+          ({ said, waitedMs }) =>
+            tell(
+              { kind: said.kind, waitedMs },
+              said.kind === 'outcome' ? said.text : undefined,
+            ),
+          () => tell({ kind: 'no-room', waitedMs: 0 }),
         );
       },
       () => socket.destroy(),
@@ -565,6 +642,7 @@ export async function startCodeRoom(
   }
   return {
     health,
+    sharedMemory,
     broken,
     async close() {
       const closed = new Promise<void>((resolve) =>

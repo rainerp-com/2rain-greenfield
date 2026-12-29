@@ -90,7 +90,8 @@ export const KeeperSays = z.discriminatedUnion('kind', [
       'time-limit',
       /** The room ended or said nonsense after its program began. */
       'ended',
-      /** No program began: no place in time, or no room. */
+      /** No place in time, no room, or one that ended because all rooms
+       * together had no memory left: no word about the program. */
       'no-room',
       'other-version',
     ]),

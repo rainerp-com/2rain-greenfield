@@ -388,6 +388,8 @@ export type CustomizationRefusalCode =
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
+  // CODE-ROOM-1: no room for its examples; nothing was tried, so it waits.
+  | 'COMPANY_CODE_NO_ROOM'
   // ROLE-PUBLISH-SIGNED-1: a role naming a permission its author cannot delegate.
   | 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
   // STAFF-DRAFTS-1: the ERP's drafting-only service reached an installer step.
@@ -1184,7 +1186,8 @@ export type UpgradeStaging =
   | { upgradeId: MintedUuid; status: 'prepared'; preparationId: MintedUuid }
   | {
       upgradeId: MintedUuid;
-      status: 'refused' | 'failed';
+      /** `waiting` (CODE-ROOM-1): no room for its examples, so nothing is known. */
+      status: 'refused' | 'failed' | 'waiting';
       code: string;
       message: string;
       /** Not tried again on this pass: refused before at the same live state. */
@@ -1606,7 +1609,22 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
   'CUSTOMIZE_ACTIVATION_UNVERIFIED',
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+  'COMPANY_CODE_NO_ROOM',
 ]);
+/** CODE-ROOM-1: as the fault itself, or as it was said to a person. */
+const waitsForRoom = (error: unknown): boolean =>
+  error instanceof CompanyCodeNoRoom ||
+  (error instanceof CustomizationServiceRefusal &&
+    error.code === 'COMPANY_CODE_NO_ROOM');
+/** Said to a person in its words, not shown as a broken page. */
+function sayNoRoom(error: unknown): never {
+  if (error instanceof CompanyCodeNoRoom)
+    throw new CustomizationServiceRefusal(
+      'COMPANY_CODE_NO_ROOM',
+      error.message,
+    );
+  throw error;
+}
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
@@ -6131,6 +6149,10 @@ export class PostgresCustomizationService {
         (held.retryAt === undefined || now() < held.retryAt) &&
         held.result.status !== 'prepared'
       ) {
+        if (held.result.status === 'waiting') {
+          results.push({ ...held.result, held: true });
+          return results;
+        }
         // Still shown to the owner (a no-op unless something cleared it).
         await refuse(held.result, held.notice);
         results.push({ ...held.result, held: true } as UpgradeStaging);
@@ -6170,6 +6192,26 @@ export class PostgresCustomizationService {
         return results;
       } catch (error) {
         const same = held?.at === at ? held : undefined;
+        if (waitsForRoom(error)) {
+          // CODE-ROOM-1: a wait and never a refusal, however long the room is
+          // away: nothing is told to the owner, no try is counted, and it does
+          // not wait longer each time. Another version of it waits as well.
+          const waiting = {
+            upgradeId: upgrade.upgradeId,
+            status: 'waiting' as const,
+            code: 'COMPANY_CODE_NO_ROOM',
+            message: (error as Error).message,
+          };
+          options.memory?.set(upgrade.upgradeId, {
+            at,
+            result: waiting,
+            ...(same?.tries !== undefined && { tries: same.tries }),
+            retryAt:
+              now() + upgradeStagingRetryDelay(1, progress.storagePrepared),
+          });
+          results.push(waiting);
+          return results;
+        }
         if (transientStagingError(error)) {
           // M3: a condition that clears by itself is retried on the next
           // pass, up to three in a row; then it is remembered like a refusal.
@@ -6459,7 +6501,7 @@ export class PostgresCustomizationService {
             );
           // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
           // as a sentence that says what to do, its code kept.
-          throw leadWithVerificationSentence(error);
+          return sayNoRoom(leadWithVerificationSentence(error));
         });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
@@ -6469,15 +6511,7 @@ export class PostgresCustomizationService {
           candidate.normalizedDefinitionBytes,
         ),
         { ...this.options.sandbox, company: context.tenantId },
-      ).catch((error: unknown) => {
-        // CODE-ROOM-1: said to the person, not shown as a broken page.
-        if (error instanceof CompanyCodeNoRoom)
-          throw new CustomizationServiceRefusal(
-            'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
-            error.message,
-          );
-        throw error;
-      });
+      ).catch(sayNoRoom);
       if (logicIssues.length)
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',

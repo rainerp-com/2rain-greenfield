@@ -5,10 +5,11 @@
  * - On a GitHub runner (`CODE_ROOM_TEST=unit`) systemd starts it with the limits
  *   and the AppArmor profile of the unit file that we ship.
  * - Where the tests run as root (a cloud sandbox) the group is made here.
- * - Anywhere else it says which of the two is missing, and the test is red: a
- *   wall that nobody could try is never counted as proved.
+ * - On anybody's own machine without root the walls cannot be tried: those tests
+ *   are skipped by name and say why (`notTriedHere`). On GitHub they never are: a
+ *   wall that could not be tried there is red.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import {
   chownSync,
   existsSync,
@@ -21,6 +22,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 import { codeRoom } from '../../packages/postgres-provider/src/code-room-client.js';
 import type { CompanyCodeRoom } from '../../packages/postgres-provider/src/company-code-place.js';
@@ -38,10 +40,12 @@ const unitSays = (names: readonly string[]) =>
     .filter((line) => names.some((name) => line.startsWith(`${name}=`)));
 
 export interface KeeperOptions {
-  /** `hostile`, `lying`, or `{"drop":[…],"text":[…]}`: a wall taken out. */
+  /** `hostile`, `older`, `lying`, `stuck`, or JSON: a wall taken out. */
   readonly how?: string;
   readonly memoryBytes?: number | null;
   readonly tasks?: number | null;
+  /** With systemd alone: swap as the server has it, without a limit. */
+  readonly swapFree?: boolean;
   readonly environment?: Readonly<Record<string, string>>;
   readonly asRoot?: boolean;
   /** Only where the server asks for one (`profileNeeded`). */
@@ -66,13 +70,27 @@ export interface Keeper {
 
 const asRootHere = process.getuid?.() === 0;
 const byUnit = process.env.CODE_ROOM_TEST === 'unit';
+const onGitHub = process.env.GITHUB_ACTIONS === 'true';
+/** Why the walls are not tried on this machine, or false: they are. */
+export const notTriedHere =
+  !asRootHere &&
+  !byUnit &&
+  !onGitHub &&
+  'the walls of a room are tried only as root, or with CODE_ROOM_TEST=unit under systemd';
+/** The same for the shipped service, which only systemd can start. */
+export const notStartedHere =
+  !byUnit &&
+  !onGitHub &&
+  'the shipped unit file is started only with CODE_ROOM_TEST=unit under systemd';
+const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns';
 /** Whether this machine keeps rooms from programs without a profile. */
 export const profileNeeded =
   byUnit &&
-  readFileSync(
-    '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
-    'utf8',
-  ).trim() === '1';
+  existsSync(RESTRICTED) &&
+  readFileSync(RESTRICTED, 'utf8').trim() === '1';
+/** Whether a limit on memory alone leaves a way out onto the disk here. */
+export const hasSwap =
+  readFileSync('/proc/swaps', 'utf8').trim().split('\n').length > 1;
 let count = 0;
 /** Those that a failed test left: `stopKeepers` ends them. */
 const standing = new Set<Keeper>();
@@ -112,6 +130,7 @@ export async function startKeeper(
         command,
         environment,
         options.withoutProfile,
+        options.swapFree,
       );
   let heard = '';
   const said = await new Promise<string>((settle) => {
@@ -251,10 +270,12 @@ function byOwnUnit(
   command: readonly string[],
   environment: Readonly<Record<string, string>>,
   withoutProfile = false,
+  swapFree = false,
 ): ChildProcess {
   const properties = [
     ...unitSays([
-      ...['MemorySwapMax', 'KillMode', 'OOMPolicy'],
+      ...(swapFree ? [] : ['MemorySwapMax']),
+      ...['KillMode', 'OOMPolicy'],
       ...(withoutProfile ? [] : ['AppArmorProfile']),
       ...['NoNewPrivileges', 'LimitCORE'],
     ]),
@@ -277,4 +298,90 @@ function byOwnUnit(
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] },
   );
+}
+
+/** The places that the guide and the unit file name; made here, then taken away. */
+const SERVER = '/srv/erp';
+const SERVICE = 'erp-code-room';
+const INSTALLED = `/etc/systemd/system/${SERVICE}.service`;
+const ACCOUNT = 'erp-room';
+const CALLER = 'erp-room-test-caller';
+const does = promisify(execFile);
+const asRoot = (...given: string[]) =>
+  does('sudo', given, { maxBuffer: 16 * 1024 * 1024 });
+
+/**
+ * Starts THE SHIPPED unit file, not a letter of it changed, as the guide says: a
+ * new account, the group of the socket, the program where the file expects it.
+ * `check` asks `staff room-check` under an account of that group, or another.
+ */
+export async function shippedService() {
+  if ([SERVER, INSTALLED].some((path) => existsSync(path)))
+    throw new Error(`${SERVER} or ${INSTALLED} is there: nothing is replaced`);
+  const undo: (readonly string[])[] = [];
+  const step = async (back: readonly string[], ...given: string[]) => {
+    await asRoot(...given);
+    undo.unshift(back);
+  };
+  const check = async (account = CALLER) => {
+    try {
+      const { stdout } = await asRoot(
+        ...['-u', account, 'env', '-C', SERVER],
+        `CODE_ROOM_SOCKET=/run/${SERVICE}/room.sock`,
+        `ICU_TIMEZONE_FILES_DIR=${SERVER}/zone-data/icu`,
+        ...[`${SERVER}/node/bin/node`, '--import', 'tsx'],
+        ...['apps/api/src/staff-main.ts', 'room-check'],
+      );
+      return stdout.trim();
+    } catch (error) {
+      return String((error as { stderr?: string }).stderr).trim();
+    }
+  };
+  /** What the service itself said, for a test that is red. */
+  const log = async () =>
+    (
+      await asRoot('journalctl', '--no-pager', '-n', '40', '-u', SERVICE).catch(
+        (error: unknown) => ({ stdout: String(error) }),
+      )
+    ).stdout;
+  const stop = async () => {
+    for (const back of undo.splice(0)) await asRoot(...back);
+  };
+  try {
+    await step(
+      ['userdel', ACCOUNT],
+      ...['useradd', '--system', '--no-create-home'],
+      ...['--shell', '/usr/sbin/nologin', ACCOUNT],
+    );
+    await step(['groupdel', SERVICE], 'groupadd', '--system', SERVICE);
+    await step(
+      ['userdel', CALLER],
+      ...['useradd', '--system', '--no-create-home', '-G', SERVICE],
+      ...['--shell', '/usr/sbin/nologin', CALLER],
+    );
+    await step(
+      ['rm', '-rf', '--one-file-system', '/srv/erp'],
+      ...['mkdir', '-p', `${SERVER}/node/bin`],
+    );
+    await asRoot(
+      ...['bash', '-c'],
+      'set -eo pipefail; tar -C "$1" --exclude=./.git --exclude=./test-results -cf - . | tar -C "$2" --no-same-owner -xf -; chmod -R a+rX "$2"',
+      ...['bash', process.cwd(), SERVER],
+    );
+    await asRoot(
+      ...['install', '-m', '0755', process.execPath],
+      `${SERVER}/node/bin/node`,
+    );
+    await step(
+      ['systemctl', 'daemon-reload'],
+      ...['install', '-m', '0644', UNIT, INSTALLED],
+    );
+    undo.unshift(['rm', '-f', INSTALLED]);
+    await asRoot('systemctl', 'daemon-reload');
+    await step(['systemctl', 'stop', SERVICE], 'systemctl', 'start', SERVICE);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { check, log, stop };
 }

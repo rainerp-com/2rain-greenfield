@@ -5,10 +5,11 @@
  * keeper that is started without one of its walls does not listen.
  */
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
-import test, { after, before } from 'node:test';
+import nodeTest, { after, before } from 'node:test';
 
 import {
   type LogicBlockLimits,
@@ -17,6 +18,10 @@ import {
   companyCodeRunsIn,
 } from '../../packages/postgres-provider/src/company-code-place.js';
 import { askCodeRoomHealth } from '../../packages/postgres-provider/src/code-room-client.js';
+import {
+  framed,
+  ROOM_VERSION,
+} from '../../packages/postgres-provider/src/code-room-wire.js';
 import {
   CALCULATION_LIMITS,
   COMPANY_QUERY_LIMITS,
@@ -30,8 +35,16 @@ import {
   profileNeeded,
   startKeeper,
   stopKeepers,
+  hasSwap,
+  notStartedHere,
+  notTriedHere,
+  shippedService,
   type Keeper,
 } from '../helpers/code-room.js';
+
+/** Every one of these needs rooms: where none can be made it says so by name. */
+const test = (name: string, work: () => Promise<void>) =>
+  nodeTest(name, { skip: notTriedHere }, work);
 
 const asker = (company: string, rank: RoomRank = 'save', leftMs = 5_000) => ({
   company,
@@ -57,6 +70,7 @@ const TWICE = LogicBlockDefinitionSchema.parse({
 let plain: Keeper;
 let hostile: Keeper;
 before(async () => {
+  if (notTriedHere) return;
   [plain, hostile] = await Promise.all([
     startKeeper(),
     startKeeper({ how: 'hostile' }),
@@ -88,6 +102,7 @@ const got = (run: LogicBlockRun): unknown => {
 
 test('the walls are proved before the keeper listens, and an ordinary program gives its answer', async () => {
   assert.match(plain.said, /^UP /u);
+  assert.match(plain.said, /"sharedMemory":"/u);
   assert.match(hostile.said, /^UP /u);
   const { executable } = compileLogicBlock(TWICE);
   assert.deepEqual(
@@ -332,7 +347,7 @@ test('a program that clears its own end and forks is gone with all its processes
   );
 });
 
-test('a caller that goes away, and a keeper that is killed, leave no room behind; the next keeper serves', async () => {
+test('a keeper that is killed leaves no room behind; the next keeper serves', async () => {
   const first = await startKeeper({ how: 'hostile' });
   const long = first.room.run(
     asker('a'),
@@ -369,6 +384,213 @@ test('a caller that goes away, and a keeper that is killed, leave no room behind
     await second.stop();
   }
 });
+
+/** Plain Node that waits, then answers, for a keeper with hostile rooms. */
+const answersAfter = (ms: number, first = '') =>
+  `${first} await new Promise((settle) => setTimeout(settle, ${ms})); say('o', JSON.stringify({ kind: 'done', output: '1' }));`;
+
+test('on a Linux before 6.9 a room cannot switch shared memory off: the proof says so, and the limit of the service holds it', async () => {
+  const older = await startKeeper({
+    how: 'older',
+    memoryBytes: 1_200 * 1024 * 1024,
+  });
+  try {
+    assert.match(
+      older.said,
+      /^UP .*"sharedMemory":"held by the memory limit of the service"/u,
+    );
+    // 29 makes a piece, 30 takes it in, 28 fills it, 67 lets it go: it is then
+    // in no process, and only the service's limit counts it.
+    const take = (pieces: number) =>
+      perl(
+        `my $got = 0; for (1..${pieces}) { my $id = syscall(29, 0, 100*1024*1024, 0x3b6); last if $id < 0; my $at = syscall(30, $id, 0, 0); $got++ if syscall(28, $at, 100*1024*1024, 23) == 0; syscall(67, $at); } print $got; close STDOUT; sleep 60 if ${pieces} > 1;`,
+      );
+    const give =
+      "const give = (value) => say('o', JSON.stringify({ kind: 'done', output: JSON.stringify(value) }));";
+    const limits = { ...CALCULATION_LIMITS, wallMs: 3_000 };
+    assert.deepEqual(
+      got(
+        await older.room.run(
+          asker('a'),
+          `${give} ${take(1)} give(await ended);`,
+          'null',
+          limits,
+        ),
+      ),
+      [0, null, '1'],
+      'the program never came to shared memory, so nothing is tried here',
+    );
+    const run = await older.room.run(
+      asker('a'),
+      `${take(40)} await ended; await new Promise(() => setInterval(() => {}, 1000));`,
+      'null',
+      limits,
+    );
+    assert.notEqual(run.kind, 'done');
+    // What it took is gone with its room: another gets as much as it may.
+    let next: LogicBlockRun = { kind: 'no-room' };
+    for (let at = 0; at < 20 && next.kind === 'no-room'; at += 1) {
+      next = await older.room.run(
+        asker('b'),
+        answersAfter(
+          0,
+          "globalThis.held = (await load('node:buffer')).Buffer.alloc(100 << 20, 1);",
+        ),
+        'null',
+        limits,
+      );
+      await sleep(100);
+    }
+    assert.deepEqual(next, { kind: 'done', output: '1' });
+  } finally {
+    await older.stop();
+  }
+});
+
+test('rooms that together take all memory of the service, each within its own, are nobody’s fault', async () => {
+  const small = await startKeeper({
+    how: 'hostile',
+    memoryBytes: 900 * 1024 * 1024,
+  });
+  try {
+    const runs = await Promise.all(
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((company) =>
+        small.room.run(
+          asker(company),
+          // In steps, so that each is looked at while it grows.
+          `const { Buffer } = await load('node:buffer'); globalThis.held = [];
+           for (let at = 0; at < 8; at += 1) { held.push(Buffer.alloc(18 << 20, 1)); await new Promise((settle) => setTimeout(settle, 60)); }
+           ${answersAfter(700)}`,
+          'null',
+          COMPANY_QUERY_LIMITS,
+        ),
+      ),
+    );
+    const kinds = runs.map(({ kind }) => kind);
+    assert.ok(
+      kinds.includes('no-room'),
+      `memory never ran out: ${kinds.join()}`,
+    );
+    assert.deepEqual(
+      kinds.filter((kind) => kind !== 'no-room' && kind !== 'done'),
+      [],
+      'a run was blamed for the memory of others',
+    );
+  } finally {
+    await small.stop();
+  }
+});
+
+/** One question as a caller sends it, by hand: `away` is how it goes. */
+function askAndLeave(keeper: Keeper, company: string, program: string) {
+  const socket = connect(keeper.socket);
+  socket.on('error', () => undefined);
+  socket.write(
+    framed(
+      'q',
+      JSON.stringify({
+        version: ROOM_VERSION,
+        kind: 'run',
+        company: createHash('sha256').update(company).digest('hex'),
+        rank: 'save',
+        waitMs: 5_000,
+        executable: program,
+        input: 'null',
+        instructionBudget: COMPANY_QUERY_LIMITS.instructionBudget,
+        wallMs: COMPANY_QUERY_LIMITS.wallMs,
+        heapBytes: COMPANY_QUERY_LIMITS.heapBytes,
+        maximumOutputBytes: COMPANY_QUERY_LIMITS.outputBytes,
+        maximumDepth: COMPANY_QUERY_LIMITS.depth,
+      }),
+    ),
+  );
+  return socket;
+}
+test('a caller that goes away ends its room and its waiting at once', async () => {
+  const keeper = await startKeeper({ how: 'hostile' });
+  const figures = async () => {
+    const health = await askCodeRoomHealth(keeper.socket);
+    assert.ok(typeof health === 'object', String(health));
+    return [health.running, health.waiting];
+  };
+  try {
+    const stays = `${STAYS} await new Promise(() => {});`;
+    // Three run, a fourth of the same company waits.
+    const callers = [1, 2, 3, 4].map(() => askAndLeave(keeper, 'a', stays));
+    await sleep(900);
+    assert.deepEqual(await figures(), [3, 1]);
+    assert.match(keeper.processes().join('\n'), /left-behind/u);
+    callers[3]!.destroy();
+    await sleep(100);
+    assert.deepEqual(await figures(), [3, 0], 'one that left still waits');
+    // One that closes and one that only says that it has no more to say.
+    callers[0]!.destroy();
+    callers[1]!.end();
+    callers[2]!.destroy();
+    await sleep(500);
+    assert.deepEqual(await figures(), [0, 0], 'a room outlives its caller');
+    assert.doesNotMatch(keeper.processes().join('\n'), /left-behind/u);
+  } finally {
+    await keeper.stop();
+  }
+});
+
+test('while the server starts no process at all a question finds no room, and the keeper goes on', async () => {
+  const keeper = await startKeeper({ how: 'stuck' });
+  const ask = () =>
+    keeper.room.run(
+      asker('a'),
+      'function compute() { return {}; }',
+      '{}',
+      CALCULATION_LIMITS,
+    );
+  try {
+    const file = join(keeper.folder, 'stuck');
+    writeFileSync(file, '');
+    const seen = [];
+    for (let at = 0; at < 9; at += 1) seen.push((await ask()).kind);
+    // Those that stood ready are given away; more than its places find none.
+    assert.deepEqual(seen, [
+      ...Array.from({ length: 4 }, () => 'done'),
+      ...Array.from({ length: 5 }, () => 'no-room'),
+    ]);
+    rmSync(file);
+    assert.equal((await ask()).kind, 'done', 'a place was not given back');
+    assert.doesNotMatch(keeper.reports.join(), /NO_ANSWER/u);
+  } finally {
+    await keeper.stop();
+  }
+});
+
+nodeTest(
+  'the shipped unit file starts on a clean account and serves its group, and nobody else',
+  { skip: notStartedHere },
+  async () => {
+    const service = await shippedService();
+    try {
+      let said = '';
+      for (let at = 0; at < 30 && !said.startsWith('CODE_ROOM_WELL'); at += 1) {
+        await sleep(1_000);
+        said = await service.check();
+      }
+      assert.match(
+        said,
+        /^CODE_ROOM_WELL \{"ready":[1-9]/u,
+        `the shipped service does not listen: ${said}\n${await service.log()}`,
+      );
+      assert.match(
+        await service.log(),
+        /CODE_ROOM_STARTED .*"sharedMemory":"/u,
+      );
+      assert.match(
+        await service.check('nobody'),
+        /^CODE_ROOM_UNWELL no answer/u,
+      );
+    } finally {
+      await service.stop();
+    }
+  },
+);
 
 test('a save comes first: pages of four companies never hold it, nor those of its own', async () => {
   const pages = ['p', 'q', 'r', 's'].flatMap((company) =>
@@ -417,7 +639,12 @@ test('one company fills its own places only; the one that waits too long is told
 });
 
 test('a keeper without one of its walls, limits or its own bare account does not listen', async () => {
-  const without = (missing: { drop?: string[]; text?: string[] }) => ({
+  const without = (missing: {
+    drop?: string[];
+    text?: string[];
+    fails?: string[];
+    version?: string;
+  }) => ({
     how: JSON.stringify(missing),
   });
   const login = 'STAFF_RUNTIME_DATABASE_URL';
@@ -441,6 +668,22 @@ test('a keeper without one of its walls, limits or its own bare account does not
       'a room reaches rights',
     ],
     [without({ drop: ['--data='] }), 'a room reaches memory'],
+    // Where a room can switch shared memory off, it must, and it is seen.
+    [
+      without({
+        version: '6.9.0',
+        text: [
+          'echo 0 > /proc/sys/kernel/shmmni',
+          'echo 0 > /proc/sys/kernel/msgmni',
+        ],
+      }),
+      'a room reaches shared memory',
+    ],
+    [
+      without({ version: '6.9.0', fails: ['shmmni'] }),
+      'a room cannot be made here',
+    ],
+    [without({ version: '5.13.9' }), 'rooms need Linux 5.14 or later'],
     [without({ drop: ['--nproc='] }), 'a room reaches many processes'],
     [without({ drop: ['--pid'] }), 'a room cannot be made here'],
     ...(profileNeeded
@@ -448,6 +691,9 @@ test('a keeper without one of its walls, limits or its own bare account does not
       : []),
     [{ memoryBytes: null }, 'the service has no limit on its memory'],
     [{ tasks: null }, 'the service has no limit on its processes'],
+    ...(hasSwap && process.env.CODE_ROOM_TEST === 'unit'
+      ? [[{ swapFree: true }, 'the service has no limit on its swap'] as const]
+      : []),
     [
       { environment: { [login]: 'postgresql://nobody' } },
       `the keeper of the rooms holds no login, but ${login} is in its reach`,

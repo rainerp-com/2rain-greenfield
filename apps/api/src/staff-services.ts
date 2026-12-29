@@ -102,12 +102,9 @@ export function assertSeparateWorkerAccount(
   exists: (path: string) => boolean = existsSync,
 ) {
   // CODE-ROOM-1: whoever breaks out of a room must meet an account that holds
-  // nothing, so the keeper of the rooms runs beside no other service.
-  if (
-    services.includes('room') &&
-    services.length > 1 &&
-    environment.STAFF_SERVICES_SHARED_ACCOUNT !== SHARED_ACCOUNT_ACCEPTANCE
-  )
+  // nothing, so the keeper of the rooms runs beside no other service, and no
+  // setting accepts it.
+  if (services.includes('room') && services.length > 1)
     throw new StaffServicesRefusal(
       'staff services will not start the room beside another service under one operating-system account: ' +
         "a company's programs run there, and the account must hold no login or key. " +

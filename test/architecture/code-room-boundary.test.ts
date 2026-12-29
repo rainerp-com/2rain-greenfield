@@ -54,8 +54,9 @@ test('only the two engines start an isolate, and only behind the word where comp
   ]);
 });
 
-test('only the demo and the forked child of a check say that company code runs beside them', () => {
+test('only the demo, its command line and the forked child of a check say that company code runs beside them', () => {
   assert.deepEqual(holding('companyCodeRunsHere\\(\\);'), [
+    'apps/api/scripts/customize-cli.ts',
     `${D}composed-application-runtime.ts`,
     `${D}logic-block-draft-worker.ts`,
     `${D}workflow-draft-worker.ts`,

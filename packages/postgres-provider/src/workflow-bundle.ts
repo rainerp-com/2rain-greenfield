@@ -199,7 +199,9 @@ const CompiledShape = z.strictObject({
 /**
  * CODE-ROOM-1: the same answer out of rooms: one compiles and runs nothing, and
  * every step of every replay has a room of its own. The journal and the
- * coverage are written here, call by call, never told by a room.
+ * coverage are written here, call by call. The program and its `sites` (which
+ * calls stand in the code) are the word of the room that compiled: there our
+ * compiler reads the code as data, and nothing of the company runs.
  */
 async function verifiedByRooms(
   sdk: WorkflowSdk,

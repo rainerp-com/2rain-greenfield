@@ -38,6 +38,8 @@ AppArmorProfile=erp-code-room
 NoNewPrivileges=yes
 PrivateNetwork=yes
 PrivateDevices=yes
+# A /tmp of its own: Node's loader keeps its cache there, and the rest is read only.
+PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
 LimitCORE=1

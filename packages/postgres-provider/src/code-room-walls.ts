@@ -31,7 +31,23 @@ import { fileURLToPath } from 'node:url';
 
 import { ENGINE_FILE } from './code-room-wire.js';
 
-const RAISE = `
+/**
+ * No old kind of shared memory (System V) and no such queues. Since Linux 6.9 a
+ * room may switch them off for itself, and there a failure ends it. Before, only
+ * the server's own root may: there the line may fail, and what a room takes in
+ * this way counts against the service's limit on memory, without which the
+ * keeper has already refused. The proof says which of the two holds.
+ */
+const SHUTS_SHARED_MEMORY_ITSELF = 6_009;
+const noSharedMemory = (linux: number) =>
+  ['shmmni', 'msgmni']
+    .map(
+      (name) =>
+        `echo 0 > /proc/sys/kernel/${name}${linux < SHUTS_SHARED_MEMORY_ITSELF ? ' || :' : ''}`,
+    )
+    .join('\n');
+
+const raise = (linux: number) => `
 set -eu
 disk=$1; root=$2; shift 2
 mount --make-rprivate /
@@ -46,8 +62,7 @@ echo 1000 > /proc/self/oom_score_adj
 for kind in user mnt pid net ipc uts cgroup time; do
   echo 0 > /proc/sys/user/max_\${kind}_namespaces
 done
-echo 0 > /proc/sys/kernel/shmmni
-echo 0 > /proc/sys/kernel/msgmni
+${noSharedMemory(linux)}
 cd "$root"
 pivot_root . old
 umount -l /old
@@ -61,7 +76,7 @@ exec "$@"
 const SYSTEM_PATH = '/usr/sbin:/usr/bin:/sbin:/bin';
 const TOOLS = ['/usr/bin/setpriv', '/usr/bin/umount'];
 /** What the proof tries with beside them. */
-const TRIED_WITH = ['/usr/bin/unshare', '/usr/bin/mount'];
+const TRIED_WITH = ['/usr/bin/unshare', '/usr/bin/mount', '/usr/bin/ipcmk'];
 /** Our files in a room, and the source that a compile reads. */
 const HOME = '/room';
 const SOURCE = '/source';
@@ -220,6 +235,8 @@ const FITTINGS: Readonly<Record<RoomUse, Fitting>> = {
 };
 
 export interface RoomBuilder {
+  /** Whether each room can and must switch shared memory off for itself. */
+  readonly shutsSharedMemory: boolean;
   /** Starts one room; its standard input and output are its only way out. What
    * it writes as errors is thrown away. */
   raise(use: RoomUse): ChildProcess;
@@ -230,13 +247,16 @@ export function roomBuilder(
   folder: string,
   /** Test seam: other fittings, or a program that already holds its process. */
   change: (use: RoomUse, disk: string) => Partial<Fitting> = () => ({}),
+  /** Test seam: the version that the server says it has. */
+  version: string = release(),
 ): RoomBuilder {
   // Counted in a room's own user namespace only since Linux 5.14: before, the
   // limit of processes would count all rooms together.
-  const [major = 0, minor = 0] = release().split('.').map(Number);
-  if (process.platform !== 'linux' || major * 1000 + minor < 5014)
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  const linux = major * 1000 + minor;
+  if (process.platform !== 'linux' || !(linux >= 5014))
     throw new RoomWallsMissing(
-      `rooms need Linux 5.14 or later, this is ${release()}`,
+      `rooms need Linux 5.14 or later, this is ${version}`,
     );
   const disk = join(folder, 'disk');
   const place = join(folder, 'place');
@@ -244,6 +264,7 @@ export function roomBuilder(
   mkdirSync(disk, { mode: 0o755 });
   fillDisk(disk);
   return {
+    shutsSharedMemory: linux >= SHUTS_SHARED_MEMORY_ITSELF,
     raise(use) {
       const { lays, program, dataBytes, processes, cpuSeconds } = {
         ...FITTINGS[use],
@@ -262,7 +283,16 @@ export function roomBuilder(
           ...['--net', '--pid', '--ipc', '--uts', '--cgroup'],
           ...['--fork', '--kill-child'],
           ...['prlimit', `--nproc=${String(processes)}`, '--'],
-          ...['sh', '-c', RAISE, 'sh', disk, place, ...lays.flat(), '--'],
+          ...[
+            'sh',
+            '-c',
+            raise(linux),
+            'sh',
+            disk,
+            place,
+            ...lays.flat(),
+            '--',
+          ],
           ...['/usr/bin/setpriv', '--bounding-set=-all', '--inh-caps=-all'],
           ...['--ambient-caps=-all', '--no-new-privs'],
           ...['--securebits=+noroot,+noroot_locked', NODE, ...program],

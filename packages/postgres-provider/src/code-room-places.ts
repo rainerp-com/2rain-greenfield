@@ -82,6 +82,8 @@ export class RoomPlaces {
     company: string,
     rank: RoomRank,
     waitMs: number,
+    /** Told how to take back the waiting of one that went away. */
+    onLeave: (leave: () => void) => void = () => undefined,
   ): Promise<(() => void) | null> {
     const like = (one: Waiter) => one.company === company && one.rank === rank;
     if (this.#free({ company, rank }) && !this.#waiters.some(like))
@@ -97,12 +99,15 @@ export class RoomPlaces {
           resolve(this.#take(company));
         },
       };
-      const late = setTimeout(() => {
+      const leave = () => {
+        clearTimeout(late);
         const at = this.#waiters.indexOf(waiter);
         if (at >= 0) this.#waiters.splice(at, 1);
         resolve(null);
-      }, waitMs);
+      };
+      const late = setTimeout(leave, waitMs);
       this.#waiters.push(waiter);
+      onLeave(leave);
     });
   }
 }

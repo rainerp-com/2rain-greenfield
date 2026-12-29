@@ -100,7 +100,12 @@ async function main() {
         : {}),
     });
     process.stdout.write(
-      'CODE_ROOM_STARTED ' + JSON.stringify(keeper.health()) + '\n',
+      'CODE_ROOM_STARTED ' +
+        JSON.stringify({
+          ...keeper.health(),
+          sharedMemory: keeper.sharedMemory,
+        }) +
+        '\n',
     );
     const stopped = new Promise<'stopped'>((resolve) => {
       for (const signal of ['SIGINT', 'SIGTERM'] as const)

@@ -222,9 +222,14 @@ test('the keeper names what is in its reach, and shares its account with nobody'
       /will not start the room beside another service/u,
     );
   assertSeparateWorkerAccount(staffServices('room'), {});
-  assertSeparateWorkerAccount(staffServices('room,erp'), {
-    STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
-  });
+  // What accepts a shared account for the others never accepts it for the room.
+  assert.throws(
+    () =>
+      assertSeparateWorkerAccount(staffServices('room,erp'), {
+        STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+      }),
+    /will not start the room beside another service/u,
+  );
 });
 
 test('every staff mode says where company code runs before it reads a login', () => {
