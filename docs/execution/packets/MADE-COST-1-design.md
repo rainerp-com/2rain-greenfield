@@ -127,6 +127,6 @@ Tax on goods made for own use, and tax claimed back on their parts (both at `bec
 ## Where the code says it otherwise
 - No extra lock on a record's cost: every bill, void, finish and press meets on the books row of the company. The read of the code found that right.
 - The register's list does not say that an asset came from stock; its journal entry does.
-- An amount an hour in another currency than the record's cost is refused, as an amount of the record is (F1).
+- An amount an hour in another currency than the record's cost is refused, as an amount of the record is (F1), while the choice in force on the day of the press has that currency. Hours of a day with an older choice in another currency are left out and named with day and why (B1).
 - What waits goes back by what waits alone, also while the other figures cannot be worked out (F2).
 - `unit_place_rests` is stated again too: own equipment changes its place without stock, and comes back into stock where its record says (F3). `require_record_archivable`: a withdrawn asset no longer keeps its record from a merge.
