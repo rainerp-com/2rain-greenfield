@@ -85,7 +85,10 @@ const steps = composeSteps(
         kind: 'addRecordType',
         label: 'Order sheet',
         companyOwnership: 'entityOwned',
-        fields: [{ label: 'Notes', type: 'text' }],
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Notes', type: 'text' },
+        ],
         pricedLines: { label: 'Lines', quantityLabel: 'Quantity' },
       },
       everything(ORDER, 'As it was', {
@@ -319,6 +322,7 @@ test(
           true,
         );
         const order = await put(ORDER, {
+          name: 'For the tearoom',
           customer: first,
           pricing_date: new Date().toISOString().slice(0, 10),
           currency: 'CAD',
@@ -484,6 +488,7 @@ test(
             true,
           );
           const kettles = await put(ORDER, {
+            name: 'For the tearoom',
             customer: first,
             pricing_date: new Date().toISOString().slice(0, 10),
             currency: 'CAD',
