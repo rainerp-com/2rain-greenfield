@@ -57,6 +57,26 @@ export function countOrder(
       };
     }
   };
+  /** Return to counting: the count as it stands then. */
+  const reopen = async (step: Step) => ({
+    recordId: step.recordId,
+    revision: await c.command('reopen', step.recordId, step.expectedRevision),
+  });
+  /** Review pressed: the count to post, or the code and words of a refusal. */
+  const reviewing = async (count: Parameters<Counts['review']>[0]) => {
+    try {
+      return { code: 'reviewed', words: '', step: await c.review(count) };
+    } catch (error) {
+      assert.ok(error instanceof InventoryPostingError, String(error));
+      const words = String(error.details.sentence ?? error.message);
+      return { code: error.code as string, words, step: null };
+    }
+  };
+  /** One line taken off a count, as Remove and Save do it. */
+  const removeLine = async (line: string) => {
+    const made = await c.archive('stock_count_line', line);
+    assert.equal(made.outcome, 'succeeded');
+  };
   /** Goods written down by hand: `at` when they came or went. */
   const adjust = async (
     item: string,
@@ -91,7 +111,19 @@ export function countOrder(
         [step.recordId],
       )
     ).rows[0]!.number;
-  return { adjust, count, field, numberOf, onHand, outcome, pair, post };
+  return {
+    adjust,
+    count,
+    field,
+    numberOf,
+    onHand,
+    outcome,
+    pair,
+    post,
+    removeLine,
+    reopen,
+    reviewing,
+  };
 }
 
 /** An item kept in another unit than a piece. */

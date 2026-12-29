@@ -156,6 +156,11 @@ export async function countBooks(
         patch: { [ns + 'field.stock_count_line_physical_quantity']: value },
       });
   };
+  const archive = async (entity: string, recordId: string) =>
+    world.invoke(`${entity}_archive`, {
+      recordId,
+      expectedRevision: await revisionOf(entity, recordId),
+    });
   /** Undo one posted count whole, up to its review. */
   const reversal = async (
     count: string,
@@ -404,6 +409,7 @@ export async function countBooks(
   };
   return {
     agree,
+    archive,
     refused,
     place,
     booked,
