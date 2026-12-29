@@ -1,3 +1,191 @@
-# CURRENCY-1: other currencies (design)
+# CURRENCY-1: other currencies
 
-Status: DESIGN, being written. No program code on this branch.
+Status: DESIGN
+CI tier: pull request
+Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. Read from the code; no program code is written. The arithmetic of sections 3, 4 and 10 was run by a throwaway script (200,000 drawn series with parts taken back in between: every one ended at zero); it is not in the tree.
+
+**A company adds this by** naming a second currency, its accounts for gains and losses, and who types the rates, **sees then** a currency on its papers and accounts, **and without it** nothing speaks of currencies.
+
+**RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
+
+## For the owner's list (nothing is taken as given)
+**One new right**, `currency_rates_write` ("type exchange rates"). No role has it until a company ticks it. **No new login, no table grant.** Two permanent names of accounts (section 5).
+
+| Function (all new, all ask the company inside) | Login | Does | Asks |
+|---|---|---|---|
+| `platform.currency_apply_setup` | `north_star_runtime` | writes home currency, accounts, age of a rate | `books_configure` |
+| `platform.currency_apply_rate` | `north_star_runtime` | writes one rate | the new right |
+| `platform.currency_rates_read` | `north_star_runtime` | reads rates and what was booked at them | the new right or `journal_read` |
+| `platform.open_item_settle` | `north_star_runtime` | writes the row beside a use, and its gain or loss | the used-up grant of that very use |
+| `platform.open_item_settle_preview` | `north_star_runtime` | reads what a use would book | the right to use the payment |
+| `platform.currency_month_end_review`, `platform.currency_apply_month_end` | `north_star_runtime` | read, then write, the month's end | `journal_post` |
+| two source readers: rates; open amounts in other currencies | `north_star_module_runtime` | read | as `currency_rates_read`; `journal_read` |
+
+Changed, with the logins they have: `ledger_write_entry`, `ledger_entry_balanced`, `ledger_entry_planned`, `ledger_put_account`, `ledger_set_books_start`, `ledger_close_findings`, `ledger_own_money`, `dated_factor_on`, and the readers of section 8. `dated_factor_record` and `dated_factor_on` (0142) stay internal: no login calls them.
+
+## What the check said, and what is otherwise
+1. **Tax on a paper in another currency is not refused today.** It posts: `tax-report.test.ts` books USD 70.00 with USD 7.00 of Tax A into account 2100. The order says it "stays refused", so the refusal has to be built, and that test changes.
+2. No function adds two currencies today. Of the 98 SQL functions whose newest text reads `ledger_lines` or `ledger_balances`, 52 add; 45 of these name the currency, and the 7 that do not (such as `bill_claim_complete`) add the lines of one entry or one goods movement. Counted by script over the texts, not by running them.
+3. What the program does today with a USD paper is to keep it beside the CAD ones for ever. So the danger is not a wrong sum but a statement in two halves.
+
+## 1. The home currency of a company
+**Rule.** `ledger_companies.home_currency`, with how it came: `said` by a person, or `found`. It cannot change once the books hold an entry (`ledger.homeCurrencyFrozen`, under the company's row lock).
+- **Companies with entries in one currency:** that one, `found`. **Without entries:** CAD, `found`, still free. **With entries in several:** empty. Nobody can know the old rates, so such a company stays exactly as it is, apart, and cannot add this part ("These books hold CAD and USD without a rate. Start new books to use currencies."). No company is live.
+- **A company that keeps its books in USD only** places the one button "Say the currency of the books" and presses it before its first entry. *Reason:* a question at "Set books start" would speak of currencies to everybody. *Cost:* its first USD entry is refused until then, in words that name the button.
+- **From now on an entry in another currency than home is refused** where the part was not set up: "These books are kept in CAD. Set up other currencies first, or write this in CAD." *Reason:* one such entry without a rate could never be added up later. *Cost:* this takes away what works today (question 1), and the dozen or so test files that hold USD in the books set the part up first.
+
+## 2. The home amount on every line and balance
+| Where | New | Says |
+|---|---|---|
+| `ledger_entries` | `rate`, `rate_day`, `rate_factor_id`, `rate_from`: all empty for home | which rate, or which entry or amount it came from |
+| `ledger_lines` | `converted` (empty for home); `home_amount`, worked out by the database as `coalesce(converted, amount)` | the line in home money |
+| `ledger_balances` | `home_debit_total`, `home_credit_total` | sums of `home_amount`, checked in the same transaction like the others |
+
+**Entries that exist are not touched.** No update runs and the append-only trigger is never switched off: an empty `converted` *means* "home". The quarry switched the trigger off and rewrote every row; that is left. The test compares every old column and digest of a filled database before and after. *Cost:* PostgreSQL writes the lines table anew once when the worked-out column is added.
+- **The fingerprint** (`ledger_entry_digest`) keeps its one formula. The rate stands in fields of its own, as ruling 4 says; otherwise the claims of stock and bills no longer find their entries.
+- **The caller never sends a home amount or a rate.** The writer looks the rate up for the day of the entry. Three exceptions, each proven from stored rows: a mirror copies its original; an entry that follows a paper takes that paper's rate (a credit of its lines, a write-off); money that changes currency brings the amount that really arrived (section 6).
+- **Closed list in the writer** of what may be in another currency: papers and their voids, opening papers, uses, manual entries and their turning back, posting rules, the month's end, money that changes currency. Everything else refuses by name (section 9). A new kind of entry is therefore refused until somebody thought about it.
+
+## 3. One entry, one currency, and two sums that agree
+**An entry keeps one currency.** It balances in that currency and in home money. *Reason:* between thirty and forty functions tie lines to entries by currency (counted by a search of the texts); a line in a second one would vanish from them without a word. What needs two currencies becomes two entries in one transaction (section 6).
+- **Rounding inside an entry.** The home total H is the total times the rate, rounded once, halves to the even cent. Each side shares H by a running sum: line k gets round(H × sum to k ÷ total) less what the lines before it got. Both sides come to H exactly, always. *Reason:* the quarry rounded each line and put the rest on a line of a rounding account, which a company without that account met as a refusal on some amounts and not on others. *Cost:* a line can stand one cent beside its own product.
+- **A line of home money only** has amount 0 and a home amount. It is allowed only in uses and at the month's end. That is how a USD account loses CAD without losing USD.
+- The deferred check at commit works all of this out again from the stored rows. An entry whose H is 0 is refused (`ledger.homeAmountZero`).
+
+## 4. A payment is put on its paper: THE ONE PLACE
+Agreed with BANK-MATCH-1 as its design of 5765668ae0 says it: `#apply`, the table `platform.open_item_settlements` beside the row, the reason `settlement.exchange`, one plan class "the consequence". This lane makes the table.
+- **What a paper carries** is the home amount of its own control line. A use of `a` lets go of round(left at home × a ÷ left) on each of the two papers; the use that brings a paper to 0.00 takes all that is left. **Gain or loss = the two shares compared.** So a use asks for **no rate**: both papers have theirs.
+- **The entry:** the control account gets the difference as home money only, against the account for gains or for losses. Owed to us: more came than was carried is a gain. Owed by us: more went than was carried is a loss.
+- **Its day:** the later day of the two papers. If the books are closed through that day, the first open day, and the review says so. *Reason:* IAS 21 puts it in the period of the payment; for a closed month the month's end already has.
+- **Taken back:** the row's stored shares go back onto the papers, and an entry books their exact opposite, never a figure worked out again. Its day is that of the first entry, or the first open day.
+- **Rows stand only beside uses of papers that carry a rate.** The check at commit asks for one there and nowhere else, so the online card (CAD only, 0117) and every home use stay as they are. If home is not CAD, a card is refused.
+- **Guards:** the shares given and what is left always add up to what the paper carries; left 0.00 means left 0.00 at home. Checked at commit, under the locks of both papers, which `#apply` holds already.
+
+**Four things asked of BANK-MATCH-1:** (a) one consequence for each act **and reason and paying paper**: ticked rows pay in several currencies in one press, and a fee and a loss can meet in one match; (b) `consequence_entry` is not simply mirrored: one entry can cover three bills of which one is taken back, so the undo is an entry for the rows taken back; its provenance names them, and "written in this same transaction" becomes "written or taken back"; (c) a row only where a paper carries a rate; (d) a line on a USD account finds USD papers only; its allowed difference is in USD and books at the day's rate.
+For DUE-PARTS-1: the share is worked out on the whole paper, not on a part of it.
+
+## 5. The accounts, the rates and who types them
+- **Two kinds of account** are added to ADR-0093: `exchange_gain` (income) and `exchange_loss` (cost). These names are permanent (door 2). The company makes the accounts with "Put account" and names one of each in the set-up; for the month's end it may name two others, else the same ones are used. No other account is ever chosen, and without them nothing in another currency posts.
+- **A rate** says: 1 USD is worth 1.35 CAD, for one company, on one day, typed by one person. Table `dated_factors` stands since 0142. No feed.
+- **How old:** the newest rate on or before the day, at most 5 days back; a company may set 0 to 31. A missing or older one refuses and names the day. It is never 1 and never turned round by itself.
+- **Typing it:** a form with currency, day, rate. No day after today. A rate more than 10 % away from the last one is shown beside it and needs a second yes: 13.50 for 1.35 is the likely mistake.
+- **Correcting it:** a new version for the same day; the old one stays readable. **Nothing posted changes.** The answer names the papers booked at the old one; whoever wants them otherwise voids and issues again. The month's end is worked out again (section 7).
+- **Two people at once:** both are kept, the later one counts, and the second is told what the first typed. **The same form twice:** one rate.
+
+## 6. Accounts in dollars, and money that changes its currency
+- **An account may say its currency** (`ledger_accounts.currency_code`). A bank or cash account that says none is in home money and takes nothing else; one in USD takes USD only. It is set at the start, or later if all its lines agree. *Reason:* today one account can hold both, and no statement of a bank does.
+- Statement, matches and deposits are kept by account and currency already (0199). They compare USD with USD and need one change: a line of home money only (amount 0) is never offered to match.
+- **Money from one currency to another** (`moveMoney`, today refused): the person types both amounts, as the bank shows them. Two entries in one transaction, through the kind of account `currency_clearing`, which ADR-0093 has. The USD entry carries exactly the CAD that left; the rate is worked out from the two amounts, not looked up. The account in between ends at zero in home money. Buying dollars is therefore neither gain nor loss.
+- **A USD bill paid from a CAD account:** the payment asks "how much left the account". The same two entries, then the use of section 4.
+- **Plan:** a second new class, `currency.pair`: two entries that name each other, one each way through the account in between, the same home amount. It touches no row beyond those behind the books row, so the order of locks stays. A void takes both back.
+
+## 7. The month's end
+One press, "Work out open amounts", for one day before today. It needs a rate for that day for each currency held.
+- **What is worked out again:** money, what is owed to and by the company, credits, loans. **What is not:** goods, equipment, costs paid ahead, income to come, equity, income, costs (IAS 21.23). Each kind of account carries this as a word in `ledger_core_roles`. The two "other current" kinds are taken along unless the company says otherwise for an account.
+- **How much:** for each account and currency, the balance that day at that day's rate, less its home balance that day. Lines of home money only, one entry for each currency.
+- **Open papers and loans are turned back the next day**, by an entry of the same press. *Reason:* the use later compares with what the paper carries, so May's part would count twice.
+- **Money in the bank is not turned back.** No paper ever takes that difference, and turned back it would stand wrong all month: USD 1,000.00 in at 1.35 and out at 1.38 leaves USD 0.00 and CAD -30.00, a gain of 30.00 nobody would see.
+- **Pressed again it books only what is missing**, because it compares with the balance as it now is. No second press counts twice, and after a corrected rate or a late paper one more press puts it right. So no undo is needed.
+- **Close** refuses while a figure of that day is not worked out: "USD 600.00 is open. Work out open amounts through 31 May first." Its check of the projection (0152) compares home sums too.
+- **By the clock:** nothing.
+
+## 8. Every reader of the books
+**Rule.** Not asked for a currency, a reader adds `home_amount`. Asked for one, it adds `amount` in that one. It never adds `amount` over two. For a company in one currency both are the same figure, and its answers stay byte for byte.
+
+| Readers | Become |
+|---|---|
+| income and balance (`ledger_statement_page`), trial balance and account detail (`ledger_report_page`), file for the accountant (`ledger_file_*`), money in and out (`ledger_cash_flow_page`) | home; "USD only" as a choice; detail shows both amounts and the rate |
+| results by job and mark (`ledger_result_*`, `ledger_own_result*`, `ledger_record_pl`, `ledger_read_cost_object_pl`), budget beside the books | home. Gain and loss carry no job: they stand under "no job" |
+| sources for reports (`ledger_source_lines`, `ledger_source_balances`) | the columns of today keep the paper's currency; beside them home amount and home currency. The report block refuses to add two currencies already (rule 5 of `engine-sources.ts`) |
+| own companies: `ledger_read_consolidated_trial_balance`, `ledger_companies_together`, `ledger_intercompany_*` | compare home currencies instead of all currencies; steps between companies stay in home |
+| bank (`bank_figures`, `bank_open_lines`, `bank_source_not_matched`, deposits), owed lists, customer's statement, payment runs | stay in the paper's currency, one total for each; leave out lines of home money only |
+| owed beside the books | two ties: in the paper's currency as today, and at home against what open papers carry, with what the month's end put on top named apart |
+| income when paid (`ledger_cash_*`, 0404) | stays apart by currency, and says "without USD 1,000.00". Its home figure is left out |
+| stock, equipment, months, tax, company moves, closing | only ever meet home entries (section 9): `amount` is home there |
+
+**The wall against the next one:** a test lists every SQL function that reads these two tables with its row above. A new or changed one that is not on the list fails. A second test runs all of them over a company with CAD, USD and EUR and compares with sums worked out by hand.
+
+## 9. Refusals of a second currency today
+| Refusal | After |
+|---|---|
+| `moveMoney` "Money that changes its currency on the way is not booked here" | falls (slice 4) |
+| `ledger.consolidationMixedCurrency`, `currencies` of companies together, for companies with one home currency | falls (slice 1) |
+| `openItem.currencyMismatch`: payment and paper in two currencies | stays. A CAD payment of a USD bill goes by section 6 |
+| `bank.mixedCurrencies`, `bank.currencyMismatch`, `openItemPost.creditCurrencyDiffers`, `recognition.creditCurrency` | stay, and are right |
+| `intercompany.otherCurrency`, `companyMove.currency` | stay: a question of two sets of books |
+| `billClaim.currencyMismatch`, `supplierCredit.currencyDiffers`, `stockCost.otherCurrency`, `stockFinish.currencies`, `stockDifference.*` | stay |
+| limits, order figures and totals of own types (`otherCurrency` in `credit-limit`, `bill-rules`, `ordered-for`, `made-totals`, `starting-value`); online card in CAD | stay: they show no figure rather than a converted one |
+
+**New refusals,** because the figure would be wrong without a word:
+- **Tax:** any line on a tax account in another currency, and any paper with a tax code that is not 0. "Your accountant has to name the rate for tax first."
+- **Goods at a cost** in books that hold stock, equipment, income or cost over months, cost of made things. They keep the rate of the day they came, not today's. *Cost, and the largest one:* a company that buys its goods in dollars and has stock in its books cannot book them yet. That is a piece of its own (the arrival turns the cost into home money once).
+- **Money in advance** (customer deposits, supplier prepayments): the standard (IFRIC 22) keeps the day of the money for the income, and no gain or loss. For the accountant.
+
+## 10. The figures by hand
+Bill of 1,000.00 USD at 1.35: payable 1,350.00 CAD. All in CAD.
+
+| Case | Paid | Let go | Loss | Left on the bill |
+|---|---|---|---|---|
+| whole, at 1.38 | 1,380.00 | 1,350.00 | **30.00** | 0.00 |
+| first half 500.00 at 1.38 | 690.00 | 675.00 | 15.00 | 675.00 |
+| second half at 1.38 | 690.00 | 675.00 | 15.00, together **30.00** | 0.00 |
+| 100.00 USD at 1.35, paid at 1.38 | 138.00 | 135.00 | **3.00** | 0.00 |
+| from a CAD account, 1,392.40 left it | 1,392.40 | 1,350.00 | **42.40** | 0.00 |
+
+**Three uneven parts**, bill of 1,000.00 USD at 1.3527 = 1,352.70:
+
+| Part | Rate | Paid | Let go | Loss | Left |
+|---|---|---|---|---|---|
+| 333.33 | 1.38 | 460.00 | 450.90 | 9.10 | 901.80 |
+| 333.33 | 1.3655 | 455.16 | 450.89 | 4.27 | 450.91 |
+| 333.34 | 1.3412 | 447.08 | 450.91 | -3.83 | **0.00** |
+
+Together 9.54 = 1,362.24 paid less 1,352.70. Each part turned at the bill's own rate would let go of 1,352.71 and leave a cent for ever.
+
+**A month's end between.** Bill 1 May at 1.35; 31 May at 1.37; paid whole 10 June at 1.38. May: 1,370.00 - 1,350.00 = loss 20.00. 1 June: 20.00 back. 10 June: loss 30.00. June carries 10.00, together 30.00.
+**With a part paid.** 400.00 on 20 May at 1.36: paid 544.00, let go 540.00, loss 4.00; left 600.00 USD = 810.00. 31 May: 822.00, loss 12.00. June: 12.00 back, 600.00 at 1.38 = 828.00 less 810.00, loss 18.00. May 16.00, June 6.00, together 22.00 = 544.00 + 828.00 - 1,350.00.
+**A missing and an old rate.** Payment of 10 June. No rate: refused. Newest of 4 June (6 days): refused, "The last rate for USD is of 4 June. Type one for 10 June." Newest of 5 June (5 days): taken.
+
+## 11. What a person reads and presses
+| Thing | In the catalogue, of the part "Other currencies" |
+|---|---|
+| Set up other currencies; Say the currency of the books; Type a rate; Work out open amounts | acts. The part needs "Put account" and "Set books start" of the part Books |
+| Rates, with who, when and the versions; open amounts in other currencies with what they carry | lists over sources |
+| "carried at home", "rate", "gain or loss" of a paper | record facts, for any page, condition or workflow |
+
+The review of a paper adds one line, "USD 1,000.00 at 1.35 of 3 May: CAD 1,350.00"; that of a use "Loss CAD 30.00, on 7100 Exchange loss". In home money neither line is there.
+**Taken off:** buttons, lists and lines go; entries, rates and what papers carry stay, and the statements still add them up. Open USD papers stay open and can still be paid, because the use needs no rate, but a new payment does: named before the yes. Added again, all is there.
+**Changed design:** a paper keeps the rate it was booked at, whatever its type says later. **Assistant:** it may draft the part and show rates. It cannot type one: a rate asks a person's yes, and its text names the amount, never the assistant's own figure.
+**A second company** has its own home currency, rates, accounts and right; a rate is never shared.
+**Cost on 10,000 papers:** one row read for a rate, one row for each use, no search. The month's end reads the balances, not the papers. Statements read the same rows as today; measured before and after.
+
+## 12. The change to ADR-0093 (its text comes with slice 1)
+Section 3: two kinds of account, permanent, and the word "worked out again" on every kind. Section 4: "currencies stay separate, no conversion" becomes "one currency for each entry, and its home amount"; a line may be 0 in its currency if it has a home amount, in uses and at the month's end only. Section 6: two plan classes, consequence and pair, and the day of a use. Section 9, row Currency: rate frozen on the entry; gain or loss at the use; month's end. Section 8: Close asks for it. The kernel note changes in the rows of the one writer, the plan, the matching of papers and the close.
+
+## 13. A company in another home currency in the combined statements (later, with TOGETHER-1)
+Nothing more has to be stored now: each company has its home currency and its home sums. Later: assets and debts at the rate of the last day, income and costs at a rate for the period, equity as it was, and what is left over on a line of its own, "Difference from other currencies", never inside another figure (IAS 21.39). Until then `currencies` refuses, now by home currency.
+
+## 14. Slices, each lands whole
+| Slice | A person can then | Migration | Tests |
+|---|---|---|---|
+| **1. The books know their currency** | nothing new; a second currency is refused in words; companies with one home currency add up | 0426: home currency, columns, both sums, writer and check, readers, all refusals of section 9 | old rows unchanged; every reader the same in one currency; the list of readers; two people set it at once |
+| **2. Rates, papers, gain and loss** (together, as the owner decided) | set up, type rates, issue and pay in USD from a USD account, take it back, match its bank | next: accounts' currency, set-up, the table of section 4, the consequence, the right | all of section 10 but the month's end; a made-up type; a posting rule; ticked rows in two currencies; void |
+| **3. The month's end** | work out, close | next: word on the kinds, act, close | section 10; pressed twice; corrected rate; late paper; bank left at 0.00 USD |
+| **4. Money that changes currency** | buy and sell dollars, pay USD from a CAD account | next: the pair | 1,392.40; the account in between at zero; void of both |
+
+Between 2 and 3 a month with open USD cannot be closed: the refusal of section 7 comes with slice 2, so nobody closes on a wrong figure.
+**Controls, one red each:** two sums that disagree; a home amount sent by the caller; a missing and an old rate; tax in USD; an entry outside the closed list; a use without its row; a part that leaves a cent; a take-back worked out again; a consequence without its use; one half of a pair; a rate typed without the right; a rate or a use of another company; the month's end twice; two payments on one bill at once.
+**Order with others:** the one writer is changed by LOCK-PARTS-1 too, so not side by side. Slice 2 waits for BANK-MATCH-1's plan class, or brings it if it is first. BANK-LINES-1 keeps the currency on the account's lines.
+
+## Left out
+Rates from outside; tax in another currency; goods, equipment and months in another currency; money in advance; income when paid in home money; a rate typed on one paper; a paper in one currency paid by a paper in another; more currencies than CAD, USD and EUR (a row each in `ledger_currencies`).
+
+## Questions
+**For the reader** (the build goes on with the answer in brackets)
+1. Does a second currency refuse in a company that has not set it up, although it is accepted today? [yes]
+2. Is sharing H by a running sum right, instead of a rounding account? [yes]
+3. Is it right that money in the bank is not turned back on the next day? The order says "open amounts"; a bank balance is none. [yes]
+4. Does a credit of a paper's lines take the paper's rate, so that income goes back at what it was booked? [yes]
+
+**For the owner:** the new right; the two permanent names `exchange_gain` and `exchange_loss`; that goods bought in dollars wait for a piece of their own.
+**For the accountant** (only what stays refused waits): the rate for tax; money in advance; whether gains and losses at the month's end stand on accounts of their own.
