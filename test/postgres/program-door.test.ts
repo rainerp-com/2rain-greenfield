@@ -1430,7 +1430,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           rows.map((row) => row.name),
           Object.keys(listed),
         );
-        // What migration 0403 exchanged in functions that stood, each of them found.
+        // What migration 0404 exchanged in functions that stood, each of them found.
         const exchanged: Readonly<Record<string, readonly string[]>> = {
           'north_star_internal.is_not_a_person(': [
             'ai_employee_issue',

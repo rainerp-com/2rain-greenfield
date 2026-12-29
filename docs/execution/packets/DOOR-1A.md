@@ -2,7 +2,7 @@
 
 Status: ACCEPTED at 45ea837ca (slice 1a, closed; joins when BATCH-286 is built)
 CI tier: pull request
-Branch `packet/DOOR-1`, slice 1a of `DOOR-1.md` (design accepted at 4220e59b2 with five changes, all taken). Critical: rights, company separation, keys. Migration 0403 here, because the stream may have no gap; 0450 is kept for it.
+Branch `packet/DOOR-1`, slice 1a of `DOOR-1.md` (design accepted at 4220e59b2 with five changes, all taken). Critical: rights, company separation, keys. Migration 0404 here, because the stream may have no gap; 0450 is kept for it.
 
 ## For the owner: new logins and grants (word for word as in the second read of the code)
 Nothing is open: no login has a password, nothing starts either process, no page makes a key. No person and no role you have gains a right.
@@ -57,13 +57,13 @@ Nothing is on any page. With PostgreSQL: `node --import tsx --test test/postgres
 ## Decisions, and what is left
 - The answering login has 10 connections, not 8: four calls that may each need two, and two that write refusals at once.
 - Nothing is deleted: the row of a call serves a later one after its minute, refusals stay and the last 90 days are shown. The rule against deletes was not widened.
-- The read asked for the guard on three tables. This login could run 185 functions that write without a trail row, so the rule is turned round: every table refuses it, three are open. **A migration that makes a table calls `SELECT north_star_internal.program_guard_tables();` at its end**; the test says so by name. Whoever joins this packet puts 0403 last, or calls it once more.
+- The read asked for the guard on three tables. This login could run 185 functions that write without a trail row, so the rule is turned round: every table refuses it, three are open. **A migration that makes a table calls `SELECT north_star_internal.program_guard_tables();` at its end**; the test says so by name. Whoever joins this packet puts 0404 last, or calls it once more.
 - `connection_add` still asks `connector_configure`; a key asks the owner's seat, so without the owner nothing can call. The one ruling for every connection comes with the yes, in 1b.
 - The principal of a connection that never had a key may still write on the channel IMPORT, as 0150 planned.
 - In this slice a program's policy answers reads only, whatever its role holds.
 - A control of this packet must not put `$$` in its replacement: the runner turns it into `$` and breaks the migration.
 - `connection-core.test.ts`: the principal is read, no longer set. `ci.yml` changed only by `regen-shared` (a new test file).
-- Three older controls switch their check off in place now, because 0403 stops when a text it exchanges is gone.
+- Three older controls switch their check off in place now, because 0404 stops when a text it exchanges is gone.
 - **1b begins with this:** the database itself ties the answering login to the customer and the company of its live call, not a setting of the transaction, with its cost on a list of 10,000 and on a report. Before that nothing is opened.
 - The yes in 1b says: a shared type shows every field, also those you added; what an app read leaves no trace, only when its key was last used.
 - Owed by the door for outside people: its test that an app is no owner there.

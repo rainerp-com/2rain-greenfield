@@ -45,7 +45,7 @@ test('a store with tables from before the upgrade still goes live with a change'
     assert.ok(built.length > 0);
     assert.equal(await check(harness), '');
 
-    // As such a store stands before 0403.
+    // As such a store stands before 0404.
     await harness.admin.query(`DO $$ DECLARE x record; BEGIN
       FOR x IN SELECT p.polrelid::regclass AS tab FROM pg_policy p WHERE p.polname='program_reads' AND p.polrelid::regclass::text LIKE 'north_star_module.%' LOOP
         EXECUTE format('DROP POLICY program_reads ON %s', x.tab);
@@ -55,7 +55,7 @@ test('a store with tables from before the upgrade still goes live with a change'
 
     const upgrade = 'SELECT north_star_internal.program_reads_tables();';
     const migration = await readFile(
-      'db/migrations/0403_program_door.sql',
+      'db/migrations/0404_program_door.sql',
       'utf8',
     );
     assert.ok(migration.trimEnd().endsWith(upgrade));

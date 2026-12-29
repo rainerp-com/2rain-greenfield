@@ -3,7 +3,7 @@
  * place that names them. Every check of who a connection is asks here.
  *
  * DOOR-1: the process that answers a company's programs has a login of its own
- * with rights of its own, a member of nothing (migration 0403). It never changes
+ * with rights of its own, a member of nothing (migration 0404). It never changes
  * its role: `current_user` and `session_user` are always its own name.
  */
 export const RUNTIME_LOGIN = 'north_star_runtime';

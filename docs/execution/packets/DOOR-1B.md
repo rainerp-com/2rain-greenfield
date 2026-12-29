@@ -51,7 +51,7 @@ At most 14% more, under the fifth of the ruling. Asked for each row the report t
 A new table gives this login nothing until somebody grants it. The test reads the catalogue over **every** schema and holds the login to the exact list above: tables, columns, functions, roles, and for each table it reads that its rule asks the scope. A function open to everybody is listed too; one with more rights that writes is red. The guard `program_never_writes` stays as a second net, and the test asks for it in every schema but the one of the record types, where the right to write must be absent.
 
 ## 4. What falls away
-The lists of rights in about 15 tests go back to what they were before 1a, because this login is no longer in them. The exchanges by login name in 0403 stay; they cost nothing.
+The lists of rights in about 15 tests go back to what they were before 1a, because this login is no longer in them. The exchanges by login name in 0404 stay; they cost nothing.
 
 ## 5. The rest of 1b, as the accepted design has it (sections 2 and 9 of `DOOR-1.md`)
 `program` in a role; the owner's yes, whose sentences say that a shared type shows every field, also those you added, and that what an app read leaves no trace; change-over of keys (the old one works beside the new until a day the owner sets, at most 7 days; never more than two; both can be ended at once); every list, then reports (a report that reads through a function gets that function only when the function is held to the scope, each in the table above); refused calls as a source for a list; the kit.

@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2634;
+const CLASSIFIED = 2655;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -828,9 +828,9 @@ const PINNED_UNCLASSIFIED = [
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
-  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0403 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
-  'door-1b-member-of-nothing', // GRANT (0403: the answering login; the control makes it a member of the pages' login)
-  'door-1b-no-rule-for-everybody', // GRANT (0403; the control adds a row rule for everybody after it)
+  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0404 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
+  'door-1b-member-of-nothing', // GRANT (0404: the answering login; the control makes it a member of the pages' login)
+  'door-1b-no-rule-for-everybody', // GRANT (0404; the control adds a row rule for everybody after it)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)

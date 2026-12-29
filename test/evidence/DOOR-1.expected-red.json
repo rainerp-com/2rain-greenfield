@@ -5,7 +5,7 @@
     {
       "name": "door-1-key-of-this-connection",
       "claim": "The key of one company's program opens nothing at another's address.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "WHERE (x.connection_id, x.key_hash) = (c.connection_id, hash)",
       "replacement": "WHERE x.key_hash = hash",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "door-1-pass-once",
       "claim": "A pass is taken once, whoever comes second.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "      AND y.taken_at IS NULL AND y.closed_at IS NULL AND y.take_by > clock_timestamp()\n",
       "replacement": "      AND y.closed_at IS NULL AND y.take_by > clock_timestamp()\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "door-1-same-request",
       "claim": "A call answers the request its pass was made for and no other.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "    AND (y.tenant_id, y.environment_id, y.request_hash) = (t, e, decode(request, 'hex'));",
       "replacement": "    AND (y.tenant_id, y.environment_id) = (t, e);",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "door-1-off-is-asked",
       "claim": "A program that is switched off, or whose key ended, gets no answer, a page under way included.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "    OR NOT north_star_internal.connection_key_live(x.connection_id, x.key_id) THEN RETURN NULL; END IF;\n  SELECT * INTO c",
       "replacement": "    THEN RETURN NULL; END IF;\n  SELECT * INTO c",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "door-1-write-holds-the-connection",
       "claim": "Switching a program off waits for its write that is under way, and never overtakes it.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  IF hold THEN PERFORM 1 FROM platform.connections y WHERE y.connection_id = x.connection_id FOR SHARE; END IF;\n",
       "replacement": "",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "door-1-nobody-on-that-login",
       "claim": "On the login that answers programs nobody is a person in their own name.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "    OR (session_user = 'north_star_program' AND p = nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
       "replacement": "",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "door-1-no-trail-as-a-person",
       "claim": "That login writes no trail row as a person.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "IF session_user = 'north_star_program' OR platform.is_program(t, executor) THEN",
       "replacement": "IF platform.is_program(t, executor) THEN",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "door-1-trail-needs-its-call",
       "claim": "A row of a program needs its live call.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  IF via IS DISTINCT FROM 'API' OR calling.connection_id IS DISTINCT FROM own.connection_id THEN",
       "replacement": "  IF via IS DISTINCT FROM 'API' THEN",
       "test": {
@@ -146,7 +146,7 @@
     {
       "name": "door-1-never-the-person-behind",
       "claim": "No row names a program as the person who asked or approved.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  IF EXISTS (SELECT FROM platform.connections c WHERE c.tenant_id = t AND c.service_principal = ANY (others)) THEN\n    RAISE EXCEPTION 'program.attribution' USING ERRCODE = '42501'; END IF;\n",
       "replacement": "",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "door-1-trail-of-its-company",
       "claim": "A program's row names its own company.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "AND written IS DISTINCT FROM own.company_id::text THEN",
       "replacement": "AND false THEN",
       "test": {
@@ -180,7 +180,7 @@
     {
       "name": "door-1-stands-in-its-company",
       "claim": "A program holds a role in its connection's company, never in another or in all.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, NEW.legal_entity_id))",
       "replacement": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, c.company_id))",
       "test": {
@@ -197,7 +197,7 @@
     {
       "name": "door-1-never-stands-for-a-person",
       "claim": "A program is refused in every column that names a person.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "    IF TG_TABLE_NAME <> 'current_policy_memberships' AND",
       "replacement": "    IF false AND",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "door-1-no-key-for-anothers-kind",
       "claim": "A connection whose sealed keys another login opens takes no key of a program.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n",
       "replacement": "",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "door-1-no-yes-on-that-login",
       "claim": "That login writes and spends no confirmation and no approval, with any function's rights.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END ",
       "replacement": "  RETURN NULL; END ",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "door-1-books-nothing",
       "claim": "That login posts nothing in the books, though it may run the functions that do and names a person who may.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
       "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "door-1-every-table-refuses-it",
       "claim": "A table of the platform that does not refuse that login is found.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
       "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.document_tolerances']::regclass[])",
       "test": {
@@ -380,7 +380,7 @@
     {
       "name": "door-1b-tick-asked",
       "claim": "The rule of a table asks what the owner gave this program.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  IF EXISTS (SELECT FROM platform.current_policy_memberships m\n",
       "replacement": "  IF true OR EXISTS (SELECT FROM platform.current_policy_memberships m\n",
       "test": {
@@ -397,7 +397,7 @@
     {
       "name": "door-1b-design-asks-the-call",
       "claim": "The reader of the design is held to the live call.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "WHERE session_user <> ''north_star_program'' OR EXISTS (SELECT FROM north_star_internal.program_scope())",
       "replacement": "WHERE true",
       "test": {
@@ -414,7 +414,7 @@
     {
       "name": "door-1b-no-rule-for-everybody",
       "claim": "No second rule opens a table that this login reads.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "GRANT SELECT, INSERT ON platform.trust_action_invocations TO north_star_program;",
       "replacement": "GRANT SELECT, INSERT ON platform.trust_action_invocations TO north_star_program;\nCREATE POLICY everybody ON platform.customization_patches FOR SELECT USING (false);",
       "test": {
@@ -431,7 +431,7 @@
     {
       "name": "door-1b-member-of-nothing",
       "claim": "The answering login is no member of the pages’ login.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;",
       "replacement": "GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;\nGRANT north_star_runtime TO north_star_program WITH INHERIT FALSE, SET TRUE;",
       "test": {
@@ -448,7 +448,7 @@
     {
       "name": "door-1b-tables-that-stand",
       "claim": "The migration writes the rule on the tables that were there before it.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "    PERFORM north_star_internal.program_reads_table(x.tab, x.type, x.company, x.is_company);",
       "replacement": "    PERFORM 1;",
       "test": {
@@ -465,7 +465,7 @@
     {
       "name": "door-1b-reads-only",
       "claim": "No table of a record type gives this login a right to write; the check before a go-live says so.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "  EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab); END $$;",
       "replacement": "  EXECUTE format('GRANT SELECT, UPDATE ON %s TO north_star_program', tab); END $$;",
       "test": {
@@ -482,7 +482,7 @@
     {
       "name": "door-1b-rule-of-its-company",
       "claim": "The rule of a table names the company; the check before a go-live says so.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "ELSE 's.tenant_id, s.environment_id, s.company_id' END,",
       "replacement": "ELSE format('s.tenant_id, s.environment_id, %I', company) END,",
       "test": {
@@ -499,7 +499,7 @@
     {
       "name": "door-1b-end-now",
       "claim": "A key that was to end later can be ended now.",
-      "file": "db/migrations/0403_program_door.sql",
+      "file": "db/migrations/0404_program_door.sql",
       "original": "(c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());",
       "replacement": "(c.connection_id, ended) AND k.ends_at IS NULL;",
       "test": {
