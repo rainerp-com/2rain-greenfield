@@ -50,7 +50,6 @@ test(
         await w.clock('2027-05-20T09:00');
         const one = await ordersOf(w, s)('Alder');
         const unit = await one.unit(FROM, THREE);
-        await one.move('agree');
         await unit.move('agree');
         await w.publish(UNIT, unit.line, RULE, {
           day: '90',

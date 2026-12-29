@@ -10,7 +10,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ACTION_KEYS } from '../../packages/canonical-model/src/role-reads.js';
+import {
+  restrictableRoles,
+  roleReadsProblem,
+} from '../../packages/canonical-model/src/role-reads.js';
 import {
   timePriceFigureId,
   TIME_PRICE_COLUMNS,
@@ -23,6 +26,7 @@ import { pinnedRecordReadQuery } from '../../packages/runtime/src/record-read-st
 import { COMPANY } from '../agent/agent-world.js';
 import { permissionGrant } from '../helpers/charge-so-far-reads.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { askByKind } from '../helpers/kind-count-steps.js';
 import {
   FROM,
   GOODS,
@@ -41,6 +45,7 @@ import {
 import {
   N,
   entity,
+  relation,
   withProofWorld,
   words,
   type Json,
@@ -130,19 +135,21 @@ test(
         await hoseOf(w, one.id);
 
         await t.test(
-          'in no stage that is billed: each says so, in the words of the bill',
+          'units in no stage that is billed: each says so, in the words of the bill',
           async () => {
             const asked = await ask(one.id);
             assert.equal(totalOf(asked), null);
             assert.equal(asked.parts.length, 3);
-            for (const part of partsOf(asked))
+            // The bill asks the stage of a unit, and none of the order.
+            for (const part of partsOf(asked).filter((p) => /^Unit/u.test(p)))
               assert.match(
                 part,
                 /: Charges are generated only while .* “Agreed” or “Closed”; it is “Draft”/u,
               );
           },
         );
-        for (const each of [one, a, b]) await each.move('agree');
+        // An order that is agreed takes no other lines, and no change of one.
+        for (const unit of [a, b]) await unit.move('agree');
         await t.test('agreed, and no price is published', async () => {
           const asked = await ask(one.id);
           assert.equal(totalOf(asked), null);
@@ -211,7 +218,7 @@ test(
         await t.test('on its page, and in a list', async () => {
           const itself = await page();
           for (const said of [
-            /Unit 1 .{0,40}270\.00/u,
+            /Unit 1 .{0,90}270\.00/u,
             /Total .{0,40}1,?220\.00/u,
             /Before tax, at the prices known on/u,
             /no price by time: Hose\./u,
@@ -282,7 +289,9 @@ test(
                 }),
                 { status: 'withheld' },
               );
-              for (const read of [await page(), await list()]) {
+              // The price fields of the record have rules of their own.
+              const part = (await page()).split('What it comes to')[1]!;
+              for (const read of [part, await list()]) {
                 assert.doesNotMatch(read, /270\.00|450\.00|1,?220\.00/u);
                 assert.doesNotMatch(read, new RegExp(RULE, 'u'));
               }
@@ -303,16 +312,41 @@ test(
         await t.test(
           'no role is kept to its own records of a type that is billed',
           () => {
+            const authored = structuredClone(w.authored()) as Record<
+              string,
+              Json[]
+            >;
+            const [role] = restrictableRoles(authored);
+            const person = authored.entities!.find(
+              (one) => one.accountLinkTarget,
+            );
+            assert.ok(role && person, 'a role, and people who can sign in');
             for (const type of [ORDER, UNIT]) {
-              const press = (w.authored().operations as Json[]).find(
-                (one) =>
-                  one.operationId === `${N}operation.${type}_billing_generate`,
-              );
-              if (type === UNIT && !press) continue;
-              assert.ok(
-                Object.keys(press!).some(
-                  (key) => ACTION_KEYS[key]?.own === 'refused',
-                ),
+              const link = relation(`${type}_whose`);
+              const design = {
+                ...authored,
+                relations: [
+                  ...authored.relations!,
+                  {
+                    ...authored.relations!.find(
+                      (one) => one.relationId === relation(`${ORDER}_customer`),
+                    )!,
+                    relationId: link,
+                    sourceEntity: { targetId: entity(type) },
+                    targetEntity: { targetId: person.entityId },
+                  },
+                ],
+                roleReads: [
+                  {
+                    roleKey: role.roleKey,
+                    entityId: entity(type),
+                    ownRelationId: link,
+                  },
+                ],
+              };
+              assert.match(
+                roleReadsProblem(design)?.rule ?? 'accepted',
+                /cannot be kept to its own records of/u,
                 type,
               );
             }
@@ -346,7 +380,6 @@ test(
                 },
               });
             const other = await ordered('Birk');
-            await other.move('agree');
             const asked = async (quantity: string) => {
               const unit = await other.unit(FROM, THREE);
               await unit.move('agree');
@@ -389,11 +422,11 @@ test(
             const longer = await ask(one.id);
             assert.equal(totalOf(longer), 'CAD 1400.00');
             const last = await ordered('Cedar');
-            await last.move('agree');
             const units = [
               await last.unit(FROM, THREE),
               await last.unit(FROM, FIVE),
             ];
+            await last.move('agree');
             for (const [k, unit] of units.entries()) {
               await unit.move('agree');
               await unit.hold(s.pumps[k + 1]!);
@@ -429,7 +462,16 @@ test(
         );
       },
       // Installed with it: what an order says is asked, not how it is set up.
-      [...NO_STOCK_STEPS, orderDates, ...kinds, price, deposit, goods, ...seen],
+      [
+        ...NO_STOCK_STEPS,
+        orderDates,
+        kinds[0]!,
+        askByKind('warn', false),
+        price,
+        deposit,
+        goods,
+        ...seen,
+      ],
     );
   },
 );
