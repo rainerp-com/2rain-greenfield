@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "FORMULAS-1",
+  "entries": [
+    {
+      "name": "old-formula-keeps-its-value",
+      "claim": "An amount of a formula that stands stays empty where the value it asks about is empty; only a formula typed from now on answers no. Without the mark being read, stored amounts would change at the next save.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    const holds = asked(term.when, term.emptyIs === 'no');\n    if (typeof holds === 'boolean') return holds;",
+      "replacement": "    const holds = asked(term.when, true);\n    if (typeof holds === 'boolean') return holds;",
+      "test": {
+        "files": ["test/unit/formula-before-after.test.ts"],
+        "namePattern": "every formula of the repository gives what it gave, to the last digit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-before-after.test.ts",
+          "name": "every formula of the repository gives what it gave, to the last digit",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "division-by-nothing-is-told",
+      "claim": "A division by nothing leaves the amount empty and says why; a condition over it is an error, never a no that picks the other amount.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          if (right.coefficient === 0n) fault = 'dividedByNothing';\n          return exactQuotient(left, right, term.scale ?? 0);",
+      "replacement": "          return exactQuotient(left, right, term.scale ?? 0);",
+      "test": {
+        "files": ["test/unit/formula-functions.test.ts"],
+        "namePattern": "what goes wrong leaves the value empty and says why in one sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-functions.test.ts",
+          "name": "what goes wrong leaves the value empty and says why in one sentence",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

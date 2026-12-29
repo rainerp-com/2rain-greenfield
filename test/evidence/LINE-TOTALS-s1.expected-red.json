@@ -363,24 +363,6 @@
       ]
     },
     {
-      "name": "line-totals-s1-depth",
-      "claim": "A derivation is at most four levels deep.",
-      "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)",
-      "replacement": "    if (false)",
-      "test": {
-        "files": ["test/unit/line-totals.test.ts"],
-        "namePattern": "^LINE-TOTALS-s1 binder: a derivation nested deeper than four levels refuses$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/line-totals.test.ts",
-          "name": "LINE-TOTALS-s1 binder: a derivation nested deeper than four levels refuses",
-          "expected": "a derivation deeper than four levels was admitted"
-        }
-      ]
-    },
-    {
       "name": "line-totals-s1-validation-watching-derived",
       "claim": "A validation watching a derived value refuses at compile.",
       "file": "packages/canonical-model/src/line-totals.ts",
@@ -798,8 +780,8 @@
       "name": "line-totals-s1-absent-as-operand",
       "claim": "An absence default names an operand of its derivation.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        !operands.has(entry.fieldId) ||",
-      "replacement": "        false ||",
+      "original": "        !operands.has(entry.fieldId) ||\n        absentAs?.[entry.fieldId] !== undefined",
+      "replacement": "        false ||\n        absentAs?.[entry.fieldId] !== undefined",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: an absence default must name an operand of its derivation$"

@@ -152,6 +152,10 @@ test('formulas written by hand in Customize', { timeout: 900_000 }, () =>
           await page.goto(
             `${app.baseUrl}/?surface=${N}surface.${LENT}_detail&record=${id}&${N}parameter.${LENT}_get_legal_entity_scope=${COMPANY}`,
           );
+          // Eight details stand open; the rest is one press further.
+          await page.locator('main details').evaluateAll((all) => {
+            for (const one of all) (one as HTMLDetailsElement).open = true;
+          });
           await shot(name);
           return said();
         };
