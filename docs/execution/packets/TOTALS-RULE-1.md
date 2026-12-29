@@ -1,6 +1,6 @@
 # TOTALS-RULE-1 — a rule that reads a total, and a limit on what other records may take
 
-Status: BUILDING (all parts built; the last checks run)
+Status: BUILT
 CI tier: pull request
 Branch `packet/TOTALS-RULE-1` on `packet/BATCH-286` 5402467863, with `packet/PROVE-1` merged. Critical: every write of a record. Design read: ACCEPT at 9f78ca8ab (`claude/review-TOTALS-RULE-1-design`); its points 1 to 14 are built, 15 is ruled in the brief.
 
@@ -21,7 +21,7 @@ Branch `packet/TOTALS-RULE-1` on `packet/BATCH-286` 5402467863, with `packet/PRO
 - **Refused in Customize, in words**: a number or a record type an engine writes; a stage that an engine or a customer's answer moves; totals that lead back to their own type; two numbers that cannot be compared; hiding a counted amount from a role. The compiler asks the same, so an engine that is added later is refused, too.
 
 ## The two rulings
-- **How many records**: a total that a limit reads counts up to 100,000 unless the company stated less; the card says the number. One press took 29 ms at 1,000 counted records, 28 ms at 10,000 and 62 ms at 100,000. The number stays when the limit is taken off.
+- **How many records**: a total that a limit reads counts up to 100,000 unless the company stated less; the card says the number. One press took 35 ms at 1,000 counted records, 47 ms at 10,000 and 65 ms at 100,000 (an earlier run: 29, 28 and 62). The number stays when the limit is taken off.
 - **Records a button makes** may be totalled and limited: the button uses the ordinary create, in one transaction (`totals-rule-made.test.ts`). For every other question they are still records a server makes. **Not possible**: the platform's own bills and credits, which other writers make; Customize says so. No question for the orchestrator was needed.
 
 ## Done when
@@ -39,7 +39,7 @@ Branch `packet/TOTALS-RULE-1` on `packet/BATCH-286` 5402467863, with `packet/PRO
 PROVE-1's gap tests (`prove-1-frame-order`, `prove-1-made-to-size`) are turned round; none is deleted.
 
 ## Controls: the six of the design read, each run red and restored
-CONTROLS_RESULT
+`TOTALS-RULE-1.expected-red.json`: the lock taken away; an empty line counted as "no total"; the record a link leaves not asked; the end of a press not asked; the figures told by the list right alone; the company left out of the total. The first one stayed green until two moves at the same moment were tested: elsewhere an older lock of totals already helps. The three older controls below were run red and restored as well.
 
 ## Older tests and controls that changed
 - `fab-gaps-3-s1.test.ts`: a total over records a button makes compiles now (ruling 2b); the refusal is kept for a credit. `H29c` in the handyman list compiles, too. Ten pairs of `part-pairs.json` go together now; the new part `rule.taken` goes with every other.
@@ -53,7 +53,11 @@ CONTROLS_RESULT
 - Operation reader 284 and the test shard numbers are to be settled at landing.
 
 ## Checks on the last tree
-CHECKS_RESULT
+- Database: the eight files of this packet and `prove-1-frame-order`, all green; 58 older files that these writers touch, all green. The main case of `prove-1-made-to-size` is among them.
+- Unit, whole (635 files): 8,518 passed, 17 failed. It ran while the last parts were written, so it is not one run of one tree. Every failed file was cured or run again alone and is green, except one: `unit-parts` ("a time of its own") lists 12 older files of batch 286; that branch has their times since 5078d8312, and with them it is green.
+- Compiler 246 and 2 more alone on a quiet machine; integration 503; both type checks, eslint, prettier, shared values, the control check: green.
+- Architecture: 513 passed, 6 could not run in this sandbox. They need a real Docker: "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "matrix pre-lock guard does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition", "matrix lock and legacy-process waits fail busy at their bounded deadline"; or a user who is not root: "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- Not run: the other database files, the browser suites. `packet/BATCH-286` went on after 5402467863; those commits are not merged here.
 
 ## Test it yourself
 1. Customize: make "Pool" with a number "Quantity", and "Draw" with a number "Quantity" and a link to Pool.
