@@ -57,6 +57,8 @@ void test('every list a source rests on is asked whole', () => {
   assert.deepEqual([...seen].sort(), [
     'northstar.bank',
     'northstar.ledger',
+    // MAIL-2: the mailboxes and what came to them, in every design with a type.
+    'northstar.mail',
     'northstar.records',
     'northstar.stock',
     'northstar.stockworth',

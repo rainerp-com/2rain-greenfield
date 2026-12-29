@@ -1,3 +1,4 @@
+import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
@@ -34,6 +35,7 @@ import {
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
   CLOCK_TRIGGER_READER,
+  MAIL_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
@@ -155,6 +157,8 @@ const TRIGGER_EVAL_EXCEPTIONS: Readonly<
   // The scorer runs a drafted body on the event of a record, and nothing begins
   // this one but the time: its cases want an event of their own.
   clock: { since: '2026-12-29', owner: 'START-1' },
+  // MAIL-2: the same, for an email.
+  mail: { since: '2026-12-29', owner: 'MAIL-2' },
 });
 test('every workflow trigger member has generated drafter text, fixtures and an eval case', () => {
   const members = Object.keys(
@@ -520,6 +524,7 @@ test('each member raises the reader floor to its own rung', () => {
     'clock',
     'conditionOnRecord',
     'engineFactChanged',
+    'mail',
     'recordCreated',
     'recordTransitioned',
     'scheduledOnField',
@@ -535,6 +540,13 @@ test('each member raises the reader floor to its own rung', () => {
       parse({ kind: 'clock', triggerVersion: 'v1' }),
     ]),
     CLOCK_TRIGGER_READER,
+  );
+  assert.equal(
+    workflowTriggerReaderFloor([
+      parse({ kind: 'clock', triggerVersion: 'v1' }),
+      parse({ kind: 'mail', triggerVersion: 'v1' }),
+    ]),
+    MAIL_TRIGGER_READER,
   );
   assert.equal(
     workflowTriggerReaderFloor([
@@ -1793,4 +1805,39 @@ test('a kept workflow whose start is gone rests: it stops no upgrade and no othe
   assert.ok(next.status === 'compiled', JSON.stringify(next));
   assert.deepEqual(flows(next.steps.at(-1)!), ['appointment-follow-up']);
   assert.doesNotMatch(next.steps.at(-1)!.rendered.text, /rests from now on/u);
+});
+
+test('MAIL-2: an email that starts a workflow is read in words by whoever approves it', () => {
+  const words = (more: object) =>
+    workflowStartWords(
+      WorkflowDefinitionSchema.parse(
+        save({ kind: 'mail', triggerVersion: 'v1', ...more }).workflow,
+      ).trigger,
+      { entities: [], fields: [] },
+    );
+  assert.match(
+    words({}),
+    /comes to a mailbox of the company starts it, once\./u,
+  );
+  const asks = words({
+    where: { sender: ['@clinic.example'], subject: ['order'], files: 'with' },
+  });
+  assert.match(asks, /it says it is from “@clinic\.example”, and its subject/u);
+  assert.match(
+    asks,
+    /Anybody can write the name of a sender, so it starts only/u,
+  );
+  assert.match(
+    words({ where: { sender: ['a@b.example'] }, takes: ['notChecked'] }),
+    /takes one that nobody checked/u,
+  );
+  // What is no address, no word, or names a mailbox is no trigger.
+  for (const no of [
+    { where: { sender: ['clinic'] } },
+    { where: { subject: [' '] } },
+    { where: { subject: [] } },
+    { takes: ['everything'] },
+    { mailbox: 'bills@harbour.example' },
+  ])
+    assert.throws(() => words(no), JSON.stringify(no));
 });

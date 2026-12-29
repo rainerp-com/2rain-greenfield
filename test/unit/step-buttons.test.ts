@@ -563,6 +563,8 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'tryAgain',
         // START-1: what a person does with a clock and with a run that failed.
         'setClock',
+        // MAIL-2: at which mailbox an email starts it.
+        'startAtMailbox',
         'startNow',
         'holdClock',
         'giveWorkflow',

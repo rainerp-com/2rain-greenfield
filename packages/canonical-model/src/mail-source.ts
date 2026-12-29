@@ -4,7 +4,7 @@
  * are ordinary sources of `engine-sources.ts`; a company makes its lists of them
  * in Customize and puts the acts of `step-catalog.ts` on them. They are there
  * where a design sends any paper by email, whatever type that is. MAIL-2: the
- * mailboxes and what came to them are there in every design: a company that
+ * mailboxes and what came to them are there in every design with a type: a company that
  * sends nothing can still read one.
  *
  * Every email stands in one of the two lists: `sent` once a service took it,
@@ -247,6 +247,7 @@ const stands = (outcome: EmailOutcome): Condition => ({
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
+    if (!designRows(revision, 'entities').length) return [];
     const { types, named, address } = mailed(revision);
     const newest = [
       { column: MAIL.approved, direction: 'descending' as const },

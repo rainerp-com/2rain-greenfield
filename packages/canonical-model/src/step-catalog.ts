@@ -1155,7 +1155,7 @@ const ONLY_A_PERSON =
 const ofMail =
   (sourceId: string, always = false) =>
   ({ part }: DesignIndex): readonly StepOffer[] =>
-    always ||
+    (always && part('entities').length > 0) ||
     part('documentEmails').some(({ customerRelationId }) => customerRelationId)
       ? [{ sourceId, operationIds: [], needs: 'any' }]
       : [];
