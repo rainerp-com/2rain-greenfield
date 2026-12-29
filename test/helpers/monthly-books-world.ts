@@ -60,7 +60,7 @@ const attribute = (tag: string, name: string) =>
 function fieldsOf(html: string): Record<string, string> {
   // One without an address of its own, or that of the ticked rows.
   const form =
-    /<form method="post"(?:>| action="[^"]*">(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(
+    /<form method="post"(?:>| action="[^"]*"[^>]*>(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(
       html,
     )?.[0] ?? '';
   const found: Record<string, string> = {};
