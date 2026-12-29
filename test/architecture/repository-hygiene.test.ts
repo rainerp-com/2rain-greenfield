@@ -802,6 +802,7 @@ const suiteDefinitions = [
       'test/architecture/test-lock-observability.test.ts',
     ],
     expectedFiles: [
+      'test/architecture/act-savepoints.test.ts',
       'test/architecture/block-pairs.test.ts',
       'test/architecture/broken-build-stop.test.ts',
       'test/architecture/build-mode.test.ts',
