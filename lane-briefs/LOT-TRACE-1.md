@@ -26,3 +26,4 @@ Then CODE FINAL LOT-TRACE-1 when the gates of what you touched are green.
 4. The two missing tests: a row "also came in" or "maybe", and a trace that changes between the review and the yes.
 The eight small points of the read, those that take minutes. In the owner's table: a role given for all companies counts in all of them; the reason is read by everybody who tries to take the goods, and the page where it is typed says so.
 Push CODE FINAL AGAIN LOT-TRACE-1; the same reader looks at these alone.
+OF THE SMALL ONES these three are needed too: an order whose reserved lot is held says so on its own page and list ("6 of 10 are on hold"), since it reads as covered today; a corrected hand-over time makes no "came back" that never was; the review of a hold says when an own company got some of the goods.
