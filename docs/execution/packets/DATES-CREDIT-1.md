@@ -59,8 +59,7 @@ Tried on a copy of 1f246db095, not in this branch: `afterCorrections` gives `bil
 ## Controls, by `--manifest`; each red for its own reason alone, and back
 - New: `dates-credit-again-alone` (only `again` off, `since` stays), on c1e29c8ad7: the new case alone red, with 30.00. `dates-credit-prices-of-the-next-charge` (the balance
   at the old prices, the same lines left out), on 9e13037d61: the case of 900.00 and 800.00 alone red.
-- `dates-credit-balance-of-another-booking` (since and again off the balance), on c1e29c8ad7: 6 cases red, the new one among them.
-- The others on 4126a1bcfa: `dates-credit-own-sentence` (the form's own words, credits forgotten): 5 cases red.
+- `dates-credit-balance-of-another-booking` (since and again off the balance), on c1e29c8ad7: 6 cases red, the new one among them. The others on 4126a1bcfa: `dates-credit-own-sentence` (the form's own words, credits forgotten): 5 cases red.
 - `dates-price-balance-as-billed` is **replaced** by the first. It protected that the form and Generate ask for the same credit, by holding the old prices; that is now held by leaving out the same lines.
 - `dates-price-as-charged` quotes the new line: 7 red. `hc1-earlier-by-hand-forgotten` of HIRE-CORRECT-1 names the file the sentence moved to: 1 red.
 
