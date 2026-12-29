@@ -233,7 +233,7 @@ test('who may not read what it rests on, or only their own of it, is told so and
     entities: [
       table(entity('item'), ENOUGH.pack, ENOUGH.spare),
       table(entity(TERMS), ENOUGH.supplierPack, ENOUGH.supplierSmallest),
-      table(movement),
+      { ...table(movement), factStorage: {} },
     ],
   };
   const declared = enoughDeclared(changed(plain, ENOUGH))!;
