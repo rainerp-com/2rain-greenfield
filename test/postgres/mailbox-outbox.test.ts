@@ -756,17 +756,10 @@ test(
                 );
               assert.equal(await takeOver(heir), 'mail.personThere');
               const waits = await m.sendIssued('Person left', clinic);
-              await pool
-                .query(
-                  "UPDATE platform.staff_accounts SET status='disabled' WHERE principal_id=$1",
-                  [m.manager],
-                )
-                .catch(() =>
-                  pool.query(
-                    "UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE principal_id=$1 AND role_id IN (SELECT role_id FROM platform.current_policy_roles WHERE role_key='staff-owner')",
-                    [m.manager],
-                  ),
-                );
+              await pool.query(
+                "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
+                [m.manager],
+              );
               const taken = server.taken.length;
               await m.pass();
               assert.equal((await m.mailbox(box)).paused, 'personLeft');
