@@ -1,6 +1,6 @@
 # DATES-CREDIT-1 — What is to be credited after new dates, as Generate says it
 
-Status: STOP (addition 2: with it Generate sends a person to a drafted credit where today it sends to none; the case is below)
+Status: BUILT
 CI tier: pull request
 Branch `packet/DATES-CREDIT-1`, on `packet/DATES-PRICE-1` a29a3ecd9d (main not merged). Money, Critical. Final code 4126a1bcfa; accepted at 1f246db095 (review-DATES-CREDIT-1-code). Since then only a test, its controls and this record.
 
@@ -22,15 +22,8 @@ customer ends at 200.00 for two days once the credits and the new bill are issue
   bills 10.00, Generate says and bills the same, and the customer ends at **180.00**. **A gain not named before:** without `again` the form asks for 30.00 and the customer ends at 190.00.
 - The start is not the very same one: a form refuses hours that are over, and three billed days are longer than two. It is the same booking, moved to later that day, at the same 90.00.
 
-## Addition 2, STOP: Generate's own sentence at the prices of the charge it is about to make
-Tried on a copy of 1f246db095, not in this branch: `afterCorrections` gives `billingPlannedPrice` the same `asCharged` as the form (since, again, the current cursor).
-| Measured on PostgreSQL | Generate today | With the change | Billed, both |
-|---|---|---|---|
-| 900.00 billed, 40.00 of it credited, a draft of 900.00, 800.00 agreed since, return put right | costs 1800.00, next 900.00, 40.00 by hand | 1700.00, 800.00, 40.00 | 800.00 |
-| **the case:** 900.00 billed for 28 days, a draft of 900.00 for the next, 800.00 agreed since, 100.00 credit drafted, not issued; the hand-over was really on the 29th day | "Nothing new to charge", no word of a credit | 100.00 too much, and a link to the drafted credit | nothing; the draft comes off |
-- So a person is sent to a draft where today to none: what the order says to stop at. The new answer agrees with the form, which already says 100.00 too much; today Generate is silent there.
-- No bill was made or held back otherwise in what was measured. By reading, not run: the day's list would then also show that record as "to do by hand", and joining it with another would call it billed too much.
-- **To decide:** may Generate say that credit and link its draft? If yes, the change is those few lines, with these two cases as tests.
+## Addition 2
+Generate's own sentence at the prices of the charge it is about to make was decided and is built in DATES-CREDIT-2.
 
 ## How
 - The price hands back which lines and credits it was worked out with (`since`, `again`), and the balance takes those. So the two cannot part again.
