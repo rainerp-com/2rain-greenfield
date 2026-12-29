@@ -103,7 +103,7 @@ import {
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
 import { boundConditionSchema, conditionSchema } from './condition.js';
-import { ApprovalInOrderSchema } from './approval-steps.js';
+import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { CompanyLookSchema } from './company-look.js';
