@@ -70,7 +70,7 @@ export type DayStyle = keyof typeof DAY_STYLES;
 export interface StatementLayout {
   readonly day: string;
   readonly days: DayStyle;
-  /** Up to three columns, put together. */
+  /** Up to two columns, put together. */
   readonly words: readonly string[];
   /** One column with a sign, or one for money out and one for money in. */
   readonly amount?: string;
@@ -314,8 +314,8 @@ export function statementOfTable(
     );
   if (one === undefined && (out === undefined || into === undefined))
     refuseStatement('Choose both columns: money out and money in.');
-  if (!layout.words.length || layout.words.length > 3)
-    refuseStatement('Choose one to three columns for the words of a line.');
+  if (!layout.words.length || layout.words.length > 2)
+    refuseStatement('Choose one or two columns for the words of a line.');
   const day = at(layout.day);
   const words = layout.words.map(at);
   const number = layout.number === undefined ? null : at(layout.number);

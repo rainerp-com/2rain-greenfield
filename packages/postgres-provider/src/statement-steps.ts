@@ -250,7 +250,7 @@ const UNSURE = [
   },
 ] as const;
 const COLUMNS =
-  'day days amount sign out in numbers words words2 words3 number'.split(' ');
+  'day days amount sign out in numbers words words2 number'.split(' ');
 const choices = (of: Readonly<Record<string, string>>): StepChoice[] =>
   Object.entries(of).map(([id, label]) => ({ id, label }));
 
@@ -567,7 +567,7 @@ export function statementEngines(options: {
     const layout: StatementLayout = {
       day: answers.day!,
       days: answers.days as StatementLayout['days'],
-      words: [answers.words, answers.words2, answers.words3].flatMap((one) =>
+      words: [answers.words, answers.words2].flatMap((one) =>
         one ? [one] : [],
       ),
       ...(answers.amount
@@ -666,7 +666,6 @@ export function statementEngines(options: {
         in: columns,
         words: columns,
         words2: columns,
-        words3: columns,
         number: columns,
         days: choices(DAY_STYLES),
         sign: choices({

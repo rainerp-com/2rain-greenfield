@@ -1358,7 +1358,6 @@ const STATEMENT_ENTRIES = {
       ask('numbers', 'How amounts are written', 'choice'),
       ask('words', 'Column of the words', 'choice'),
       ask('words2', 'More words', 'choice'),
-      ask('words3', 'Still more words', 'choice'),
       ask('number', 'Column with the bank’s own number of each line', 'choice'),
       ...BALANCES,
       ask('again', 'Lines that look like lines that are here', 'choice'),
@@ -3843,17 +3842,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
 };
 
 /** BANK-LINES-1: the operation of the ledger that takes statements in. */
-const takesStatements = (operations: readonly Row[]) =>
-  operations.flatMap(({ lifecycle, effect, operationId }) =>
+function takesStatements(operations: readonly Row[]): readonly string[] {
+  return operations.flatMap(({ lifecycle, effect, operationId }) =>
     lifecycle !== 'retired' &&
     ((effect as Row | undefined)?.capability as Row | undefined)?.targetId ===
       'northstar.ledger:capability.bank_statement'
       ? [String(operationId)]
       : [],
   );
+}
 /** On the page of any record type: the company is asked, starting with that of the
  * page. A role's tick may open it for one company alone, so its engine asks. */
-const statementsAnywhere = ({ part }: DesignIndex): readonly StepOffer[] => {
+function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {
   const operationIds = takesStatements(part('operations'));
   return operationIds.length
     ? part('entities')
@@ -3864,7 +3864,7 @@ const statementsAnywhere = ({ part }: DesignIndex): readonly StepOffer[] => {
           needs: 'any' as const,
         }))
     : [];
-};
+}
 
 function engine(
   kind: StepEngineKind,
