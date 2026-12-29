@@ -1,91 +1,220 @@
 /**
- * declareReadyBefore (scaffolded by scripts/new-change-kind.mjs): the member parses,
- * applies to a record type the owner built, is refused on a first-party
- * record type, and the builder form and the scripted AI drafter propose the
- * same member. The descriptor parity rows (change-kind-descriptors.test.ts)
- * cover its registries.
+ * CLOSE-LIST-1: "ready before" in Customize. One member puts a list before a
+ * step, changes it and takes it off; the form and the assistant propose the same
+ * one; and no step or list is offered that would not really hold anything back.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import test from 'node:test';
+
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  PRESSES_THAT_ASK,
+  readyBeforeProblem,
+  sourceRefusal,
+  untilCondition,
+} from '../../packages/canonical-model/src/ready-before.js';
+import { BANK_LEFT_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  readyBeforeKind,
+  readyBeforeSentences,
+  type ReadyBeforeOffer,
+} from '../../packages/customization/src/change-kinds/declare-ready-before.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { readyBeforeKind } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  parseGonePast,
+  duringPress,
+  inputWithPast,
+} from '../../packages/runtime/src/ready-before-press.js';
+import {
+  booksAuthored,
+  booksChain,
+  NS,
+  type Json,
+} from '../helpers/monthly-books-designs.js';
+import {
+  CHORE,
+  choreColumn,
+  choreList,
+  FIRING,
+  kilnTypes,
+  notDoneYet,
+  readyBefore,
+  tabOf,
+} from '../helpers/ready-before-world.js';
 
-type Json = Record<string, unknown>;
-type Request = Parameters<customization.DraftingModel['next']>[0];
-const base = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-) as Json;
-const EXAMPLE = 'northstar.app:entity.custom_example';
-const recordType = {
-  kind: 'addRecordType',
-  label: 'Example',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
-};
-const member = {
-  kind: 'declareReadyBefore',
-  entity: EXAMPLE,
-  label: 'Example',
-};
-const parse = (input: unknown) => {
-  const parsed = customization.parseCustomizationPatch(input);
-  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
-  return (parsed as { patch: customization.CustomizationPatch }).patch;
-};
-const apply = (chain: unknown[]) =>
-  customization.applyCustomizationPatches(base, chain.map(parse));
-function withExample() {
-  const applied = apply([recordType]);
-  assert.equal(applied.status, 'applied');
-  return (applied as { authored: Json }).authored;
+interface List {
+  views: { viewId: string }[];
+  columns: { columnId: string }[];
 }
+const base = [...kilnTypes(), notDoneYet];
+const design = booksAuthored(base);
+const tab = tabOf(design, choreList, 'Not done yet');
+const FIRE = `${FIRING}_action_fire`;
+const link = `${NS}:relation.${CHORE}_firing`;
+const fires = (more: Json = {}) => readyBefore(FIRE, choreList, tab, more);
+const refused = (...patches: readonly Json[]) => {
+  const answer = booksChain([...base, ...patches]);
+  assert.equal(answer.status, 'refused', JSON.stringify(answer).slice(0, 300));
+  return String((answer as { message?: unknown }).message);
+};
+const targets = customization.customizationTargets(
+  normalizeApplicationPackage(structuredClone(design) as never) as never,
+);
+const offers = (targets.readyBeforeOffers ?? []) as readonly ReadyBeforeOffer[];
 
-test('declareReadyBefore applies to a record type the owner built', () => {
-  assert.equal(apply([recordType, member]).status, 'applied');
+test('a check is put on, changed and taken off, and then nothing is left of it', () => {
+  const on = booksAuthored([...base, fires()]);
+  assert.deepEqual(on.readyBefore, [
+    {
+      operationId: `${NS}:operation.${FIRE}`,
+      checks: [{ surfaceId: choreList, viewId: tab }],
+    },
+  ]);
+  const changed = booksAuthored([...base, fires(), fires({ link })]);
+  assert.deepEqual(changed.readyBefore, [
+    {
+      operationId: `${NS}:operation.${FIRE}`,
+      checks: [{ surfaceId: choreList, viewId: tab, linkId: link }],
+    },
+  ]);
+  const off = booksAuthored([...base, fires(), fires({ remove: 'yes' })]);
+  assert.deepEqual(off, design, 'a step without it is not as it was before');
 });
 
-test('declareReadyBefore refuses a record type the owner did not build', () => {
-  const firstParty = String(
-    (base.entities as Json[]).find(
-      (e) => !customization.isTenantId(String(e.entityId)),
-    )!.entityId,
+test('what does not hold together is refused in words', () => {
+  assert.match(refused(fires(), fires()), /already waits for this list/u);
+  assert.match(refused(fires({ remove: 'yes' })), /does not wait/u);
+  assert.match(
+    refused(fires({ until: choreColumn('name') })),
+    /“Name” .* is not a day/u,
   );
-  const refused = apply([{ ...member, entity: firstParty }]);
-  assert.equal(refused.status, 'refused');
+  assert.match(
+    refused(readyBefore(`${CHORE}_action_do`, choreList, tab, { link })),
+    /do not name the record of this press/u,
+  );
+  assert.match(
+    refused(readyBefore(`${FIRING}_create`, choreList, tab)),
+    /only writes down what a person typed/u,
+  );
+});
+
+test('a tab or a list that a step waits for is not taken away under it', () => {
+  const on = booksAuthored([...base, fires({ due: choreColumn('until') })]);
+  const { sources } = engineCatalogue(on);
+  const problem = (change: (list: List) => void) => {
+    const design = structuredClone(on);
+    const surface = (design.surfaces as Json[]).find(
+      ({ surfaceId }) => surfaceId === choreList,
+    )!;
+    change(surface.list as List);
+    return readyBeforeProblem(
+      design,
+      () => sources,
+      () => new Set([`${NS}:machine.${FIRING}`]),
+    )?.message;
+  };
   assert.equal(
-    (refused as { code: string }).code,
-    'CUSTOMIZE_READY_BEFORE_INVALID',
+    problem(() => undefined),
+    undefined,
+  );
+  assert.match(
+    problem((list) => {
+      list.views = list.views.filter(({ viewId }) => viewId !== tab);
+    })!,
+    /“Fire” waits for a list\. “Kiln chore” has no such tab any more/u,
+  );
+  assert.match(
+    problem((list) => {
+      list.columns = list.columns.filter(
+        ({ columnId }) => columnId !== choreColumn('until'),
+      );
+    })!,
+    /does not show that column/u,
+  );
+  assert.match(
+    refused(readyBefore(FIRE, choreList, `${NS}:list_view.custom_no_such_tab`)),
+    /has no such tab any more/u,
   );
 });
 
-test('declareReadyBefore: the builder form and the AI drafter propose the same member', async () => {
-  const definition = normalizeApplicationPackage(withExample());
-  const targets = customization.customizationTargets(
-    definition as unknown as Parameters<
-      typeof customization.customizationTargets
-    >[0],
+test('no step is offered that does not ask, and none that could lock a company out', () => {
+  const offered = readyBeforeKind.builder.fields!.find(
+    ({ name }) => name === 'press',
+  )!.options!(offers.find(({ why }) => !why)!);
+  const ids = offered.map(({ value }) => value);
+  assert.ok(ids.includes(`${NS}:operation.${FIRE}`));
+  assert.ok(ids.includes(`${NS}:operation.bookkeeping_books_close`));
+  const operations = design.operations as {
+    operationId: string;
+    effect: { kind: string; capability?: { targetId: string } };
+  }[];
+  for (const id of ids) {
+    const { effect } = operations.find(
+      ({ operationId }) => operationId === id,
+    )!;
+    assert.ok(
+      effect.kind === 'transitionStateEffect' ||
+        PRESSES_THAT_ASK[effect.capability!.targetId],
+      `${id} is offered and does not ask`,
+    );
+  }
+  // A check on one of these that nobody may go past could never be taken off.
+  for (const capability of Object.keys(PRESSES_THAT_ASK))
+    assert.match(capability, /^northstar\.ledger:capability\./u);
+  assert.deepEqual(
+    ids.filter((id) => /custom.*(?:release|role)|staff|sign_in/iu.test(id)),
+    [],
   );
-  const offers = customization.changeKindOffers(readyBeforeKind, targets);
-  const index = offers.findIndex(
-    (o) => (o as { entityId: string }).entityId === EXAMPLE,
-  );
-  assert.ok(index >= 0, 'the builder offers the record type');
-  const input = customization.changeKindFormInput(
-    readyBeforeKind,
-    offers[index],
-    { label: 'Example' },
-  );
-  assert.deepEqual(input, member);
+});
+
+test('a source that leaves rows out is not offered, whichever way it does', () => {
+  const { sources } = engineCatalogue(design);
+  const whole = sources.get(BANK_LEFT_SOURCE)!;
+  assert.equal(sourceRefusal(whole), null);
+  const ways = [
+    { reaches: { column: { columnId: 'a' }, days: 1, most: 1 } },
+    { untold: { one: 'a', many: 'b' } },
+    { elsewhere: { one: 'a', many: 'b' } },
+    { rows: 'mine' as const },
+    { answersText: true as const },
+    { ownStep: true as const },
+    { ofOneRecord: true as const },
+    { speaksOf: 'period' as const },
+    { tellsAll: undefined },
+  ];
+  for (const way of ways)
+    assert.ok(
+      sourceRefusal({ ...whole, ...way } as never),
+      `${Object.keys(way)[0]!} is offered`,
+    );
+  assert.ok(sourceRefusal(undefined));
+});
+
+test('the form and the assistant propose the same member', async () => {
+  const at = offers.findIndex(({ view }) => view === tab);
+  assert.ok(at >= 0, 'the list is not offered');
+  const input = customization.changeKindFormInput(readyBeforeKind, offers[at], {
+    press: `${NS}:operation.${FIRE}`,
+    link,
+    who: choreColumn('has_it'),
+    due: choreColumn('until'),
+    past: 'yes',
+  });
   const [built] = customization.changeKindMembers(
     readyBeforeKind,
     input,
     targets,
   );
-
-  const seen: Request[] = [];
+  assert.deepEqual(
+    built,
+    fires({
+      link,
+      who: choreColumn('has_it'),
+      due: choreColumn('until'),
+      past: 'yes',
+    }),
+  );
   const answers = [
     {
       name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -93,20 +222,19 @@ test('declareReadyBefore: the builder form and the AI drafter propose the same m
     },
     { name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
   ];
-  const model: customization.DraftingModel = {
-    modelId: 'declare-ready-before',
-    next(request) {
-      seen.push(request);
-      const answer = answers[seen.length - 1];
-      return Promise.resolve({
-        text: answer ? '' : 'no tool',
-        toolCalls: answer ? [{ id: `c${String(seen.length)}`, ...answer }] : [],
-      });
-    },
-  };
+  let asked = 0;
   const result = await customization.draftPatchFromRequest(
-    model,
-    'Add an example ready before',
+    {
+      modelId: 'declare-ready-before',
+      next: () => {
+        const answer = answers[asked++];
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer ? [{ id: `c${String(asked)}`, ...answer }] : [],
+        });
+      },
+    },
+    'Nobody fires the kiln while a chore of it is open',
     targets,
     { maximumRepairs: 0 },
   );
@@ -115,4 +243,67 @@ test('declareReadyBefore: the builder form and the AI drafter propose the same m
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, built);
+});
+
+test('the approver reads what waits, for what, and who may go past it', () => {
+  const to = booksAuthored([
+    ...base,
+    fires({ link, until: choreColumn('until'), past: 'yes' }),
+  ]);
+  const [said] = readyBeforeSentences(design, to);
+  assert.match(
+    said!,
+    /“Fire \(Kiln firing\)” waits until “Kiln chore”, tab “Not done yet”, is empty/u,
+  );
+  assert.match(said!, /for the rows that name its record as Kiln firing/u);
+  assert.match(said!, /go past open rows with a reason, which is kept/u);
+  assert.match(
+    readyBeforeSentences(to, design)[0]!,
+    /no longer waits .* The reasons people gave stay/u,
+  );
+  assert.deepEqual(readyBeforeSentences(design, design), []);
+});
+
+test('a reason belongs to the yes and to the key of the form', async () => {
+  const seen = 'a'.repeat(64);
+  const past = parseGonePast([{ key: 'k', seen, reason: ' late ' }])!;
+  assert.deepEqual(past, [{ key: 'k', seen, reason: 'late' }]);
+  for (const wrong of [
+    [{ key: 'k', seen, reason: ' ' }],
+    [{ key: 'k', seen: 'x', reason: 'late' }],
+    [{ key: 'k', seen, reason: 'x'.repeat(501) }],
+    [past[0], past[0]],
+    'late',
+  ])
+    assert.equal(parseGonePast(wrong), null);
+  const input = { recordId: 'r' };
+  assert.equal(inputWithPast('op', input), input);
+  await duringPress(
+    { view: {} as never, operationId: 'op', input, past, byPerson: true },
+    () => {
+      assert.deepEqual(inputWithPast('op', input), { input, readyPast: past });
+      assert.equal(inputWithPast('other', input), input);
+      return Promise.resolve();
+    },
+  );
+});
+
+test('the cut by the day of the press keeps a row without a day', () => {
+  const operand = {
+    kind: 'field',
+    schemaVersion: 'v6',
+    fieldId: 'a.b:field.c',
+    select: 'value',
+  } as never;
+  assert.deepEqual(
+    (untilCondition(undefined, operand, '2026-05-31').where as { kind: string })
+      .kind,
+    'any',
+  );
+  const joined = untilCondition(
+    { where: { kind: 'required', schemaVersion: 'v6', operand } as never },
+    operand,
+    '2026-05-31',
+  );
+  assert.equal(joined.where.kind, 'all');
 });

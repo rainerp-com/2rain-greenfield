@@ -411,6 +411,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'stockBack',
       'fileImports',
       'recordCodes',
+      'readyBefore',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
