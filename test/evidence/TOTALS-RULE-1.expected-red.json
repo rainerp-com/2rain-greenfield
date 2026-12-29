@@ -57,8 +57,8 @@
       "name": "totals-rule-end-of-press",
       "claim": "What a press leaves is asked at its end. Without it nothing a press writes is asked at all.",
       "file": "packages/postgres-provider/src/taken-limits.ts",
-      "original": "    if (act.asked.size || act.later.size)\n",
-      "replacement": "    if (act.asked.size < 0)\n",
+      "original": "  if (!act.asked.size && !act.later.size) return;\n",
+      "replacement": "  if (act.asked.size >= 0) return;\n",
       "test": {
         "files": ["test/postgres/totals-rule-press.test.ts"]
       },
