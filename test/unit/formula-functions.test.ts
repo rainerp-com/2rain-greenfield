@@ -297,7 +297,10 @@ test('roots and powers are exact to the last place they keep', () => {
   );
   // e to many places: (1 + 1/10^6)^(10^6)
   assert.equal(
-    digits(workOut('power', [number(1_000_001n, 6), number(1_000_000n)], 12), 12),
+    digits(
+      workOut('power', [number(1_000_001n, 6), number(1_000_000n)], 12),
+      12,
+    ),
     2_718280469319n,
   );
   assert.equal(
@@ -316,7 +319,9 @@ function over(
   numbers: Readonly<Record<string, string>>,
   scale = 2,
 ) {
-  const labels = Object.keys(numbers).filter((label) => !label.includes(' of '));
+  const labels = Object.keys(numbers).filter(
+    (label) => !label.includes(' of '),
+  );
   const parsed = parseFormula(
     formula,
     [
@@ -326,7 +331,10 @@ function over(
     undefined,
     true,
   );
-  assert.ok(parsed.status === 'parsed', `${formula}: ${JSON.stringify(parsed)}`);
+  assert.ok(
+    parsed.status === 'parsed',
+    `${formula}: ${JSON.stringify(parsed)}`,
+  );
   const samples = Object.fromEntries(
     Object.entries(numbers).map(([label, value]) => [
       label.includes(' of ') ? formulaSampleId(label) : id(label),

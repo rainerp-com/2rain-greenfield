@@ -31,8 +31,7 @@ export function fractionOf(
   let b = magnitude(denominator);
   while (b) [a, b] = [b, a % b];
   let rest = magnitude(denominator) / a;
-  const above =
-    (denominator < 0n ? -numerator : numerator) / a;
+  const above = (denominator < 0n ? -numerator : numerator) / a;
   let twos = 0;
   let fives = 0;
   for (; rest % 2n === 0n; rest /= 2n) twos += 1;
@@ -76,10 +75,7 @@ export const times = (left: ExactNumber, right: ExactNumber): ExactNumber =>
       );
 
 /** `left / right`, exactly; `right` is not nought. */
-export const dividedBy = (
-  left: ExactNumber,
-  right: ExactNumber,
-): ExactNumber =>
+export const dividedBy = (left: ExactNumber, right: ExactNumber): ExactNumber =>
   fractionOf(
     left.coefficient * denominatorOf(right),
     denominatorOf(left) * right.coefficient,

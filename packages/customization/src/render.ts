@@ -173,6 +173,7 @@ import {
   childrenOf,
   derivedOperandIds,
   termHeaderReads,
+  MAXIMUM_QUOTIENT_SCALE,
 } from '../../canonical-model/src/line-totals.js';
 import type {
   DerivedDecimalDeclaration,
@@ -2497,10 +2498,14 @@ export function renderReleaseDiff(input: {
     total: 'SUM',
     smallest: 'MIN',
     largest: 'MAX',
+    mean: 'the average, the first divided by the second:',
     only: 'the one value of',
   };
+  /** Whether a division is kept exact: always; not; right under a rounding;
+   * or where it keeps all its places. */
+  type Kept = boolean | 'under' | 'whole';
   /** A function, cases, a condition as a value, or something written. */
-  const saidTerm = (term: Json): string | null => {
+  const saidTerm = (term: Json, exact: Kept = false): string | null => {
     switch (term.kind) {
       case 'textLiteral':
         return `“${optionNames.get(String(term.value)) ?? String(term.value)}”`;
@@ -2509,46 +2514,54 @@ export function renderReleaseDiff(input: {
       case 'dateLiteral':
         return String(term.value);
       case 'test':
-        return `(whether ${when(term.when as Json)})`;
+        return `(whether ${when(term.when as Json, 'whole')})`;
       case 'call':
-        return `${functionWords[String(term.name)] ?? String(term.name).toUpperCase()}(${(term.args as Json[]).map((arg) => formula(arg)).join(', ')})${
-          term.scale === undefined
+        return `${functionWords[String(term.name)] ?? String(term.name).toUpperCase()}(${(term.args as Json[]).map((arg) => formula(arg, 'whole')).join(', ')})${
+          // An average is exact; so is a root or a power that ends.
+          term.scale === undefined ||
+          term.name === 'average' ||
+          term.name === 'mean'
             ? ''
-            : ` rounded half up to ${String(term.scale)} decimal places`
+            : `, to ${String(term.scale)} decimal places where it does not end`
         }`;
       case 'choose':
         return `(${(term.cases as Json[])
           .map(
             (one) =>
-              `if ${when(one.when as Json)} then ${formula(one.then as Json)}`,
+              `if ${when(one.when as Json, asks(term, exact))} then ${formula(one.then as Json, exact)}`,
           )
           .join(
             '; ',
-          )}; otherwise ${term.else ? formula(term.else as Json) : 'empty'}${term.emptyIs === 'no' ? '; an empty value answers no' : ''})`;
+          )}; otherwise ${term.else ? formula(term.else as Json, exact) : 'empty'}${term.emptyIs === 'no' ? '; an empty value answers no' : ''})`;
       default:
         return null;
     }
   };
-  const when = (condition: Json): string =>
+  /** How what a condition compares is kept: exact in one typed from now on. */
+  const asks = (term: Json, exact: Kept): Kept =>
+    exact === 'whole' || term.emptyIs === 'no' ? 'whole' : false;
+  const when = (condition: Json, exact: Kept = false): string =>
     condition.kind === 'not'
-      ? `not (${when(condition.term as Json)})`
+      ? `not (${when(condition.term as Json, exact)})`
       : condition.kind === 'yes'
-        ? `${formula(condition.of as Json)} is yes`
+        ? `${formula(condition.of as Json, exact)} is yes`
         : condition.kind === 'compare'
-          ? `${formula(condition.left as Json)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json)}`
+          ? `${formula(condition.left as Json, exact)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json, exact)}`
           : `(${((condition.terms ?? []) as Json[])
-              .map(when)
+              .map((one) => when(one, exact))
               .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
   // Fix lane: a priced gross keeps its quotient exact (rounded once, with
   // the line), so the priced preview says so instead of a quotient rounding.
-  const formula = (term: Json, exact = false): string =>
-    saidTerm(term) ??
+  // FORMULAS-1: under a rounding a deeper one is kept exact too (`deeper`).
+  const deeper = (exact: Kept): Kept => (exact === 'under' ? 'whole' : exact);
+  const formula = (term: Json, exact: Kept = false): string =>
+    saidTerm(term, exact) ??
     (term.kind === 'least' || term.kind === 'greatest'
       ? `(the ${term.kind === 'least' ? 'smaller' : 'larger'} of ${formula(term.left as Json, exact)} and ${formula(term.right as Json, exact)})`
       : term.kind === 'round'
-        ? `(${formula(term.operand as Json, exact)}, ${rounded(term)})`
+        ? `(${formula(roundedRoot(term.operand as Json), exact === true || 'under')}, ${rounded(term)})`
         : term.kind === 'conditional'
-          ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; ${term.emptyIs === 'no' ? 'an empty value answers no' : 'empty while a compared value is empty'})`
+          ? `(if ${when(term.when as Json, asks(term, exact))} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; ${term.emptyIs === 'no' ? 'an empty value answers no' : 'empty while a compared value is empty'})`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
             : term.kind === 'calendarCount'
@@ -2560,7 +2573,10 @@ export function renderReleaseDiff(input: {
                   }[String(term.count) as 'months']
                 } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
               : formulaBase(term, exact));
-  const formulaBase = (term: Json, exact = false): string =>
+  /** A root right under a rounding is worked out straight to its places. */
+  const roundedRoot = (term: Json): Json =>
+    term.kind === 'call' ? { ...term, scale: undefined } : term;
+  const formulaBase = (term: Json, exact: Kept = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.
@@ -2575,12 +2591,12 @@ export function renderReleaseDiff(input: {
               : term.operator === 'divide'
                 ? // FAB-GAPS-2: a quotient names its rounding and what an
                   // empty divisor does.
-                  `(${formula(term.left as Json, exact)} ÷ ${formula(term.right as Json, exact)}, ${exact ? 'kept exact' : rounded(term)}; empty when ${formula(term.right as Json, exact)} is zero)`
-                : `(${formula(term.left as Json, exact)} ${
+                  `(${formula(term.left as Json, deeper(exact))} ÷ ${formula(term.right as Json, deeper(exact))}, ${exact === true || (exact === 'whole' && term.scale === MAXIMUM_QUOTIENT_SCALE) ? 'kept exact' : rounded(term)}; empty when ${formula(term.right as Json, deeper(exact))} is zero)`
+                : `(${formula(term.left as Json, deeper(exact))} ${
                     { add: '+', subtract: '−', multiply: '×' }[
                       String(term.operator) as 'add'
                     ]
-                  } ${formula(term.right as Json, exact)})`;
+                  } ${formula(term.right as Json, deeper(exact))})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>

@@ -1713,10 +1713,7 @@ export function evaluateDerivedField(
 ): DerivedOutcome {
   // FORMULAS-1: without the company's day TODAY would read as empty and a
   // comparison answer "no": whoever asks for the value gives the day.
-  if (
-    typeof values[TODAY_KEY] !== 'string' &&
-    asksForToday(field.expression)
-  )
+  if (typeof values[TODAY_KEY] !== 'string' && asksForToday(field.expression))
     throw new TypeError('a formula asks TODAY and no day was given');
   // FORMULAS-1: what went wrong in the value that is worked out now. A value
   // that is only empty leaves it `null`.
@@ -2063,10 +2060,7 @@ export function evaluateDerivedField(
         }
         if (term.operator === 'multiply') return times(left, right);
         if (left.over !== undefined || right.over !== undefined)
-          return plus(
-            left,
-            term.operator === 'add' ? right : negated(right),
-          );
+          return plus(left, term.operator === 'add' ? right : negated(right));
         const scale = Math.max(left.scale, right.scale);
         const a = align(left, scale);
         const b = align(right, scale);
@@ -2989,12 +2983,7 @@ export function roundsAQuotientTwice(
   ): boolean => {
     if (term.kind === 'round') return walk(term.operand, true, true);
     if (term.kind === 'arithmetic') {
-      if (
-        term.operator === 'divide' &&
-        inRound &&
-        !rounded &&
-        !isWhole(term)
-      )
+      if (term.operator === 'divide' && inRound && !rounded && !isWhole(term))
         return true;
       return (
         walk(term.left, false, inRound) || walk(term.right, false, inRound)

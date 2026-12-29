@@ -958,27 +958,29 @@ export function lineTotalsSchemas(
     filter: predicate.optional(),
     window: window.optional(),
   });
-  const derivedTotal: z.ZodType<DerivedTotalDeclaration> = z.strictObject({
-    schemaVersion: z.literal('v6'),
-    fieldId: canonicalId,
-    entityId: canonicalId,
-    label,
-    expression: term,
-    gives: z.enum(['text', 'yesNo', 'date']).optional(),
-    typed,
-    rounding: z.literal('halfAwayFromZero'),
-    precision: z.int().min(1).max(MAXIMUM_SHOWN_TEXT),
-    scale: z.int().min(0).max(36),
-    absentAs: z
-      .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
-      .min(1)
-      .max(16)
-      .optional(),
-  }).refine(
-    // FORMULAS-1: only a text counts letters; a number has 38 digits at most.
-    ({ gives, precision }) => gives === 'text' || precision <= 38,
-    { path: ['precision'], error: 'A value has at most 38 digits.' },
-  );
+  const derivedTotal: z.ZodType<DerivedTotalDeclaration> = z
+    .strictObject({
+      schemaVersion: z.literal('v6'),
+      fieldId: canonicalId,
+      entityId: canonicalId,
+      label,
+      expression: term,
+      gives: z.enum(['text', 'yesNo', 'date']).optional(),
+      typed,
+      rounding: z.literal('halfAwayFromZero'),
+      precision: z.int().min(1).max(MAXIMUM_SHOWN_TEXT),
+      scale: z.int().min(0).max(36),
+      absentAs: z
+        .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
+        .min(1)
+        .max(16)
+        .optional(),
+    })
+    .refine(
+      // FORMULAS-1: only a text counts letters; a number has 38 digits at most.
+      ({ gives, precision }) => gives === 'text' || precision <= 38,
+      { path: ['precision'], error: 'A value has at most 38 digits.' },
+    );
   const createOnly: z.ZodType<CreateOnlyFieldDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,

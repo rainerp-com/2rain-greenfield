@@ -131,6 +131,20 @@ test('formulas written by hand in Customize', { timeout: 900_000 }, () =>
         await live('share');
         await write({ fresh: 'Overdue' }, '[Back by] < TODAY()');
         await live('overdue');
+        // A text that asks what day it is, tried with a sample first.
+        const state = 'IF([Back by] < TODAY(); "late"; "in time")';
+        await write({ fresh: 'State' }, state);
+        await page.getByLabel('Back by', { exact: true }).fill('2020-01-01');
+        await page.getByRole('button', { name: 'Check with samples' }).click();
+        await page.waitForLoadState('load');
+        assert.match(await said(), /With these samples, State is late\./u);
+        assert.ok((await live('state')).includes(state));
+        // Ten to the power of 37 does not fit a number with two places.
+        await write(
+          { fresh: 'Grains' },
+          'IF(TODAY() > DATE(2020, 1, 1), POWER(10, [Rowers] + 34), 0)',
+        );
+        await live('grains');
 
         const made = async (values: Record<string, string>) => {
           const recordId = randomUUID();
@@ -176,6 +190,9 @@ test('formulas written by hand in Customize', { timeout: 900_000 }, () =>
         assert.match(late, /Pay by (?:2024-03-30|Mar 30, 2024|30 Mar 2024)/u);
         assert.match(late, /Share 33\.33/u);
         assert.match(late, /Overdue Yes/u);
+        assert.match(late, /State late/u);
+        // The page opens, and the figure that is too large stays empty.
+        assert.doesNotMatch(late, /Grains 1/u);
         const early = await read(
           await made({
             name: 'Red boat',
@@ -189,6 +206,8 @@ test('formulas written by hand in Customize', { timeout: 900_000 }, () =>
         );
         assert.match(early, /Full name Ada(?! Reed)/u);
         assert.match(early, /Overdue No/u);
+        assert.match(early, /State in time/u);
+        assert.match(early, /Grains 10,?000/u);
         // Never nought: empty, and it says why.
         assert.match(
           early,

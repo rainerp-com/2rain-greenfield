@@ -7,6 +7,10 @@ import test from 'node:test';
 
 import { bindLiteralValidation } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  bindLineTotals,
+  ROUNDED_QUOTIENT_SENTENCE,
+} from '../../packages/canonical-model/src/line-totals.js';
 import { TODAY_IN_STORED } from '../../packages/canonical-model/src/formula-types.js';
 import { compileLiteralFormulaRules } from '../../packages/compiler/src/formula-validation-plan.js';
 import {
@@ -25,7 +29,10 @@ import {
   formulaForm,
   formulaSubmission,
 } from '../../apps/web/src/customize-screen.js';
-import { NEW_VALUE } from '../../apps/web/src/customize-formula.js';
+import {
+  formulaFields,
+  NEW_VALUE,
+} from '../../apps/web/src/customize-formula.js';
 import { RECORD, TABLE_DAY } from '../helpers/formula-table.js';
 import {
   CASES,
@@ -290,6 +297,161 @@ test('by hand: a full name from two texts, overdue as yes/no, end of month plus 
     formula: 'eomonth([Start], 0) + 30',
   });
   assert.match(due.words, /EOMONTH\(“Start”, 0\) \+ 30 calendar days/u);
+});
+
+/** What the compiler answers where a new value or a field has this formula. */
+function bind(formula: string, fieldId: string = NEW_VALUE, scale = '2') {
+  const done = drafted({
+    fieldId,
+    ...(fieldId === NEW_VALUE
+      ? { newLabel: 'Told anew', newScale: scale }
+      : {}),
+    formula,
+  });
+  const result = bindLineTotals(
+    normalizeApplicationPackage(done.authored) as never,
+  );
+  return { ...done, result };
+}
+
+test('a new value that gives a text is made, with TODAY and without', () => {
+  for (const formula of [
+    'if([Until] < today(); "late"; "")',
+    'concat([Code], " ", round([Count], 1))',
+  ]) {
+    const { authored: design, result } = bind(formula);
+    assert.ok(result.status === 'bound', JSON.stringify(result));
+    const [declared] = (design.derivedTotals as Row[]).filter(
+      ({ label }) => label === 'Told anew',
+    );
+    assert.deepEqual(
+      [declared?.gives, declared?.precision, declared?.scale],
+      ['text', 400, 0],
+    );
+    const compiled = result.binding.derivedTotals
+      .get(target.entityId)!
+      .find(({ fieldId }) => fieldId === declared!.fieldId)!;
+    assert.equal(compiled.valueType, 'text');
+    // Only a text counts letters: a number still has 38 digits at most.
+    for (const [change, fits] of [
+      [{ precision: 401 }, false],
+      [{ gives: 'yesNo', precision: 39 }, false],
+      [{ gives: undefined, precision: 39 }, false],
+      [{}, true],
+    ] as const) {
+      const changed = structuredClone(design);
+      const one = (changed.derivedTotals as Row[]).find(
+        ({ label }) => label === 'Told anew',
+      )!;
+      for (const [key, value] of Object.entries(change))
+        if (value === undefined) delete one[key];
+        else one[key] = value;
+      const normalized = () => normalizeApplicationPackage(changed);
+      if (fits) normalized();
+      else assert.throws(normalized, JSON.stringify(change));
+    }
+  }
+});
+
+test('what has no exact value to round is refused, the rest is made', () => {
+  for (const formula of [
+    'round([Count] / 12 * 3, 2, half_even)',
+    'rounddown(average([Count], [Rest]) * 3, 2)',
+    'int([Count] / 12 * 3)',
+    'rounddown(sqrt([Count]), 2)',
+    'roundup(iferror([Count] ^ 0.5, 0), 2)',
+    'round([Count] * power(1.01 + [Rest], year([Start]) - 2020), 2)',
+    'round([Count] * [Rest] ^ 2, 2)',
+    // A text is written, not worked on: nothing is rounded a second time.
+    'len(text(sqrt([Count]) * 3, "0.00"))',
+  ]) {
+    const { result } = bind(formula, id('Nought'));
+    assert.ok(
+      result.status === 'bound',
+      `${formula}: ${JSON.stringify(result)}`,
+    );
+  }
+  for (const formula of [
+    'rounddown(sqrt([Count]) * 3, 2)',
+    'int([Count] ^ 0.5 + 1)',
+    'round([Count] * power(2, [Rest]), 2)',
+    'roundup(divide([Count], 12, 4) * 3, 2)',
+    'int(divide([Count], 12, 4) * 3)',
+  ]) {
+    const { result } = bind(formula, id('Nought'));
+    assert.deepEqual(
+      result.status === 'refused' && result.message,
+      ROUNDED_QUOTIENT_SENTENCE,
+      formula,
+    );
+  }
+  // The same at the look, where the exponent is told by its field as well.
+  const fine = 'round(count([Pebbles]) * 2 ^ year(today()), 2)';
+  const looked = bind(fine).result;
+  assert.equal(looked.status, 'bound', JSON.stringify(looked));
+});
+
+test('the approver reads what is exact and what is rounded', () => {
+  const said = (formula: string) => bind(formula, id('Nought')).words;
+  assert.match(said('int([Count] / 12 * 3)'), /kept exact/u);
+  assert.doesNotMatch(
+    said('average([Count], [Rest]) * 3'),
+    /AVERAGE\([^)]*\),? (?:rounded|to \d)/u,
+  );
+  assert.match(
+    said('sqrt([Count]) * 3'),
+    /SQRT\(“Count”\), to 14 decimal places where it does not end/u,
+  );
+  assert.doesNotMatch(
+    said('rounddown(sqrt([Count]), 2)'),
+    /where it does not end/u,
+  );
+});
+
+test('a linked text is offered to a rule, and not to a value that cannot read it', () => {
+  const linked = {
+    ...target,
+    otherKinds: [
+      ...(target.otherKinds ?? []),
+      {
+        fieldId: 'northstar.app:field.other_name',
+        label: 'Other name',
+        holds: 'text' as const,
+        relationId: 'northstar.app:relation.other',
+        link: 'Other',
+      },
+    ],
+  };
+  assert.ok(!formulaForm(linked).includes('Other name'));
+  assert.ok(formulaForm(linked).includes('[Code]'));
+  const labels = (asks: 'value' | 'rule') =>
+    formulaFields(linked, asks).picker.map(({ label }) => label);
+  assert.ok(labels('rule').includes('Other name'));
+  assert.ok(!labels('value').includes('Other name'));
+});
+
+test('a sample that asks TODAY has the day of the company', () => {
+  const late = (day: string) => {
+    const result = formulaSubmission(
+      target,
+      {
+        entity: target.entityId,
+        fieldId: NEW_VALUE,
+        newLabel: 'State',
+        newScale: '0',
+        formula: 'if([Until] < today(), "late", "in time")',
+        [sample('Until')]: '2026-02-10',
+        step: 'check',
+      },
+      day,
+    );
+    assert.ok(result.status === 'form');
+    return /data-formula-sample="([^"]*)"/u.exec(result.html)?.[1];
+  };
+  assert.deepEqual(
+    [late('2026-02-10'), late('2026-02-11')],
+    ['in time', 'late'],
+  );
 });
 
 test('by hand: what does not fit the field is said before it is drafted', () => {
