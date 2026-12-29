@@ -132,30 +132,6 @@ test(
         );
 
         await t.test(
-          'an old yes does not come back with the old value after the stage changed',
-          async () => {
-            const order = await make('20000');
-            await w.ask(order);
-            await w.decide(sam, await at(order, 1));
-            await w.decide(ben, await at(order, 2));
-            // The books are needed no more; the others stand.
-            await w.change(TYPE, order, { [FEE]: '5' });
-            await w.ask(order);
-            assert.deepEqual(await steps(order), [3]);
-            await w.decide(owner, await at(order, 3));
-            assert.equal(await w.press(order), 'succeeded');
-            assert.equal(await w.press(order, 'reopen'), 'succeeded');
-            await w.change(TYPE, order, { [FEE]: '20000' });
-            await w.ask(order);
-            assert.deepEqual(
-              await steps(order),
-              [1, 2],
-              'APPROVAL-STEPS-1 passage: a yes of an earlier passage counted again',
-            );
-          },
-        );
-
-        await t.test(
           'after the action: what a yes went by stays, and a step that was left out is not slipped past',
           async () => {
             const order = await w.trial(abroad, { [TRIAL_FEE]: '9400' });
@@ -271,6 +247,34 @@ test(
             assert.equal(await w.press(waits), REQUIRED);
             await w.ask(waits);
             assert.deepEqual(await steps(waits), [1]);
+          },
+        );
+
+        await t.test(
+          'an old yes does not come back with the old value after the stage changed',
+          async () => {
+            const order = await make('20000');
+            await w.ask(order);
+            await w.decide(sue, await at(order, 1));
+            await w.decide(ben, await at(order, 2));
+            // The books are needed no more, and nobody has to ask again: their
+            // yes is left over when the action is done.
+            await w.change(TYPE, order, { [FEE]: '5' });
+            assert.equal(await w.press(order), 'succeeded');
+            assert.deepEqual(
+              await w.stored(order),
+              ['1:CONSUMED', '2:APPROVED x'],
+              'APPROVAL-STEPS-1 passage: a yes that was left over did not end',
+            );
+            assert.equal(await w.press(order, 'reopen'), 'succeeded');
+            await w.change(TYPE, order, { [FEE]: '20000' });
+            await w.ask(order);
+            await w.decide(sue, await at(order, 1));
+            assert.deepEqual(
+              await steps(order),
+              [2],
+              'APPROVAL-STEPS-1 passage: a yes of an earlier passage counted again',
+            );
           },
         );
 
