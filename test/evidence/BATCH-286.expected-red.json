@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-286",
+  "entries": [
+    {
+      "name": "saved-form-without-its-buttons",
+      "claim": "A saved change is opened in the form that wrote it without the buttons it brought, whatever kind brought them.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "  withoutEngineButtons(\n    withoutReturning(",
+      "replacement": "  ((one: unknown) => one)(\n    withoutReturning(",
+      "test": {
+        "files": ["test/unit/brought-buttons-saved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/brought-buttons-saved.test.ts",
+          "name": "a saved change is read as its form wrote it, without the buttons it brought",
+          "expected": "As it was written"
+        }
+      ]
+    },
+    {
+      "name": "script-only-where-a-form-stands",
+      "claim": "A page on which nothing can be sent, a printed paper first of all, carries no script.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "!/<form[\\s>]/u.test(html)",
+      "replacement": "(false as boolean)",
+      "test": {
+        "files": ["test/unit/brought-buttons-saved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/brought-buttons-saved.test.ts",
+          "name": "a page has the one script where a form stands on it, and a paper has none",
+          "expected": "Statement"
+        }
+      ]
+    }
+  ]
+}
