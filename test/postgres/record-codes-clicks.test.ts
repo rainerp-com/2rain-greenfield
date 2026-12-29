@@ -1,4 +1,4 @@
-// postgres-suite: postgres-840 (estimate 260 s)
+// postgres-suite: postgres-722 (estimate 260 s)
 /**
  * SCAN-1 in Chromium, on record types no line of the program names: a tea house
  * keeps its kettles, each of one company, and its shelves, which all companies
