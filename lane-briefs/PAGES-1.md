@@ -36,3 +36,13 @@ THE READ OF THE DESIGN: REVISE at 03ef60422 (29 December, 02:10Z). Full text: `g
 - Cure 1: "Go on anyway" stays a question, never a lock.
 - Speed: the page has a pinned line of its own; no budget of an existing page is raised.
 Then CODE FINAL PAGES-1 when the gates of what you touched are green.
+
+
+## THE CODE READ, 29 December: REVISE at b5ff9de8b, two cures of a line or two (claude/review-PAGES-1-code)
+Your seven cures, rights, frames, escaping, stored design and rule zero hold. Do:
+1. Words above a list that is not narrowed (`surface-runtime.ts` 19920 to 19945, 20268): in `listPiece`, after `listAsSeen`, work the state out again from what this person sees, and use it for the words, the address and the piece. A field, stage or choice that is kept from somebody is not named. Test: a tile's address sent to a person who may not see the field, on the PAGE.
+2. A Find list says "could not be read" when it found the one exact record (3423 to 3443, 20266): a piece never answers with a redirect; it shows the one row. Test with an exact and a near search, and after a reload.
+3. A bar that has filters of its own: the list shows the same records as the bar counted, or the bar does not filter and says why. Never 4 on the bar and 9 in the list. This one counts as a cure too.
+4. The other small ones of the read, all: a filter pressed while a press is answered is kept; after a lost network the panel says "look whether it was done"; Back on a phone during a press leads to a later reading.
+5. The surface reader number 291 is taken in BATCH-286 (SCAN-1's paper codes) and used by START-1: take 294, provisional.
+Push CODE FINAL AGAIN PAGES-1; the same reader looks only at these.
