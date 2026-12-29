@@ -821,6 +821,8 @@ const CLASSIFIED = 2626;
  * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
+  // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
+  'ask-own-person-answers',
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
