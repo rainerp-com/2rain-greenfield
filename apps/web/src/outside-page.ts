@@ -9,12 +9,15 @@ import type {
 import { DESIGN_TOKENS } from './design-tokens.js';
 import type { OutsideDoorWords } from './outside-door.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 
 /**
  * OUTSIDE-1, slice 3: how a page for people outside is drawn, by the kind of
  * each part. It is a document of its own and not the application with parts
  * left out: no menu, no command, no script. Today only staff open it, as a
- * preview; the public site will draw with the same component.
+ * preview; the public site will draw with the same component. Only the band for
+ * staff above the page can hold a button, and then it holds the one script of
+ * our pages as well, so that the Enter of a hand scanner presses none.
  *
  * All of it comes in as words. Nothing here reads, and every word is escaped.
  */
@@ -336,7 +339,7 @@ export function outsideDocument(
   const door = preview.door
     ? `<section aria-label="Open or closed" data-outside-door>${preview.door.said.map((one) => `<p>${h(one)}</p>`).join('')}${preview.door.sign ? `<p><span data-staff-decisions>${h(preview.door.sign)}</span></p>` : ''}${
         preview.door.buttons.length
-          ? `<form method="post">${preview.door.buttons.map((one) => `<button name="outsideDoor" value="${one.press}">${h(one.label)}</button>`).join('')}</form>`
+          ? `<form method="post">${preview.door.buttons.map((one) => `<button name="outsideDoor" value="${one.press}">${h(one.label)}</button>`).join('')}</form><script>${SURFACE_CLIENT_SCRIPT}</script>`
           : ''
       }</section>`
     : '';

@@ -11,6 +11,7 @@ import {
   type OutsideDoorWords,
 } from '../../apps/web/src/outside-door.js';
 import { outsideDocument } from '../../apps/web/src/outside-page.js';
+import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
 import { outsideNoteOf } from '../../packages/canonical-model/src/outside-door.js';
 import { outsidePageSchemas } from '../../packages/canonical-model/src/outside-page-schema.js';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
@@ -523,4 +524,24 @@ test('the preview says whether the pages are open, why not, and what can be pres
   assert.match(page, /&lt;b&gt;Size/u);
   assert.doesNotMatch(page, /<b>Size/u);
   assert.match(page, /<form method="post"><button name="outsideDoor"/u);
+});
+
+test('where the band for staff has a button, a scanner presses none, and the page itself has no script', () => {
+  const page = (door: OutsideDoorWords) =>
+    outsideDocument(
+      { title: 'T' },
+      'A company',
+      [{ kind: 'words', text: '# Hello' }],
+      { note: 'n', choices: [], back: '/', door },
+    );
+  const pressable = page(outsideDoorWords(shown(), 'everyone'));
+  const band = pressable.slice(0, pressable.indexOf('</aside>'));
+  const script = `<script>${SURFACE_CLIENT_SCRIPT}</script>`;
+  // The one script of our pages, as their policy names it, and once.
+  assert.equal(band.split(script).length, 2);
+  assert.ok(band.indexOf(script) > band.indexOf('data-outside-preview'));
+  assert.doesNotMatch(pressable.replace(script, ''), /<script/u);
+  // Who may press nothing has no button, and so no script.
+  const reads = { ...shown(), mayOpen: false, mayClose: false };
+  assert.doesNotMatch(page(outsideDoorWords(reads, 'everyone')), /<script/u);
 });

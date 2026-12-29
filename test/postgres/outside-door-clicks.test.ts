@@ -26,6 +26,7 @@ import {
   roleReadsRelease,
   shop,
 } from '../helpers/role-reads-fixture.js';
+import { scannerTypes } from '../helpers/scanner-keys.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   enroll,
@@ -124,6 +125,17 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         await setStaffPart(f, 'open-kinds', 'outsideDoor');
         await look(page);
         await says(page, 'Closed. Nobody outside was ever shown these pages.');
+        // A hand scanner whose code ends with Enter presses no button here.
+        await page
+          .getByRole('button', { name: 'Open for everyone', exact: true })
+          .focus();
+        await scannerTypes(page, 'CODE-12345');
+        await page
+          .getByRole('status')
+          .filter({ hasText: '“CODE-12345” was not taken' })
+          .waitFor();
+        await says(page, 'Closed. Nobody outside was ever shown these pages.');
+        assert.equal(await page.locator('main [data-scan-left]').count(), 0);
         await press(page, 'Open for everyone');
         await says(page, 'must first give it the number that is changed');
         await pool.query(

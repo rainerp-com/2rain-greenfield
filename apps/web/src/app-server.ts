@@ -1827,7 +1827,8 @@ async function handleRequest(
       url.searchParams.has(OUTSIDE_PARAMETER) &&
       !submission?.localDemoActAs
     ) {
-      // It is drawn as people outside will get it, and holds no script of ours.
+      // It is drawn as people outside will get it: a script of ours stands only
+      // in the band for staff, which puts it there itself.
       livePages.delete(response);
       const said = submission?.outsideDoor;
       const press = said === 'open' || said === 'close' ? said : undefined;
