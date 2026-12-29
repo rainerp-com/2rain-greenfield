@@ -67,7 +67,10 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  deadlockRetryNotice,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import {
   givingWayWords,
   leavingOf,
@@ -874,6 +877,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
                   error.details.sqlstate !== '40P01'
                 )
                   throw error;
+                deadlockRetryNotice.getStore()?.(error);
                 return post();
               })
               .catch(this.#refusedDifference(request, document))

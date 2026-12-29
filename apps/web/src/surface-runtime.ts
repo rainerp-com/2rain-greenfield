@@ -18,6 +18,11 @@ import {
   type TickRunGateway,
 } from './tick-actions.js';
 import type { LimitNames } from '../../../packages/operations-agent/src/limit-words.js';
+import { BULK_ALL, BULK_JOB, bulkable, bulkPages } from './bulk-pages.js';
+import type {
+  BulkCompanyJob,
+  BulkJobs,
+} from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -1441,6 +1446,13 @@ export interface SurfaceRuntimeGateways {
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
+  /** BULK-1: the same for all records that match; only in the local demo. */
+  readonly bulkJobs?: BulkJobs | null;
+  /** The same as an owner of the business sees them, on the company's page. */
+  readonly companyJobs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   /** CHAT-BLOCK-1: the sources whose rows are live for the person of this
    * request, each with its door. What is not in it has no part on a page. */
@@ -4036,7 +4048,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
           data.records,
         );
-        if (ticks) data = { ...data, ticks };
+        const bulk =
+          ticks &&
+          (await bulkFor(
+            view,
+            gateways,
+            selection,
+            binding,
+            url,
+            ticks.actions,
+            data.result?.listCoverage?.totalCount ?? 0,
+          ));
+        if (ticks) data = { ...data, ticks: bulk ? { ...ticks, bulk } : ticks };
       }
       if (
         data.status === 'READY' &&
@@ -8790,6 +8813,134 @@ async function ticksFor(
   }
   return { actions, rows };
 }
+/** BULK-1: the company a job over this list belongs to: the list's own, or, for
+ * records every company shares, the one the person works in now. */
+async function bulkCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): Promise<string | null> {
+  return (
+    tickCompany(binding, url) ??
+    (binding.query.legalEntityScope
+      ? null
+      : ((
+          await landingCompanyContext(
+            view,
+            selection,
+            gateways.queryGateway,
+            url,
+          )
+        )?.selectedRecordId ?? null))
+  );
+}
+/** What the bar of a list needs for all records that match. */
+async function bulkFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  actions: readonly CompiledTickAction[],
+  matching: number,
+) {
+  const { bulkJobs } = gateways;
+  const may = bulkable(actions);
+  if (!bulkJobs || may.length === 0 || selection.selected.list?.source)
+    return undefined;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (company === null) return undefined;
+  const jobs = await bulkJobs.mine(view, company);
+  return {
+    actions: may,
+    matching,
+    jobs: jobs.filter(
+      ({ description }) => description.queryId === binding.query.queryId,
+    ),
+    labelOf: (fieldId: string) =>
+      fieldLabel(fieldId, binding.query.sourceEntityId, selection.selected),
+  };
+}
+/** Every step of a job over all records of a list, at the list's own address. */
+async function submitBulk(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const { list } = selected;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (
+    !gateways.bulkJobs ||
+    company === null ||
+    !list ||
+    list.source ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: binding.query.legalEntityScope ? [company] : [],
+  };
+  const entityId = binding.query.sourceEntityId;
+  const page = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  return bulkPages(
+    {
+      view,
+      draw: tickDraw(view),
+      jobs: gateways.bulkJobs,
+      actions: bulkable(
+        await tickActionsHere(
+          view,
+          gateways,
+          selected,
+          tickCompany(binding, url) ?? null,
+        ),
+      ),
+      company,
+      // The rows of the page, its search, view and filters: as a tab counts them.
+      list: {
+        queryId: binding.query.queryId,
+        list: declaredListArguments(list, readDeclaredListState(list, url), {
+          mode: 'count',
+          now: gateways.clock?.() ?? new Date(),
+          queryId: binding.query.queryId,
+          scopeArguments: legalEntityScopeArguments(binding, url),
+        }) as Record<string, never>,
+      },
+      entityId,
+      labelOf: (fieldId) => fieldLabel(fieldId, entityId, selected),
+      hrefOf: (recordId) =>
+        page ? surfaceHref(page, recordId, false, context) : null,
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
+}
 /** Every step of an action on ticked rows, at the list's own address. */
 async function submitTicked(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -9642,14 +9793,17 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, TICK_BUTTON)) {
+  // The button that was pressed decides; the ticked rows only go along.
+  const bulk =
+    Object.hasOwn(submission, BULK_ALL) || Object.hasOwn(submission, BULK_JOB);
+  if (bulk || Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     // A link opened the form and did its work: every way back from here is the
     // list as it stood, without the button and what was filled in.
     const sent = new URL(requestUrl, 'http://surface-runtime.local');
     const url = new URL(readButtonLink(sent)?.page ?? sent, sent);
-    return submitTicked(
+    return (bulk ? submitBulk : submitTicked)(
       view,
       gateways,
       selection,

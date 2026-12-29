@@ -158,7 +158,13 @@ export function limitWords(
 }
 
 /** On the card, for each limit with an amount: what the yes then answers. */
-export function sumSentence({ above, before, total, now }: LimitSum): string {
+export function sumSentence({
+  above,
+  before,
+  total,
+  now,
+  begun,
+}: LimitSum): string {
   const wants = `Your company wants to be asked above ${amountWords(above)} in one chat.`;
   if (!now)
     return `${wants} How much this comes to is not known before it is done. Your yes covers it, whatever it is.`;
@@ -170,8 +176,8 @@ export function sumSentence({ above, before, total, now }: LimitSum): string {
     return `${wants} How much was done before is not known in ${above.currency}; this one is ${what}.`;
   return before === null || before.amount === 0n
     ? `${wants} This comes to ${amountWords(total)}.`
-    : `${wants} With the ${amountWords(before)} that this chat and those it opened did since your last yes to this, it comes to ${amountWords(total)}.`;
+    : `${wants} With the ${amountWords(before)} that this chat and those it opened ${begun ? 'began' : 'did'} since your last yes to this, it comes to ${amountWords(total)}.${begun ? ' A change to many records counts whole from its beginning, also when it was stopped.' : ''}`;
 }
 /** What no limit with an amount adds together. */
 export const NOT_ADDED =
-  'Amounts are added up over one chat and the chats it opens, from one yes to the next. A second chat, a routine that begins a new chat each day, and each job over many records are counted by themselves.';
+  'Amounts are added up over one chat and the chats it opens, from one yes to the next. A change to many records counts whole from its beginning, also when it was stopped. A second chat, and a routine that begins a new chat each day, are counted by themselves.';

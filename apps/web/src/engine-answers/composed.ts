@@ -1,3 +1,4 @@
+import type { BulkCompanyJob } from '../../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
 import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
 import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
@@ -99,6 +100,11 @@ interface EngineReads {
   ) => Promise<readonly AiLimit[]>;
   /** How the design calls what those limits name. */
   readonly aiLimitNames: (view: RequestRuntimeView) => Promise<LimitNames>;
+  /** BULK-1: the changes to many records that run, for an owner alone. */
+  readonly companyJobs: (
+    view: RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   readonly whoHas: (
     view: RequestRuntimeView,
     company: string,

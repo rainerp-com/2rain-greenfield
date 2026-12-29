@@ -28,6 +28,7 @@ import {
 import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { runStanding } from '../../packages/operations-agent/src/run-state.js';
 import { AI_APPROVED_BY_PERSON_ARGUMENT } from '../../packages/postgres-provider/src/ai-employees.js';
+import { BulkJobs } from '../../packages/postgres-provider/src/bulk-jobs.js';
 import {
   rolePool,
   type ComposedApplicationRuntime,
@@ -1024,6 +1025,188 @@ test('a limit above an amount, on a type that a company made', async (t) => {
           const [c] = (await errands('5000')) as [string];
           await until(runId);
           assert.equal((await ask(agreeAll(c), runId)).asks, false);
+        });
+      });
+
+      await t.test('a job over many records counts whole', async (step) => {
+        const bulkJobs = runtime.bulkJobs!;
+        const { look } = BulkJobs.prototype;
+        /** One change to many records: these are agreed to. */
+        const all = (records: readonly string[], verb = 'action_agree') => ({
+          operationId: op(`${TYPE}_${verb}`),
+          selection: {
+            queryId: `${NS}:query.${TYPE}_list`,
+            recordIds: records,
+          },
+        });
+        const job = (records: readonly string[], verb?: string): Job => ({
+          plans: [[all(records, verb)]],
+        });
+        const both = async (records: readonly string[], are: boolean) => {
+          for (const recordId of records)
+            assert.equal(await agreed(recordId), are);
+        };
+
+        await step.test('cut into three, the second one asks', async () => {
+          await limited(MOVES, async () => {
+            const [a, b, c] = [
+              await errands('2000', '2000'),
+              await errands('2000', '2000'),
+              await errands('2000', '2000'),
+            ];
+            const { runId, asks, answer: text } = await ask(job(a));
+            assert.equal(asks, false, text);
+            await both(a, true);
+            const second = await ask(job(b), runId);
+            assert.equal(second.asks, true, 'nobody was asked about 8,000.00');
+            await both(b, false);
+            assert.equal(
+              reasons(second.card)[1],
+              `${YES} With the 4,000.00 CAD that this chat and those it opened began since your last yes to this, it comes to 8,000.00 CAD. A change to many records counts whole from its beginning, also when it was stopped.`,
+            );
+            await answer(runId, true);
+            await both(b, true);
+            // From the yes on it is counted anew.
+            assert.equal((await ask(job(c), runId)).asks, false);
+            await both(c, true);
+          });
+        });
+
+        await step.test('or begun by a chat that it opened', async () => {
+          await limited(MOVES, async () => {
+            const [a, b] = [
+              await errands('2000', '2000'),
+              await errands('2000', '2000'),
+            ];
+            const { runId } = await ask({ open: job(b), ...job(a) });
+            const [helper] = (await mine((person) => person.open(runId))).run
+              .helpers;
+            for (const chat of [helper!.runId, runId])
+              if ((await until(chat)).asks) await answer(chat, false);
+            const [isA, isB] = [await agreed(a[0]!), await agreed(b[0]!)];
+            assert.notEqual(isA, isB, 'two chats did 8,000.00 together');
+            await both(a, isA);
+            await both(b, isB);
+          });
+        });
+
+        await step.test('a yes clears what its card showed', async () => {
+          await limited(MOVES, async () => {
+            const a = await errands('3000', '3000');
+            const { runId, asks, card } = await ask(job(a));
+            assert.equal(asks, true, 'nobody was asked about 6,000.00');
+            assert.equal(
+              reasons(card)[1],
+              `${YES} This comes to 6,000.00 CAD.`,
+            );
+            // Another limit with an amount comes before the yes does.
+            await limited(
+              { ...MOVES, above: { currency: 'CAD', amount: 400_000n } },
+              async () => {
+                assert.match(
+                  (await answer(runId, true)).answer,
+                  /; not-run Your company now wants a person to say yes/u,
+                );
+              },
+            );
+            await both(a, false);
+          });
+        });
+
+        await step.test(
+          'stopped it counts whole, and so does its rest',
+          async () => {
+            await limited(MOVES, async () => {
+              const [a, b] = [
+                await errands('2000', '2000'),
+                await errands('1000.01'),
+              ];
+              // It is stopped before anything of it was done.
+              bulkJobs.advance = (view, companyId, jobId) =>
+                look.call(bulkJobs, view, companyId, jobId) as never;
+              let jobId: string;
+              let runId: string;
+              try {
+                const begun = await ask(job(a));
+                runId = begun.runId;
+                assert.equal(begun.asks, false, begun.answer);
+                const [one] = await runtime.entry.run(manager, (view) =>
+                  bulkJobs.mine(view, COMPANY),
+                );
+                jobId = one!.jobId;
+                assert.deepEqual([one!.state, one!.done], ['running', 0]);
+                await ask({ plans: [[{ job: jobId, turn: 'stop' }]] }, runId);
+              } finally {
+                Reflect.deleteProperty(bulkJobs, 'advance');
+              }
+              await both(a, false);
+              const next = await ask(job(b), runId);
+              assert.equal(next.asks, true, 'nobody was asked about 5,000.01');
+              assert.match(
+                reasons(next.card)[1]!,
+                /With the 4,000\.00 CAD .* began .* comes to 5,000\.01 CAD.*also when it was stopped/u,
+              );
+              await answer(runId, false);
+              const rest = await ask(
+                { plans: [[{ job: jobId, turn: 'rest' }]] },
+                runId,
+              );
+              assert.equal(rest.asks, true, 'nobody was asked about 8,000.00');
+              assert.match(reasons(rest.card)[1]!, /comes to 8,000\.00 CAD/u);
+              assert.match(
+                JSON.stringify(rest.card),
+                /a job of its own that counts again/u,
+              );
+              await answer(runId, true);
+              await both(a, true);
+            });
+          },
+        );
+
+        await step.test('not known, or in other money, it asks', async () => {
+          const [a, b] = [await errands('1', '1'), await errands('1', '1')];
+          await limited(
+            { ...MOVES, above: { currency: 'USD', amount: 500_000n } },
+            async () => {
+              const { runId, asks } = await ask(job(a));
+              assert.equal(asks, true, '2.00 CAD was compared with USD');
+              await answer(runId, false);
+              await both(a, false);
+            },
+          );
+          await limited({ kinds: ['bulk'] }, async () => {
+            // Putting records away says no amount.
+            const { runId, asks, card } = await ask(job(b, 'archive'));
+            assert.equal(asks, true, 'nobody knew how much it was');
+            assert.match(reasons(card)[1]!, /is not known/u);
+            await answer(runId, false);
+          });
+        });
+
+        await step.test('what a person begins is not in it', async () => {
+          await limited(MOVES, async () => {
+            const [own, a] = [
+              await errands('4000', '4000'),
+              await errands('4000'),
+            ];
+            const { runId } = await ask({ plans: [] });
+            await runtime.entry.run(manager, async (view) => {
+              const { job: one } = await bulkJobs.prepare(view, COMPANY, {
+                operationId: op(`${TYPE}_action_agree`),
+                queryId: `${NS}:query.${TYPE}_list`,
+                list: {
+                  [`${NS}:parameter.${TYPE}_list_legal_entity_scope`]: COMPANY,
+                },
+                recordIds: own,
+                change: {},
+              });
+              await bulkJobs.begin(view, COMPANY, one.jobId, randomUUID());
+              await bulkJobs.advance(view, COMPANY, one.jobId, 60_000);
+            });
+            await both(own, true);
+            assert.equal((await ask(job(a), runId)).asks, false);
+            await both(a, true);
+          });
         });
       });
 

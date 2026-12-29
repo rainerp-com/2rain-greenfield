@@ -142,6 +142,9 @@ export interface LimitSum {
   readonly total: Amount | null;
   /** What is about to be done by itself, by currency; `null`: not known. */
   readonly now: readonly Amount[] | null;
+  /** BULK-1: a job over many records is among what was before. It counts whole
+   * from its beginning, also when it was stopped: it was begun, not all done. */
+  readonly begun?: true;
 }
 
 export type AiMay =
@@ -197,6 +200,9 @@ export function aiMay(
                 before,
                 total,
                 now: byCurrency(movedBy(limit, about)),
+                ...(earlier.some(({ kinds }) => kinds.includes('bulk')) && {
+                  begun: true as const,
+                }),
               },
             ],
           },
@@ -278,17 +284,22 @@ export type PlannedFacts = Moved & {
   readonly kind: ConfirmationClass;
   /** What it is besides, as the design declares it: a move that books. */
   readonly also?: readonly ConfirmationClass[];
+  /** BULK-1: one deed that changes many records. */
+  readonly bulk?: true;
 };
 
-/** Its own kinds, and "many at once" where it is one of many. */
+/** Its own kinds, and "many at once" where it is one of many, or a job over
+ * many records. */
 export const kindsOf = (
-  { kind, also = [] }: Pick<PlannedFacts, 'kind' | 'also'>,
+  { kind, also = [], bulk }: Pick<PlannedFacts, 'kind' | 'also' | 'bulk'>,
   size: number,
 ): readonly ConfirmationClass[] => [
   ...new Set([kind, ...also]),
-  ...planConfirmationClasses(
-    Array.from({ length: size }, () => 'read' as const),
-  ).filter((one) => one === 'bulk'),
+  ...(bulk
+    ? (['bulk'] as const)
+    : planConfirmationClasses(
+        Array.from({ length: size }, () => 'read' as const),
+      ).filter((one) => one === 'bulk')),
 ];
 
 /**

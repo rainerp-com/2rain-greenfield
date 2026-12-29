@@ -25017,6 +25017,13 @@ async function listSharedRecords(
         [...list.query.recordIds],
       )}::uuid[])`,
     );
+  if (list.query.afterRecordId)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} > ${parameter(
+        values,
+        list.query.afterRecordId,
+      )}::uuid`,
+    );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
     // customers is a page of the eligible set, never a filtered broader page.
@@ -25230,8 +25237,9 @@ async function listSharedRecords(
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
     },
   );
+  const behind = list.query.afterRecordId !== undefined;
   const countRow =
-    !shortFirstPage || viewCounts || sumColumn
+    (!shortFirstPage && !behind) || viewCounts || sumColumn
       ? (
           await client.query<Record<string, string>>(
             `SELECT ${[
@@ -25247,9 +25255,10 @@ async function listSharedRecords(
           )
         ).rows[0]
       : undefined;
-  const totalCount = shortFirstPage
-    ? rows.rows.length
-    : Number(countRow?.total_count ?? '0');
+  const totalCount =
+    shortFirstPage || behind
+      ? rows.rows.length
+      : Number(countRow?.total_count ?? '0');
   if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
     throw failure(
       'MODULE_LIST_RESULT_INVALID',

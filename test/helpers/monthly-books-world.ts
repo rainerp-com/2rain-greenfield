@@ -251,6 +251,7 @@ async function worldOf(
   return {
     app,
     pool,
+    databaseUrl,
     world,
     tenantId,
     environmentId,

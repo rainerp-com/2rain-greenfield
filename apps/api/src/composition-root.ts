@@ -69,6 +69,7 @@ import {
   type AssistantEndpointOptions,
 } from './assistant-endpoint.js';
 import { createAssistantRuns } from './assistant-runs.js';
+import { startBulkWorker } from './bulk-worker.js';
 import { budgetedDraftingModel, DRAFT_BUDGET } from './draft-budget.js';
 
 import {
@@ -232,8 +233,9 @@ export async function startComposedApplication(
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
   let runs: ReturnType<typeof createAssistantRuns> | undefined;
   let runWorkerPool: ReturnType<typeof rolePool> | undefined;
+  let bulk: ReturnType<typeof startBulkWorker> | undefined;
   const closeRuns = async () => {
-    await runs?.close();
+    await Promise.all([runs?.close(), bulk?.close()]);
     await runWorkerPool?.end();
   };
   let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
@@ -319,6 +321,14 @@ export async function startComposedApplication(
         ...(options.assistantRunsAtOnce === undefined
           ? {}
           : { atOnce: options.assistantRunsAtOnce }),
+        cookies: (runtime.localDemoActors ?? []).map(
+          ({ key }) => `northstar-demo-actor=${key}`,
+        ),
+      });
+      // BULK-1: jobs that go on without a page and after a restart.
+      bulk = startBulkWorker({
+        runtime,
+        workerPool: runWorkerPool,
         cookies: (runtime.localDemoActors ?? []).map(
           ({ key }) => `northstar-demo-actor=${key}`,
         ),
@@ -431,6 +441,7 @@ export async function startComposedApplication(
         chargesSoFar: runtime.chargesSoFar,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
+        bulkJobs: runtime.bulkJobs,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {
@@ -456,6 +467,10 @@ export async function startComposedApplication(
             aiLimits: (view, companyId) =>
               agentRuns.limitsOf(view, companyId).list(),
             aiLimitNames: (view) => limitNames(view, runtime.ownMoney),
+          }),
+          ...(runtime.bulkJobs && {
+            companyJobs: (view, companyId) =>
+              runtime.bulkJobs!.ofCompany(view, companyId).list(),
           }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,

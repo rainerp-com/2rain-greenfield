@@ -6,6 +6,7 @@
 import './ai-limits.js';
 import './billing.js';
 import './bookings.js';
+import './bulk-jobs.js';
 import './codes.js';
 import './costing.js';
 import './custody.js';

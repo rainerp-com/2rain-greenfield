@@ -1,4 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
+
+import { deadlockRetryNotice } from './request-context.js';
 
 /**
  * WRITE-FENCE-1 (docs/design-notes/WRITE-FENCE-1.md). The one exact-generation
@@ -50,6 +53,31 @@ export function isBusinessWriteFenceRefusal(error: unknown): boolean {
   );
 }
 
+/**
+ * BULK-1: a yes that rests on more than the revision a write compares, such as
+ * the lines of a document, which change without it. `still` is asked in the
+ * transaction that writes, whichever writer opened it: here, because every fresh
+ * business write passes here, before any row of the record is locked or changed.
+ * It throws, and nothing is saved. Only the first write is asked: what comes
+ * after may be what the first one did itself. A write that is tried again after
+ * a deadlock is asked again.
+ */
+const rests = new AsyncLocalStorage<{
+  asked: boolean;
+  readonly still: (client: PoolClient) => Promise<void>;
+}>();
+export function whileItStillRests<T>(
+  still: (client: PoolClient) => Promise<void>,
+  write: () => Promise<T>,
+): Promise<T> {
+  const held = { asked: false, still };
+  return rests.run(held, () =>
+    deadlockRetryNotice.run(() => {
+      held.asked = false;
+    }, write),
+  );
+}
+
 /** True when the admitting generation is still live; its row is then held. */
 export async function holdBusinessWriteFence(
   client: PoolClient,
@@ -61,5 +89,11 @@ export async function holdBusinessWriteFence(
     'SELECT platform.hold_business_write_fence($1, $2, $3) AS held',
     [generation.pointerId, generation.releaseId, generation.fence],
   );
-  return result.rows[0]?.held === true;
+  if (result.rows[0]?.held !== true) return false;
+  const resting = rests.getStore();
+  if (resting && !resting.asked) {
+    resting.asked = true;
+    await resting.still(client);
+  }
+  return true;
 }

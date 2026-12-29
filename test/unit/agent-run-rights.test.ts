@@ -22,6 +22,7 @@ import {
   deedMay,
   doneIn,
   NO_LIMITS,
+  planMay,
   type AiDeed,
   type AiLimit,
   type DoneDeed,
@@ -61,6 +62,17 @@ test('without limits every kind of deed is done at once, also with nobody there'
         aiMay(NO_LIMITS, deed({ kinds: [kind], somebodyThere })),
         { may: 'do' },
       );
+});
+
+test('one deed that changes many records is "many at once"', () => {
+  const step = {
+    kind: 'createUpdate',
+    recordTypeIds: ['x:thing'],
+    amount: null,
+  } as const;
+  const limits = [limit({ kinds: ['bulk'] })];
+  assert.equal(planMay(limits, true, [step]).may, 'do');
+  assert.equal(planMay(limits, true, [{ ...step, bulk: true }]).may, 'ask');
 });
 
 test('a limit holds for its kinds and record types only', () => {
@@ -179,6 +191,7 @@ test('neither the AI nor company code can reach the limits', () => {
     [
       ['addAiLimit', 'engine', null],
       ['liftAiLimit', 'engine', null],
+      ['stopBulkJob', 'engine', null],
     ],
   );
   const buttons = /StepButtonGateway|stepButtons\b/u;

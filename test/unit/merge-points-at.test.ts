@@ -166,6 +166,9 @@ const GAPS: Answers = {
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
+  'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history':
+    words(`
+    bulk_job_records`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -205,7 +208,7 @@ const NO_RECORD = [
     agent_task_events agent_task_lists ai_employee_accounts
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
-    analysis_run_controls analysis_runs app_package_revisions
+    analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
     bank_deposit_items bank_deposits bank_line_posts
     bank_outstanding_items bank_reconciliation_events

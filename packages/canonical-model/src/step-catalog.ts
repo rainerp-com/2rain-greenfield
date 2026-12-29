@@ -110,6 +110,7 @@ export type StepEngineKind =
   | 'answerAsk'
   | 'addAiLimit'
   | 'liftAiLimit'
+  | 'stopBulkJob'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -566,6 +567,9 @@ const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** BULK-1: the source whose rows are the changes to many records that run in a
+ * company. */
+export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
 /** On the page of a company, for whoever may read that company. */
 const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
   part('entities')
@@ -3388,6 +3392,33 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: {
         before:
           'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
+      },
+      keys: 'form',
+    },
+  }),
+  // BULK-1: an owner sees what runs in the company, and may stop it.
+  stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: { row: BULK_JOBS_SOURCE },
+      label: 'Stop this change',
+      does: 'It stops one change to many records that somebody began in this company. What was done stays done, and that person can put it back. The rest is not done.',
+      asks: [],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['whose it is and on what records', 'how far it is'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner of the business stops what somebody else began. Nothing was changed.',
+        notFound: 'This change does not run any more, or it is not there.',
+      },
+      again: 'A second press finds it stopped and changes nothing.',
+      undo: 'Whoever began it can go on with the rest, after reading it again.',
+      compared: {
+        before:
+          'The change is compared. How far it is may have moved on since it was read.',
       },
       keys: 'form',
     },
