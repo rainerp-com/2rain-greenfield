@@ -51,7 +51,20 @@ export interface BoundCarrier extends PlanCarrier {
   readonly entityId: string;
   readonly label: string;
 }
-export interface BoundPlacePlan extends Omit<PlacePlan, 'carriers' | 'limits'> {
+/** ROUTES-3B: a role of the trip, and the link that names what it books. */
+export interface BoundBooked {
+  readonly relationId: string;
+  readonly slotId: string;
+  /** What the company calls the link. */
+  readonly label: string;
+}
+export interface BoundPlacePlan extends Omit<
+  PlacePlan,
+  'carriers' | 'limits' | 'books'
+> {
+  readonly books?: readonly BoundBooked[];
+  /** The one read of the trip's bookings; with `books` alone. */
+  readonly bookingsQueryId?: string;
   readonly label: string;
   readonly tripEntityId: string;
   readonly tripLabel: string;
@@ -147,6 +160,37 @@ function linesList(def: unknown, entityId: string, fieldId?: string) {
   });
   return found && String(found.queryId);
 }
+/** ROUTES-3B: the roles in which one named thing is booked by a type. */
+export const rolesThatBook = (def: unknown, ownerEntityId: string) =>
+  rows(def, 'operations').flatMap((op) => {
+    const b = op.booking as Json | undefined;
+    return active(op) &&
+      b?.bindingVersion === 'booking.commitment/v1' &&
+      b.operation === 'hold' &&
+      b.kind === 'unit' &&
+      b.ownerEntity === ownerEntityId
+      ? [
+          {
+            slotId: String(b.slotId),
+            resourceEntityId: String(b.resourceEntity),
+            label: String(op.label ?? b.slotId).replace(/^Hold /u, ''),
+          },
+        ]
+      : [];
+  });
+const BOOKINGS_READ = 'northstar.booking:protocol.owner_usage_v1';
+/** The company's one read of what a record of the type has booked. */
+const bookingsReadOf = (def: unknown, ownerEntityId: string) => {
+  const found = rows(def, 'queries').filter(
+    (one) =>
+      active(one) &&
+      one.queryType === 'get' &&
+      target(one.sourceEntity) === ownerEntityId &&
+      (one.readModel as Json | undefined)?.binding === BOOKINGS_READ,
+  );
+  return found.length === 1 ? String(found[0]!.queryId) : undefined;
+};
+
 /** A total that can be added up here, null for one that cannot, and undefined
  * for a number that a record keeps itself. */
 export function planTotalOf(
@@ -392,11 +436,35 @@ function bindOne(def: unknown, plan: PlacePlan): BoundPlacePlan {
       most: about(one.most).map((n) => number(n, trip)),
     };
   });
+  const roles = plan.books ? rolesThatBook(def, trip) : [];
+  const books = (plan.books ?? []).map(({ relationId, slotId }) => {
+    const link = linkOf(def, relationId, trip);
+    const role = roles.find((one) => one.slotId === slotId);
+    if (!link || !role || role.resourceEntityId !== target(link.targetEntity))
+      return no(
+        `Choose a role of ${tripLabel} and a link of ${tripLabel} to what that role books.`,
+        relationId,
+      );
+    loadTypes.add(role.resourceEntityId);
+    typed(role.resourceEntityId);
+    return { relationId, slotId, label: linkLabel(def, relationId) };
+  });
+  if (new Set(books.map((one) => one.slotId)).size !== books.length)
+    no(`Name each role of ${tripLabel} once.`, trip);
+  const bookingsQueryId = books.length ? bookingsReadOf(def, trip) : undefined;
+  if (books.length && bookingsQueryId === undefined)
+    no(
+      `${tripLabel} has no list of its bookings yet: give its roles their buttons first.`,
+      trip,
+    );
   const words = plan.limits.map((one) => one.label.toLocaleLowerCase('en'));
   if (new Set(words).size !== words.length)
     no('Two limits have the same name.', stop);
+  const { books: _said, ...rest } = plan;
+  void _said;
   return {
-    ...plan,
+    ...rest,
+    ...(books.length && { books, bookingsQueryId: bookingsQueryId! }),
     label,
     tripEntityId: trip,
     tripLabel,
@@ -471,6 +539,8 @@ export function planRests(plan: BoundPlacePlan): EngineRests {
     queryIds: lists,
     // One record that is not seen changes what is said of all the others.
     wholeQueryIds: lists,
+    // ROUTES-3B: until when it is booked is told to who may read its bookings.
+    ...(plan.bookingsQueryId && { readQueryIds: [plan.bookingsQueryId] }),
     fieldIds: [
       ...new Set(
         [
@@ -496,6 +566,7 @@ export function planRests(plan: BoundPlacePlan): EngineRests {
       ]),
       ...links(plan.tripListQueryId, [
         ...plan.carriers.map((one) => one.relationId),
+        ...(plan.books ?? []).map((one) => one.relationId),
         ...first(plan.limits.flatMap((one) => [...one.counts, ...one.most])),
       ]),
     ],

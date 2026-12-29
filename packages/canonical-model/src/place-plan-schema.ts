@@ -14,6 +14,7 @@ export const MAX_PLAN_LIMITS = 24;
 /** Kilometres an hour, in a straight line. */
 export const MOST_PLAN_SPEED = 200;
 export const MOST_ASIDE_MINUTES = 1_440;
+export const MAX_PLAN_BOOKS = 20;
 
 export const placePlanSchemas = (id: z.ZodType<string>) => {
   /** A yes/no that says yes, or one option of a choice. */
@@ -83,6 +84,13 @@ export const placePlanSchemas = (id: z.ZodType<string>) => {
             .optional(),
           carriers: z.array(carrier).max(MAX_PLAN_CARRIERS),
           limits: z.array(limit).max(MAX_PLAN_LIMITS),
+          /** ROUTES-3B: which link of the trip names what it books in which
+           * role; what is booked is compared with the trip. */
+          books: z
+            .array(z.strictObject({ relationId: id, slotId: id }))
+            .min(1)
+            .max(MAX_PLAN_BOOKS)
+            .optional(),
         }),
       )
       .min(1)

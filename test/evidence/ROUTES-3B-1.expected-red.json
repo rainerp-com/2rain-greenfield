@@ -6,10 +6,11 @@
       "name": "bt-link-says-what-is-booked",
       "claim": "Bookings: a role that books what a link names is held for nothing else, and is left out only while that link is empty, read from the locked record. Without it a trailer goes along that nobody booked, and another vehicle is booked than the one the record names.",
       "file": "db/migrations/0405_booking_set_times.sql",
-      "original": "        IF named IS DISTINCT FROM target_id THEN RAISE EXCEPTION 'booking.setLinkDiffers'; END IF; END LOOP; END IF;",
-      "replacement": "        END LOOP; END IF;",
+      "original": "        IF named IS DISTINCT FROM target_id THEN",
+      "replacement": "        IF false AND named IS DISTINCT FROM target_id THEN",
       "test": {
-        "files": ["test/postgres/booking-set-times.test.ts"]
+        "files": ["test/postgres/booking-set-times.test.ts"],
+        "namePattern": "^(?:left out exactly while its link is empty|what the link names now is another one: no change and no yes, only Cancel)$"
       },
       "kills": [
         {
@@ -37,7 +38,7 @@
         {
           "file": "test/postgres/booking-set-times.test.ts",
           "name": "nobody has the new right until it is given",
-          "expected": "succeeded"
+          "expected": "booking.endpointUnavailable"
         }
       ]
     },

@@ -464,6 +464,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'what goes along with a trip is read live',
   },
+  'placePlans[].books[].relationId': {
+    class: 'emit',
+    reason:
+      'what is booked is compared with it whenever somebody looks, and it says so where they differ',
+  },
   'placePlans[].limits[].over[]': {
     class: 'emit',
     reason: 'what a limit is over is read live, as what goes along is',

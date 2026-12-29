@@ -8,6 +8,7 @@
  * as no fact does.
  */
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { PoolClient } from 'pg';
 
 import {
   MOVE_CONDITION_SENTENCES,
@@ -27,12 +28,21 @@ import { hidden, tells, type Asked, type FactAnswer } from './record-facts.js';
 type PlanHolds = Extract<CompiledMoveCondition, { kind: 'planHolds' }>;
 
 /** Everything one step further along the links that the plan reads, held. */
-async function holdLinked(
-  { client, storage: stored, given }: Asked<PlanHolds>,
+export async function holdPlanLinks(
+  {
+    client,
+    storage,
+    company,
+    tripId,
+  }: {
+    readonly client: PoolClient;
+    readonly storage: StorageTargetPayloadV1;
+    readonly company: string;
+    readonly tripId: string;
+  },
   plan: BoundPlacePlan,
   stopIds: readonly string[],
 ): Promise<void> {
-  const storage = stored as unknown as StorageTargetPayloadV1;
   const linked = async (
     entityId: string,
     ids: readonly string[],
@@ -43,7 +53,7 @@ async function holdLinked(
       `SELECT DISTINCT r.${at.column(relationId)}::text AS id FROM ${at.table} r
         WHERE ${at.live('r')} AND r.${at.id} = ANY($2::uuid[])
           AND r.${at.column(relationId)} IS NOT NULL`,
-      [given.company, ids],
+      [company, ids],
     );
     return rows.map(({ id }) => id);
   };
@@ -51,7 +61,7 @@ async function holdLinked(
     ...one.amount.map((ref) => ({ ref, from: stopIds, of: plan.entityId })),
     ...[...one.counts, ...one.most].map((ref) => ({
       ref,
-      from: [given.recordId],
+      from: [tripId],
       of: plan.tripEntityId,
     })),
   ]);
@@ -75,7 +85,7 @@ async function holdLinked(
         `SELECT 1 FROM ${at.table} r
           WHERE ${at.live('r')} AND r.${at.id} = ANY($2::uuid[])
           ORDER BY r.${at.id} FOR SHARE NOWAIT`,
-        [given.company, [...held.get(entityId)!]],
+        [company, [...held.get(entityId)!]],
       );
     }
   }
@@ -92,7 +102,17 @@ export async function planHoldsFact(
   );
   if (!plan || given.company === null)
     throw new Error(`No place plan stands behind ${condition.planEntityId}`);
-  if (holdStops) await holdLinked(asked, plan, await holdStops(plan));
+  if (holdStops)
+    await holdPlanLinks(
+      {
+        client,
+        storage: storage as unknown as StorageTargetPayloadV1,
+        company: given.company,
+        tripId: given.recordId,
+      },
+      plan,
+      await holdStops(plan),
+    );
   const [company] = await companyDays(client, [given.company]);
   const [found] = await readPlannedTrips(
     client,

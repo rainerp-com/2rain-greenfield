@@ -17,7 +17,9 @@ import {
   planTrip,
   saidWords,
   tripHolds,
+  type BookedNow,
   type PlannedTrip,
+  type PlanTripRow,
   type PlanPin,
   type PlanStopRow,
 } from '../../canonical-model/src/place-plan-route.js';
@@ -138,6 +140,21 @@ const numbersOf = (
 ): ReadonlyMap<string, string | null> =>
   new Map([...names].map(([key, name]) => [key, row[name] ?? null]));
 
+/** ROUTES-3B: one live booking of a trip, as `booking_record_hours` says it. */
+export interface TripBooking extends BookedNow {
+  readonly slotId: string;
+  readonly bookingId: string;
+  readonly revision: number;
+  readonly groupId: string | null;
+  readonly setId: string | null;
+}
+/** A trip and its stops as they stand, before anything is worked out. */
+export interface TripRow {
+  readonly trip: PlanTripRow;
+  readonly stops: readonly PlanStopRow[];
+  readonly title: string | null;
+  readonly bookings: readonly TripBooking[];
+}
 export interface PlannedTripRow {
   readonly trip: PlannedTrip;
   readonly title: string | null;
@@ -158,8 +175,91 @@ export function momentWords(zone: string, first: number | null) {
       : `${hour.format(at * 1_000)} on ${day.format(at * 1_000)}`;
 }
 
+interface TripsAsked {
+  readonly company: CompanyDay;
+  /** Trips that may leave on this day or later, or say no day. */
+  readonly since: string | null;
+  /** These alone. */
+  readonly tripIds?: readonly string[] | undefined;
+  readonly hidden?: ReadonlySet<string>;
+}
 /** Every trip that is asked for, worked out. */
 export async function readPlannedTrips(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  plan: BoundPlacePlan,
+  asked: TripsAsked,
+): Promise<readonly PlannedTripRow[]> {
+  return (await readTripRows(client, storage, plan, asked)).map(
+    ({ trip, stops, title }): PlannedTripRow => ({
+      title,
+      leavesFrom: trip.leaves,
+      titles: new Map(stops.map((one) => [one.id, one.title])),
+      trip: planTrip(
+        plan,
+        trip,
+        stops,
+        momentWords(asked.company.zone, trip.leaves),
+      ),
+    }),
+  );
+}
+
+/** What of these trips is booked now, whole: whoever tells of it has asked the
+ * right to their bookings (`planRests`), and a refusal tells nothing. */
+async function readBookings(
+  client: PoolClient,
+  plan: BoundPlacePlan,
+  tripIds: readonly string[],
+): Promise<{
+  readonly now: number;
+  readonly byTrip: ReadonlyMap<string, readonly TripBooking[]>;
+}> {
+  interface Live {
+    readonly slotId: string;
+    readonly start: string;
+    readonly end: string;
+    readonly bookingId: string;
+    readonly revision: number;
+    readonly groupId: string | null;
+    readonly setId: string | null;
+    readonly resourceId: string;
+  }
+  const { rows } = await client.query<{
+    id: string;
+    now: string;
+    live: Live[];
+  }>(
+    `SELECT asked.id::text, floor(extract(epoch FROM now()))::bigint::text AS now,
+            north_star_internal.booking_record_hours($1, asked.id, NULL) AS live
+       FROM unnest($2::uuid[]) asked(id)`,
+    [plan.tripEntityId, tripIds],
+  );
+  // A booking may keep parts of a second; a plan counts whole ones, and the
+  // booking is never told longer than it is.
+  const second = (at: string, up: boolean) =>
+    Math[up ? 'ceil' : 'floor'](Date.parse(at) / 1_000);
+  return {
+    now: Number(rows[0]?.now ?? 0),
+    byTrip: new Map(
+      rows.map(({ id, live }) => [
+        id,
+        live.map((one) => ({
+          slotId: one.slotId,
+          bookingId: one.bookingId,
+          revision: one.revision,
+          groupId: one.groupId,
+          setId: one.setId,
+          unitId: one.resourceId,
+          from: second(one.start, true),
+          until: second(one.end, false),
+        })),
+      ]),
+    ),
+  };
+}
+
+export async function readTripRows(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   plan: BoundPlacePlan,
@@ -168,15 +268,8 @@ export async function readPlannedTrips(
     since,
     tripIds,
     hidden = new Set<string>(),
-  }: {
-    readonly company: CompanyDay;
-    /** Trips that may leave on this day or later, or say no day. */
-    readonly since: string | null;
-    /** These alone. */
-    readonly tripIds?: readonly string[] | undefined;
-    readonly hidden?: ReadonlySet<string>;
-  },
-): Promise<readonly PlannedTripRow[]> {
+  }: TripsAsked,
+): Promise<readonly TripRow[]> {
   const names = (ids: readonly string[]) => ids.filter((id) => !hidden.has(id));
   const trips = new Reads(storage, plan.tripEntityId);
   const t = {
@@ -186,6 +279,9 @@ export async function readPlannedTrips(
     start: trips.pin(plan.startFieldId),
     carriers: plan.carriers.map(
       ({ relationId }) => [relationId, trips.text(relationId)] as const,
+    ),
+    books: (plan.books ?? []).map(
+      ({ relationId, slotId }) => [slotId, trips.text(relationId)] as const,
     ),
     numbers: new Map(
       plan.limits
@@ -215,6 +311,74 @@ export async function readPlannedTrips(
   if (tripRows.rows.length > ROUTE_LIMIT) throw new TooManyStops();
   if (!tripRows.rows.length) return [];
 
+  const byTrip = await readStops(client, storage, plan, {
+    company,
+    by: { trips: tripRows.rows.map(({ id }) => id) },
+    hidden,
+  });
+  const bookings = plan.books?.length
+    ? await readBookings(
+        client,
+        plan,
+        tripRows.rows.map(({ id }) => id),
+      )
+    : null;
+  const tripKept = plan.tripTitleFieldIds.some((id) => hidden.has(id));
+  return tripRows.rows.map((row): TripRow => {
+    const live = bookings?.byTrip.get(row.id) ?? [];
+    return {
+      title: row[t.title] ?? (tripKept ? NAME_KEPT : null),
+      stops: byTrip.get(row.id) ?? [],
+      bookings: live,
+      trip: {
+        id: row.id,
+        leaves: second(row, t.leaves),
+        back: second(row, t.back),
+        start: pinOf(row, t.start),
+        carriers: new Set(
+          t.carriers.flatMap(([relationId, name]) =>
+            row[name] == null ? [] : [relationId],
+          ),
+        ),
+        numbers: numbersOf(row, tripNumbers),
+        ...(bookings && {
+          booked: {
+            now: bookings.now,
+            roles: new Map(
+              t.books.map(([slotId, name]) => [
+                slotId,
+                {
+                  named: row[name] ?? null,
+                  live: live.find((one) => one.slotId === slotId) ?? null,
+                },
+              ]),
+            ),
+          },
+        }),
+      },
+    };
+  });
+}
+
+/** The stops of these trips, or these stops whatever trip they are in: by the
+ * trip they are in, and under no name those that are in none. */
+export async function readStops(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  plan: BoundPlacePlan,
+  {
+    company,
+    by,
+    hidden = new Set<string>(),
+  }: {
+    readonly company: string;
+    readonly by:
+      | { readonly trips: readonly string[] }
+      | { readonly ids: readonly string[] };
+    readonly hidden?: ReadonlySet<string>;
+  },
+): Promise<ReadonlyMap<string, readonly PlanStopRow[]>> {
+  const names = (ids: readonly string[]) => ids.filter((id) => !hidden.has(id));
   const stops = new Reads(storage, plan.entityId);
   const says = new Map(
     [
@@ -243,16 +407,19 @@ export async function readPlannedTrips(
   const stopNumbers = new Map(
     [...s.numbers].map(([key, one]) => [key, stops.number(one)]),
   );
-  const link = `r.${stops.own.column(plan.tripRelationId)}`;
+  const of =
+    'trips' in by
+      ? `r.${stops.own.column(plan.tripRelationId)}`
+      : `r.${stops.own.id}`;
   const stopValues: unknown[] = [
     company,
-    tripRows.rows.map(({ id }) => id),
+    'trips' in by ? by.trips : by.ids,
     ...(plan.leftOut.length && plan.stateFieldId ? [plan.leftOut] : []),
   ];
   const stopRows = await client.query<Row & { readonly id: string }>(
     `SELECT r.${stops.own.id}::text AS id, ${stops.columns.join(', ')}
        FROM ${stops.own.table} r ${stops.joins.join(' ')}
-      WHERE ${stops.own.live('r')} AND ${link} = ANY($2::uuid[])${
+      WHERE ${stops.own.live('r')} AND ${of} = ANY($2::uuid[])${
         plan.leftOut.length && plan.stateFieldId
           ? ` AND r.${stops.own.column(plan.stateFieldId)} <> ALL($3::text[])`
           : ''
@@ -275,38 +442,12 @@ export async function readPlannedTrips(
       says: numbersOf(row, s.says),
       numbers: numbersOf(row, stopNumbers),
     };
-    const trip = row[s.trip]!;
+    const trip = row[s.trip] ?? '';
     const list = byTrip.get(trip);
     if (list) list.push(stop);
     else byTrip.set(trip, [stop]);
   }
-  const tripKept = plan.tripTitleFieldIds.some((id) => hidden.has(id));
-  return tripRows.rows.map((row): PlannedTripRow => {
-    const leavesFrom = second(row, t.leaves);
-    const given = byTrip.get(row.id) ?? [];
-    return {
-      title: row[t.title] ?? (tripKept ? NAME_KEPT : null),
-      leavesFrom,
-      titles: new Map(given.map(({ id, title }) => [id, title])),
-      trip: planTrip(
-        plan,
-        {
-          id: row.id,
-          leaves: leavesFrom,
-          back: second(row, t.back),
-          start: pinOf(row, t.start),
-          carriers: new Set(
-            t.carriers.flatMap(([relationId, name]) =>
-              row[name] == null ? [] : [relationId],
-            ),
-          ),
-          numbers: numbersOf(row, tripNumbers),
-        },
-        given,
-        momentWords(zone, leavesFrom),
-      ),
-    };
-  });
+  return byTrip;
 }
 
 const iso = (seconds: number | null) =>

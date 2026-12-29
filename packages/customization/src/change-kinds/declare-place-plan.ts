@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import {
+  rolesThatBook,
   isMomentField,
   isPlaceField,
   linkLabel,
+  MAX_PLAN_BOOKS,
   MOST_PLAN_SPEED,
   PLAN_NUMBER_KINDS,
   placePlansOf,
@@ -33,6 +35,9 @@ export interface PlacePlanOffer {
   /** What the plan says now, by the names of the change. */
   readonly now: Readonly<Record<string, string>> | null;
   readonly leftOut: readonly string[];
+  /** A link of the trip with a role that books what it leads to. */
+  readonly books: readonly Choice[];
+  readonly booked: readonly string[];
 }
 
 /**
@@ -59,6 +64,12 @@ export const PlacePlanPatch = z.strictObject({
   speed: z
     .string()
     .regex(/^[1-9]\d{0,2}$/u)
+    .optional(),
+  /** ROUTES-3B: each a link of the trip and, after a space, the role that books
+   * what it names. */
+  books: z
+    .array(z.string().regex(/^\S{1,200} \S{1,200}$/u))
+    .max(MAX_PLAN_BOOKS)
     .optional(),
   remove: z.literal('yes').optional(),
 });
@@ -147,6 +158,23 @@ export function placePlanOffers(definition: Row): PlacePlanOffer[] {
             }
           : null,
         leftOut: plan?.leftOut ?? [],
+        books: rolesThatBook(definition, tripType).flatMap((role) =>
+          rows(definition, 'relations')
+            .filter(
+              (one) =>
+                one.lifecycle !== 'retired' &&
+                one.cardinality === 'manyToOne' &&
+                ref(one.sourceEntity) === tripType &&
+                ref(one.targetEntity) === role.resourceEntityId,
+            )
+            .map((one) => ({
+              value: `${String(one.relationId)} ${role.slotId}`,
+              label: `${role.label} is what “${linkLabel(definition, String(one.relationId))}” names`,
+            })),
+        ),
+        booked: (plan?.books ?? []).map(
+          (one) => `${one.relationId} ${one.slotId}`,
+        ),
       };
     })
     .filter(
@@ -198,7 +226,7 @@ export const placePlanKind = defineChangeKind({
   drafter: {
     input: PlacePlanPatch,
     guidance:
-      'Use declarePlacePlan when somebody goes from one place of work to the next. People put the pieces in order with a number, and a list tells for each when it is reached, what is too late and the latest leaving. entity is the piece of work at one place, trip its link to what goes out and comes back. minutes is the time there; from and until the time it can be there, within says whether it must begin or be finished in it (finish if nothing is said). leaves, back, start are fields of what goes out; ends: start (it returns there) or lastStop. leftOut: stages no longer gone to, such as cancelled. speed: km an hour in a straight line, for example "50"; ask for it. Driving times are estimates. What may stand on what is declareLoadLimits. To see it, make a list with saveListView over its source. It books, moves and stores nothing and adds no permissions.',
+      'Use declarePlacePlan when somebody goes from one place of work to the next. People put the pieces in order with a number, and a list tells for each when it is reached, what is too late and the latest leaving. entity is the piece of work at one place, trip its link to what goes out and comes back. minutes is the time there; from and until the time it can be there, within says whether it must begin or be finished in it (finish if nothing is said). leaves, back, start are fields of what goes out; ends: start (it returns there) or lastStop. leftOut: stages no longer gone to, such as cancelled. speed: km an hour in a straight line, for example "50"; ask for it. Driving times are estimates. books: what goes out books what goes along; each entry is a listed link of it, a space and the booking role that books what the link names. Then “holds” also compares what is booked with it. What may stand on what is declareLoadLimits. To see it, make a list with saveListView over its source. It books, moves and stores nothing and adds no permissions.',
     examples: [
       {
         kind: 'declarePlacePlan',
@@ -256,6 +284,14 @@ export const placePlanKind = defineChangeKind({
         required: true,
         maxLength: 3,
         now: (offer) => (offer as PlacePlanOffer).now?.speed ?? '',
+      },
+      {
+        name: 'books',
+        label:
+          'It books these: what is booked is compared with it, and it does not hold where they differ',
+        control: 'checkboxes',
+        options: (offer) => (offer as PlacePlanOffer).books,
+        chosen: (offer) => (offer as PlacePlanOffer).booked,
       },
       {
         name: 'remove',

@@ -19,7 +19,13 @@ import {
   slotDatesTargets,
 } from '../../packages/customization/src/booking-slot-dates.js';
 import { draftBookingStates } from '../../packages/customization/src/booking-states.js';
-import { at, local, MADE_UP, names } from './place-plan-fixture.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import { at, local, MADE_UP, names, placePlan } from './place-plan-fixture.js';
 
 type Row = Record<string, unknown>;
 export const FLIM = names(MADE_UP).tripType;
@@ -123,3 +129,30 @@ export const setNow = (authored: Row) =>
   bookingSetTargets(authored as never)
     .find(({ entityId }) => entityId === FLIM)!
     .sets.find(({ setId }) => setId === SET.setId)!;
+
+/** ROUTES-3B-2: the plan knows which link goes with which role; a stop can be
+ * put into a trip later; and both acts stand behind a button. */
+export const fittedIn: readonly unknown[] = [
+  placePlan(MADE_UP, {
+    books: [`${link('Drell')} ${DRELL}`, `${link('Quax')} ${QUAX}`],
+  }),
+  {
+    kind: 'declareLinkLater',
+    entity: names(MADE_UP).stopType,
+    links: [names(MADE_UP).tripLink],
+    change: 'yes',
+  },
+  ...(['fitIn', 'bookNewTimes'] as const).map((act) => (authored: Row) => {
+    const option = allPopupOptions(
+      authored as unknown as LayoutDefinition,
+    ).find(
+      ({ engine, surface }) =>
+        engine?.kind === act && surface.endsWith('_detail'),
+    )!;
+    return popupCommand([option], {
+      option: popupOptionId(option),
+      label: act === 'fitIn' ? 'Squeeze it in' : 'Book it anew',
+      inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    });
+  }),
+];

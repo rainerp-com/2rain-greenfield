@@ -34,6 +34,27 @@ export interface PlanTripRow {
   readonly carriers: ReadonlySet<string>;
   /** By `numberKey`: decimals as text. */
   readonly numbers: ReadonlyMap<string, string | null>;
+  /** ROUTES-3B: what its links name and what is booked, by role; absent: it is
+   * not compared. */
+  readonly booked?: PlanBooked | undefined;
+}
+export interface PlanBooked {
+  readonly roles: ReadonlyMap<
+    string,
+    {
+      /** The record its link names. */
+      readonly named: string | null;
+      readonly live: BookedNow | null;
+    }
+  >;
+  /** Epoch seconds: a trip that is over is not compared any more. */
+  readonly now: number;
+}
+/** What is held, confirmed or out in one role, epoch seconds. */
+export interface BookedNow {
+  readonly unitId: string;
+  readonly from: number;
+  readonly until: number;
 }
 export interface PlanStopRow {
   readonly id: string;
@@ -84,6 +105,8 @@ export interface PlannedTrip {
   readonly load: PlanSaid;
 }
 
+/** It says that something is booked for longer only from here on. */
+export const SPARE_WORTH_SAYING = 3_600;
 /** One trip has at most so many stops; more is said, never cut. */
 export const MOST_STOPS_OF_TRIP = 200;
 /** 31 December 9999: a window that nobody closed. */
@@ -477,6 +500,8 @@ export function planTrip(
     own.times.fails.push(
       `It is back at ${clock(times.ends)}, ${minutesWords(times.ends - trip.back)} too late.`,
     );
+  if (trip.booked && !(times && times.ends <= trip.booked.now))
+    compareBooked(trip.booked, times);
   // Whatever it was, a route the checker refuses never reads as one that holds.
   const all = () =>
     [own, ...of.values()].flatMap(({ times: t, load }) => [t, load]);
@@ -518,6 +543,44 @@ export function planTrip(
     }),
   };
 
+  /** ROUTES-3B: what is checked is what the links name, and what others see as
+   * taken is what is booked: where the two differ, it does not hold. */
+  function compareBooked(
+    { roles }: PlanBooked,
+    planned: { readonly begins: number; readonly ends: number } | null,
+  ) {
+    const { fails, notes } = own.times;
+    for (const { slotId, label } of plan.books ?? []) {
+      const role = roles.get(slotId);
+      const [named, live] = [role?.named ?? null, role?.live ?? null];
+      if (named === null && live === null) continue;
+      if (live === null) {
+        fails.push(`“${label}” is chosen and not booked.`);
+        continue;
+      }
+      if (named === null) {
+        fails.push(`“${label}” is empty, and something is booked for it.`);
+        continue;
+      }
+      if (named !== live.unitId) {
+        fails.push(`Another “${label}” is booked than the one it names.`);
+        continue;
+      }
+      if (!planned) continue;
+      if (planned.begins < live.from)
+        fails.push(
+          `“${label}” is booked from ${clock(live.from)}, and it leaves at ${clock(planned.begins)}.`,
+        );
+      if (planned.ends > live.until)
+        fails.push(
+          `“${label}” is booked until ${clock(live.until)}, and it is back at ${clock(planned.ends)}.`,
+        );
+      else if (live.until - planned.ends >= SPARE_WORTH_SAYING)
+        notes.push(
+          `“${label}” is booked until ${clock(live.until)}, and it is back at ${clock(planned.ends)}: longer than it needs.`,
+        );
+    }
+  }
   function boardWords(sums: ReadonlyMap<string, number | null>): string | null {
     return (
       plan.limits

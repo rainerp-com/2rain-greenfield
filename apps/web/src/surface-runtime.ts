@@ -507,8 +507,7 @@ import {
   bookingVerb,
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
-import { ownerDatesOf } from '../../../packages/runtime/src/booking-dates.js';
-import { wayToEdit } from '../../../packages/runtime/src/way-to-edit.js';
+import { datesFollow } from '../../../packages/runtime/src/booking-dates-follow.js';
 import {
   workspaceGet,
   workspaceList,
@@ -22306,37 +22305,6 @@ function sourcesFor(
   }
   throw new Error('The resource choices are unavailable.');
 }
-/** ROUTES-3B: whether the record's own dates follow the new times of a set
- * (undefined: no role of it says that they do). The writer asks the same. */
-function setDatesFollow(
-  view: RuntimeViewContract.RequestRuntimeView,
-  entity: string,
-  values: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
-  members: readonly object[],
-  pages: readonly {
-    readonly source: BookingSetSlot;
-    readonly member?: SavedBooking | undefined;
-  }[],
-): boolean | undefined {
-  const dated = pages.flatMap(({ source, member }, i) => {
-    const next = (
-      members[i] as {
-        readonly reviewed?: { readonly start: string; readonly end: string };
-      }
-    ).reviewed;
-    return ownerDatesOf(view, source.slotId) && member && next
-      ? [{ now: member.agreed, next }]
-      : [];
-  });
-  if (!dated.length) return undefined;
-  return (
-    dated.some(({ now, next }) =>
-      (['start', 'end'] as const).some(
-        (end) => Date.parse(now[end]) !== Date.parse(next[end]),
-      ),
-    ) && wayToEdit(view, entity, values) === null
-  );
-}
 async function bookingSetTask(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -22785,7 +22753,23 @@ async function bookingSetTask(
         }),
       );
       const follows = times
-        ? setDatesFollow(view, entity, owner.values, members, pages)
+        ? datesFollow(
+            view,
+            entity,
+            owner.values,
+            pages.flatMap(({ source, member }, i) =>
+              member
+                ? [
+                    {
+                      slotId: source.slotId,
+                      now: member.agreed,
+                      next: (members[i] as { reviewed: typeof member.agreed })
+                        .reviewed,
+                    },
+                  ]
+                : [],
+            ),
+          )
         : undefined;
       const args =
         d.b.operation === 'hold'

@@ -83,6 +83,11 @@ function words(def: unknown, plan: BoundPlacePlan): string[] {
         `On “${one.label}” stands ${one.when ? `what says ${one.when.optionId ? named([one.when.optionId]) : `yes to ${name(one.when.fieldId)}`}` : 'all the rest'}. ${one.reach === 'anywhere' ? 'Everything there can be reached at any time.' : `What went on last comes off first; ${one.asideMinutes === undefined ? 'nothing may be moved out of the way' : `moving one thing out of the way takes ${String(one.asideMinutes)} minutes`}.`}`,
     ),
     ...plan.limits.map((one) => limitWords(plan, one)),
+    ...(plan.books?.length
+      ? [
+          `What is booked is compared with it: ${plan.books.map(({ label }) => `“${label}”`).join(', ')} of the ${plan.tripLabel}. Not booked, another one booked, or booked for too short: it does not hold. It books nothing by itself.`,
+        ]
+      : []),
   ];
 }
 

@@ -1112,7 +1112,10 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
             kind: c.kind,
             planEntityId: c.planEntityId,
             label: plan.label,
-            readQueryIds: [...planRests(plan).queryIds],
+            readQueryIds: [
+              ...planRests(plan).queryIds,
+              ...(planRests(plan).readQueryIds ?? []),
+            ],
             otherwise: c.otherwise,
           }
         : null;

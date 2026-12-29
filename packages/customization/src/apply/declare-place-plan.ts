@@ -92,6 +92,12 @@ export function applyPlacePlan(
     ...(before?.does && { does: before.does }),
     carriers: before?.carriers ?? [],
     limits: before?.limits ?? [],
+    ...(patch.books?.length && {
+      books: [...new Set(patch.books)].sort().map((one) => {
+        const [relationId = '', slotId = ''] = one.split(' ');
+        return { relationId, slotId };
+      }),
+    }),
   };
   if (before && canonicalize(before) === canonicalize(next))
     return refuse(`“${type}” is planned exactly like that already.`);

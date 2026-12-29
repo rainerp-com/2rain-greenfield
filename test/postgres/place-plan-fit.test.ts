@@ -1,0 +1,518 @@
+// postgres-suite: postgres-858 (estimate 200 s)
+/**
+ * ROUTES-3B on PostgreSQL: one more stop is fitted into a trip that is there,
+ * with one yes for its order and for all that is booked, or nothing; and what
+ * is booked is compared with the trip wherever its plan is told. The record
+ * types are made up.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import test, { before } from 'node:test';
+
+import {
+  DRELL,
+  NORP,
+  QUAX,
+  setTimesWorld,
+  type Hours,
+  type SetTimesWorld,
+} from '../helpers/booking-set-times-world.js';
+import { engineGateway } from '../helpers/engine-press.js';
+import { MADE_UP, names } from '../helpers/place-plan-fixture.js';
+import { datesFollow, fittedIn, SET } from '../helpers/place-plan-bookings.js';
+import { COMPANY, moment, pinned } from '../helpers/place-plan-world.js';
+import type { Person } from '../helpers/time-clock-world.js';
+
+const N = 'northstar.app:';
+const n = names(MADE_UP);
+let w: SetTimesWorld;
+let own: Record<string, string>;
+let gateway: ReturnType<typeof engineGateway>;
+before(async () => {
+  w = await setTimesWorld(
+    'place-plan-fit',
+    datesFollow(QUAX),
+    datesFollow(DRELL),
+    ...fittedIn,
+  );
+  gateway = engineGateway(w.world.runtime as never);
+  own = { norp: await w.norp('Norp') };
+});
+const at = (clock: string) => moment(`${w.dayOf}T${clock}`);
+
+/** A thing that can carry so much, and more than enough of all else. */
+const quax = (name: string, carries = '10') =>
+  w.make('Flims things', {
+    name,
+    carries,
+    empty: '1',
+    pulls: '1000',
+    whole: '1000',
+  });
+let turns = 0;
+/** A stop; of a trip, or of none. What it brings weighs so much. */
+async function zorb(
+  name: string,
+  km: number | null,
+  {
+    trip,
+    turn = (turns += 1),
+    heft,
+    takes = 15,
+    shuts,
+  }: {
+    readonly trip?: string;
+    readonly turn?: number;
+    readonly heft?: string;
+    readonly takes?: number | null;
+    readonly shuts?: string;
+  } = {},
+) {
+  const plonk = await w.make('Plonks', {
+    name: `Plonk of ${name}`,
+    own_weight: heft ?? '1',
+  });
+  const id = await w.make(
+    'Zorbs',
+    {
+      name,
+      turn,
+      ...(takes !== null && { takes }),
+      // Without a load it only goes there.
+      what: n.does(heft === undefined ? 'Wub' : 'Wib'),
+      up_front: true,
+      ...(km !== null && { where: pinned(km) }),
+      ...(shuts && { shuts: at(shuts) }),
+    },
+    { ...(trip && { goes_with: trip }), thing: plonk },
+  );
+  if (heft !== undefined)
+    await w.make(
+      'Zorbs lines',
+      { what_it_is: 'x', heft, line_number: 1 },
+      { parent: id },
+    );
+  return id;
+}
+/** A trip from 07:00 with what goes along, held and confirmed for its hours. */
+async function flim(
+  name: string,
+  hours: Hours,
+  {
+    leaves = hours[0],
+    who = own.norp!,
+    carries = '10',
+    drell,
+  }: {
+    readonly leaves?: string;
+    readonly who?: string;
+    readonly carries?: string;
+    readonly drell?: string;
+  } = {},
+) {
+  const thing = await quax(`Quax of ${name}`, carries);
+  const id = await w.make(
+    'Flims',
+    {
+      name,
+      leaves: at(leaves),
+      home_by: at(hours[1]),
+      base: pinned(0),
+    },
+    { quax: thing, ...(drell && { drell }) },
+  );
+  await w.hold(id, {
+    [QUAX]: [thing, hours],
+    ...(drell && { [DRELL]: [drell, hours] }),
+    [NORP]: [who, hours],
+  });
+  await w.change(id, 'confirm');
+  return { id, thing };
+}
+const run = <T>(who: Person, body: (view: never) => Promise<T>) =>
+  w.run(who.actor, (view) => body(view as never));
+const pressOn = (page: string, actionId: string, recordId: string) => ({
+  surfaceId: `${N}surface.${page}_detail`,
+  actionId,
+  company: COMPANY,
+  recordId,
+  rowId: null,
+});
+const buttons = (page: string, recordId: string, who: Person = w.ana) =>
+  run(who, (view) =>
+    w.world.runtime.stepButtons.offered(view, {
+      surfaceId: `${N}surface.${page}_detail`,
+      company: COMPANY,
+      recordId,
+    }),
+  );
+const ACT = {
+  fit: `${N}action.custom_squeeze_it_in`,
+  book: `${N}action.custom_book_it_anew`,
+};
+async function actionId(kind: keyof typeof ACT, recordId: string) {
+  const [page, label] =
+    kind === 'fit'
+      ? ['custom_zorbs', 'Squeeze it in']
+      : ['custom_flims', 'Book it anew'];
+  return (await buttons(page!, recordId)).find((one) => one.label === label)
+    ?.actionId;
+}
+let fitId: string;
+let bookId: string;
+const pressFit = (recordId: string) => pressOn('custom_zorbs', fitId, recordId);
+const pressBook = (recordId: string) =>
+  pressOn('custom_flims', bookId, recordId);
+const ask = async (recordId: string, who: Person = w.ana) =>
+  run(who, (view) => gateway.read(view, pressFit(recordId), null));
+/** The offers, by what they say. */
+async function offers(recordId: string) {
+  const seen = await ask(recordId);
+  assert.ok(seen?.kind === 'ask', JSON.stringify(seen));
+  const [place] = seen.asks;
+  assert.ok(place?.type === 'choice');
+  return { seen, places: place.choices! };
+}
+async function fit(recordId: string, place: string, who: Person = w.ana) {
+  const seen = await run(who, (view) =>
+    gateway.read(view, pressFit(recordId), { place }),
+  );
+  const key = randomUUID();
+  return {
+    seen,
+    yes: () => {
+      assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+      return run(who, (view) =>
+        gateway.agree(view, pressFit(recordId), { place }, seen, key),
+      );
+    },
+  };
+}
+const hoursOf = async (trip: string) =>
+  Object.fromEntries(
+    (await w.live(trip)).map(({ slotId, hours }) => [
+      slotId.split('_').at(-1)!,
+      hours,
+    ]),
+  );
+const orderOf = async (trip: string) =>
+  (await w.rows(MADE_UP)).rows
+    .filter(({ trip: of }) => String(of).endsWith(trip))
+    .map(({ title }) => title);
+const rowOf = async (trip: string) =>
+  (await w.rows(MADE_UP)).rows.find(({ trip: of }) =>
+    String(of).endsWith(trip),
+  )!;
+
+let north: { id: string; thing: string };
+test('what is booked is compared with the trip, in words', async () => {
+  // 50 and 100 km out, 15 minutes at each, 100 km back: 2:30 from 07:00.
+  const thing = await quax('Quax of North');
+  const id = await w.make(
+    'Flims',
+    {
+      name: 'North',
+      leaves: at('07:00'),
+      home_by: at('09:30'),
+      base: pinned(0),
+    },
+    { quax: thing },
+  );
+  north = { id, thing };
+  await zorb('A', 50, { trip: id, turn: 1 });
+  await zorb('C', 100, { trip: id, turn: 2 });
+  assert.equal((await rowOf(id)).why, '“Quax” is chosen and not booked.');
+  assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.no');
+  const hours: Hours = ['07:00', '09:30'];
+  await w.hold(id, { [QUAX]: [thing, hours], [NORP]: [own.norp!, hours] });
+  await w.change(id, 'confirm');
+  assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
+  // Somebody names another one: checked is that one, booked is this.
+  const other = await quax('Quax of nobody');
+  await w.linkTo(id, thing, other);
+  assert.equal(
+    (await rowOf(id)).why,
+    'Another “Quax” is booked than the one it names.',
+  );
+  // And the action that waits for the plan says the same.
+  assert.match(
+    await w.refused(w.act(w.ana, 'custom_flims', 'action_flum', id)),
+    /Another “Quax” is booked than the one it names\./u,
+  );
+  await w.linkTo(id, other, thing);
+  assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
+  bookId = `${N}action.none`;
+});
+
+test('one more stop: the best place, one yes for its order and all that is booked', async () => {
+  const b = await zorb('B', 75);
+  fitId = (await actionId('fit', b))!;
+  assert.ok(fitId, 'no button');
+  const { places, seen } = await offers(b);
+  assert.deepEqual(
+    places.map(({ label, detail }) => [label, detail]),
+    [['North: 15 minutes more', 'after A, before C; leaves 07:00, back 09:45']],
+  );
+  assert.match(JSON.stringify(seen), /estimates: a straight line/u);
+  // Reading it changed nothing.
+  assert.deepEqual(await hoursOf(north.id), {
+    norp: '07:00-09:30',
+    quax: '07:00-09:30',
+  });
+  const { seen: review, yes } = await fit(b, places[0]!.id);
+  const told = JSON.stringify(review);
+  assert.match(told, /07:00 to 09:30.*07:00 to 09:45/u);
+  assert.deepEqual(await orderOf(north.id), ['A', 'C']);
+  const done = await yes();
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  assert.deepEqual(await orderOf(north.id), ['A', 'B', 'C']);
+  assert.deepEqual(await hoursOf(north.id), {
+    norp: '07:00-09:45',
+    quax: '07:00-09:45',
+  });
+  assert.equal((await rowOf(north.id)).holds, 'northstar.routes:holds.yes');
+  // The same yes once more says so, and there is no button any more.
+  const again = await yes();
+  assert.ok(again?.kind === 'done', JSON.stringify(again));
+  assert.equal(await actionId('fit', b), undefined);
+  assert.deepEqual(await orderOf(north.id), ['A', 'B', 'C']);
+});
+
+test('what changed since it was read is not written over', async () => {
+  const d = await zorb('D', 90);
+  const { places } = await offers(d);
+  const { yes } = await fit(d, places[0]!.id);
+  const { rows } = await w.rows(MADE_UP);
+  const a = rows.find(({ title }) => title === 'A')!;
+  await w.edit('Zorbs', a.recordId, { takes: 14 });
+  const before = await hoursOf(north.id);
+  const late = await yes();
+  assert.ok(late?.kind === 'refused', JSON.stringify(late));
+  assert.equal(late.reason, 'changed');
+  assert.deepEqual(await hoursOf(north.id), before);
+  await w.edit('Zorbs', a.recordId, { takes: 15 });
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', d);
+});
+
+test('two people, 5 and 4 into what has room for 5: one of them', async () => {
+  const south = await flim('South', ['10:00', '14:00']);
+  await zorb('S', 10, { trip: south.id, turn: 1, heft: '5' });
+  const [x, y] = [
+    await zorb('X', 11, { heft: '5' }),
+    await zorb('Y', 12, { heft: '4' }),
+  ];
+  const [one, two] = await Promise.all(
+    [x, y].map(async (id) => {
+      const { places } = await offers(id);
+      return fit(id, places.find(({ label }) => label.startsWith('South'))!.id);
+    }),
+  );
+  const said = await Promise.all([one!.yes(), two!.yes()]);
+  assert.equal(
+    said.filter((answer) => answer?.kind === 'done').length,
+    1,
+    JSON.stringify(said),
+  );
+  assert.equal((await orderOf(south.id)).length, 2);
+  assert.equal((await rowOf(south.id)).holds, 'northstar.routes:holds.yes');
+  // Who comes after reads that there is no room, and by how much.
+  const left = (await orderOf(south.id)).includes('X') ? y : x;
+  const none = await ask(left);
+  assert.match(JSON.stringify(none), /more than the 10 there may be/u);
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', left);
+});
+
+test('two people put one stop into two trips: it is in one', async () => {
+  // Two vehicles and two people, so no booking of the one meets the other.
+  const [q, r] = [
+    await flim('Q', ['15:00', '18:00'], { who: await w.norp('Norp Q') }),
+    await flim('R', ['15:00', '18:00'], { who: await w.norp('Norp R') }),
+  ];
+  for (const [trip, name] of [
+    [q, 'Qa'],
+    [r, 'Ra'],
+  ] as const)
+    await zorb(name, 20, { trip: trip.id, turn: 1 });
+  const v = await zorb('V', 21);
+  const { places } = await offers(v);
+  const [into, over] = ['Q:', 'R:'].map(
+    (name) => places.find(({ label }) => label.startsWith(name))!.id,
+  );
+  const both = [await fit(v, into!), await fit(v, over!)];
+  const said = await Promise.all(both.map(({ yes }) => yes()));
+  assert.equal(
+    said.filter((answer) => answer?.kind === 'done').length,
+    1,
+    JSON.stringify(said),
+  );
+  const [inQ, inR] = [await orderOf(q.id), await orderOf(r.id)];
+  assert.equal([...inQ, ...inR].filter((name) => name === 'V').length, 1);
+});
+
+test('what goes along is not free for longer: not offered, and nothing is told of whom', async () => {
+  const who = await w.norp('Norp busy');
+  const early = await flim('Early', ['04:00', '05:00'], { who });
+  await zorb('Ea', 25, { trip: early.id, turn: 1, takes: 0 });
+  // The same person goes out again right after.
+  const next = await flim('Next', ['05:00', '06:00'], { who });
+  await zorb('Na', 25, { trip: next.id, turn: 1, takes: 0 });
+  // Fits only into the first, and makes it longer.
+  const t = await zorb('T', 26, { takes: 30, shuts: '05:00' });
+  const seen = await ask(t);
+  const told = JSON.stringify(seen);
+  assert.match(told, /“Early”: what goes along is not free/u);
+  assert.doesNotMatch(told, /Norp busy|“Early”[^"]*06:00/u);
+  assert.deepEqual(await hoursOf(early.id), {
+    norp: '04:00-05:00',
+    quax: '04:00-05:00',
+  });
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', t);
+});
+
+test('what is not known is not offered', async () => {
+  for (const [id, says] of [
+    [await zorb('No pin', null), /“Where” has no pin/u],
+    [await zorb('No time', 30, { takes: null }), /“Takes” is empty/u],
+  ] as const) {
+    const seen = await ask(id);
+    assert.ok(seen?.kind === 'refused', JSON.stringify(seen));
+    assert.equal(seen.reason, 'missing');
+    assert.match(seen.sentence, says);
+  }
+  // A trip that does not hold as it stands gets nothing, and is named with why.
+  const odd = await w.make('Flims', { name: 'Odd', leaves: at('20:00') });
+  const p = await zorb('P', 30);
+  assert.match(
+    JSON.stringify(await ask(p)),
+    /“Odd” does not hold as it stands: “Base” of “Flims” has no pin/u,
+  );
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', p);
+  assert.ok(odd);
+});
+
+test('an ordinary edit makes it longer: it stands, says so, and one press books anew', async () => {
+  const { id } = await flim('West', ['12:00', '13:00'], {
+    who: await w.norp('Norp W'),
+  });
+  const stop = await zorb('Wa', 25, { trip: id, turn: 1, takes: 15 });
+  await w.edit('Zorbs', stop, { takes: 90 });
+  const row = await rowOf(id);
+  assert.match(
+    String(row.why),
+    /“Quax” is booked until 13:00, and it is back at 14:00\./u,
+  );
+  bookId = (await actionId('book', id))!;
+  assert.ok(bookId, 'no button');
+  const read = () =>
+    run(w.ana, (view) => gateway.read(view, pressBook(id), {}));
+  const seen = await read();
+  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+  assert.match(JSON.stringify(seen), /12:00 to 13:00.*12:00 to 14:00/u);
+  const done = await run(w.ana, (view) =>
+    gateway.agree(view, pressBook(id), {}, seen),
+  );
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  assert.deepEqual(await hoursOf(id), {
+    norp: '12:00-14:00',
+    quax: '12:00-14:00',
+  });
+  assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
+  assert.equal(await actionId('book', id), undefined);
+  // Taken back the same way: the edit, and the press.
+  await w.edit('Zorbs', stop, { takes: 15 });
+  const back = await read();
+  assert.ok(back?.kind === 'review', JSON.stringify(back));
+  await run(w.ana, (view) => gateway.agree(view, pressBook(id), {}, back));
+  assert.equal((await hoursOf(id)).quax, '12:00-12:45');
+});
+
+test('somebody holds a stop at that moment: the booking goes back too', async () => {
+  const { id } = await flim('Held', ['02:00', '03:00'], {
+    who: await w.norp('Norp H'),
+  });
+  const stop = await zorb('Ha', 20, { trip: id, turn: 1 });
+  const u = await zorb('U', 21, { takes: 45 });
+  const { places } = await offers(u);
+  const { yes } = await fit(
+    u,
+    places.find(({ label }) => label.startsWith('Held'))!.id,
+  );
+  const held = await w.admin.connect();
+  try {
+    await held.query('BEGIN');
+    const { name, id: key } = await w.stored(stop);
+    await held.query(
+      `SELECT 1 FROM north_star_module."${name}" WHERE "${key}" = $1 FOR UPDATE`,
+      [stop],
+    );
+    const said = await yes();
+    assert.ok(said?.kind === 'refused', JSON.stringify(said));
+    assert.equal(said.reason, 'held');
+  } finally {
+    await held.query('ROLLBACK');
+    held.release();
+  }
+  assert.deepEqual(await hoursOf(id), {
+    norp: '02:00-03:00',
+    quax: '02:00-03:00',
+  });
+  assert.deepEqual(await orderOf(id), ['Ha']);
+});
+
+test('who may not read one part of it has no button and learns nothing', async () => {
+  const id = await zorb('Z', 75);
+  const all = (one: string) =>
+    one.includes('custom_') ||
+    one.includes('northstar.runtime:') ||
+    one.includes('legal_entity');
+  const has = async (key: string, may: (one: string) => boolean) => {
+    await w.holdsOnly(w.ben, { key, may });
+    return (await buttons('custom_zorbs', id, w.ben)).some(
+      ({ label }) => label === 'Squeeze it in',
+    );
+  };
+  assert.equal(await has('fits-all', all), true);
+  for (const [key, without] of [
+    ['no-things', 'custom_flims_things_read'],
+    ['no-lines', 'custom_zorbs_lines_read'],
+    ['no-bookings', 'custom_flims_bookings'],
+  ] as const) {
+    assert.equal(
+      await has(key, (one) => all(one) && !one.includes(without)),
+      false,
+      key,
+    );
+    const said = await run(w.ben, (view) =>
+      gateway.read(view, pressFit(id), null),
+    );
+    assert.doesNotMatch(JSON.stringify(said ?? null), /North|South|Quax/u, key);
+  }
+  // Without the right to other times: read, and refused in words at that.
+  await w.holdsOnly(w.ben, {
+    key: 'no-times',
+    may: (one) => all(one) && one !== SET.permissions.changeInterval,
+  });
+  const seen = await ask(id, w.ben);
+  assert.doesNotMatch(JSON.stringify(seen), /North: \d/u);
+  // A second company has none of it.
+  assert.deepEqual((await w.rows(MADE_UP, w.ana, w.companyB)).rows, []);
+});
+
+test('two hundred trips of ten, and one of sixty: how long it takes', async (t) => {
+  const id = await w.make('Flims', {
+    name: 'Many',
+    leaves: at('08:00'),
+    base: pinned(0),
+  });
+  const stop = await zorb('One of many', 10, { trip: id, turn: 777 });
+  await w.many(id, stop, 200, 10);
+  await w.many(id, stop, 1, 60);
+  const u = await zorb('One more', 11);
+  const began = performance.now();
+  const { places, seen } = await offers(u);
+  t.diagnostic(
+    `200 trips of 10 and one of 60: ${String(Math.round(performance.now() - began))} ms, ${JSON.stringify(seen.hints)}`,
+  );
+  assert.equal(places.length, 5);
+});

@@ -5,7 +5,9 @@
 --    says so it is left out exactly when that link is empty, read from the locked record.
 -- booking_apply_kit is the text of 0141 with the lines marked ROUTES-3B or for changeInterval; a set that says neither has
 -- the same facts and pins as before. The list of closed parts is the text of 0404 with two lines more.
--- No role, permission, grant, table or new function. Both functions keep the rights they have.
+-- 3. booking_record_hours, which the application's record reader calls already, also says which booking it is and what it
+-- has booked. A person is told none of it but by a reader that asked their rights.
+-- No role, permission, grant, table or new function. All of them keep the rights they have.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply_kit(t uuid,e uuid,r uuid,fence_number bigint,group_op jsonb,key uuid,input jsonb,actor jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
@@ -261,6 +263,25 @@ DECLARE
     WHEN unique_violation THEN IF SQLERRM LIKE '%booking_live_owner_slot%' THEN RETURN jsonb_build_object('refused','booking.slotOccupied'); ELSE RAISE; END IF;
     WHEN raise_exception THEN IF SQLERRM LIKE 'booking.%' AND SQLERRM<>'booking.evidenceMismatch' THEN RETURN jsonb_build_object('refused',SQLERRM); ELSE RAISE; END IF; END;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
+
+-- 0292 whole, plus which booking it is, in which set, and what it has booked: the comparison of a trip with its
+-- bookings (place-plan-read.ts), asked of many records in one statement. The same login may call it as before.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_record_hours(owner_entity text,owner_id uuid,slots text[])
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+  -- `slots` null: every live booking. Else the roles whose hours the record's dates are; there one
+  -- that is over and can still be handed over counts too, and is called noShow.
+  WITH mine AS (SELECT f,upper(f.agreed_interval)<=north_star_internal.booking_now() AS over
+    FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+    WHERE (f.tenant_id,f.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+      AND (o.entity_id,o.record_id)=(owner_entity,owner_id) AND (slots IS NULL OR f.slot_id=ANY(slots)) AND f.parent_id IS NULL
+      AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage')
+  SELECT coalesce(jsonb_agg(jsonb_build_object('slotId',(f).slot_id,'state',CASE WHEN slots IS NOT NULL AND over AND (f).state='confirmed' THEN 'noShow' ELSE (f).state END,
+      'start',lower((f).agreed_interval),'end',upper((f).agreed_interval),
+      'bookingId',(f).booking_id,'revision',(f).revision,'groupId',(f).group_id,'setId',(f).binding#>>'{exactSet,id}',
+      'resourceId',(SELECT d.record_id FROM platform.booking_resources d WHERE d.resource_key=(f).resource_key)) ORDER BY (f).slot_id,(f).booking_id),'[]'::jsonb)
+    FROM mine WHERE (f).state='inUse' OR ((f).state='hold' AND (f).deadline>north_star_internal.booking_now())
+      OR ((f).state='confirmed' AND (slots IS NULL OR NOT over))
+      OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now())) $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
