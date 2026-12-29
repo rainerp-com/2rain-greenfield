@@ -42,7 +42,7 @@ Held to the end of its transaction: the fence that keeps a release from being pu
 | 5,000 rows of 20 columns | 54 s | 103 s | 64 s | 0.10 s, at most 0.29 | usually 0.3 s while it writes, at most 0.9 |
 | 5,000 rows with three links | 48 s | 98 s | 60 s | 0.08 to 0.13 s, at most 0.36 | the same |
 | 500 records of ten lines | 143 s | 133 s | 53 s | 0.08 s, at most 0.31 | usually 0.08 s, at most 0.4 |
-| 50,000 rows of 20 columns (4 MB) | **9 min** (11 beside other tests) | 32 min beside other tests | 27 min beside other tests | 0.09 s; 0.29 s once its list holds 50,000 | 0.05 s in the check |
+| 50,000 rows of 20 columns (4 MB) | **9 min** (11 beside other tests) | 32 min beside other tests | 27 min beside other tests | 0.1 s in the check; 0.35 s in the write beside other tests, at most 1.4; 0.29 s after it, with 50,000 in its list | 0.05 s in the check; 0.44 s in the write, at most 1.1 |
 
 Opening 50,000 rows takes 11 s and choosing the columns 15 s, both in the worker. Memory: the parser 440 MB while it reads; server and test program together at most 2.2 GB. Two faults were found by measuring and cured: a check locked the company; and **every page of a list read the whole list to prove the right to it** (`workspace-entry.ts`), 18 s at 20,000 records, whoever had made them. It reads one row now.
 
