@@ -326,7 +326,8 @@ export async function startComposedApplication(
     }
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
-        options.workflowScheduler,
+        // The local demo holds no customer's login.
+        { ...options.workflowScheduler, companyCodeHere: true },
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
@@ -425,6 +426,10 @@ export async function startComposedApplication(
         orderedFor: runtime.orderedFor,
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
+          // CODE-SCREEN-1: no program of a company runs in the real sign-in.
+          drawings: runtime.drawings,
+          // CODE-READ-1: a company's code runs beside no login of a customer.
+          companyQueries: (view) => runtime.companyQueries(view as never),
           repeatingJournals: runtime.repeatingJournals,
           // AI-BASE-1: beside the runs it is about, which are kept there alone.
           ...(agentRuns && {
@@ -483,7 +488,6 @@ export async function startComposedApplication(
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
-        ...(workflows ? { workflowApprovals: workflows.worker } : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
         ...(runtime.identityMode === 'LOCAL_DEMO'

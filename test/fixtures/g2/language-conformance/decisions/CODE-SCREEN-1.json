@@ -1,0 +1,17 @@
+{
+  "packet": "CODE-SCREEN-1",
+  "rationale": {
+    "unobserved": "A drawing is an opt-in tenant member saved through Customize (saveLogicBlock with draws); no release, starter or module we ship holds one (test/architecture/drawings-not-shipped.test.ts). test/unit/drawing-block.test.ts covers every part of draws, optional columns included, through compile, isolate evaluation and examples; test/postgres/drawing-clicks.test.ts drafts, approves and activates one in an installed release, and drawing-rights.test.ts serves four."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].draws.$presence",
+    "authoredLanguage:$.logicBlocks[].draws.columns[].decimals.$presence",
+    "authoredLanguage:$.logicBlocks[].draws.columns[].hidden.$presence",
+    "authoredLanguage:$.logicBlocks[].draws.height.narrow",
+    "authoredLanguage:$.logicBlocks[].draws.height.wide",
+    "authoredLanguage:$.logicBlocks[].draws.today.$presence",
+    "authoredLanguage:$.logicBlocks[].draws.viewId.$presence",
+    "authoredLanguage:$.logicBlocks[].inputs[].columns[].optional",
+    "authoredLanguage:$.logicBlocks[].inputs[].columns[].optional.$presence"
+  ]
+}

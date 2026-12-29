@@ -1,4 +1,4 @@
-// postgres-suite: postgres-706 (estimate 70 s)
+// postgres-suite: postgres-231 (estimate 70 s)
 /**
  * LINK-START-1 on PostgreSQL: an imported row is filled in like any new
  * record. An import names no links, so a blank cell takes the owner's set

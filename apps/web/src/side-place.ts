@@ -131,8 +131,6 @@ export interface SidePlace {
   readonly place: SidePlaceParts;
   /** What is served to this person. A part of anything else is not there. */
   readonly served: ReadonlyMap<string, LiveServed>;
-  /** A link beside its name. */
-  readonly link?: { readonly href: string; readonly label: string } | undefined;
 }
 
 const toggle = (
@@ -152,7 +150,7 @@ const partsOf = ({ place, served }: SidePlace) => {
 };
 
 function markup(
-  { place, link }: SidePlace,
+  { place }: SidePlace,
   parts: ReturnType<typeof partsOf>,
 ): string {
   const { many, door, called, notice } = parts[0]!;
@@ -174,7 +172,7 @@ function markup(
       (form) =>
         `${notice ? `<p class="live-muted side-notice" data-live-notice>${h(notice)}</p>` : ''}${form}`,
     );
-  return `<aside id="side-place" class="side-place live-scope" data-side-place${liveDoorMarks({ door, many, ...(called && { called }) })} aria-label="${h(place.label)}" hidden><div class="side-resize" role="separator" tabindex="0" aria-label="${h(place.resize)}" aria-orientation="vertical" aria-controls="side-place" aria-valuemin="320" aria-valuenow="420"></div><header><h2>${h(place.label)}</h2>${link ? `<a href="${h(link.href)}">${h(link.label)}</a>` : ''}${who}${many ? '<button type="button" data-live-wide aria-pressed="false">Full width</button>' : '<button type="button" data-live-new>New conversation</button>'}<button type="button" data-live-close aria-label="${h(place.close)}">Close</button></header>${bar}<div class="side-body">${inner}</div></aside>`;
+  return `<aside id="side-place" class="side-place live-scope" data-side-place${liveDoorMarks({ door, many, ...(called && { called }) })} aria-label="${h(place.label)}" hidden><div class="side-resize" role="separator" tabindex="0" aria-label="${h(place.resize)}" aria-orientation="vertical" aria-controls="side-place" aria-valuemin="320" aria-valuenow="420"></div><header><h2>${h(place.label)}</h2>${who}${many ? '<button type="button" data-live-wide aria-pressed="false">Full width</button>' : '<button type="button" data-live-new>New conversation</button>'}<button type="button" data-live-close aria-label="${h(place.close)}">Close</button></header>${bar}<div class="side-body">${inner}</div></aside>`;
 }
 
 /**
