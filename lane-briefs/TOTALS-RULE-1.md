@@ -18,3 +18,17 @@ This is critical (every write): one independent read of the design by a note, on
    (a) a total that a limit reads counts as many records as the platform allows today (100,000) unless the company stated less itself; measure one press at 1,000, 10,000 and 100,000 counted records and write it down. If the largest is too slow for a press (more than about 300 ms), say so with the number and choose the largest that is not; the card in Customize says the number, and the sentence at the wall says what to do.
    (b) LAST SLICE of this packet: a type that a button of the platform makes from a record ("Make a call-off" on the frame itself) is the ordinary use of a frame. Let it be totalled where that maker can ask the limit in its own transaction like the other writers. If one of them cannot, push a commit "QUESTION FOR THE ORCHESTRATOR" with the reason and the price and go on. Until then the refusal in Customize says it in words.
 3. The controls of the read, six; no more.
+
+
+## THE CODE IS READ at 31d7ab2883, 29 December: REVISE, one cause (claude/review-TOTALS-RULE-1-code; read it whole)
+1. **The cure (A and B):** what an act notes (`held`, `last`, `asked`, `later`) goes back with the savepoint: one helper in `taken-limits.ts`, used at `starting_values` and `linked_move_optional`; and a test that finds every place where an act rolls back to a savepoint and goes on, so that a third one is red until it uses the helper. The two tests of the read red without it; A also a control.
+2. The small ones, all short, in this order:
+   (a) a step that may be passed over asks the limit before its savepoint is released, and is passed over like for any other rule;
+   (b) at the end a rule reads the record's own fields again, so "the state the act leaves" is true;
+   (c) the count test also counts the SQL functions in `db/schema.snapshot.json` that write a record's table, each with its reason;
+   (d) all totalled links are locked together in the one order;
+   (e) a row of a file that meets "somebody else is changing" is tried again before it counts as wrong;
+   (f) sentences: on the card, that a rule "at least" is asked after the action's own steps too; on taking a limit off, that the number of counted records stays;
+   (g) times: the offers in Customize on the largest design of the repository, and one list of fifty rows on a record with 100,000 counted ones. Over one second is a finding: cure it or push QUESTION FOR THE ORCHESTRATOR.
+3. Merge origin/packet/BATCH-286 at 95b47e2644 (cured, in its full run) and run again: the files of this packet, those with starting values, the press files, types, lint, regen --check, check-expected-red. No more.
+Push CODE FINAL AGAIN TOTALS-RULE-1; the same reader reads the difference alone.
