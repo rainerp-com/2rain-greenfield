@@ -11,3 +11,7 @@ DO
 4. A control that a company cannot be opened by somebody with no record of it, and one that the entry is one short question (red when it reads the whole list again).
 GOAL: the entry of a list of 10,000 records in a few milliseconds.
 Record docs/execution/packets/ENTRY-SPEED-1.md, Status: BUILT, "CI tier: pull request" on line 4, first line of the commit CODE FINAL ENTRY-SPEED-1. One independent security read follows.
+
+
+## ONE POINT MORE, 29 December 11:52Z
+The page at the general address of a list that waits for a yes (`/?recordApprovals`, `test/postgres/told-beside-lists.test.ts`, "with 500 waiting") takes 1,518 ms with two companies and 1,635 ms with three on a usual GitHub machine, and 2,088 ms on a slow one, where its limit of 2,000 made a full run red. The list itself takes 423 ms. Measure where the rest goes (it asks the companies, then reads what each list leaves out) and bring the page to under twice the time of the list, by the general way you make for opening a list; name no list and no page. The limit in the test stays. Rights and what is told to whom do not change by a word.
