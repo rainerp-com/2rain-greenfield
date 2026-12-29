@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 120 s)
+// postgres-suite: postgres-851 (estimate 120 s)
 /**
  * LINES-AT-ONCE-1: whose record it is. A second company finds nothing of it, a
  * person makes only what their role may, a source whose record was archived may
@@ -85,33 +85,36 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       const before = await w.counts();
       const request = w.ask({ ...small, source: { kind: 'x', id: '2' } });
       const seen = (await w.look(request)) as RecordWithLinesReady;
-      for (const [change, words] of [
-        [{ company: second }, /^You may not add Kite festival/u],
-        [
-          { company: w.f.scope, without: ['custom_kite_festival_create'] },
-          /^You may not add Kite festival/u,
-        ],
-        [
-          {
-            company: w.f.scope,
-            without: ['custom_kite_festival_stalls_create'],
-          },
-          /^You may not add .*stalls/iu,
-        ],
-      ] as const) {
-        await buyer(change as Parameters<typeof buyer>[0]);
-        for (const answer of [
-          await w.look(request, 'buyer'),
-          await w.make(request, seen.seen, 'buyer'),
-          // Not even that this source has its record is told to them.
-          await w.look(w.ask(small), 'buyer'),
-        ]) {
-          assert.equal(answer.status, 'refused', JSON.stringify(answer));
-          assert.match((answer as { reason: string }).reason, words);
+      try {
+        for (const [change, words] of [
+          [{ company: second }, /^You may not add Kite festival/u],
+          [
+            { company: w.f.scope, without: ['custom_kite_festival_create'] },
+            /^You may not add Kite festival/u,
+          ],
+          [
+            {
+              company: w.f.scope,
+              without: ['custom_kite_festival_stalls_create'],
+            },
+            /^You may not add .*stalls/iu,
+          ],
+        ] as const) {
+          await buyer(change as Parameters<typeof buyer>[0]);
+          for (const answer of [
+            await w.look(request, 'buyer'),
+            await w.make(request, seen.seen, 'buyer'),
+            // Not even that this source has its record is told to them.
+            await w.look(w.ask(small), 'buyer'),
+          ]) {
+            assert.equal(answer.status, 'refused', JSON.stringify(answer));
+            assert.match((answer as { reason: string }).reason, words);
+          }
         }
+        assert.deepEqual(await w.counts(), before, 'made without the right');
+      } finally {
+        await buyer({ company: w.f.scope });
       }
-      assert.deepEqual(await w.counts(), before, 'made without the right');
-      await buyer({ company: w.f.scope });
       assert.equal((await w.look(request, 'buyer')).status, 'ready');
     });
 

@@ -92,7 +92,7 @@
       "claim": "A line that is refused takes the record and every other line with it.",
       "file": "packages/postgres-provider/src/record-with-lines.ts",
       "original": "          throw new RefusedAt(record, error);",
-      "replacement": "          if (record.place.line !== 17) throw new RefusedAt(record, error);",
+      "replacement": "          if (record.place.line !== 17) throw new RefusedAt(record, error);\n          rows.set(record, rows.get(records[0]!)!);",
       "test": {
         "files": ["test/postgres/record-with-lines.test.ts"]
       },
@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/record-with-lines.test.ts",
           "name": "line 17 is wrong: nothing is made, and it is named",
-          "expected": "doubts|made|changed"
+          "expected": "changed|ready"
         }
       ]
     },

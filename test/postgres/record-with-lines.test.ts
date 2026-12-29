@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 120 s)
+// postgres-suite: postgres-850 (estimate 120 s)
 /**
  * LINES-AT-ONCE-1: a record with thirty lines of two kinds, from given values,
  * in one press, on types that no line of the program names. By hand: twenty
