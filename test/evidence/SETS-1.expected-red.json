@@ -40,8 +40,8 @@
       "name": "sets-own-goods-twice",
       "claim": "Stock: goods from the shelf leave from their own line and are never among the parts. Without the rule the same goods stand on both tables and leave twice.",
       "file": "packages/postgres-provider/src/set-parts.ts",
-      "original": "      if (rule.host.sets.thing === rule.ownItem) return [];",
-      "replacement": "      if (Date.now() < 0) return [];",
+      "original": "    if (own?.stocked) {\n",
+      "replacement": "    if (Date.now() < 0 && own?.stocked) {\n",
       "test": {
         "files": ["test/postgres/line-stock-sets-shelf.test.ts"]
       },
