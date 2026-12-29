@@ -158,5 +158,17 @@ Migrations 0398 and 0399 of AI-BASE-1 are word for word as they are there. They 
 - **Behind the real sign-in** nothing opens: the change kind is closed there, and a server whose doors serve the panel alone draws it as it comes.
 **Tests by clicking:** `test/postgres/side-page-clicks.test.ts`, on a made-up type and engine: a list above the talk, two roles, two companies, 390 px, the keyboard, by hand and by talking, and a closed chat that asks for a yes, found and answered by the keyboard at 390 px in the panel with the talk alone. Pictures: `claude/ai-base-pictures`, `pictures/panel/`.
 **Seen, and not of this lane:** the form of own pages (PAGES-1) is long with eight empty texts and up to twelve times "Nothing"; it should show what is filled and one "Add".
-GATES17
+**For the read (Critical path):** `general-blocks.baseline.json` has two lines more under `general`: the address of a panel, and the page it stands beside. The panel is a design a company makes, changes and takes off.
+
+**Gates of slice 5** (Node 22.22.2, PostgreSQL 16, the machine's Chromium). Green on the last program code, 9666d1afe1, with AI-BASE-1 at 62ef5e1a36 in it; after it only tests, lists and this record changed:
+- PostgreSQL: `side-page-clicks` 10, `live-parts` 13, `own-pages` 20, `own-pages-clicks` 19, `own-pages-talk` 3, `first-page-clicks` 5, `agent-limits-amount` 22, `ai-limits-button` 7, `record-parts-clicks` 1, `staff-chat-browser` 1, `work-log-talk` 1. Before "Other chats" and that merge: `first-page` 11, `kept-at-change` 13, `customization-validation-record-button` 2, `workflow-record-created-approval` 1, `staff-chat-deployed` 1, `agent-run-worker` 25.
+- Browser specs: `assistant-chats` 2, `assistant-panel` 2, `look` 1, `planner-map` 3, `meta-sales` 2.
+- Types, eslint and prettier on all that changed, `regen-shared --check`, `check-expected-red.sh`; the control `ba2-right-of-the-answer` red and green again. Both database pictures made anew: no difference.
+- The unit files, in two runs, all but the `part-pairs`: what was red of ours is cured (coverage decision, list of readers, times of unit files, pinned words: only what this packet and the limit button touch moved).
+- `test/architecture`, whole: what was red of ours is cured (the two lines above).
+
+**Red on PAGES-1 alone too, cured on BATCH-286 by a5b7a30d7a, which changes a migration, so left:** `link-set-later` "only the listed doors", `role-shared-tables` "every table that names a record".
+**For the orchestrator, they need a real Docker or a user who is not root:** `dependency-boundaries` three "matrix" tests, `repository-hygiene` "matrix lock and legacy-process waits", `test-lock-observability` "the matrix refuses to run" and "the wrapper refuses".
+**Not run to the end:** the unit files `part-pairs` (a two-hour limit here cut them off, none red until then), `compile-perf`, the whole PostgreSQL suite, a screen reader. Times of 16 unit files were measured here, not on GitHub.
+
 **Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them. Then "A page of your own, or the first of a role", "The panel at the right, for a role": a name, your role, a list, "Talk: A chat with the AI"; make it live and open any page.
