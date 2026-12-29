@@ -59,3 +59,11 @@ THE READ OF THE CODE: REVISE at 2b49a8710 (29 December, 01:15Z). Full text: `git
 - Take migration 0420 by the scripts (0402 is batch 286's, 0403 the cash basis').
 - "Joining the three lanes" in the review: copy its lists into your record under "The join"; you join after CASH-BASIS-1.
 Then push CODE FINAL AGAIN MADE-COST-1; the same reader reads only the difference.
+
+
+## THE SECOND CODE READ, 29 December: REVISE at a116f0936, one cure, then done (no third read)
+The whole read: claude/review-MADE-COST-1-code-2.
+B1: put and finish refuse for another currency only when the choice of cost lines IN FORCE ON THE DAY OF THE PRESS has the other currency. Hours that fall under an older choice in the other currency are left out of the cost and NAMED in the review before the yes, with their day and why; they are never dropped in silence.
+The test that settles it (PostgreSQL, a made-up type): overhead 15.25 USD from 1 June, a CAD job with 653.17 of parts, 4.50 hours on 10 June; on 15 June the press is refused; the choice is corrected to CAD from that day; 2 more hours: 653.17 + 30.50 = 683.67 goes into stock, the 4.50 hours are named, 0.00 waits; and its undo.
+The record says for the owner that `unit_place_rests` and `require_record_archivable` allow slightly more, and what exactly.
+Then Status BUILT and push BUILT MADE-COST-1. Merge nothing: it joins after batch 287, AFTER TAX-IN-COST-1 and BILL-FIRST-1; the join table is in the read.
