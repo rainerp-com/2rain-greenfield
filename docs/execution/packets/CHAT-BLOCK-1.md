@@ -171,7 +171,7 @@ Migrations 0398 and 0399 of AI-BASE-1 are word for word as they are there. They 
 **For the orchestrator, they need a real Docker or a user who is not root:** `dependency-boundaries` three "matrix" tests, `repository-hygiene` "matrix lock and legacy-process waits", `test-lock-observability` "the matrix refuses to run" and "the wrapper refuses".
 **Not run to the end:** the unit files `part-pairs` (a two-hour limit here cut them off, none red until then), `compile-perf`, the whole PostgreSQL suite, a screen reader. Times of 16 unit files were measured here, not on GitHub.
 
-**Read of slice 5 (REVISE at a1e247e3d1), to read as 6df313f847..HEAD.** Cured: M1 and the first small point.
+**Read of slice 5 (REVISE at a1e247e3d1), to read as 6df313f845..HEAD.** Cured: M1 and the first small point.
 - **M1:** the panel's script passes over what stands inside the holder of another part, also for the list a talk brings along (`owns` in `live-parts-client.ts`). The styles for `data-show`, also on a wide panel, and those for one talk alone speak of `.side-body`.
 - **Words not sent** in another engine's talk in the panel stay with the company of the page (`data-live-company`, told by whoever draws the page).
 - **Test:** `side-page-clicks`, "parts of another engine above and below a talk that stands alone", at 390 px: pumps and a made-up logbook above, errands below. Without the cure it was red: a line of the logbook did not reach the logbook, and without the logbook "Other chats" said "Loading" for good. The fixture has one source more, "My logbook", a talk about the person alone.
