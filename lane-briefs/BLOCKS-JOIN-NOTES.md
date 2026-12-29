@@ -48,3 +48,7 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - ENTRY-SPEED-1 stands on LIST-SPEED-1 (opening a list no longer reads every record).
 
 - **SETS-1** ACCEPT 959ae6d992. At its join: S1 (a line with own goods out AND live parts still offers the rest of its own goods: say so and offer none; one test: 5 sold, 3 carts out, 15 wheels as parts), one test of a save and a Take at once on the same line; S2 and S3 of claude/review-SETS-1-code-2 in Limits.
+
+- **CHAT-BLOCK-1** slice 5: holds AI-BASE-1 0398, 0399 as 0403, 0404 (renumber at the join); part-pairs, compile-perf and the whole PostgreSQL suite did not run to the end in its lane; ASK-PERSON-1 cards go into live-parts-client.ts. **BUTTON-FORMS-1**: 42 PostgreSQL files that share a helper not run there (record names them); AI-BASE-1 `ask.decides` goes into `under` of drawnAsk, `problemOf` gives { at, says }; MAIL-1 `secret` false in MAY_STAND.
+
+- **BULK-1** ACCEPT cc67407b22. At its join, words alone: Limits say "Two counts of one shelf in two jobs, or by hand, the later one first: the difference is booked twice, without a word, in a company that does not keep its stock in the books" (until COUNT-ORDER-1); in the books a count is posted on the day of the yes.
