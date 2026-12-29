@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/choice-memory.test.ts",
           "name": "a second company sees and gets nothing",
-          "expected": "Ours"
+          "expected": "counted over companies"
         }
       ]
     },

@@ -301,6 +301,19 @@ test('a second company sees and gets nothing', async () => {
     { company: companyB },
   );
   assert.equal(reasonOf(await form(s, customer))?.value, 'Ours');
+  // The same choice in both: neither is told how often the other made it.
+  await s.create(
+    SLIPS,
+    { reason: 'Ours' },
+    { customer },
+    { company: companyB },
+  );
+  for (const company of [COMPANY, companyB]) {
+    const { value, told: of } = reasonOf(
+      await form(s, customer, {}, { company }),
+    )!;
+    assert.deepEqual([value, of?.times], ['Ours', 1], 'counted over companies');
+  }
 });
 
 test('a line goes by the record it stands on, saved or still typed, and is only suggested', async () => {

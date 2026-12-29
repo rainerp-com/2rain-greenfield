@@ -1,104 +1,65 @@
 # CHOICE-MEMORY-1: it remembers what was chosen
 
-Status: DESIGN
+Status: BUILDING (slice 1 built, last gates running; slice 2, the list with "forget", follows)
 CI tier: pull request
-Branch `packet/CHOICE-MEMORY-1` from 8533dff33 (BATCH-288). Critical: rights, company separation, one migration (provisional 0423). Read from the code; nothing of this is built yet. The figures under "Cost" are measured on made-up tables.
+Branch `packet/CHOICE-MEMORY-1` from 8533dff33 (BATCH-288). Critical: rights, company separation, one migration. Design read: REVISE at c7702e00f, all three musts and the shoulds of slice 1 taken.
 
 **A company adds this by** saying on a field "start from what was chosen before when ... is the same", **sees then** the earlier choice filled in, with how often and when, **and without it** the field is as before.
 
-**RULE ZERO.** Block: "What a field starts as" (`declareStartingValue`), widened by one more source. A company sets it, changes it and takes it off in Customize on any record type or line it built, and on own fields of built-in types, as the block allows today. No code names a type, a field or a page.
+**RULE ZERO.** Block: "What a field starts as" (`declareStartingValue`), widened by one source. A company sets it, changes it and takes it off in Customize on any record type or line, by hand or by the assistant's draft. No code names a type, a field or a page.
 
-## New rights, tables, functions (for the owner; none is taken as given)
-| What | Login | Reads or writes | Why, in one sentence |
+## The one function other engines call (BANK-MATCH-1, BILL-IN-1)
+`operationGateway.proposeChoices(view, { entityId, fieldId, company, same })` gives, for each entry of `same`, `null` or `{ value, times, more?, last, by, onlySuggested }`.
+- `same` is a list of questions. Each holds, by the ID of every field the rule goes by, its value; for a line also those of the record above it. No record is needed. Many questions are one read.
+- It answers with the rights of `view`, so it cannot be called without somebody's. A run without a person has those of its own role; show its proposal only to who may read the type.
+- It writes nothing and confers nothing. `onlySuggested`: the company lets a person decide.
+- It answers only for a field that has such a rule. For "text has RENT" the record made from a bank line must keep the line's text in a field: the memory sees what stands on records (for BANK-RULES-1).
+- No fact in `record-fact.ts`: a yes or no would tell what somebody may not read (must 3).
+
+## For the owner: new rights, tables, functions, logins
+None in slice 1. One index: `trust_business_change_documents_newest_idx`, migration 0408 here (0423 in the brief; the stream has to be without gaps, the join renumbers). Every accepted change of every company writes one row more to it.
+
+## Chosen, checked, filled in
+| | Words on the record | Counts | Can be the newest |
 |---|---|---|---|
-| table `platform.choice_memory_forgotten` | `north_star_runtime`: SELECT, INSERT; no UPDATE, no DELETE | both | Keeps that somebody said "forget this", for which company, field and choice, who and when; the earlier values stand in it as fingerprints only |
-| index on `platform.trust_business_change_documents` (tenant, environment, record type, time) | none | - | Finds the newest choice among very many; every accepted change writes one index row more |
+| A person gave another value, or there was none to propose | Chosen by a person | yes | yes |
+| A person saved what was proposed, or typed the same | Checked by a person | yes | no |
+| The program filled it in | Filled in by the program, not checked yet | no | no |
+| Nothing found, or not shown to them | Not filled in | - | - |
 
-No new SQL function, role, permission or login. When and by whom a choice was made is read from the change documents, which this login reads today. The table has row security by tenant and environment, and the company in its key.
+- What the assistant, a timed step or a flow wrote counts as nobody's, whatever the words say: the change document tells who wrote it. With a person's approval on it, it is checked.
+- The words are the same whether older records were behind them or not. How often, when and by whom is told only to the person who asks; the name goes by the rule of the record's History.
+- A person says yes to a filled-in value by saving the record's form with it.
 
-## What is widened
-| Shared thing | Becomes |
-|---|---|
-| `resolvedValues` of kind `start` | may say `remembers: {same: [1 to 4 places]}` in place of a linked record. A place is a field or link of the record, or of the record a line stands on |
-| patch `declareStartingValue` | `from: "chosenBefore"` and `same: [...]`, each a listed value. `suggest`, `remove`, naming it again: as today |
-| `suggestLinks` | also proposes fields, and says how often, when last and by whom |
-| `engine-sources.ts` | provider `northstar.choices`, one source for each such field: the list a company sees |
-| `step-catalog.ts` | act `forgetChoice`, on a row of such a source |
-| `record-fact.ts` | fact `chosenBefore`: this field holds what was chosen before, at least so many times. Other engines ask the same function |
+## What is proposed
+The newest choice of a person among the records of this company with the same values that the asker may open. Not counted: archived records, stages the company names, an empty "same" field (then nothing is proposed). Passed over: a retired choice, an archived or unseen linked record. Drafts count. An edit of another field is no choice; a corrected old record is the newest one. If nobody ever chose but somebody checked, the last checked one. Order: `stored_order`, the order the changes were stored in (`recorded_at` is told by two clocks), then the record ID.
+Where nothing is found, or the asker has no right, the company's next place is asked, exactly alike.
 
-`otherwise` and `otherwiseNext` stay allowed after it (linked places): where nothing was chosen before, the next place is asked. Not together with a mark-up, a price or a set amount.
-**Which fields may remember:** those that may start today, with the same reasons for "closed". **Which may be "the same":** one line of text, choice, link, yes/no, number, amount, date, currency. Not long text, a file, an address, a signature or the field itself.
-**A link or field that decides something** (`linkIsMoreThanAName`, `fieldIsWorkedWith`, the account a line says) is only suggested on the form, as such links are today.
+## Where it works
+- **Form**, and the document editor with its lines: shown first, marked, saved by the person. Emptied after it was seen, it stays empty. Opening a form asks nothing.
+- **A button, a step, a file, the assistant:** filled in and marked. With "only suggest" it stays empty.
+- A link or field that decides something, and the account of a bill's line, can only be suggested.
+- A line goes by the record above it, also while that is not saved yet.
 
-## What a person sees
-- **Form.** Under the field: "Leave it blank and what was chosen before is proposed when you save, if “Supplier” is the same." Save with it blank: nothing is saved yet, the choice stands in the field, marked "Proposed: chosen 2 times before, last on 3 May 2026 by Dana Example. Save to keep it, or choose another one." Leave it empty by the box that is there today. The proposal is asked at that press, so opening a form costs nothing more.
-- **Elsewhere** (a button, a step, a file, the assistant's draft): the same function, in `resolveStartingValues`. It is filled in, and the words beside it say "Proposed: chosen before when “Supplier” was the same". With "only suggest" it stays empty and says so.
-- **Stored words never hold a count, a day or a name:** others may read the record who may not read the older ones. Those three are told only to the person who asks.
-- **A person who changes it** makes a choice ("Chosen by a person"), and that is the newest.
+## Also cured
+A rule of this kind that was taken off left its own field ("... comes from") as an empty box on the form. The form no longer asks it. This was so for every such rule before.
 
-## What counts (the points to settle)
-| Question | Answer |
-|---|---|
-| Which one is proposed | **The newest choice**, however often another was made. So one correction is enough. "How often" is said of the proposed one |
-| When was it chosen | The last accepted change that wrote this field on that record. An edit of a remark is no choice |
-| Changed after saving | The record counts with what it says now, at the time of that change. Correcting an old record is the newest choice too |
-| Drafts | Count: the second draft of a morning should know the first |
-| Archived records | Do not count. Taken out of the archive, they do again |
-| Voided or called-off records | The program has no general mark for "void" on a stage. The company may name the stages that do not count (`notIn`, listed stages); none named: all count |
-| A proposal nobody looked at | Does not count, or the memory would confirm itself. It is told by the words beside it |
-| One of several "same" fields is empty | No proposal. Empty is not "the same" |
-| Capitals and spaces in a text | Make no difference, as in `same-record.ts` |
-| A tie | Two changes never have one time to the microsecond in practice; then the higher record ID, so that the answer is always the same one |
-| A retired choice, an archived linked record | Passed over; the next newest that can still be chosen is proposed |
-| A choice "left empty" | Is no choice |
-| The rule is new | Older records count at once: nothing has to be filled first |
-
-## Rights and companies
-- One question for each press, by `StartReads`: may this person read the type, the field, every "same" field, and for a line the record it stands on? If not: **no proposal**. The words are then those of "nothing was chosen before", letter for letter, so nothing hints at more.
-- A person kept to their own records: only those count, in the statement itself (`ownRecordsCondition`), never sorted out afterwards.
-- A chosen link counts only when this person may open what it points to.
-- The company of the new record stands in every statement, as in every read of a start. A type all companies share has one memory, as it has one list.
-- The person behind a button, a step or the assistant is the one who presses; scheduled work has its own rights.
-- The list rests on the type's list, the field and the "same" fields (`rests`); a role without one of them is not told the source exists.
-
-## "Forget this"
-- On a row of the list. The person reads: "Forget that “Account” was 6050 when “Supplier” was Example Ltd? It was chosen 4 times, last on 3 May 2026. The 4 records stay as they are. It is proposed again once somebody chooses it again."
-- It writes one row: company, field, fingerprint of the same values, fingerprint of the choice, time, person. Choices made up to that moment do not count any more.
-- **Who:** who may change records of the type (its update action) and is not kept to their own records, because it counts for everybody. Asked again at the yes.
-- **Once only:** the form's key is unique in the table; the second press says "This was forgotten already". **Two people:** each writes a row, and the later time counts. If somebody chose it again after the page was shown, the yes is refused: "This was chosen again since. Look again."
-- **Undo:** choosing it again. No row is deleted.
-
-## The list
-One row for each set of "same" values and choice: those values, the choice, times, last, by whom, and whether it would be proposed now. Last and by whom are worked out for the rows of one page only. At most 5,000 rows, else a refusal in words. Nothing appears by itself: a company adds the list as any other.
-
-## When the design changes
-Taken off: the field is as before, saved values and their words stay, the source goes, the forgotten rows stay and count again when the rule is put back. A "same" field that is retired: the change is refused and names the rule, as for a source today. Other "same" fields: another memory, worked out from the same records at once. An older program refuses the design (a reader of its own).
-
-## Cost, measured on 200,000 records and 200,000 change documents (PostgreSQL 16)
-| Records with the same values | Way | Time |
-|---|---|---|
-| 5 | all of them, by the index a link has | 1 ms |
-| 2,000 | the same | 32 ms, and 13 ms to know that it is not more |
-| 20,000 | newest changes first, 5,000 at most, by the new index | 5 ms (all of them would take 292 ms) |
-| 100,000 | the same | 1 ms (all: 1,008 ms) |
-| same text, no link | the type is read through, no index | 34 ms |
-
-- Up to 2,000 all are looked at. Above it the newest 5,000 changes of the type are walked back; the count says "more than 2,000 times". If none of those 5,000 is one of them, there is no proposal: an old habit is not guessed at.
-- No index on the company's own tables: building one is refused on a large live table, and the figures do without.
-- To be measured again on the real path with the finished code: the opening of the form (must not change) and the press.
-
-## Left out
-A rule out of the memory (BANK-RULES-1), likeness of texts, a proposal while typing, a button on the books' pages (BOOKS-PARTS-1 places the list and the act through the catalogues), memory across record types.
+## Cost
+COSTS
 
 ## Tests
-"Done when", `test/postgres/choice-memory.test.ts`, on a type made in the test: the third record proposes the choice of the first two; after one correction the next follows it; "Forget" works and says what; a person without the right gets no proposal and the same words as for nothing. Also: a second company gets nothing; a line by the supplier of its record; retired choice; empty "same"; a proposal does not count; a button, a file and the assistant's draft; taken off and put back; a company without it has the same screens byte for byte; by clicking and as a draft.
-**Controls** (rights, companies, once-only): the company left out; own records left out; the right to a "same" field not asked; the hint in the words; the linked record not asked; forget pressed twice; forget by a person kept to their own.
+- "Done when": `test/postgres/choice-memory.test.ts` (7), on Slips, a type made in the test. Rights: `choice-memory-rights` (3). File: `choice-memory-file` (1). Clicks in a browser: `choice-memory-clicks` (4 steps), with the form before and after compared letter by letter. Unit: `test/unit/choice-memory.test.ts` (5).
+- Controls, `test/evidence/CHOICE-MEMORY-1.expected-red.json`: CONTROLS
+- Older controls whose text moved, same claims: `link-start-asks-no-right`, `pla-told-to-a-role`, `read-scope-tick-not-the-cost`.
 
-## Questions for the reader (the build goes on with the answer in brackets)
-1. Outside the form a harmless field is filled in and marked "Proposed". Or always left empty there? [filled in; the company may say "only suggest"]
-2. Is one index more on the change documents worth it? Without it the newest among more than 2,000 cannot be told in time. [yes]
-3. Does "newest wins" hold also after one odd choice among many? [yes, the brief says so; how often is shown]
-4. Is a right to change records enough to forget for the whole company? [yes]
+## Gates
+GATES
 
-## Order of the build
-1. Schema, binder, reader. 2. The read, in `resolveStartingValues`. 3. The form. 4. Customize, by hand and as a draft. 5. Migration, list, forget. 6. The fact. 7. Clicks, controls, costs, record.
+## Limits
+- A link that was filled in cannot be said yes to; it counts once somebody sets it to another record.
+- What a button copies into the field counts as the choice of the person who pressed it.
+- A habit whose last use is more than 50,000 changes of its type back is not found where more than 2,000 records are the same.
+- An address, a date with a time and an amount whose record names its currency are not remembered. A field that must be filled in cannot be left blank on a form, so nothing is proposed there.
+
+## Test it yourself
+In the local demo, as owner, in Customize: add the record type Slips with Place and Reason. "What a field starts as", Reason of Slips, "what was chosen before", tick Place. Approve, Activate now. Make two slips with Place "Yard" and Reason "Repair". Make a third with Place "yard" and Reason blank, press Save: "Proposed: chosen 2 times before". Choose another reason and save; the next slip proposes that one.
