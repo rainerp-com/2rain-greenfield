@@ -181,6 +181,7 @@ test('the lists, their rights and the button', () => {
   const ids = expectedSourceIds(entity(OUTLOOK));
   const { rests } = catalogue.sources.get(ids.things)!.parts[0]!;
   // All of the past and all of the numbers, or nothing.
+  assert.ok(rests.wholeQueryIds, 'a part of the past is told as the whole');
   for (const type of [OUTLOOK, FIRINGS])
     assert.ok(rests.wholeQueryIds!.includes(`${ns}query.${type}_list`), type);
   assert.ok(rests.fieldIds.includes(EXPECTED.pastAmount));
@@ -189,6 +190,7 @@ test('the lists, their rights and the button', () => {
       engineCatalogue(def).sources.get(source)!.parts[0]!.rests;
     assert.ok(
       whole(expecting).wholeQueryIds!.includes(`${ns}query.${OUTLOOK}_list`),
+      'the plan counts the numbers and does not say it rests on them',
     );
     assert.ok(whole(expecting).fieldIds.includes(EXPECTED.likely));
     // The plan reads no past; without the change it rests on what it did.

@@ -100,7 +100,7 @@
         {
           "file": "test/unit/declare-expected-need-customize.test.ts",
           "name": "the lists, their rights and the button",
-          "expected": "."
+          "expected": "a part of the past is told as the whole"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "test/unit/declare-expected-need-customize.test.ts",
           "name": "the lists, their rights and the button",
-          "expected": "."
+          "expected": "does not say it rests on them"
         }
       ]
     },
@@ -134,7 +134,7 @@
         {
           "file": "test/postgres/expected-need.test.ts",
           "name": "a person’s number stands above it, and no press touches it",
-          "expected": "."
+          "expected": "the sum takes a person’s number for a method’s"
         }
       ]
     },
@@ -151,7 +151,7 @@
         {
           "file": "test/postgres/expected-need.test.ts",
           "name": "a person’s number stands above it, and no press touches it",
-          "expected": "."
+          "expected": "a press wrote over the weeks of a person"
         }
       ]
     },
@@ -168,7 +168,7 @@
         {
           "file": "test/postgres/expected-need.test.ts",
           "name": "two people at once keep it once",
-          "expected": "."
+          "expected": "kept by both"
         }
       ]
     },
@@ -202,7 +202,7 @@
         {
           "file": "test/postgres/expected-need.test.ts",
           "name": "a second company sees and gets nothing",
-          "expected": "."
+          "expected": "tells of another company"
         }
       ]
     },

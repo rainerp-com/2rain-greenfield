@@ -266,6 +266,7 @@ test(
               assert.match(
                 row['How it came about']!,
                 /20 EA expected \(a person’s number, up to \S+: the fair\)/u,
+                'the sum takes a person’s number for a method’s',
               );
               await fired(frame, week(0), '30');
               const page = await likely.open();
@@ -286,12 +287,16 @@ test(
                 ],
                 ['20', '10'],
               );
-              assert.equal(all.length, 3);
+              assert.equal(
+                all.length,
+                3,
+                `the press made more than one record: ${JSON.stringify(all)}`,
+              );
               assert.ok(
                 all.some(
                   ({ day, likely: many }) => day === week(3) && many !== '10',
                 ),
-                JSON.stringify(all),
+                `a press wrote over the weeks of a person: ${JSON.stringify(all)}`,
               );
             },
           );
@@ -313,7 +318,7 @@ test(
             assert.equal(
               done.length,
               1,
-              said.map(({ text }) => text.slice(0, 400)).join('\n'),
+              `kept by both: ${said.map(({ text }) => text.slice(0, 400)).join('\n')}`,
             );
             assert.equal((await kept()).length, before + 1);
           });
@@ -347,7 +352,11 @@ test(
               });
               const text = pageText(await response.text());
               assert.equal(response.status, 200, text.slice(-600));
-              assert.doesNotMatch(text, /FRAME|the fair/u);
+              assert.doesNotMatch(
+                text,
+                /FRAME|the fair/u,
+                `${surface} tells of another company`,
+              );
             }
           });
 
