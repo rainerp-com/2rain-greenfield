@@ -283,7 +283,11 @@ test(
                   };
                 };
                 const { answer } = await post('here', {});
-                assert.equal(answer.files?.length, 1, JSON.stringify([page, answer]));
+                assert.equal(
+                  answer.files?.length,
+                  1,
+                  JSON.stringify([page, answer]),
+                );
                 const [file] = answer.files!;
                 assert.match(
                   file!.label,

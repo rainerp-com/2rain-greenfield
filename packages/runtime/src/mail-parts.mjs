@@ -54,7 +54,7 @@ function decoded(latin1, charset, notes) {
 // Line breaks and tabs stay. Direction marks, signs of no width and "tags" can
 // hide words or turn them round; joiners stay between letters that need them.
 const HIDDEN =
-  // eslint-disable-next-line no-control-regex -- these are what is taken out
+  // eslint-disable-next-line no-control-regex, no-misleading-character-class -- these are what is taken out
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]|(?<![\u0600-\u0fff\u{1f000}-\u{1ffff}\u2600-\u27bf])[\u200c\u200d]/gu;
 export const plainText = (value) =>
   value

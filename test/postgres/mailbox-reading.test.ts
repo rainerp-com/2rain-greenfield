@@ -132,10 +132,7 @@ test(
               assert.equal(await failed(r.fillIn()), 'mail.mailboxThere');
               // Without a way out nothing is dialled: that is how the product stands.
               await r.due();
-              const { dialler: _, ...closed } = {
-                dialler: null,
-              };
-              await r.look({ ...closed, dialler: undefined as never });
+              await r.look({ dialler: undefined as never });
               assert.deepEqual(server.dialled, []);
               assert.match(r.logs.at(-1)!, /^MAIL_READ_MAILCLOSED /u);
             },
@@ -251,7 +248,7 @@ test(
             async () => {
               server.put(email({ subject: 'A trap' }));
               server.put(email({ subject: 'Behind the trap' }));
-              for (const _ of [1, 2]) {
+              for (let n = 0; n < 2; n += 1) {
                 server.turns.whole = [{ cut: true }];
                 await r.look();
                 assert.equal((await bySubject('Behind the trap')).length, 0);
@@ -397,7 +394,7 @@ test(
                   });
                 },
               });
-              for (const _ of [1, 2, 3, 4])
+              for (let n = 0; n < 4; n += 1)
                 await r.look({
                   ...refuses(() =>
                     Promise.reject(

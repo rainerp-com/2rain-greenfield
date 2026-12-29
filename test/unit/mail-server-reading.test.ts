@@ -109,12 +109,11 @@ test('without a dialler nothing is dialled, and another name is not secure', asy
   const server = await open(t, 'imap.other.example');
   await assert.rejects(look(server), reason('serverNotSecure'));
   server.dialled.length = 0;
-  const { dialler: _, ...closed } = {
+  const closed = {
     host: READ_HOST,
     user: 'x',
     password: 'x',
     signal: AbortSignal.timeout(1_000),
-    dialler: null,
   };
   await assert.rejects(openMailReading(closed), reason('mailClosed'));
   assert.deepEqual([server.dialled, server.heard], [[], []]);
