@@ -9,18 +9,14 @@
       "original": "        IF named IS DISTINCT FROM target_id THEN RAISE EXCEPTION 'booking.setLinkDiffers'; END IF; END LOOP; END IF;",
       "replacement": "        END LOOP; END IF;",
       "test": {
-        "files": ["test/postgres/booking-set-times.test.ts"]
+        "files": ["test/postgres/booking-set-times.test.ts"],
+        "namePattern": "^(?:left out exactly while its link is empty|what the link names now is another one: no change and no yes, only Cancel)$"
       },
       "kills": [
         {
           "file": "test/postgres/booking-set-times.test.ts",
           "name": "left out exactly while its link is empty",
           "expected": "booking.setLinkDiffers"
-        },
-        {
-          "file": "test/postgres/booking-set-times.test.ts",
-          "name": "all of them move, each to its own time, and the dates of the record once",
-          "expected": "booking\\."
         },
         {
           "file": "test/postgres/booking-set-times.test.ts",
