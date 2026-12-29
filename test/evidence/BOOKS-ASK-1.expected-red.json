@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/books-ask.test.ts",
           "name": "a condition on what is kept tells nothing",
-          "expected": "The input was expected to not match"
+          "expected": "rows were told by a mark that is kept"
         }
       ]
     },

@@ -1,80 +1,58 @@
-# BOOKS-ASK-1: ask the books, and BOOKS-PROOF-1: every answer shows how
+# BOOKS-ASK-1: ask the books, or any list
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at 24ca2bebca. Migration 0425 (provisional). No AI service is called.
+Base: packet/AI-JOIN-1 at 24ca2bebca. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
 
-**RULE ZERO.** Which blocks make this? The report block and the lists over the shared catalogue (`engine-sources.ts`), which a company places in Customize already. The assistant becomes one more reader of the same catalogue. Nothing here names a list, a type, a trade or the books; the ledger only adds columns to its own source.
+**A company adds this by** adding a report, or a list or part over what an engine lists, in Customize. **It sees then** answers of its assistant with figures and the way down to the entries. **Without it** the assistant has nothing about that source: not its name, not its columns. Taken off, it is gone from the assistant too.
 
-# Page 1: BOOKS-ASK-1
+**RULE ZERO.** Which blocks make this, and can a company build the same? The report block and the lists over the shared catalogue, which a company places itself. The assistant became one more reader of the same catalogue; no new block, page, button or kind of change. Nothing in the code names a list, a type, a trade or the books. The ledger only gave its own source more columns.
 
-**A company adds this by** adding a report, or a list or part over what an engine lists, in Customize. **It sees then** answers of the assistant with figures and the way down to the entries. **Without it** the assistant has nothing about that source: not its name, not its columns. Taken off, it is gone from the assistant too. The records of a list the company has can be added up as well.
-
-## What is widened
-- `erp_query`: `queryId` also takes the ID of a report or of a source; for a list of records, its own query with `by`, `figures` or `rows`. No sixth tool. Arguments:
-  `from`, `through`, `compare` (before, yearBefore, or days of its own), `by` (columns; a day also by month or year), `figures` (columns, all, in or out), `conditions` (the words of `erp_plan`, asked of columns), `rows` (the single rows), `day`, `days`, `also`, `chosen`, and `line` (one line of a report, taken apart).
-- `source-report-run.ts` answers it: the same rights, snapshot, SQL and composer as a person's report. Three things are added there: rows sorted only out of ONE line of a report, a day by month, and the single rows with their records.
-- The ledger's source of posted lines gets the paper of an entry (a record that opens) and one column for each mark the company named.
-- The business map gets the reports and sources this person may read, with their columns; the contract of each says all of it.
-- The statements written earlier take their days: `inquiry` reaches the reader that has it.
-
-## What comes back
-- For each row its figures, the figures of the other time, the difference, and its share of the whole difference (one decimal). The largest first, days in their order. Rows that do not fit are added up in "others", so that the parts always make the whole; the whole is given and it is said that the parts were added up to it. All in fixed code with exact decimals; the prompt forbids the model to add up.
-- `down`: what to ask next for the rows behind a row, already written, so the model copies it.
-- Never one sum over two currencies or units. Rows without a figure are counted and said.
-- What was sent and not used stands in `notUsed`, for every kind of query. A word of a source or a report that cannot be used is a refusal that names it and lists what there is.
-
-## Refusals and what is kept back, in words
-| When | What the assistant is told to say |
+## For the owner: everything new, before anything lands
+| What | In plain words |
 |---|---|
-| no right to what it rests on | "You may not read what this rests on, so no figure of it is given." |
-| one figure or name is kept | the row stays; "Not shown to you" at the figure, with its name in `keptBack` |
-| a part is left out | the sentence every report has: "Not everything is shown to you …" |
-| more than one answer can hold | "Too much for one answer: a shorter time or a condition"; never a part as the whole |
-| not in the company's design | "No report or list of this company reads it" |
-| a choice is still to be made (goods count when paid or sold) | the source's own words |
+| `ledger_source_lines` (changed function, 0409) | It lists the posted lines of the books. It now also says which shop, place or other mark a line has. It is taken off and made anew, because a function cannot get a column otherwise; the one login that could call it can again, and nobody else. It asks the same rights as before. |
 
-## Rights, companies, cost
-- Asked in `restsAsker` through the run, and nowhere else; a report is asked with its own right as well. The company comes from the session, never from the model.
-- Two people at once, once-only, undo: it only reads. A design that changes: names are looked up in the release of the request.
-- 10,000 records: one grouped statement for each figure and time, 2 s a statement and 5 s in all, as for people.
-- **Stored: nothing.** Grants: `ledger_source_lines` is made anew with one column more; same reader, same gate.
+No new table, login, right or kind of change. What the assistant may read is what its person may read in reports today; nothing new opens in the real sign-in but this reading.
 
-## Proof
-30 questions with written answers, to the cent, on types a test made; "why was it higher" by job against the report; a person without the right; a second company; added and taken off.
+## What was widened
+- **`erp_query`** also takes a report, a source, or the query of a list whose records are added up: `from`, `through`, `compare`, `by` (a day by month too), `figures`, `conditions`, `line`, `rows`, `day`, `days`, `also`, `chosen`. No sixth tool.
+- **One reader:** `source-ask.ts` turns the words into the choices of a report; `runSource` in `source-report-run.ts` is the run of a person's report; the step after it (not too much, rights once more) is one function for both. Reports over the fields of a list go through `invokeGrouped`, as their pages do.
+- **Fixed code does the sums:** `source-answer.ts`, exact decimals: difference, share, the largest first, the rest added up in "others". A line taken apart is read beside its report and held against it (`partsMakeTheLineOfTheReport`).
+- **The way down:** each row says how to ask for it alone, by columns and IDs; a name somebody typed becomes a mark (`sameAs`), so it never stands among what to do. Single rows say which record opens.
+- **Posted lines** have the paper an entry came from, which opens, and one column for each mark the company named.
+- **Statements** take their days (`inquiry`), and every kind of query says what it did not use (`notUsed`).
+- **A question to a colleague** (ASK-PERSON-1) knows figures of reports and sources: one from there is not sent to who may not read all it was worked out from.
 
-## Left out
-A report that sorts by what stands against its rows (cash flow) is read whole but not taken apart by line: the source is asked instead. Charts. Two lists in one report (BATCH-291).
+## Limits of an answer, said to the assistant
+25 rows, at most 100, and 15,000 letters: what does not fit goes to "others". More than 2,000 rows to sort, 2 MB, 2 seconds for a statement or 5 for all: "too much for one answer", and nothing is told. The map names reports and sources only, at most 8,000 letters; their columns are in the contract.
 
-# Page 2: BOOKS-PROOF-1
-
-**A company adds this by** placing the list or the part "What the AI did and read" on a page in Customize. **It sees then** each act and answer of the assistant with its proof. **Without it** there is no list, part or button; the proof is kept all the same (order: "always there, unseen").
-
-## What is kept
-One row for each act and for each answer that read something: who asked, which chat, when, which record and step, and under what it was done: a person's yes, or alone, with the limits that were looked at. Beside it, apart, its contents: each read (what was asked, for which days, at which moment, the state: version of a record, or the figures with their rows), the steps before it, and old and new values.
-- **An act** is written by a guard on the receipts every step already leaves (`semantic_operation_receipts`), in the act's own transaction: no receipt without its proof, no proof without its act. No engine is changed.
-- **An answer** is written when it is given.
-- Append-only: a guard refuses change and deletion, for everybody. Only contents can be emptied, once, when their time is over.
-- **How much and how long is the company's:** an owner says "keep figures for … months" or "for good"; for good is where it starts. We set no limit; a read too large for one answer was never read.
-
-## How it is read
-- A source, `northstar.aitrail:source.acts`: a list, and a part of any record's page. Columns: when, who asked, what, the record, under what, what it read, whether it can be taken back, and a page with the whole of it.
-- That page shows each figure as it was, what it is now, and the difference. "Now" is the same question asked again at that moment.
-- **Nobody learns what they may not read now.** A row stands on the right to its record today. Each read is judged again for whoever looks, by the same `restsAsker`: a figure is told only to who may read all it rests on today, whole. Otherwise "Not shown to you". An answer about no record is seen by who asked it alone.
-
-## Take back
-One press on the row, through the shared step catalogue, only where the operation declares its inverse: it asks the ordinary gateway, with the version that the act left. Changed since, or no inverse: refused in words that say where to do it. The press is a step like any other and leaves its own proof. Twice pressed counts once.
-
-## For the owner (nothing taken as given)
-| New | What it is, in plain words |
+## What is refused or kept back
+| When | What is said |
 |---|---|
-| table `agent_trail` | one line for each act and answer of the AI |
-| table `agent_trail_contents` | what it read and the values, which can be emptied |
-| table `agent_trail_keeping` | how long a company keeps the contents |
-| `agent_trail_answer` (pages, worker) | writes down what an answer read, for the person it answers |
-| `agent_trail_rows`, `agent_trail_open` (pages) | read them, one company, only types this person may read |
-| `agent_trail_keep` (pages) | an owner says how long |
-| a guard on `semantic_operation_receipts` | writes the proof with the act |
+| no right to what it rests on, or a condition or line that goes by a kept column | kept back, with the reason; no figure |
+| one figure or name is kept | "Not shown to you" in its place, its name under `keptBack`; the amounts stay |
+| a part is left out | the sentence every report has |
+| nobody added it | "no query, report or source of this company has this id" |
+| a line of a report that sorts by what stands against its rows (cash flow) | it is read whole; the source is asked instead |
+| a share of nothing | none is given; the tool says that shares can pass 100 % and need not add up to 100.0 |
 
-No new login and no right on a table. New kinds of change wait for a review of their own.
+## Done when, and where it is proven
+- **30 questions, right to the cent:** `test/postgres/books-ask.test.ts`, on units, shops and kettles, types the test makes, with a scripted model. "Why was steel higher in May?": Weir 1,750.50, Moss 110.25, without a job 99.99, together 1,960.74, as the report.
+- **Not added, added, taken off; another company; no right; a mark that is kept; a trap in a name; a long answer:** the same file and `test/postgres/books-ask-rights.test.ts`, through Customize.
+- Without a database: `test/unit/source-ask.test.ts`.
+- Controls: `ba1-kept-condition`, `ba1-not-added`, `ba1-others-lost`, `ba1-told-on`.
+
+## What ran
+RUNS
+
+## Decisions, one line each
+- Migration 0409, not 0425: the loader refuses a gap, so the number of the brief cannot run here; provisional.
+- "What the assistant may read" is what the company's design holds; a second switch beside it would be an on and off setting.
+- A source stays readable while any list, report, part or workflow of the company goes by it.
+
+## Test it yourself (local demo, ten minutes)
+1. Customize, a report over "Posted lines of the books", by account. Approve it.
+2. In the panel: "What did we spend in May, against April, and why?" Then: "Which entries are behind the largest?"
+3. Take the report off in Customize and ask again: it says that no report reads the books.
