@@ -646,6 +646,10 @@ export function wrongAnswer(
       return UUID.test(value) || (scanned && scannedThing(value))
         ? null
         : `Choose “${label}” from the list.`;
+    case 'several':
+      return value.length <= 20_000
+        ? null
+        : `Tick fewer of “${label}”: do it in parts.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -1202,9 +1206,11 @@ export function createStepButtonGateway(options: {
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
-      ...(['choice', 'record', 'company'].includes(ask.type) && {
+      ...(['choice', 'several', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
+      // A text may be typed all the same: these are what it is likely to be.
+      ...(ask.type === 'text' && choices?.length && { choices }),
     });
     return {
       kind: 'ask',

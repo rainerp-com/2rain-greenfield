@@ -172,6 +172,11 @@ export function enginePartPlan(
   }
   if (noRoom.length)
     return `There is no room on this page for ${noRoom.map((one) => `“${one}”`).join(', ')}. Take buttons off it, or choose another page. Nothing was added.`;
+  if (
+    acts.length &&
+    !acts.some((act) => offered.some(({ engine }) => engine?.kind === act))
+  )
+    return `“${label}” cannot stand on this page. Choose another one.`;
   const back = made.flatMap(({ list }) =>
     list?.lifecycle === 'retired' ? [String(list.surfaceId)] : [],
   );

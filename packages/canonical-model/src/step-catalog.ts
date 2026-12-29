@@ -299,6 +299,9 @@ export type StepOn =
 export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
+  /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
+   * is their IDs with a comma between. */
+  | 'several'
   /** A record, looked for by its name. */
   | 'record'
   /** A company this person works in. */

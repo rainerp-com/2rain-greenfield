@@ -1,3 +1,5 @@
+import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
+import { booksActCalled } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -128,6 +130,10 @@ export function assertBrowserOnly(
 }
 
 type Clicks = OwnerClicks;
+const onOrdersDesign = () =>
+  (globalThis as unknown as Record<symbol, unknown>)[
+    Symbol.for('north-star.test.orders-design')
+  ] === true;
 
 /**
  * A task on the company record page: press it, type each value, press
@@ -139,6 +145,22 @@ export async function companyTask(
   values: Readonly<Record<string, string>>,
   shown: Readonly<Record<string, string>>,
 ) {
+  const act = booksActCalled(label);
+  if (act && !onOrdersDesign()) {
+    const words = (name: string) => act.labels[name] ?? name;
+    const button = buttonEntry(act.kind)!.button.label;
+    await o.press(button);
+    for (const [name, value] of Object.entries(values))
+      await o.fill(words(name), value === 'yes' ? 'Yes' : value);
+    await o.press('Review');
+    const read = await o.reviewed();
+    for (const [name, value] of Object.entries(shown))
+      assert.equal(read[words(name)], value, label + ' review: ' + name);
+    await o.press(button);
+    assert.match(await o.text(), /Done: /u, label + ' did not finish');
+    await o.press('Back');
+    return;
+  }
   await o.press(label);
   for (const [name, value] of Object.entries(values)) await o.fill(name, value);
   await o.press('Review ' + label);

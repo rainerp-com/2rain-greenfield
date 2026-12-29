@@ -4,6 +4,7 @@
  * role in ONE company, with the grants the platform's own functions derive from
  * its rights and ticks, and nothing else.
  */
+import { hasYes, pressBooksAct } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
@@ -320,6 +321,7 @@ async function open(
     operationMediation: app.operationMediation,
     taskInputReview: app.taskInputReview,
     recordMerges: app.recordMerges as never,
+    stepButtons: app.stepButtons,
   };
   const page = (
     who: Who,
@@ -344,24 +346,16 @@ async function open(
       surface: `${NS}surface.legal_entity_detail`,
       record: companyId,
     };
-    const action = `${NS}action.bookkeeping_${name}`;
-    const opened = await page(who, at);
-    const started = await page(
-      who,
-      at,
-      formWith(opened.html, `name="compositionAction" value="${action}"`),
+    const { asked, done } = await pressBooksAct(
+      (form) => page(who, at, form),
+      name,
+      companyId,
+      Object.fromEntries(
+        Object.entries(inputs).map(([key, given]) => [`${name}_${key}`, given]),
+      ),
     );
-    const typed = formWith(started.html, 'name="taskToken"');
-    for (const [key, given] of Object.entries(inputs))
-      typed[`${NS}input.bookkeeping_${name}_${key}`] = given;
-    const review = await page(who, at, { ...typed, taskStage: 'prepare' });
-    if (!review.html.includes('name="preparedId"'))
-      return { review: pageText(review.html), done: '' };
-    const done = await page(who, at, {
-      ...formWith(review.html, 'name="preparedId"'),
-      taskStage: 'confirm',
-    });
-    return { review: pageText(review.html), done: pageText(done.html) };
+    if (!hasYes(asked.html)) return { review: pageText(asked.html), done: '' };
+    return { review: pageText(asked.html), done: pageText(done.html) };
   };
   return {
     task,

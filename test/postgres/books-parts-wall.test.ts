@@ -6,6 +6,7 @@
  * something that does not exist, on every road, also to the owner who holds
  * every right. The bank taken off and put back finds its open statement.
  */
+import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

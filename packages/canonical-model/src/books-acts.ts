@@ -41,7 +41,7 @@ export interface BooksAsk {
   /** Its ID, and the argument of the operation it answers. */
   readonly id: string;
   readonly label: string;
-  readonly type?: 'day' | 'yesNo' | 'choice';
+  readonly type?: 'day' | 'yesNo' | 'choice' | 'several';
   readonly optional?: true;
   readonly most?: number;
 }
@@ -201,14 +201,8 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     does: 'It moves received payments that wait in undeposited funds to a bank account as one deposit, dated on or after its latest receipt. Each receipt can be in one deposit only.',
     asks: [
       day('date', 'Deposit date'),
-      BANK,
-      {
-        ...text(
-          'receipts',
-          'Receipts: journal entry numbers, comma-separated (entry:line when not line 1)',
-        ),
-        most: 4_000,
-      },
+      { ...BANK, label: 'Bank account', type: 'choice' },
+      { id: 'receipts', label: 'Payments to deposit', type: 'several' },
       text('expectedTotal', 'Deposit total you expect'),
     ],
     posts: true,
@@ -397,8 +391,8 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'recognizeOverTime',
     capabilityId: ledger('recognition_run'),
-    label: 'Recognize revenue',
-    does: 'It moves what was earned or used up so far of what is spread over months to its income or cost accounts, month by month, and books credit notes against it.',
+    label: 'Book the months that are due',
+    does: 'It prepares one entry with every monthly share that is due: costs paid ahead go to their cost account, income over time to its income account, and credit notes are booked against it.',
     asks: [
       {
         id: 'ends',
@@ -414,7 +408,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'reverseRecognized',
     capabilityId: ledger('recognition_reverse'),
-    label: 'Reverse last recognition',
+    label: 'Take back the last months booked',
     does: 'It undoes the latest recognition run with its exact mirror on the run’s own day, so the months can be run again.',
     asks: [],
     proposed: true,

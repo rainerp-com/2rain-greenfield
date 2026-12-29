@@ -157,10 +157,12 @@ export function companyActEngines(options: {
     { operationId }: Operation,
     company: string,
   ): Promise<'own' | 'tick' | null> =>
+    // Asked of no one company: the books' own rights are never those of a role
+    // of one company, which has a way in by its tick and by nothing else.
     (await operationGateway.previewTaskEligibility(
       view as Held,
       [operationId],
-      company,
+      null,
     )) === 'eligible'
       ? 'own'
       : (await operationGateway.previewTickEligibility(
@@ -410,12 +412,25 @@ export function companyActEngines(options: {
           const offered = company
             ? await reviews.suggestions(view, asTask(act, operation), company)
             : null;
+          // What is waiting, by name, where the act picks from it.
+          const picked = company
+            ? await reviews.offers(view, asTask(act, operation), company)
+            : null;
           return {
             kind: 'ask',
             parts: [],
+            ...(picked && { hints: [picked.note] }),
             starts: { ...(company && { company }) },
             choices: {
               company: companies,
+              ...Object.fromEntries(
+                Object.entries(picked?.inputs ?? {}).map(
+                  ([id, { options }]) => [
+                    id,
+                    options.map(({ value, label }) => ({ id: value, label })),
+                  ],
+                ),
+              ),
               ...Object.fromEntries(
                 Object.entries(offered ?? {}).map(([id, labels]) => [
                   id,

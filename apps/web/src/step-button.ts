@@ -24,6 +24,8 @@ export type { StepButtonGateway, StepButtonShown };
 
 const ANSWER = 'ask:';
 const SEARCH = 'find:';
+/** Between a question and one of the things ticked for it. */
+const TICKED = '@';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
@@ -71,14 +73,25 @@ export function readStepSubmission(
   const named = (prefix: string) =>
     Object.fromEntries(
       Object.entries(submission).flatMap(([name, value]) =>
-        name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+        name.startsWith(prefix) && !name.includes(TICKED)
+          ? [[name.slice(prefix.length), value]]
+          : [],
       ),
     );
+  // Each tick is a box of its own; the answer is what was ticked.
+  const ticked: Record<string, string> = {};
+  for (const [name, value] of Object.entries(submission)) {
+    const [id, one] = name.startsWith(ANSWER)
+      ? name.slice(ANSWER.length).split(TICKED)
+      : [];
+    if (id && one && value)
+      ticked[id] = ticked[id] ? `${ticked[id]}, ${one}` : one;
+  }
   return {
     actionId,
     rowId: stepRow || null,
     step,
-    answers: named(ANSWER),
+    answers: { ...named(ANSWER), ...ticked },
     search: named(SEARCH),
     yes: {
       digest: stepDigest,
@@ -165,6 +178,15 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+    case 'several': {
+      const now = new Set(ask.value.split(',').map((one) => one.trim()));
+      return (ask.choices ?? [])
+        .map(
+          ({ id, label }) =>
+            `<label><input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" value="yes"${now.has(id) ? ' checked' : ''}> ${h(label)}</label>`,
+        )
+        .join('');
+    }
     case 'yesNo':
       return `<select ${name}><option value="">Choose</option>${options([
         { id: 'yes', label: 'Yes' },
@@ -181,10 +203,11 @@ function control(ask: StepAskShown, search: string, called = ''): string {
       // A longer text is written on several lines.
       if ((ask.maximumLength ?? 0) > 240)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
-      return plain(
+      const list = `offers-${ask.id}`;
+      return `${plain(
         '',
-        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
-      );
+        `${ask.choices?.length ? `list="${h(list)}" ` : ''}${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
+      )}${ask.choices?.length ? `<datalist id="${h(list)}">${options(ask.choices)}</datalist>` : ''}`;
     }
   }
 }
@@ -300,7 +323,9 @@ export function stepPage(
             .map((ask) =>
               ask.type === 'lines'
                 ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
-                : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+                : ask.type === 'several'
+                  ? `<fieldset data-step-several><legend>${h(ask.label)}</legend>${field(ask)}</fieldset>`
+                  : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
             )
             .join(
               '',
