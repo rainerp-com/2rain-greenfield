@@ -17,3 +17,12 @@ THE READ OF THE DESIGN: REVISE at 0b17f62dc (29 December, 02:15Z). Full text: `g
 - Quarantine stays as it is, "Marked, not held", with both sentences the read proposes (page of the place, review of a shipment). They are ready with this packet, not behind the closed part.
 - A corrected hand-over time of a held unit: refused, in words.
 Then CODE FINAL LOT-TRACE-1 when the gates of what you touched are green.
+
+
+## THE CODE READ, 29 December: REVISE at 0a76e755b, four small cures (claude/review-LOT-TRACE-1-code). The stop is sound: no way out passes it.
+1. A long trace is cut without a word and then held as "everything found" (`stock-trace.ts` 138, 261 to 280, 369): count before filtering, set `cut` in both callers. BETTER where it is cheap: read on in portions until the 2,000 rows of the trace are full, so that one lot in 300 jobs of 14 parts is found whole. A cut trace says it above the rows, in the file, to the assistant and in the review of the hold, and is never held as the whole. Test with that example.
+2. The buying list and the plan for made parts buy too little when the held number was reserved (`held-stock.ts` 334): the whole held number comes off the stock and its reservations out of `reservedElsewhereSql`. Test: X 6 held with 4 reserved, Y 4: usable 4, suggested 20.
+3. RULING: a customer who had the goods and gave all of them back is a ROW of the trace, "had 4, all came back on 3 December", after those who still have some; the same for a part that came back. A recall must be able to call them. The sentence above the rows counts them.
+4. The two missing tests: a row "also came in" or "maybe", and a trace that changes between the review and the yes.
+The eight small points of the read, those that take minutes. In the owner's table: a role given for all companies counts in all of them; the reason is read by everybody who tries to take the goods, and the page where it is typed says so.
+Push CODE FINAL AGAIN LOT-TRACE-1; the same reader looks at these alone.
