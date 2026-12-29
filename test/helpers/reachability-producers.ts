@@ -462,6 +462,7 @@ export const reachabilityProducers = [
     'test/unit/stored-release-proof.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/withheld-list-names.test.ts',
+    'test/unit/brought-buttons-saved.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
