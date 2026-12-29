@@ -819,15 +819,16 @@ export function replyParts(reply: string): {
   readonly fields: readonly unknown[];
   readonly lines: unknown;
 } {
-  let read: { fields?: unknown; lines?: unknown } | null = null;
+  let read: unknown;
   try {
-    read = JSON.parse(reply) as typeof read;
+    read = JSON.parse(reply);
   } catch {
-    // Said below.
+    read = null;
   }
-  if (!Array.isArray(read?.fields))
+  const { fields, lines } = (read ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(fields))
     throw new FileReadRefusal(502, 'The file could not be read. Try again.');
-  return { fields: read.fields as unknown[], lines: read.lines };
+  return { fields: fields as unknown[], lines };
 }
 
 /** What was not read of these files, whatever the reader answered. */

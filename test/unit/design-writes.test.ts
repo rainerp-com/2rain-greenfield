@@ -116,6 +116,10 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+  'the engine’s own row of a mailbox, an email or a stopped address: never a record':
+    'connectMailbox renewMailbox connectOutlook signInMailbox wordMailbox testMailbox seeSender takeOverMailbox endMailbox readMailbox readersOfMailbox keepMailbox emptyMailbox blankMail mailWent mailDidNotGo takeBackMail stopAddress allowAddress',
+  'when and for whom a workflow begins or goes on; what it writes stands in its own acts':
+    'setClock startNow holdClock giveWorkflow answerFailed startAtMailbox',
   'the clock says it': 'clockIn clockOut',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
