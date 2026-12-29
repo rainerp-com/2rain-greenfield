@@ -378,6 +378,9 @@ export interface PlannedDates {
    * `asAgreed`: nothing is booked, and the record's own dates stand in. */
   readonly booked:
     { readonly start: string; readonly end: string } | 'asAgreed' | null;
+  /** OUTSIDE-1: its whole history, by a caller that read it and saw that it
+   * was never out; the same is not asked again. */
+  readonly neverOut?: Awaited<ReturnType<typeof readServiceUse>>;
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
   /** RENT-STOPS-1: one stop or collection of it as it would be put right. */
@@ -1513,7 +1516,8 @@ async function plannedPrice(
     booked: stated,
     use: planned,
     moment,
-  }: Pick<PlannedDates, 'booked' | 'use' | 'moment'>,
+    neverOut,
+  }: Pick<PlannedDates, 'booked' | 'use' | 'moment' | 'neverOut'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
   waived: WaivedAsk | undefined,
@@ -1545,12 +1549,14 @@ async function plannedPrice(
   const evidence = evidenceAt(billed ?? undefined, until);
   let use: Parameters<typeof reviewArrearsCharges>[2];
   if (source && booked) {
-    const { snapshot, owner } = await readServiceUse(
-      reads,
-      { companyId: evidence.companyId, asOf: first.asOf },
-      row,
-      source,
-    );
+    const { snapshot, owner } =
+      neverOut ??
+      (await readServiceUse(
+        reads,
+        { companyId: evidence.companyId, asOf: first.asOf },
+        row,
+        source,
+      ));
     source = await endedByLoss(
       reads,
       row,

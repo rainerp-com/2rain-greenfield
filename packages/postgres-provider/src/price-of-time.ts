@@ -93,12 +93,16 @@ export type PriceOfTime =
     };
 
 const CONCURRENCY = 4;
+/** How many parts ask together: the most that one read of bookings takes. */
+const TOGETHER = 50;
 /** How long a page of records is worked out before the rest say so. */
 const PAGE_MS = 2_000;
 /** How many lines without a price are called by name. */
 const NAMED = 6;
 const HIDDEN =
   'Not everything on this record is shown to you, so there is no total.';
+const TOO_LONG =
+  'The records on this page take too long to work out together. Open this record to see its price.';
 const HANDED_OVER =
   'It was handed over, so the time it is really out counts now. “Charge so far” tells that.';
 const FOR_ONE =
@@ -115,6 +119,8 @@ type Entity = StorageTargetPayloadV1['entities'][number];
 interface Lines extends LineTable {
   readonly rules: readonly Rule[];
 }
+/** The lines of one record, by the kind of line. */
+type Found = readonly { readonly of: Lines; readonly lines: BilledLine[] }[];
 interface Family {
   readonly entity: Entity;
   readonly rules: readonly Rule[];
@@ -191,6 +197,12 @@ function metersOf(
 const meterWords = (names: readonly string[]) =>
   `Its price also goes by a meter${names.length ? ` (${names.map((name) => `“${name}”`).join(', ')})` : ''}. What that will read is not known yet, so no price can be told.`;
 
+const refused = (...said: string[]): PriceOfTime => ({
+  status: 'refused',
+  parts: [],
+  said,
+});
+
 const isSnapshotLost = (error: unknown) =>
   error instanceof ReadSnapshotPolicyChangedError ||
   error instanceof ReadSnapshotIntegrityError ||
@@ -257,16 +269,19 @@ export function priceOfTime(
     | { readonly refused: string }
     | {
         readonly dates: { readonly start: string; readonly end: string } | null;
+        /** What was read to know it, for the price of the same record. */
+        readonly neverOut: Awaited<ReturnType<typeof readServiceUse>>;
+        readonly live: NonNullable<Awaited<ReturnType<typeof liveBookings>>>;
       }
   > {
     const source = billingEvidenceQuery(rule.bindings.arrearsSource)!;
-    const { snapshot } = await readServiceUse(
+    const neverOut = await readServiceUse(
       { view, gateway: queryGateway },
       { companyId: company, asOf: SERVICE_USE_LATEST },
       record,
       source,
     );
-    if (engagementsWithUse(snapshot, source.subjectId).length)
+    if (engagementsWithUse(neverOut.snapshot, source.subjectId).length)
       return { refused: HANDED_OVER };
     const bookings = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -284,19 +299,18 @@ export function priceOfTime(
           : [],
       ),
     ]);
-    const live = (
-      await liveBookings(
-        { view, queryGateway, company, recordId: record.recordId },
-        source.queryId,
-      )
-    )?.bookings.filter(({ slotId }) => roles.has(slotId));
+    const live = await liveBookings(
+      { view, queryGateway, company, recordId: record.recordId },
+      source.queryId,
+    );
     if (!live) throw new Error('Its bookings cannot be read');
-    const many = live.reduce((sum, one) => sum + Number(one.quantity ?? 1), 0);
-    if (live.length && many !== 1)
+    const its = live.bookings.filter(({ slotId }) => roles.has(slotId));
+    const many = its.reduce((sum, one) => sum + Number(one.quantity ?? 1), 0);
+    if (its.length && many !== 1)
       return {
         refused: `${String(many)} are booked on it, and its price goes by how many are really handed over, so none can be told before that.`,
       };
-    const [booked] = live;
+    const [booked] = its;
     if (!booked)
       return bookings.some(
         ({ slotId, kind }) => slotId === source.subjectId && kind === 'pool',
@@ -305,10 +319,12 @@ export function priceOfTime(
             refused:
               'Nothing is booked on it yet, and its price goes by how many are.',
           }
-        : { dates: null };
+        : { dates: null, neverOut, live };
     const iso = (instant: string) => new Date(instant).toISOString();
     return {
       dates: { start: iso(booked.agreed.start), end: iso(booked.agreed.end) },
+      neverOut,
+      live,
     };
   }
 
@@ -335,6 +351,7 @@ export function priceOfTime(
       ? await correctedUse(
           { view, queryGateway, company, recordId: record.recordId },
           rule,
+          booked ? booked.live : undefined,
         )
       : null;
     const price = await billingPlannedPrice(
@@ -349,6 +366,7 @@ export function priceOfTime(
       {
         record: {},
         booked: booked ? (booked.dates ?? 'asAgreed') : null,
+        ...(booked && { neverOut: booked.neverOut }),
         since: told?.since,
         again: told?.again,
       },
@@ -395,46 +413,34 @@ export function priceOfTime(
     return null;
   }
 
-  async function wholeOf(
+  /** The record itself (`name` null) or one of its priced lines. */
+  interface Part {
+    readonly name: string | null;
+    readonly entity: Entity;
+    readonly record: { readonly recordId: string; readonly revision: number };
+    readonly rules: readonly Rule[];
+    /** What stops the press that bills it, each once. */
+    readonly stops: readonly unknown[];
+  }
+  /** What one part comes to by its rules; null where this person may not read
+   * it, and `none` where no rule is for it. */
+  type Told =
+    | null
+    | 'none'
+    | {
+        readonly shown: PricedPart;
+        readonly cents?: bigint;
+        readonly asOf: readonly string[];
+        readonly zone: string | null;
+      };
+
+  /** The parts of a record that have a price by time, itself first. */
+  function partsOf(
     view: RequestRuntimeView,
-    company: string,
-    storage: StorageTargetPayloadV1,
     family: Family,
-    of: { readonly recordId: string; readonly revision: number },
-    found: readonly { readonly of: Lines; readonly lines: BilledLine[] }[],
-  ): Promise<PriceOfTime> {
-    const refused = (...said: string[]): PriceOfTime => ({
-      status: 'refused',
-      parts: [],
-      said,
-    });
-    const priced = found.filter((one) => one.of.rules.length);
-    if (priced.reduce((n, { lines }) => n + lines.length, 0) > MOST_LINES)
-      return refused(tooManyLines());
-    // First of all, whether this person may read each part of it: the lines
-    // were found without asking that, and none is named before it is known.
-    const asked: {
-      readonly name: string | null;
-      readonly entity: Entity;
-      readonly record: { readonly recordId: string; readonly revision: number };
-      readonly rules: { readonly rule: Rule; readonly read: Read }[];
-    }[] = [];
-    for (const one of [
-      { name: null, entity: family.entity, rules: family.rules, record: of },
-      ...priced.flatMap(({ of: { entity, rules }, lines }) =>
-        lines.map((record) => ({ name: record.name, entity, rules, record })),
-      ),
-    ]) {
-      const rules = [];
-      for (const rule of one.rules) {
-        const read = await recordsOfQuotes(() =>
-          readBy(view, company, rule.quote, one.record.recordId),
-        );
-        if (!read) return refused(HIDDEN);
-        rules.push({ rule, read });
-      }
-      asked.push({ ...one, rules });
-    }
+    of: Part['record'],
+    found: Found,
+  ): Part[] {
     const generates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
@@ -442,97 +448,139 @@ export function priceOfTime(
       generates.find(
         (op) => op.operationId === plan.bindings?.drafts?.generateOperationId,
       )?.precondition;
-    const parts: (PricedPart & { readonly cents?: bigint })[] = [];
-    const moments: string[] = [];
-    let zone: string | null = null;
-    for (const { name, entity, record, rules } of asked) {
-      const own = rules.map(({ rule }) => stagesOf(rule.plan, pressed(rule)));
-      const stop = await stopOf(view, company, storage, entity, record, [
-        ...new Set(
-          name === null
-            ? [
-                ...own,
-                // The one press that bills its lines with it.
-                ...priced.flatMap(({ of: { rules } }) =>
-                  rules.flatMap((rule) =>
-                    billedWithin(rule.plan) ? [pressed(rule)] : [],
-                  ),
-                ),
-              ]
-            : own,
-        ),
-      ]);
-      const base = { recordId: record.recordId, name };
-      if (stop !== null) {
-        parts.push({ ...base, said: [stop] });
-        continue;
-      }
-      if (!rules.length) continue;
-      const amounts: { readonly cents: bigint; readonly currency: string }[] =
-        [];
-      const why = new Set<string>();
-      let forOne = false;
-      for (const { rule, read } of rules)
-        try {
-          const price = await priceBy(view, company, rule, read);
-          if ('refused' in price) why.add(price.refused);
-          else {
-            amounts.push(price);
-            moments.push(price.asOf);
-            zone ??= rule.bindings.agreedInterval!.zone;
-            forOne ||= price.forOne;
-          }
-        } catch (error) {
-          if (isSnapshotLost(error)) throw error;
-          why.add(whyNot(error));
-        }
-      const currency = amounts[0]?.currency;
-      if (amounts.some((one) => one.currency !== currency))
-        why.add('Its price rules use two currencies.');
-      const cents = amounts.reduce((sum, one) => sum + one.cents, 0n);
-      parts.push({
-        ...base,
-        ...(!why.size &&
-          currency !== undefined && {
-            cents,
-            amount: centsAmount(cents),
-            currency,
-          }),
-        said: why.size ? [...why] : forOne ? [FOR_ONE] : [],
-      });
+    const own = (rules: readonly Rule[]) =>
+      rules.map((rule) => stagesOf(rule.plan, pressed(rule)));
+    const priced = found.filter((one) => one.of.rules.length);
+    return [
+      {
+        name: null,
+        entity: family.entity,
+        record: of,
+        rules: family.rules,
+        stops: [
+          ...new Set([
+            ...own(family.rules),
+            // The one press that bills its lines with it.
+            ...priced.flatMap(({ of: { rules } }) =>
+              rules.flatMap((rule) =>
+                billedWithin(rule.plan) ? [pressed(rule)] : [],
+              ),
+            ),
+          ]),
+        ],
+      },
+      ...priced.flatMap(({ of: { entity, rules }, lines }) => {
+        const stops = [...new Set(own(rules))];
+        return lines.map((record) => ({
+          name: record.name,
+          entity,
+          record,
+          rules,
+          stops,
+        }));
+      }),
+    ];
+  }
+
+  async function tellPart(
+    view: RequestRuntimeView,
+    company: string,
+    storage: StorageTargetPayloadV1,
+    { name, entity, record, rules: priced, stops }: Part,
+  ): Promise<Told> {
+    // First of all, whether this person may read it: the lines were found
+    // without asking that.
+    const rules = [];
+    for (const rule of priced) {
+      const read = await recordsOfQuotes(() =>
+        readBy(view, company, rule.quote, record.recordId),
+      );
+      if (!read) return null;
+      rules.push({ rule, read });
     }
-    parts.sort(byLineName);
-    const shown = parts.map(({ recordId, name, amount, currency, said }) => ({
-      recordId,
-      name,
-      ...(amount !== undefined && { amount, currency }),
-      said,
-    })) as PricedPart[];
+    const base = { recordId: record.recordId, name };
+    const stop = await stopOf(view, company, storage, entity, record, stops);
+    if (stop !== null)
+      return { shown: { ...base, said: [stop] }, asOf: [], zone: null };
+    if (!rules.length) return 'none';
+    const amounts: { readonly cents: bigint; readonly currency: string }[] = [];
+    const asOf: string[] = [];
+    const why = new Set<string>();
+    let zone: string | null = null;
+    let forOne = false;
+    for (const { rule, read } of rules)
+      try {
+        const price = await priceBy(view, company, rule, read);
+        if ('refused' in price) why.add(price.refused);
+        else {
+          amounts.push(price);
+          asOf.push(price.asOf);
+          zone ??= rule.bindings.agreedInterval!.zone;
+          forOne ||= price.forOne;
+        }
+      } catch (error) {
+        if (isSnapshotLost(error)) throw error;
+        why.add(whyNot(error));
+      }
+    const currency = amounts[0]?.currency;
+    if (amounts.some((one) => one.currency !== currency))
+      why.add('Its price rules use two currencies.');
+    if (why.size || currency === undefined)
+      return { shown: { ...base, said: [...why] }, asOf, zone };
+    const cents = amounts.reduce((sum, one) => sum + one.cents, 0n);
+    return {
+      shown: {
+        ...base,
+        amount: centsAmount(cents),
+        currency,
+        said: forOne ? [FOR_ONE] : [],
+      },
+      cents,
+      asOf,
+      zone,
+    };
+  }
+
+  async function wholeOf(
+    view: RequestRuntimeView,
+    company: string,
+    found: Found,
+    told: readonly Told[],
+  ): Promise<PriceOfTime> {
+    // One part that is not theirs to read: no part of it is named either.
+    if (told.includes(null)) return refused(HIDDEN);
+    const parts = told
+      .flatMap((one) => (one === null || one === 'none' ? [] : [one]))
+      .sort((a, b) => byLineName(a.shown, b.shown));
+    const shown = parts.map((one) => one.shown);
     const without = await withoutPrice(view, company, found);
     const none = (why: string): PriceOfTime => ({
       status: 'refused',
       parts: shown,
       said: [why, ...without],
     });
-    if (!parts.length) return none('Nothing on it has a price by time yet.');
+    const [first] = parts;
+    if (!first) return none('Nothing on it has a price by time yet.');
     if (parts.some(({ cents }) => cents === undefined))
       return none(
         parts.length > 1
           ? 'There is no total, because the price of a part of it cannot be told.'
           : 'There is no price.',
       );
-    const [{ currency }] = parts as [PricedPart];
-    if (parts.some((part) => part.currency !== currency))
+    const { currency } = first.shown;
+    if (shown.some((part) => part.currency !== currency))
       return none(
         'There is no total, because it has prices in two currencies.',
       );
+    const asked = parts.flatMap(({ asOf }) => asOf).sort();
+    const zone = parts.find((one) => one.zone !== null)?.zone ?? null;
     return {
       status: 'price',
       total: centsAmount(parts.reduce((sum, { cents }) => sum + cents!, 0n)),
       currency: currency!,
       parts: shown,
       said: [
-        `Before tax, at the prices known on ${companyMomentWords(moments.sort().at(-1)!, zone)}. A price published later may change it.`,
+        `Before tax, at the prices known on ${companyMomentWords(asked.at(-1)!, zone)}. A price published later may change it.`,
         ...without,
       ],
     };
@@ -542,7 +590,7 @@ export function priceOfTime(
   async function withoutPrice(
     view: RequestRuntimeView,
     company: string,
-    found: readonly { readonly of: Lines; readonly lines: BilledLine[] }[],
+    found: Found,
   ): Promise<string[]> {
     const names: string[] = [];
     let more = false;
@@ -653,29 +701,52 @@ export function priceOfTime(
             });
           return all;
         });
-        const until = now() + PAGE_MS;
-        const byId = new Map(records.map((one) => [one.recordId, one]));
-        return readPageRows([...byId.keys()], CONCURRENCY, async (recordId) => {
-          if (recordId !== records[0]!.recordId && now() > until)
-            return {
-              status: 'refused' as const,
-              parts: [],
-              said: [
-                'The records on this page take too long to work out together. Open this record to see its price.',
-              ],
-            };
-          return wholeOf(
-            view,
-            company,
-            storage,
-            family,
-            byId.get(recordId)!,
-            found.map(({ of, lines }) => ({
-              of,
-              lines: lines.filter((line) => line.record === recordId),
-            })),
-          );
+        const of = records.map((record) => {
+          const own = found.map(({ of, lines }) => ({
+            of,
+            lines: lines.filter((line) => line.record === record.recordId),
+          }));
+          const parts = partsOf(view, family, record, own);
+          return parts.length > MOST_LINES + 1
+            ? { record, own, parts: [], many: true }
+            : { record, own, parts, many: false };
         });
+        // Every line is a row of its own, so that they all ask the bookings and
+        // the prices together, and never one line after the other.
+        const rows = of.flatMap(({ parts }, k) =>
+          parts.map((part, n) => ({ id: `${String(k)}.${String(n)}`, part })),
+        );
+        const told = new Map<string, Told>();
+        const until = now() + PAGE_MS;
+        for (let from = 0; from < rows.length; from += TOGETHER) {
+          // The first record is always worked out.
+          if (from >= of[0]!.parts.length && now() > until) break;
+          const some = new Map(
+            rows.slice(from, from + TOGETHER).map((row) => [row.id, row.part]),
+          );
+          for (const [id, one] of await readPageRows(
+            [...some.keys()],
+            CONCURRENCY,
+            (id) => tellPart(view, company, storage, some.get(id)!),
+          ))
+            told.set(id, one);
+        }
+        const answers = new Map<string, PriceOfTime>();
+        for (const [k, { record, own, parts, many }] of of.entries()) {
+          const its = parts.flatMap((_, n) => {
+            const one = told.get(`${String(k)}.${String(n)}`);
+            return one === undefined ? [] : [one];
+          });
+          answers.set(
+            record.recordId,
+            many
+              ? refused(tooManyLines())
+              : its.length < parts.length
+                ? refused(TOO_LONG)
+                : await wholeOf(view, company, own, its),
+          );
+        }
+        return answers;
       }),
   };
 }
