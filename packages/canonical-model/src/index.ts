@@ -282,6 +282,7 @@ export * from './copied-moment.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
+export * from './approval-lines.js';
 export * from './move-approval.js';
 export * from './record-read-query.js';
 export * from './map-view.js';
@@ -305,6 +306,7 @@ export * from './surface-presentation.js';
 export {
   ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalLinesSchema,
   ApprovalStepSchema,
   type ApprovalApprover,
   SurfacePresentationRevisionSchema,
@@ -376,6 +378,7 @@ export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
 export * from './change-history.js';
+export * from './far-dates.js';
 export * from './file-import.js';
 export * from './company-budget.js';
 export * from './report-chart.js';
@@ -386,6 +389,8 @@ export * from './due-again.js';
 export * from './due-again-words.js';
 export * from './due-again-source.js';
 export * from './links-again-source.js';
+export * from './find-source.js';
+export * from './notice-source.js';
 export * from './ready-source.js';
 export * from './open-document-source.js';
 export * from './reminder-source.js';
@@ -423,3 +428,4 @@ export * from './time-billing.js';
 export * from './header-reads.js';
 export * from './line-pricing.js';
 export * from './priced-supply.js';
+export * from './list-file.js';

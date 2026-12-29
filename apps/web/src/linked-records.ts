@@ -19,7 +19,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { mayOpenList } from './engine-list.js';
+import { mayOpenList, mayReadFigures } from './engine-list.js';
 import { plainQuery } from './shared-names-page.js';
 import {
   workspaceList,
@@ -214,7 +214,9 @@ export async function closedLists(
         const plain = plainQuery(view, definition)?.queryId ?? queryId;
         if (
           (await gateway.previewNamesOnly(view, plain)) === null &&
-          (await gateway.previewSharedRecord(view, plain)) === null
+          // The record by a tick has no page where it is figures that are shut.
+          ((await gateway.previewSharedRecord(view, plain)) === null ||
+            !(await mayReadFigures(view, gateway, surface, null)))
         )
           closed.add(surface.surfaceId);
       }

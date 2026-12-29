@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 400 s)
+// postgres-suite: postgres-849 (estimate 400 s)
 /**
  * BATCH-284 on PostgreSQL: after any change of the design the words of an older
  * run are still there for who may read what it read, a single record or a sum

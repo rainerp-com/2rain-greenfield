@@ -9,7 +9,7 @@ import type { Pool } from 'pg';
 const OWNERS = 'northstar.runtime:permission.ai_employee_manage';
 export const COMPANY_PAGE = 'northstar.app:surface.legal_entity_detail';
 export const ADD_LIMIT = 'Hold the AI back';
-export const LIFT_LIMIT = 'Let it go';
+export const LIFT_LIMIT = 'Remove limit';
 
 /** Every right there is from now on, but the one that makes an owner. */
 export async function notAnOwner(

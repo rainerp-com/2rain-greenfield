@@ -5,7 +5,7 @@ CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
 
-## For the owner: everything new in the database (migration `0397_bulk_jobs.sql`)
+## For the owner: everything new in the database (migration `0400_bulk_jobs.sql`)
 
 No new login, role, permission or right on a table. Two tables, which no login can read or write directly:
 
@@ -30,7 +30,7 @@ Twelve functions may be called. Eleven by the pages' login (`north_star_runtime`
 | `bulk_job_rows` | reads its records: examples, and what was not done |
 | `bulk_job_reasons` | counts what was not done, for each reason |
 
-One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says which jobs run and whose they are, and no word of what they do. Three more can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and what was done never changes, also for the installer). **Its number is 0397:** the loader refuses a gap, so 0485 to 0488 are not used; it is numbered again when it lands.
+One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says which jobs run and whose they are, and no word of what they do. Three more can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and what was done never changes, also for the installer). **Its number is 0400:** the loader refuses a gap, so 0485 to 0488 are not used; it is numbered again when it lands.
 
 ## WHAT OTHERS MAY USE
 

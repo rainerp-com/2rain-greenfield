@@ -143,7 +143,7 @@ export interface RunPerson {
   model(request: string): Promise<ModelAdapter | { unavailable: string }>;
   prices(model: ModelAdapter): ModelPrices | null;
   /** What the person reads before a yes. `digest` is what the yes is bound to. */
-  card(plan: KeptPlan, company: string): PanelEvent;
+  card(plan: KeptPlan, company: string): PanelEvent | Promise<PanelEvent>;
   /** What goes with an answer: links, and what was changed. */
   outcome(answer: string, planIds: ReadonlySet<string>): Promise<PanelEvent>;
   /** Drafts a change to the application, on the money of this talk. */
@@ -1187,7 +1187,7 @@ class Work {
               words: [
                 word,
                 ...(learned ? [learned] : []),
-                card(person.card(kept, hand.talk.company)),
+                card(await person.card(kept, hand.talk.company)),
               ],
             });
           return false;
@@ -1348,7 +1348,7 @@ class Work {
             steps: [
               {
                 text: shown?.operationLabel ?? shown?.effect ?? 'A change',
-                target: shown?.targetLabel ?? shown?.target ?? null,
+                target: shown?.targetText ?? shown?.targetLabel ?? null,
                 inputs: [],
               },
             ],

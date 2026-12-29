@@ -4816,6 +4816,18 @@
       "versions": []
     }
   },
+  "declareFarDates": {
+    "change": {
+      "kind": "declareFarDates",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "days": "90"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareCompanyLook": {
     "change": {
       "kind": "declareCompanyLook",

@@ -9,6 +9,15 @@ import {
   approvalAmountChoices,
   type ApprovalAmountChoice,
 } from '../../canonical-model/src/approval-amount.js';
+import {
+  LINE_LIMIT_AMOUNT,
+  LINE_LIMIT_PERCENT,
+  lineLimitOffers,
+  unitsStand,
+  type LineLimit,
+  type LineLimitOffer,
+} from '../../canonical-model/src/approval-lines.js';
+import { issueOperations } from '../../canonical-model/src/move-approval.js';
 import { APPROVAL_LIMIT } from '../../canonical-model/src/schemas.js';
 import { slug } from '../../canonical-model/src/record-field.js';
 import {
@@ -47,6 +56,9 @@ export interface MoveApprovalChoice {
   /** APPROVE-BY-AMOUNT-1: who approves from which amount, in this order, in
    * place of one approver for every amount. */
   readonly byAmount?: MoveApprovalByAmount;
+  /** BILL-CONTROL-1: how far its lines may be above what they are compared
+   * with, and who lets one through that is further. */
+  readonly byLines?: MoveApprovalByLines;
   /**
    * PAIRS-FIX-1: the stages in which Take works, by label, and those of them
    * a record reaches without the approval in which it may work all the same.
@@ -74,6 +86,18 @@ export interface MoveApprovalByAmount {
   }[];
 }
 
+export interface MoveApprovalByLines {
+  /** The record type the lines were chosen for. */
+  readonly of: string;
+  /** Its line table (the lines' link to the record). */
+  readonly relationId: string;
+  readonly checks: readonly LineLimit[];
+  /** The checks (by their place) for which nobody said how lines are counted:
+   * amounts one by one, quantities together. The stored change says it. */
+  readonly asUsual?: readonly number[];
+  readonly approver: MoveApprovalByAmount['steps'][number]['approver'];
+}
+
 /** The one question an approval on a record that takes stock leaves open. */
 export interface MoveApprovalStockQuestion {
   readonly label: string;
@@ -97,12 +121,15 @@ export interface MoveApprovalTarget {
       readonly requesterMayDecide: boolean;
       /** Approved by amount: by whom is said in the change's sentences. */
       readonly byAmount?: true;
+      readonly byLines?: true;
     };
   }[];
   /** APPROVE-BY-AMOUNT-1: the amounts an approval of this type can go by. */
   readonly amounts?: readonly (ApprovalAmountChoice & {
     readonly label: string;
   })[];
+  /** BILL-CONTROL-1: the lines and what they can be compared with. */
+  readonly lines?: readonly LineLimitOffer[];
 }
 
 export type MoveApprovalOutcome =
@@ -132,6 +159,7 @@ type Machine = {
       readonly argumentFields?: readonly unknown[];
       readonly approver?: { readonly roleKey: string };
       readonly steps?: readonly unknown[];
+      readonly lines?: unknown;
       readonly requesterMayDecide?: boolean;
     };
   }[];
@@ -189,6 +217,9 @@ export function moveApprovalTargets(
         : [],
     ),
   );
+  // BILL-CONTROL-1: Issue of a document is pressed too; the books make it.
+  for (const transitionId of issueOperations(definition as object).keys())
+    pressed.add(transitionId);
   return (source.stateMachines ?? [])
     .flatMap((machine): MoveApprovalTarget[] => {
       const entity = machine.entity.targetId;
@@ -217,6 +248,7 @@ export function moveApprovalTargets(
               ...(approval.approver && { roleKey: approval.approver.roleKey }),
               requesterMayDecide: approval.requesterMayDecide === true,
               ...(approval.steps && { byAmount: true as const }),
+              ...(approval.lines !== undefined && { byLines: true as const }),
             },
           }),
         }));
@@ -229,6 +261,7 @@ export function moveApprovalTargets(
               : amountLabel(definition, choice.fieldId),
         }),
       );
+      const compared = lineLimitOffers(definition, entity);
       return moves.length
         ? [
             {
@@ -237,6 +270,7 @@ export function moveApprovalTargets(
               queryId: read.queryId,
               moves,
               ...(amounts.length && { amounts }),
+              ...(compared.length && { lines: compared }),
             },
           ]
         : [];
@@ -247,11 +281,17 @@ export function moveApprovalTargets(
 /** What the pages call an amount or a total of a record. */
 function amountLabel(definition: unknown, fieldId: string): string {
   const from = definition as Record<string, readonly Json[] | undefined>;
-  return String(
+  const label = String(
     [from.fields, from.rollups, from.derivedTotals]
       .flatMap((all) => all ?? [])
       .find((one) => one.fieldId === fieldId)?.label ?? fieldId,
   );
+  // The figure is written at Issue; before that it is what the lines add up to.
+  return from.openItems?.some(
+    (one) => one.subtotalFieldId === fieldId && one.lines,
+  )
+    ? `${label}, what its lines add up to before tax`
+    : label;
 }
 
 /** The one change these settings are: the member the AI drafter also writes. */
@@ -276,6 +316,13 @@ export function draftMoveApproval(choice: MoveApprovalChoice): Json {
               }),
             },
             steps: choice.byAmount.steps,
+          }),
+          ...(choice.byLines && {
+            lines: {
+              relationId: choice.byLines.relationId,
+              checks: choice.byLines.checks,
+              approver: choice.byLines.approver,
+            },
           }),
         }
       : { required: false }),
@@ -364,6 +411,7 @@ export function savedMoveApproval(
         steps: patch.steps,
       },
     }),
+    ...(patch.lines && { byLines: { of: patch.entity, ...patch.lines } }),
     ...(takes?.kind === 'extendLifecycle' && {
       stock: {
         takeIn: takes.stock!.takeIn!,
@@ -417,22 +465,95 @@ export function moveApprovalStockQuestion(
   };
 }
 
+/** Ten ordered, six and six billed is over by two: a quantity counts together
+ * unless somebody says otherwise. Two prices are never added up. */
+function countedAsUsual(
+  definition: unknown,
+  choice: MoveApprovalChoice,
+): MoveApprovalChoice {
+  if (!choice.byLines?.asUsual) return choice;
+  const { asUsual, ...lines } = choice.byLines;
+  const offer = lineLimitOffers(definition, choice.entity).find(
+    ({ relationId }) => relationId === lines.relationId,
+  );
+  return {
+    ...choice,
+    byLines: {
+      ...lines,
+      checks: lines.checks.map((check, at) =>
+        asUsual.includes(at) &&
+        !offer?.figures.find(({ fieldId }) => fieldId === check.fieldId)?.money
+          ? { ...check, together: true as const }
+          : check,
+      ),
+    },
+  };
+}
+
+/** What a person can put right in the limits of the lines. */
+function byLinesProblem(
+  definition: unknown,
+  entity: string,
+  { of, relationId, checks, approver }: MoveApprovalByLines,
+): string | undefined {
+  const offer =
+    of === entity
+      ? lineLimitOffers(definition, entity).find(
+          (one) => one.relationId === relationId,
+        )
+      : undefined;
+  if (!offer)
+    return 'Choose a figure of the lines of the record this move belongs to.';
+  if (!checks.length)
+    return 'Say which figure of the lines is compared, and with what.';
+  for (const check of checks) {
+    if (
+      !offer.figures.some(({ fieldId }) => fieldId === check.fieldId) ||
+      !offer.against.some(
+        (one) =>
+          one.fieldId === check.againstFieldId &&
+          one.through.join() === check.through.join(),
+      )
+    )
+      return 'Compare each figure with a figure of a record that the same lines name.';
+    if (!unitsStand(offer, check))
+      return 'Choose a unit that stands on the same line, and one of the record the figure is compared with.';
+    if (check.percent === undefined && check.amount === undefined)
+      return 'Say how far above it a line may be: as a percentage, as an amount, or both. 0 lets nothing more through.';
+    if (check.percent !== undefined && !LINE_LIMIT_PERCENT.test(check.percent))
+      return 'Write how far above as a percentage from 0 to 999, such as 5 or 2.5.';
+    if (check.amount !== undefined && !LINE_LIMIT_AMOUNT.test(check.amount))
+      return 'Write how far above as a number, such as 0.50.';
+  }
+  if (approver.kind === 'role' && approver.roleKey === '')
+    return 'Choose who may let a line through that is above its limit.';
+  return undefined;
+}
+
 /** What a person can put right in the amounts, in words, before anything runs. */
 function byAmountProblem(
   definition: VersionedNormalizedApplicationPackage,
   {
     byAmount,
+    byLines,
     entity,
     requesterMayDecide,
     required,
     roleKey,
   }: MoveApprovalChoice,
 ): string | undefined {
-  if (!byAmount || !required) return undefined;
+  if ((!byAmount && !byLines) || !required) return undefined;
   if (roleKey !== undefined)
-    return 'Say who approves in the steps by amount only: leave “Who approves” on anyone.';
+    return byAmount
+      ? 'Say who approves in the steps by amount only: leave “Who approves” on anyone.'
+      : 'Say who lets a line through beside the limit of the lines only: leave “Who approves” on anyone.';
   if (requesterMayDecide)
-    return 'In an approval by amount the person who asks does not decide. Untick that box.';
+    return 'In an approval by amount or by its lines the person who asks does not decide. Untick that box.';
+  if (byLines) {
+    const wrong = byLinesProblem(definition, entity, byLines);
+    if (wrong) return wrong;
+  }
+  if (!byAmount) return undefined;
   const amount =
     byAmount.of === entity
       ? approvalAmountChoices(definition as never, entity).find(
@@ -461,7 +582,7 @@ function byAmountProblem(
 export function composeMoveApproval(
   definition: VersionedNormalizedApplicationPackage,
   authored: Readonly<Json>,
-  choice: MoveApprovalChoice,
+  asked: MoveApprovalChoice,
   /** READ-RIGHT-1: false for a change that is already recorded. */
   saving = true,
 ): MoveApprovalOutcome {
@@ -469,12 +590,13 @@ export function composeMoveApproval(
     field: 'move' | 'approver',
     message: string,
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
-  const problem = byAmountProblem(definition, choice);
+  const problem = byAmountProblem(definition, asked);
   if (problem) return refused('approver', problem);
+  const choice = countedAsUsual(definition, asked);
   let draft = draftMoveApproval(choice);
   if (choice.stock) {
     // The review of both together reads no named role (0287): one step more.
-    if (choice.byAmount)
+    if (choice.byAmount || choice.byLines)
       return refused(
         'approver',
         'Put the approval on first, for anyone who may approve it, together with the stages where Take works. Set the amounts in the next change.',
@@ -579,7 +701,8 @@ export function composeMoveApproval(
     const target = moveApprovalTargets(definition)
       .find(({ entity }) => entity === choice.entity)
       ?.moves.find(({ action }) => slug(action) === slug(choice.action));
-    let approver = stored.byAmount !== undefined;
+    let approver =
+      stored.byAmount !== undefined || stored.byLines !== undefined;
     if (target && stored.roleKey !== undefined) {
       if (target.approval)
         approver =

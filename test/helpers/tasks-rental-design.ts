@@ -23,6 +23,10 @@ import {
   draftReport,
   reportTargets,
 } from '../../packages/customization/src/report-revision.js';
+import {
+  dimensionChoices,
+  measureChoices,
+} from '../../apps/web/src/customize-report.js';
 import { mayChange } from './link-later-change.js';
 import { ZONE, entity, field, relation, type Json } from './proof-names.js';
 import { readyList } from './source-lists.js';
@@ -386,6 +390,42 @@ const reportOn = (definition: unknown, filters: readonly Json[] = []) => {
 /** The same report over the issued invoices only, as its form offers it. */
 export const stateReport = (definition: unknown) =>
   reportOn(definition, [{ kind: 'membership', fieldId: INVOICE_STATE }]);
+/** The same income by the machine that was booked, which nobody types: bars of
+ * what was billed, and a figure opens its invoices (REPORT-OPENS-1). */
+export const BOOKED_REPORT = 'Hire income by booked machine';
+export const billedBy = (name: string, group: string): Step => ({
+  name,
+  draft: (authored) => {
+    const target = reportTargets(catalogDefinition(authored)).find(
+      (one) => one.source.entityId === entity(INVOICE),
+    );
+    assert.ok(target, 'no report is offered on the hire invoices');
+    const pick = <T extends { label: string }>(
+      all: readonly T[],
+      label: string,
+    ) =>
+      drafted(
+        all.find((one) => one.label === label) ?? null,
+        `${label}, of ${all.map((one) => one.label).join(', ')}`,
+      );
+    const total = pick(measureChoices(target), 'Sum Total').value;
+    return draftReport(target, name, {
+      dimensions: [pick(dimensionChoices(target, ''), group).value],
+      filters: [
+        { kind: 'dateRange', fieldId: field(`${INVOICE}_document_date`) },
+      ],
+      measures: [total],
+      outputs: [
+        { kind: 'table' },
+        {
+          kind: 'chart',
+          shape: 'bars',
+          measureId: (total as { measureId: string }).measureId,
+        },
+      ],
+    } as never);
+  },
+});
 const earned: readonly Step[] = [
   {
     name: 'An invoice says which machine it is for',
@@ -396,6 +436,10 @@ const earned: readonly Step[] = [
     }),
   },
   { name: REPORT, draft: (authored) => reportOn(catalogDefinition(authored)) },
+  billedBy(
+    BOOKED_REPORT,
+    'Raised from Hires › Machines (booked) (linked record)',
+  ),
 ];
 
 /** Task 31: what was prepared by itself waits in a list the company adds: its

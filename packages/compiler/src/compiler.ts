@@ -149,6 +149,7 @@ import {
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
+import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
@@ -841,6 +842,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // GOING-OUT-1: the same.
+  const farProblem = farDatesProblem(packageRevision);
+  if (farProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.farDates',
+            farProblem.entityId,
+          ),
+          rule: farProblem.message,
         },
       ],
       maximumDiagnostics,

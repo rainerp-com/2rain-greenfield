@@ -59,7 +59,7 @@
     {
       "name": "bulk-sent-is-not-sent-again",
       "claim": "A record whose operation was sent is not taken by anybody else while its answer may still come.",
-      "file": "db/migrations/0397_bulk_jobs.sql",
+      "file": "db/migrations/0400_bulk_jobs.sql",
       "original": " OR (r.state='begun' AND r.held_until<clock_timestamp()))",
       "replacement": " OR r.state='begun')",
       "test": {

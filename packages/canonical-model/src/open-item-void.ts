@@ -79,10 +79,11 @@ export interface BillAgainBinding {
 }
 
 /** Only what a customer was billed for can be billed again, or not. */
-export const isCustomerInvoice = (
+export const billsACustomer = (
   item: Pick<OpenItemTypeBinding, 'direction' | 'side' | 'lines'>,
 ): boolean =>
   item.direction === 'receivable' && item.side === 'debit' && !!item.lines;
+export const isCustomerInvoice = billsACustomer;
 
 /** What one void said, and what took "do not bill it again" back. */
 export interface VoidSaid {

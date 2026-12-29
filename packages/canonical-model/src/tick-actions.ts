@@ -338,7 +338,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
         // figures and takes the name of what was read; it is refused elsewhere.
         !conditions.some(
           ({ kind, otherwise }) =>
-            kind === 'creditLimit' && otherwise === 'warn',
+            (kind === 'creditLimit' || kind === 'billsPaid') &&
+            otherwise === 'warn',
         ) &&
         asks.every((fieldId) => TYPED.has(kinds.get(fieldId) ?? ''))
       )

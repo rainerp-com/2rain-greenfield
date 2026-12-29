@@ -1,3 +1,7 @@
+import {
+  lineLimitOffers,
+  type LineLimitOffer,
+} from '../../canonical-model/src/approval-lines.js';
 import { knownForPages } from './known-for-page.js';
 import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import {
@@ -42,6 +46,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
@@ -117,7 +122,10 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
-import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import type {
+  CustomerCreditChoice,
+  SupplierMoneyOffers,
+} from './customer-credit-refund.js';
 import {
   openedRecordRemovals,
   openedRecordTargets,
@@ -193,6 +201,7 @@ import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
 } from './booking-slot-corrections.js';
+import { slotLateTargets, type SlotLateTarget } from './booking-slot-late.js';
 import {
   slotDatesTargets,
   type SlotDatesTarget,
@@ -398,6 +407,9 @@ export interface SavedViewTarget {
   readonly linked?: readonly LinkedViewFilter[];
   readonly conditions?: Condition;
   readonly totals?: readonly string[];
+  readonly tells?: string;
+  /** BILL-CONTROL-1: the view is a file for another program. */
+  readonly file?: { readonly dates: string };
 }
 
 export interface CustomizationTargets {
@@ -463,6 +475,8 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** GOING-OUT-1: the roles that can go out after their booked end. */
+  readonly bookingSlotLate?: readonly SlotLateTarget[];
   /** LOST-UNIT-1B: the record types that can get one more action. */
   readonly lifecycleActions?: readonly LifecycleActionTarget[];
   /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
@@ -498,6 +512,8 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** BILL-CONTROL-1: money paid to a supplier, and a supplier's credit. */
+  readonly supplierMoney?: SupplierMoneyOffers;
   /** DEPOSIT-HOLD-1: the record types money can be held for. */
   readonly heldMoneyTargets?: readonly {
     readonly target: string;
@@ -579,6 +595,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
@@ -769,8 +786,16 @@ export interface CustomizationTargets {
     readonly action: string;
     readonly roleKey?: string;
     readonly byAmount?: true;
+    readonly byLines?: true;
     readonly requesterMayDecide: boolean;
   }[];
+  /**
+   * BILL-CONTROL-1: the lines an approval can look at (requireApproval `lines`),
+   * their figures and what each can be compared with.
+   */
+  readonly comparedLines?: readonly (LineLimitOffer & {
+    readonly entityId: string;
+  })[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
@@ -2336,10 +2361,21 @@ export function customizationTargets(definition: {
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
+          ...(approval.lines !== undefined && { byLines: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
     });
+  });
+  const comparedLines = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return lineLimitOffers(definition, entityId).map((offer) => ({
+      entityId,
+      ...offer,
+    }));
   });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
@@ -2553,6 +2589,7 @@ export function customizationTargets(definition: {
         }
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
+    ...(comparedLines.length ? { comparedLines } : {}),
     lists,
     ...drawingsOf(definition),
     recordTypes,
@@ -2747,6 +2784,7 @@ function formOffers(
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotLate?: readonly SlotLateTarget[];
   bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2927,6 +2965,11 @@ function formOffers(
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotLate = safe(
+    'booking role late hand-over',
+    () => slotLateTargets(definition),
+    [],
+  );
   const bookingSlotCorrections = safe(
     'booking role corrections',
     () => slotCorrectionsTargets(definition),
@@ -2990,6 +3033,7 @@ function formOffers(
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLate.length ? { bookingSlotLate } : {}),
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),

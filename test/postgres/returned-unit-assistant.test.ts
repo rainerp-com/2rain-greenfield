@@ -58,7 +58,12 @@ test('the assistant returns a unit: the plan names the unit, the check and its f
   assert.equal(plan.planned.isError, false, JSON.stringify(plan.plan));
   assert.equal(plan.shown.length, 1, 'the check was opened without a yes');
   assert.equal(plan.shown[0]!.steps[0]!.operationLabel, 'Return Fleet unit');
-  assert.equal(plan.shown[0]!.steps[0]!.targetLabel, name);
+  // A type the company made itself: by its name, with its page.
+  assert.equal(plan.shown[0]!.steps[0]!.targetText, name);
+  assert.match(
+    plan.shown[0]!.steps[0]!.targetEntityId!,
+    new RegExp(`${TYPES.rental}$`, 'u'),
+  );
   assert.equal(
     said(plan),
     `returns Loader S1. The same confirmation also opens one unit checks record, with its lines. If it cannot be opened, nothing is recorded. Its first move is made at once: ${START}.`,

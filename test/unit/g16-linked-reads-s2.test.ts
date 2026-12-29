@@ -1068,8 +1068,12 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.deepEqual(files, [
     // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
     'packages/postgres-provider/src/billing-corrected.ts',
+    // LAST-RULES-1: whether a line stood on a record when a bill was written; see below.
+    'packages/postgres-provider/src/bought-cost-read.ts',
     // BUY-FROM-LIST-1: when an order was made, beside its last price.
     'packages/postgres-provider/src/buying-orders.ts',
+    // CANCELLED-CHARGES-1: when a record was cancelled; see below.
+    'packages/postgres-provider/src/called-off-times.ts',
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
@@ -1084,6 +1088,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/line-maker.ts',
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    // FIND-AND-NOTICE-1: when what a view goes by last changed; see below.
+    'packages/postgres-provider/src/notice-read.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
     // by their operation, key and time only.
@@ -1148,6 +1154,29 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
   );
+  // LAST-RULES-1: it compares the record a line stood on, by the link chosen by a
+  // parameter, with the one a bill names, and answers with the two IDs asked of.
+  const bought = source('bought-cost-read');
+  assert.deepEqual(
+    [
+      bought.match(/\bd\.changes\b[^\n]*/gu),
+      bought.match(/AND c->>'fieldId'[^\n]*/gu),
+      bought.match(/c #>>[^\n]*/gu),
+      bought.match(/WHERE s\.record[^\n]*/gu),
+    ],
+    [
+      ["d.changes) c WHERE c->>'fieldId' = a.field)),", 'd.changes) c'],
+      ["AND c->>'fieldId' = $5"],
+      ["c #>> '{newState,value}'", "c #>> '{oldState,value}' END AS record"],
+      ['WHERE s.record = a.record`,'],
+    ],
+    'what a bill cost reads a change document’s values elsewhere',
+  );
+  assert.match(
+    bought,
+    /`SELECT a\.line, a\.bill\n\s+FROM jsonb_to_recordset/u,
+    'what a bill cost returns something of a change document',
+  );
   // SHOP-PLAN-2: it compares the last value of a date with the one the person's
   // own plan read, and answers with the revision and the ID of that change.
   const planned = source('work-plan-dates');
@@ -1180,6 +1209,31 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     late,
     /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
+  );
+  // FIND-AND-NOTICE-1: it asks whether a field the view goes by was changed, of
+  // records this person's own read has just listed, and answers with a record's
+  // ID and an instant. A view that goes by a field kept from them lists none.
+  const notice = source('notice-read');
+  assert.deepEqual(
+    [notice.match(/\bd\.changes\b[^\n]*/gu), notice.match(/\bc->[^\n]*/gu)],
+    [
+      ['d.changes) c'],
+      [
+        "c->>'fieldId' = ANY($5::text[])",
+        "c->'newState' IS DISTINCT FROM c->'oldState'))",
+      ],
+    ],
+    'a notice reads a change document’s values elsewhere',
+  );
+  assert.match(
+    notice,
+    /`SELECT d\.record_id AS id, max\(d\.recorded_at\) AS at\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'a notice returns something of a change document but a time',
+  );
+  assert.ok(
+    notice.indexOf('await recordsOf(at, queryId, telling)') <
+      notice.indexOf('await lastChanged(at, told)'),
+    'a notice asks when a record changed before reading it as the person',
   );
   // MONEY-ASKS-1: it finds the action that issued a hold and takes the
   // sentence that action wrote, no value of the document; the figures in it
@@ -1400,6 +1454,28 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     ready,
     /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.US"Z"'\) AS since\n\s+FROM unnest/u,
     'Ready to bill returns something of a change document but an instant',
+  );
+  // CANCELLED-CHARGES-1: of the one field that is the stage it answers with the
+  // moment of a change and what kind of stage it led to, never the value; of
+  // the link of a line, which record it left and when, for its own reads only.
+  const calledOff = source('called-off-times');
+  assert.deepEqual(
+    [
+      calledOff.match(/\bd\.changes\b[^\n]*/gu),
+      calledOff.match(/c->>'fieldId'[^\n]*/gu),
+      calledOff.match(/\b(?:oldState|newState)\b[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c', 'd.changes) c'],
+      ["c->>'fieldId'=$5", "c->>'fieldId'=$5"],
+      [
+        "newState,value}'=ANY($6::text[]) THEN 'off'",
+        "newState,value}'=ANY($7::text[]) THEN 'closed' ELSE 'on' END AS \"to\"",
+        "oldState,value}' AS was",
+        "oldState,value}' IS NOT NULL",
+      ],
+    ],
+    'when a record was cancelled says more of a change document',
   );
   // SMALL-GAPS-275: the next number of a series looks at one field, the number
   // itself, chosen by a parameter, in documents that made a move, and answers

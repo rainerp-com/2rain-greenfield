@@ -17,6 +17,7 @@ import {
 import {
   fieldIsWorkedWith,
   saysLineAccount,
+  textOfPayment,
   holdsAnId,
   linkIsMoreThanAName,
   linkUses,
@@ -414,12 +415,13 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
     (id) => !invoiced.has(id) && ordinary(id),
   );
   // BILL-ACCOUNT-1: of a bill's lines the account they say, and nothing else.
+  // BILL-CONTROL-1: and of a payment a line of text.
+  const mayStart = (entityId: string, fieldId: string) =>
+    saysLineAccount(def, fieldId) || textOfPayment(def, entityId, fieldId);
   const accounted = [...entities.keys()].filter(
     (id) =>
       invoiced.has(id) &&
-      (byType.get(id) ?? []).some((f) =>
-        saysLineAccount(def, String(f.fieldId)),
-      ),
+      (byType.get(id) ?? []).some((f) => mayStart(id, String(f.fieldId))),
   );
   const shared = (id: string) =>
     entities.get(id)?.companyOwnership !== 'entityOwned';
@@ -462,7 +464,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       (byType.get(entityId) ?? []).flatMap((field): StartingValueOffer[] => {
         const fieldId = String(field.fieldId);
         if (
-          (invoiced.has(entityId) && !saysLineAccount(def, fieldId)) ||
+          (invoiced.has(entityId) && !mayStart(entityId, fieldId)) ||
           !own(fieldId) ||
           evidence.has(fieldId) ||
           (written.has(fieldId) && !now.has(fieldId))

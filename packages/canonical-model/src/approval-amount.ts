@@ -8,12 +8,15 @@
  *  - `field`: one of its stored amounts;
  *  - `total`: a total its page shows, made only of its own lines and amounts;
  *  - `orderTotal`: the total an order page works out from its priced lines,
- *    taxes and charges.
+ *    taxes and charges;
+ *  - `lines` (BILL-CONTROL-1): what its lines add up to before tax, where the
+ *    record's own subtotal is written only by the act that is approved.
  * Never a figure of other records or of clocked time: it could change without
  * a change of the record, after somebody said yes.
  */
 import type { DerivedTerm } from './line-totals.js';
 import { derivedOperandIds } from './line-totals.js';
+import type { CompiledApprovalLines, LineOver } from './approval-lines.js';
 import { recordReadQuery } from './record-read-query.js';
 
 export type ApprovalStepApprover =
@@ -22,12 +25,14 @@ export type ApprovalStepApprover =
 
 export interface CompiledApprovalStep {
   /** Asked when the amount is above this; exactly this amount is not. */
-  readonly above: string;
+  readonly above?: string;
+  /** BILL-CONTROL-1: asked while a line is over its limit. The first step. */
+  readonly lines?: true;
   readonly approver: ApprovalStepApprover;
 }
 
 export interface CompiledApprovalAmount {
-  readonly kind: 'field' | 'total' | 'orderTotal';
+  readonly kind: 'field' | 'total' | 'orderTotal' | 'lines';
   /** The figure's id, as the query below answers it. */
   readonly fieldId: string;
   /** The read that shows the figure: whoever may not read it cannot approve. */
@@ -38,6 +43,13 @@ export interface CompiledApprovalAmount {
   readonly currencyFieldId?: string;
   /** `total`: the totals it is made of, itself included. */
   readonly totalIds?: readonly string[];
+  /** `lines`: the lines, the amount of each and the read that shows one. */
+  readonly of?: {
+    readonly entityId: string;
+    readonly relationId: string;
+    readonly fieldId: string;
+    readonly queryId: string;
+  };
 }
 
 export interface DeclaredApprovalAmount {
@@ -71,6 +83,19 @@ interface AmountSource {
   readonly entities?: readonly { readonly entityId: string }[] | undefined;
   readonly rollups?: unknown;
   readonly derivedTotals?: unknown;
+  readonly openItems?: unknown;
+}
+/** What the books write on a document when it is issued, not before. */
+interface IssuedFigures {
+  readonly entityId: string;
+  readonly subtotalFieldId: string;
+  readonly totalFieldId: string;
+  readonly appliedFieldId: string;
+  readonly balanceFieldId: string;
+  readonly lines?: {
+    readonly relationId: string;
+    readonly amountFieldId: string;
+  };
 }
 interface Rollup {
   readonly fieldId: string;
@@ -190,7 +215,10 @@ export function compiledApprovalAmount(
 ): CompiledApprovalAmount | { readonly rule: string } {
   const read = recordReadQuery(source, entityId)?.queryId;
   const settle = (
-    compiled: Pick<CompiledApprovalAmount, 'kind' | 'fieldId' | 'queryId'> & {
+    compiled: Pick<
+      CompiledApprovalAmount,
+      'kind' | 'fieldId' | 'queryId' | 'of'
+    > & {
       readonly totalIds?: readonly string[];
     },
     currency: Currency,
@@ -247,6 +275,45 @@ export function compiledApprovalAmount(
   if (read === undefined)
     return {
       rule: 'Nothing in this application reads such a record for a person, so nobody could see the amount.',
+    };
+  const issued = list<IssuedFigures>(source.openItems).find(
+    (one) => one.entityId === entityId,
+  );
+  if (issued?.lines && fieldId === issued.subtotalFieldId) {
+    const { relationId, amountFieldId } = issued.lines;
+    const lines = source.fields.find((one) => one.fieldId === amountFieldId)
+      ?.entity.targetId;
+    const each = lines && recordReadQuery(source, lines)?.queryId;
+    if (!each)
+      return {
+        rule: 'Nothing in this application reads such a line for a person, so nobody could see the amount.',
+      };
+    return settle(
+      {
+        kind: 'lines',
+        fieldId,
+        queryId: read,
+        of: {
+          entityId: lines,
+          relationId,
+          fieldId: amountFieldId,
+          queryId: each,
+        },
+      },
+      currencyOf(source, amountFieldId, entityId),
+    );
+  }
+  if (
+    issued &&
+    [
+      issued.subtotalFieldId,
+      issued.totalFieldId,
+      issued.appliedFieldId,
+      issued.balanceFieldId,
+    ].includes(fieldId)
+  )
+    return {
+      rule: 'This figure is written when the document is issued, so an approval before that cannot go by it. Take its amount, or what its lines add up to.',
     };
   const { rollups, derived, stored } = parts(source, fieldId);
   for (const id of stored) {
@@ -387,6 +454,8 @@ export interface ApprovalAmountNow {
   readonly amount: string | null;
   /** The currency the record names; null when it names none. */
   readonly currency: string | null;
+  /** BILL-CONTROL-1: the lines over their limit now, where one is set. */
+  readonly over?: readonly LineOver[];
 }
 
 /**
@@ -396,18 +465,48 @@ export interface ApprovalAmountNow {
  * with them: it asks everybody.
  */
 export function approvalStepsNeeded(
+  approval: Parameters<typeof approvalStepsAsked>[0],
+  now: ApprovalAmountNow | undefined,
+): number | null {
+  return approvalStepsAsked(approval, now)?.length ?? null;
+}
+
+/**
+ * BILL-CONTROL-1: which steps those are, counted from 1, in order and without a
+ * gap: the step for a line over its limit is the first of an approval, and the
+ * amounts follow. Where whoever lets such a line through is asked for the
+ * amount as well, one yes covers both: it is bound to the same lines.
+ */
+export function approvalStepsAsked(
   approval: {
     readonly amount?: CompiledApprovalAmount;
+    readonly lines?: CompiledApprovalLines;
     readonly steps?: readonly CompiledApprovalStep[];
   },
   now: ApprovalAmountNow | undefined,
-): number | null {
-  const { amount, steps } = approval;
-  if (!amount || !steps?.length) return 1;
-  if (!now || now.amount === null || exact(now.amount) === null) return null;
-  if (amount.currencyFieldId && now.currency !== amount.currencyCode)
-    return steps.length;
-  return steps.filter((step) => above(now.amount!, step.above) === true).length;
+): readonly number[] | null {
+  const { amount, lines, steps } = approval;
+  if (!steps?.length) return [1];
+  if (lines && !now?.over) return null;
+  const byAmount = steps.flatMap((step, at) =>
+    step.above === undefined
+      ? []
+      : [{ ...step, above: step.above, at: at + 1 }],
+  );
+  let asked: typeof byAmount = [];
+  if (amount) {
+    if (!now || now.amount === null || exact(now.amount) === null) return null;
+    asked =
+      amount.currencyFieldId && now.currency !== amount.currencyCode
+        ? byAmount
+        : byAmount.filter((step) => above(now.amount!, step.above) === true);
+  }
+  const who = (step: CompiledApprovalStep) => JSON.stringify(step.approver);
+  const first =
+    lines &&
+    now!.over!.length > 0 &&
+    !asked.some((step) => who(step) === who(steps[0]!));
+  return [...(first ? [1] : []), ...asked.map(({ at }) => at)];
 }
 
 /**
@@ -434,8 +533,20 @@ export function approvalStepsProblem(
   steps: readonly CompiledApprovalStep[],
 ): string | null {
   const seen = new Set<string>();
-  for (const [at, { above: limit, approver }] of steps.entries()) {
-    if (at > 0 && above(limit, steps[at - 1]!.above) !== true)
+  if (
+    steps.some(
+      (step, at) =>
+        (step.above === undefined) !== (step.lines === true) ||
+        (step.lines === true && at > 0),
+    )
+  )
+    return 'A step of an approval is asked from an amount, or for a line over its limit; that one comes first.';
+  // Whoever lets a line through may also be one who approves an amount.
+  const byAmount = steps.flatMap(({ above: limit, approver }) =>
+    limit === undefined ? [] : [{ limit, approver }],
+  );
+  for (const [at, { limit, approver }] of byAmount.entries()) {
+    if (at > 0 && above(limit, byAmount[at - 1]!.limit) !== true)
       return 'Each next step of an approval starts at a higher amount than the one before it.';
     const who = JSON.stringify(approver);
     if (seen.has(who))
