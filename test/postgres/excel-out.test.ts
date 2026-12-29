@@ -1,4 +1,4 @@
-// postgres-suite: postgres-840 (estimate 90 s)
+// postgres-suite: postgres-693 (estimate 90 s)
 /**
  * EXCEL-OUT-1 on a record type no line of the program names. A kennel keeps its
  * dogs in two companies and, in Customize's own change, saves one view of the
@@ -260,7 +260,7 @@ test(
           await app.close();
         }
       },
-      { resourceLimits: LINEAGE_INSTALL_VOLUME },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

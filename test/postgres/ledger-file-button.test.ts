@@ -7,6 +7,7 @@
  * Who lacks the right to the reports of the books has no button, and a press
  * sent by hand gets the same words for every company.
  */
+import { readFileTables } from '../../packages/runtime/src/file-table.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -99,7 +100,7 @@ test(
           asks: (company: string, from: string, through: string) =>
             http.review(page, actionId, { company, from, through }),
           /** The yes, with the answer as the browser gets it. */
-          yes: async (html: string) => {
+          yes: async (html: string, more: Record<string, string> = {}) => {
             const answer = await fetch(new URL(page, w.app.baseUrl), {
               method: 'POST',
               headers: {
@@ -107,13 +108,19 @@ test(
                 origin: new URL(w.app.baseUrl).origin,
                 'content-type': 'application/x-www-form-urlencoded',
               },
-              body: new URLSearchParams(engineForm(html, 'review')).toString(),
+              body: new URLSearchParams({
+                ...engineForm(html, 'review'),
+                ...more,
+              }).toString(),
             });
             return {
               status: answer.status,
               file: answer.headers.get('content-disposition'),
               // As bytes: `text()` would drop the mark in front.
-              text: Buffer.from(await answer.arrayBuffer()).toString('utf8'),
+              ...(await answer.arrayBuffer().then((body) => ({
+                bytes: Buffer.from(body),
+                text: Buffer.from(body).toString('utf8'),
+              }))),
             };
           },
         };
@@ -148,6 +155,31 @@ test(
           'CAD,4000,Sales,Entry,2025-03-05,2,By hand,,,0.00,7.00,-7.00',
           'CAD,4000,Sales,Closing balance,2025-03-31,,,,,,,-7.00',
         ]);
+      });
+
+      // EXCEL-OUT-1: the same press answered as an Excel file.
+      await t.test('the same yes as an Excel file', async () => {
+        const review = await manager.asks(club, '2025-03-01', '2025-03-31');
+        assert.match(review.html, /name="fileFormat" value="xlsx"/u);
+        const saved = await manager.yes(review.html, { fileFormat: 'xlsx' });
+        assert.equal(saved.status, 200, saved.text.slice(0, 600));
+        assert.equal(
+          saved.file,
+          'attachment; filename="whole-ledger-2025-03-01-to-2025-03-31.xlsx"',
+        );
+        const [sheet] = readFileTables(saved.bytes, 'xlsx').tables;
+        const entry = sheet!.rows.find(
+          ({ cells }) => cells[3]?.kind === 'text' && cells[3].text === 'Entry',
+        )!.cells;
+        // The account code is text, the day a date, the debit money in CAD.
+        assert.deepEqual(entry[1], { kind: 'text', text: '1000' });
+        assert.deepEqual(entry[4], { kind: 'date', iso: '2025-03-05' });
+        assert.equal(entry[9]?.kind, 'number');
+        assert.equal(entry[9]?.kind === 'number' && entry[9].text, '7');
+        assert.match(
+          (entry[9]?.kind === 'number' && entry[9].format) || '',
+          /CAD/u,
+        );
       });
 
       await t.test(
