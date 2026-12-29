@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "switching off waits for a write that is under way",
-          "expected": "."
+          "expected": "it did not wait"
         }
       ]
     },
@@ -202,7 +202,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "a program is no person anywhere, and stands in its company alone",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -253,7 +253,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "a type that all companies share is told by its own tick alone",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     }

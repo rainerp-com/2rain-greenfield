@@ -435,7 +435,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             off = world.setStatus(planner, 'paused').then(() => {
               order.push('off');
             });
-            for (;;) {
+            // Until it is seen to wait, or has not waited.
+            while (order.length === 0) {
               const { rows } = await pool.query<{ n: number }>(
                 "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename='north_star_runtime' AND wait_event_type='Lock'",
               );
@@ -445,7 +446,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           },
         );
         await off;
-        assert.deepEqual(order, ['written', 'off']);
+        assert.deepEqual(order, ['written', 'off'], 'it did not wait');
         await world.setStatus(planner, 'active');
       },
     );
