@@ -1,0 +1,10 @@
+{
+  "packet": "ROUTES-3B-1",
+  "rationale": {
+    "unobserved": "ROUTES-3B-1: roles of a booking set that book what a link of the record names (`booking.links`), and the fourth act of a set, are written only by declareBookingSet for record types an owner built; no coverage sample binds any. test/unit/booking-set-times-customize.test.ts declares, changes and takes off both on a made-up type; test/postgres/booking-set-times.test.ts and booking-set-times-page.test.ts book, move and refuse by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.links.$presence",
+    "authoredLanguage:$.operations[].booking.links[].mayBeEmpty"
+  ]
+}
