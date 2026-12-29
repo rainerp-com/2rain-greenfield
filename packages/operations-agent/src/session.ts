@@ -5286,6 +5286,8 @@ const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
 
 /** How the card for a yes names the record of a step. */
 function targetWords(step: PlanStep) {
+  // What an act is about stands in its review.
+  if (step.act) return { targetText: null };
   if (typeof step.recordId !== 'string')
     return { targetText: refText(step.recordId) };
   // A record that is only made has no number yet, and no page.

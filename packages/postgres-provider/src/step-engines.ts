@@ -1394,6 +1394,7 @@ export function createStepButtonGateway(options: {
     };
     // Two choices that depend on one another are filled in one after the other.
     let closed: StepAnswers = {};
+    let nothingLeft = false;
     for (let turn = 0; ; turn += 1) {
       const problem = filled ? problemOf(button, answers, closed) : null;
       // What the company filled in by a name has to be found before anything is
@@ -1425,7 +1426,7 @@ export function createStepButtonGateway(options: {
       }
       // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
       if (
-        !filled &&
+        !nothingLeft &&
         !linked &&
         seen.closed &&
         seen.problem === null &&
@@ -1433,8 +1434,12 @@ export function createStepButtonGateway(options: {
           ({ ask, open }) => !open || Object.hasOwn(seen.closed!, ask.id),
         )
       ) {
-        filled = true;
+        nothingLeft = filled = true;
         closed = { ...seen.closed };
+        // A look and its yes are one, whatever a form sent for what is not asked.
+        answers = Object.fromEntries(
+          Object.entries(answers).filter(([id]) => !Object.hasOwn(closed, id)),
+        );
         continue;
       }
       // What this person is not asked is no answer that is missing.

@@ -105,11 +105,9 @@ test(
               await ana.getByText('Custom actions', { exact: true }).click();
               await ana.getByRole('button', { name: ADD_LIMIT }).click();
               const form = ana.locator('[data-step-ask]');
-              await form
-                .getByLabel('What', { exact: true })
-                .selectOption({
-                  label: 'Asking or telling a colleague something',
-                });
+              await form.getByLabel('What', { exact: true }).selectOption({
+                label: 'Asking or telling a colleague something',
+              });
               const many = form.getByLabel(/^Only above so many/u);
               const amount = form.getByLabel(/^Only above this amount/u);
               for (const [number, money, says] of [
@@ -142,6 +140,7 @@ test(
           await t.test(
             'the plan in the panel on a phone, and four messages after the yes',
             async () => {
+              await go(ana, listPage(MOORINGS));
               await ana.locator('[data-side-toggle]').click();
               const panel = ana.locator('[data-side-place]');
               const words =
@@ -153,12 +152,19 @@ test(
                 );
               await panel.getByRole('button', { name: 'Send' }).click();
               const card = panel.locator('[data-live-plan]');
-              await card.waitFor();
+              await card
+                .waitFor()
+                .catch(async () =>
+                  assert.fail(
+                    `${await panel.innerText()} ${model.read.join()}`,
+                  ),
+                );
               const text = await card.innerText();
               assert.match(text, /asked above 3 in one chat\. This is 4\./u);
               assert.match(text, /Send a message: to Ben Cole/u);
               assert.match(text, /From: The AI, for Ana Birch/u);
               assert.match(text, /cannot be taken back/u);
+              assert.doesNotMatch(text, /On: /u);
               await fits(card);
               assert.deepEqual(await told(), []);
               await card.getByRole('button', { name: 'Yes, do it' }).click();
@@ -167,7 +173,11 @@ test(
               assert.match(await sent.first().innerText(), /Sent to Ben Cole/u);
               await fits(sent.first());
               assert.equal((await told()).length, 4);
-              assert.equal(await panel.getByLabel('Undo').count(), 0);
+              assert.equal(
+                await panel.getByRole('button', { name: 'Undo' }).count(),
+                0,
+              );
+              await panel.getByRole('button', { name: 'Close' }).click();
             },
           );
 
@@ -182,6 +192,8 @@ test(
                 .first();
               await unread.waitFor();
               assert.match(await unread.innerText(), /2/u);
+              // They wait for no answer, so the questions stand by themselves.
+              assert.doesNotMatch(await main.innerText(), /pump of mooring/u);
               await unread.click();
               await main.getByText('The pump of mooring 3').first().waitFor();
               assert.match(await main.innerText(), /The AI, for Ana Birch/u);
@@ -241,12 +253,7 @@ test(
 
               await go(ana, recordPage(BARRELS, barrel));
               const press = ana.getByRole('button', { name: 'Send a message' });
-              if (!(await press.isVisible()))
-                await ana
-                  .getByLabel('More record actions', { exact: true })
-                  .click();
-              if (!(await press.isVisible()))
-                await ana.getByText('Custom actions', { exact: true }).click();
+              await ana.getByText('Custom actions', { exact: true }).click();
               await press.click();
               await form.waitFor();
               assert.match(

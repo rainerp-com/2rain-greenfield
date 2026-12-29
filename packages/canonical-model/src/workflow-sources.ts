@@ -260,10 +260,11 @@ export const workflowColumns = (
 const oldestFirst = [
   { column: WORKFLOW_COLUMN.since, direction: 'ascending' as const },
 ];
-const NOT_READ: Condition = {
+/** Whether a row is a message, which waits for no answer. */
+const messages = (operator: 'equal' | 'notEqual'): Condition => ({
   schemaVersion: 'v6',
   kind: 'comparison',
-  operator: 'equal',
+  operator,
   left: {
     kind: 'engine',
     schemaVersion: 'v6',
@@ -274,7 +275,7 @@ const NOT_READ: Condition = {
     schemaVersion: 'v6',
     scalar: { kind: 'text', value: WORKFLOW_SORTS.message },
   },
-};
+});
 
 registerEngineSourceProvider({
   provider: P,
@@ -381,6 +382,7 @@ registerEngineSourceProvider({
                     WORKFLOW_COLUMN.since,
                   ],
                   sort: oldestFirst,
+                  conditions: messages('notEqual'),
                 },
                 // AI-SEND-1: its count is that of any view of a list.
                 {
@@ -393,7 +395,7 @@ registerEngineSourceProvider({
                     WORKFLOW_COLUMN.since,
                   ],
                   sort: oldestFirst,
-                  conditions: NOT_READ,
+                  conditions: messages('equal'),
                 },
               ],
               buttons: [
