@@ -23,3 +23,10 @@ FROM THE SESSION THAT BUILDS THE OUTSIDE PAGES (packet/OUTSIDE-1): it agrees to 
 - Each part has one stable spelling (`outsidePartKey`): the outside door signs a digest of each part.
 - Address, audience and "opens first" stay on the outside page; role and menu place on yours. One part list does not need one page record.
 That session reads your design and changes its own files after it is accepted.
+
+FROM THE BUILDER OF THE OUTSIDE PAGES, on section 4 of your design (it fits; `ownPages` beside `firstPages`: agreed). Binding for you:
+- The outside door signs a digest of the WHOLE stored part, `words` included. The shared schemas of `words`, `page` and `records` add no default, no optional key that gets filled and no other trimming than today. One test pins the stored bytes of these three kinds.
+- Limits belong to the page, not to the shared list: `page-form.ts` is GIVEN them (yours 12 parts; an outside page 16 parts, 8 texts, 4,000 characters).
+- Keep `everyone` and `customer` as two readers of `partsFor`; each outside page is read with its own audience.
+- `page-parts.ts` imports nothing that reads `schemas.ts` back: such a ring broke the assistant's drafting without a type error. A test that loads each file alone holds it.
+The independent read of your design is still running; go on with what it cannot change.
