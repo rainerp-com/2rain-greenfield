@@ -100,10 +100,10 @@ export const withExpected = (from?: Json): Json =>
   changed(beforeExpected(from), EXPECTED);
 /** The plan and what is expected, in a company that said nothing of what is
  * enough: no use, no spare, no packs; with every list over them. */
-export function expectedAlone(): Json {
+export function expectedAlone(change: unknown = EXPECTED): Json {
   const ids = expectedSourceIds(entity(OUTLOOK));
   return [TO_ORDER_SOURCE, MADE_PLAN_SOURCE, ids.things, ids.times].reduce(
     (now, source) => changed(now, readyList(source)(now)),
-    withExpected(withPlan()),
+    changed(beforeExpected(withPlan()), change),
   );
 }
