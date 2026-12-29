@@ -1,6 +1,6 @@
 # BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
 
-Status: READY (gates green in the lane; the join read ACCEPTED 069322b818, `claude/review-BATCH-288-join`; CI-GATE-1 is in, ACCEPTED at 4ceeb09915; the full run is GitHub's)
+Status: BUILT (gates green in the lane; the join read ACCEPTED 069322b818, `claude/review-BATCH-288-join`; CI-GATE-1 is in, ACCEPTED at 4ceeb09915; the full run is GitHub's)
 CI tier: pull request
 Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`a41513f10`, all cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
