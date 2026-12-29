@@ -9,3 +9,11 @@ BLOCKS-ROUND.md holds for you whole. Branch packet/FIRST-STOCK-1 from packet/FIN
 4. The set-up page and the list of first steps say the right order in words, so that nobody counts first and is locked out: "Choose the stock accounts before you enter what you have."
 5. What cannot be undone is said before the yes.
 End with CODE FINAL FIRST-STOCK-1.
+
+## From the read of FINISH-COST-1 (ACCEPTED at 725747fea4, claude/review-FINISH-COST-1-code), do these here first
+- After a rollback with another type still live, an AVERAGE shows to a role that did not see it the day before, where nothing came in by the type taken out: close it with the lookup that is there (`stock_cost_gone_needs` or its like), a test first red.
+- The standard cost typed on an item in the same case: no new grant. Correct the record's limit so that it is true, with one example.
+- Test that finishing works when the only arrival type is the one rolled back (it was only read).
+- The sentence for the owner: take the replacement in that review file, and after this packet say what is true then, whole: the first day, corrections, moves between own companies, after a rollback.
+- The two small wording points of that file.
+- The migration number is 0408 or later (batch 288 holds 0405 to 0407, the webstore's first part 0408 and 0409): provisional, no gap, renumbered when it lands. `stock-finish.ts` and `refusal-words.ts` are changed by batch 288 too: keep your changes small there.
