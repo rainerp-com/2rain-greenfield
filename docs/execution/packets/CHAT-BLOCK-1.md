@@ -54,7 +54,7 @@ The other answer, a chat shared by a team, needs its own rule for whose rights i
 ## 5. In Customize, by hand and by talking
 - On a record page: "What the system knows" offers a source with a form, and for it the way to show it. On a role's first page: "Talk: ...", "What runs: ...", "Tasks: ...". Both forms, and the assistant's two draft kinds for them, take their choices from the same list, so no new kind is needed and the first call to the assistant hardly grows (its test is green; the limit is 16,384 bytes).
 - On a record page named by the company, put in its order, changed and taken off like every other part. On a role's page a part carries the name of its source, as lists there do.
-- If a source goes away its part is idle and says nothing. **Behind the real sign-in** Customize offers these parts too, and no page shows them there: its one door serves the panel alone (`sideOnly`), as before.
+- If a source goes away its part is idle and says nothing. **Customize offers a form only where a door of this server serves it** (`offered-forms.ts`), by hand and to the assistant; what stands on a page stays, to be moved or taken off. **Behind the real sign-in** nothing is served on a page, so nothing is offered; and nobody there can get such a part approved, because placing a part (`kind=placePart`) and changing a role's first page are both closed for a signed-in store (`staff-review-kinds.ts`).
 - The panel itself is arranged as one more page of a role, on PAGES-1's form. That waits for PAGES-1 and is the last slice.
 
 ## 6. Every refusal, in words
@@ -81,7 +81,7 @@ The other answer, a chat shared by a team, needs its own rule for whose rights i
 
 ## 8. What is stored, what it costs
 Stored: the way to show rows, one word more in a part, and one kind of part more on a first page. Nothing about who looked.
-A page holds one open connection for its one open talk, none while it is hidden, and reads its lists again every 2.5 seconds while something runs, every 15 while the panel is shut. Lists show the newest 200 and say so. The size of the business does not matter: only the person's own rows are read. The script and styles are served only on pages that hold such a part.
+A page holds one open connection for its one open talk, none while it is hidden, and reads its lists again every 2.5 seconds while something runs, every 15 while the panel is shut. A talk shows its newest 200, says that there are older ones and gives them at a press; a list shows its first 200 and says so. The size of the business does not matter: only the person's own rows are read. The script and styles are served only on pages that hold such a part.
 
 ## 9. What fits PAGES-1, and is left to it
 How the panel stands beside a record on one side; that it sends its page, company and record in place of the address; that the conversation is kept. The place asks one function for "where am I"; PAGES-1 fills it. The part kind `known` goes into its `page-parts.ts` at the join, for staff only.
@@ -114,6 +114,21 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 **Red, and not of this lane:** `test/unit/merge-points-at.test.ts`, the tables of AI-BASE-1 have no answer there yet; the same on its branch alone.
 **Not run:** the whole unit, architecture and PostgreSQL suites, `look.composed-application`. No scripted model drafted such a part from a sentence: the member it would write is tested. No screen reader. No control was added: nothing here writes money, stock or a right.
 
-## 15. For the join
+## 15. The cures of the read (REVISE at a3f85ee63)
+| Point | Now | Seen by |
+|---|---|---|
+| B1 | A talk is asked for its last 200 (`last` in `engine-source-list.ts`), "Show older" gives those before; the page sends the ID of the last row it has. What a person may not see all of, and what a company's program worked out, is said in the words of the other blocks | `live-parts.test.ts`: 201 and 230 calls, one added while the page is open, older ones by the keyboard, her own word once; `work-log-talk.test.ts`: 230 entries of a real log, the 228th is there |
+| 1 | The door asks at every request that the record opens for this person (`recordReadState`), refuses an act that names no row (`row` in `form-acts.ts`) and a `before` that was not given | PostgreSQL, with an engine that trusts what it gets |
+| 2 | A half may write only to tables named in the test; none is | architecture |
+| 3 | A draft is kept with the record, or the company, it is about | PostgreSQL |
+| 4 | The general door takes only a source whose engine has a reader (`givesRows`); without a model the AI's parts are absent | unit |
+| 5, 6, 7 | No link with a control character; `undoLast` says that the gateway puts a record back; the right test is named | architecture |
+| 8 | Customize offers only what is served, see section 5 | unit |
+
+`staff-review-kinds` was red since the first slice: the three ways to show rows had no answer there. They stand as the other three do: they are said inside `placePart`, which is closed whole.
+**Reader's note for engines:** a list that takes `reorder` needs an order of its own, else it stands by the row's ID.
+
+## 16. For the join
+Named by the read: readers 287 to 291 are taken in batch 286, and PAGES-1 uses 291 too: new numbers for both. ASK-PERSON-1 and PAGES-1 change `assistant-panel.ts`, which is gone: never keep it; the cards "Asked" and "Answer of", and the page and company in place of the address, go into `live-parts-client.ts` under general names. A page part that is exchanged has to be bound again, and the old one stopped. "Untold", "elsewhere" and "reaches back" of batch 286 are said by this door too (`says` in `live-door.ts`). BULK-1: small 1 and 2 are done before its Stop comes.
 PAGES-1: `known` goes into `page-parts.ts`, staff only; the place asks `screenNow()` where the person is, and PAGES-1 fills that. The server's names `chats` and `task` stay beside `list` and `tick` until the tests of AI-BASE-1 use the new ones.
 **Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them.
