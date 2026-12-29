@@ -11,3 +11,13 @@ A total that the platform posts itself (receipts of a purchase order) is NOT you
 Speed: lane LIST-SPEED-1 is making list figures fast (packet/LIST-SPEED-1). Do not touch its statements; a page of 200 lines with two such columns stays under one second, measured.
 DONE WHEN, on made-up types, by clicks: a frame order's page has "Called off" and "Left" for each line; pressing a percentage of a partner opens the 12 deliveries behind it; a person who sees only their own gets their own figure and their own list.
 One independent read follows. Push CODE FINAL TOTALS-LINE-1.
+
+
+## THE CODE IS READ: ACCEPT at 4d8e44dcb4 (claude/review-TOTALS-LINE-1-code), 29 December. One cure and four small ones before it is joined
+1. CURE: a table with totals over more than four links refuses every read, says "Could not be read just now" for the row's own totals and "—" for linked ones, as if nothing were linked. Ask in groups of four within the same snapshot and authority, so any number of links works; a row that could not be read says so, never "—". One test with five links, reached by "Add to this page", for a row's own totals and for linked ones. Say the time for 200 lines with five links.
+2. The sentence "from those alone" holds for a formula over two types too, or says what it is.
+3. "See your own" is offered only to a person who may list the records behind it.
+4. The "narrow it" message is not shown for an index that is not ready yet: say that.
+5. Tests for: an archived record among the counted ones; the second page of the opened list; a record's own lines; more than 10,000.
+Your record says `page-budget` is red on batch 286: it is green on GitHub (full run of 95b47e2644), so take the line out or say how you measured.
+Then CODE FINAL AGAIN TOTALS-LINE-1 with the difference named; the same reader looks at it alone.
