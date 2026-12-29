@@ -447,6 +447,13 @@ test(
                   .count(),
                 0,
               );
+              // What does not fit beside the row stands behind its “…”.
+              await part('Codes')
+                .locator('details')
+                .evaluateAll((all) => {
+                  for (const one of all)
+                    (one as HTMLDetailsElement).open = true;
+                });
               assert.equal(
                 await part('Codes').getByRole('button').count(),
                 2,

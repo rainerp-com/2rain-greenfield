@@ -1,6 +1,6 @@
 # SCAN-1 — a code on any record, scanned on any page, and scans that fill forms
 
-Status: BUILDING (slices 1 and 2 accepted; the read of 3 to 7 at 1a3a41007 said REVISE, its five points are cured, gates green in lane: ready for the read of the difference)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch; taking out of stock at once by a scan waits for the owner)
 CI tier: pull request
 Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; main c846b14d4 (batch 283, the screens) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
@@ -8,6 +8,8 @@ Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; main c846b14d4 (batch 
 
 ## Where this stands
 Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2. Slices 3 to 7: REVISE at 1a3a41007, ACCEPTED at 085250986 (`review-SCAN-1-slices-3-7-2`); what that read said to take along is cured, each red first (below). Taking out of stock at once by a scan is the owner's and not built. No right, grant or role beyond the eight EXECUTE grants; no package.
+
+**The eight EXECUTE grants to `north_star_runtime`, for the owner's yes.** `record_code_add`: puts a code on a record, batch or unit, for who may edit that type in that company. `record_code_make`: makes a new random code and puts it on, under the same right. `record_code_remove`: takes a code off, under the same right; the history stays. `record_code_move`: takes a code off one record and puts it on another, with the edit right on both, never between two companies. `record_code_standing`: says before a yes whether a code is free, and where it was last, to who may edit. `record_code_did`: says what this person's own form did, and nothing of anybody else. `record_codes_of`: lists the codes of one record for who may read that type; those of batches and units only when the program says that this person sees them. `record_code_find`: says which record a code names in one company; the program reads that record as the person before it tells anything.
 
 ## The cures of the read of slices 3 to 7
 1. A scan that opens a page keeps those after it in the tab, for this person and company, three minutes at most. The next page takes them in their order, or names them; it is left for none of them. Leaving a page otherwise names what was not taken. The camera window says "Read" only when a page answered, else "Not taken, scan again"; the pages of the tab follow each other on its channel.
@@ -21,8 +23,7 @@ Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2. Slices 3 to 7: REVISE at 1a
 |---|---|---|
 | Parts of a record page (RECORD-PARTS-1) | used | the codes a record has, and had, are two sources of `engine-sources.ts` (`record-code-source.ts`), each with its own `rests` |
 | Buttons of a company (BUTTON-ACTS-1) | used | `addCode`, `makeCode`, `takeOffCode`, `moveCode` in `STEP_CATALOG`; an ask may say that it takes a code |
-| Item aliases of kind barcode (`catalogExtras`) | to be absorbed | items only; the one lookup finds them meanwhile |
-| Warehouse scan box (`surface.launcher.scan`) | replaced | it asks the one lookup; its list of targets in the language is read by nobody |
+| Item aliases of kind barcode; the warehouse scan box | to be absorbed; replaced | items only; both ask the one lookup |
 | Buttons of the catalogue | WIDENED | an act may open a window, and stand on every page |
 | Link boxes, pickers, line tables | WIDENED | each says which type it takes (`data-takes`, `data-scan-lines`); nothing to set up |
 
@@ -61,15 +62,14 @@ A small window of its own, `/scan-camera`, that a button of the catalogue opens;
 - Codes are compared without case, spaces and invisible signs; a 12-digit UPC is its 13-digit form. On a page nobody arranged the part "Codes" stands by itself once its type has codes, as "Changes" does; an arranged page gets it when the company places it.
 
 ## Controls (`test/evidence/SCAN-1.expected-red.json`, 19)
-`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`; `-part-told`, `-part-listed`, `-part-company`; new: `-more-told`, `-unit-once`. Run red and restored at this head: the two new ones, `-part-listed` (its line moved) and `-list-right`; the other 15 at the head that was read. Of other packets, claims unchanged: `ta1-open-in-sign-in` follows its text (red again); 21 controls of `staff_member_closed_part` name 0394, which states that function now (validated, not run here).
+`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`, `-hidden-number`, `-label-right`; `-part-told`, `-part-listed`, `-part-company`; new: `-more-told`, `-unit-once`. Run red and restored at db213eb61: the two new ones, `-part-listed` (its line moved) and `-list-right`; the other 15 at the head that was read. Of other packets, claims unchanged: `ta1-open-in-sign-in` follows its text (red again); 21 controls of `staff_member_closed_part` name 0394, which states that function now (validated, not run here).
 
 ## Gates
-In the sandbox: types 0 errors, eslint and prettier clean, `regen-shared --check` current, both schema snapshots taken again (the one of a fresh tenant did not change).
+In the sandbox, on the tree with main merged: types 0 errors, eslint and prettier over everything clean, `regen-shared --check` current, schema check green, both schema snapshots current.
 - PostgreSQL, own: `record-codes` 12, `-clicks` 13, `-merged` 1, `-import` 1, `scan-forms-clicks` 10, `scan-lines-kept-clicks` 8, `scan-kept-clicks` 6, `scan-units-clicks` 4, `label-paper-clicks` 6, `arrived-labels-clicks` 6, `scan-starts-clicks` 6, `scan-camera-clicks` 2, `scan-camera-placed-clicks` 4.
-- PostgreSQL, neighbours: 17 files green (ticked rows, step buttons, imports, sources and their rights, record parts, staff kinds and sets, blocks together, part pairs, ledger file, migrations); `step-buttons-clicks` timed out while the machine ran two suites, green alone.
-- Units and integration: every file once, a red one again after its cure (two pins of the drafter's words, the saved pages, the place `everyPage` ruled on for the staff sign-in: it stands only with an engine's act, which is closed there). Architecture 494 and contracts 93. Red by the machine (no Docker, root): six architecture tests of the matrix guard, its lock and its lease.
-
-NOT VERIFIED: the full CI; a real phone, camera, scanner or printed label (in the tests the browser's reader is a stand-in, and our own reader reads each QR code and bar back); `staff-signin` in the browser; what a search costs on a full design.
+- PostgreSQL, neighbours on that tree: migrations, `step-buttons-clicks`, `ticked-rows`, `record-parts-rows`, `-made-up`, `staff-open-kinds`, `view-conditions`, `screens-keep-back`. Before main came in, 12 more: ticked rows by clicking, imports, sources and their rights, record parts, staff sets, blocks together, part pairs, ledger file.
+- Units and integration 8,643 passed, a red one again alone after its cure: our line for the assistant's first step was shortened to keep its limit, the shard list was packed, two files were killed for memory. Architecture 507, contracts 93, compiler 248 (its timed tests, and those of the combined application, alone).
+- NOT VERIFIED: the full CI; a real phone, camera, scanner or printed label (in the tests the browser's reader is a stand-in, and our own reader reads each QR code and bar back); `staff-signin` in the browser; the controls of other packets, but that each still names its line.
 
 ## Test it yourself
 1. Customize, "Codes to scan": a type of your own, "also ones made here", publish. Open one of its records: "Add a code", hold a label before the scanner, Review, yes. On any other page scan it: the record opens.
