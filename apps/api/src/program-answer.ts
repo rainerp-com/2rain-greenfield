@@ -183,29 +183,30 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       async () => {
         const { policy, queryGateway } = await gatewaysFor(calling.getStore()!);
         return withReadSnapshot(pool, () =>
-          new AuthenticatedRequestRuntimeEntryAdapter(
-            entry,
-            views,
-            policy,
-          ).run({}, async (view) => {
-            const definition = listOf(view, asked.list);
-            if (!definition) throw new Refused('notHere', 'notAllowed');
-            const most = Math.min(asked.most, definition.maximumResultCount);
-            const result = await queryGateway.invoke(view, {
-              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-              queryId: asked.list,
-              arguments: {
-                includeArchived: false,
-                limit: most,
-                ...(asked.after === null ? {} : { afterRecordId: asked.after }),
-                // The connection says which company, never the call.
-                ...(definition.companyParameter === null
-                  ? {}
-                  : { [definition.companyParameter]: call.company_id }),
-              },
-            });
-            return { result, most };
-          }),
+          new AuthenticatedRequestRuntimeEntryAdapter(entry, views, policy).run(
+            {},
+            async (view) => {
+              const definition = listOf(view, asked.list);
+              if (!definition) throw new Refused('notHere', 'notAllowed');
+              const most = Math.min(asked.most, definition.maximumResultCount);
+              const result = await queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: asked.list,
+                arguments: {
+                  includeArchived: false,
+                  limit: most,
+                  ...(asked.after === null
+                    ? {}
+                    : { afterRecordId: asked.after }),
+                  // The connection says which company, never the call.
+                  ...(definition.companyParameter === null
+                    ? {}
+                    : { [definition.companyParameter]: call.company_id }),
+                },
+              });
+              return { result, most };
+            },
+          ),
         );
       },
     );

@@ -97,15 +97,16 @@ test('so many calls at once, the rest in turn, and the overflow is told', async 
   const turns = callTurns(2, 1);
   const first = (await turns.take())!;
   const second = (await turns.take())!;
-  let third: (() => void) | null | undefined;
+  let came = false;
   const waiting = turns.take().then((end) => {
-    third = end;
+    came = true;
+    return end;
   });
   assert.equal(await turns.take(), null);
-  assert.equal(third, undefined);
+  assert.equal(came, false);
   first();
   first();
-  await waiting;
+  const third = await waiting;
   assert.ok(third);
   second();
   third();
