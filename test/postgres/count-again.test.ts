@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 90 s)
+// postgres-suite: postgres-806 (estimate 90 s)
 /**
  * COUNT-ORDER-2: a figure typed long ago is not taken for what lies there now,
  * and a piece somebody wrote off by hand does not leave again with the count,
@@ -93,7 +93,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
 
     await t.test('taken and read at the same moment', async () => {
       const items = await Promise.all([1, 2, 3, 4].map(() => twenty()));
-      const counts = [];
+      const counts: Awaited<ReturnType<typeof c.counting>>[] = [];
       for (const item of items)
         counts.push(await c.counting([{ item, physical: '19' }]));
       await Promise.all(
@@ -192,7 +192,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.equal(refused.code, LATER);
       assert.match(
         refused.words,
-        /The difference on line 1 was not booked either\. To book it, press Return to counting, then Edit, remove line 2 and save\. Then review and post again\. If something is still wrong, count again or write an adjustment\.$/u,
+        /The difference on line 1 was not booked either\. To book it, press Return to counting, then Edit, remove line 2, save and confirm the removal\. Then review and post again\. If something is still wrong, count again or write an adjustment\.$/u,
       );
       // As told, and nothing is counted twice.
       const back = await o.reopen(monday);

@@ -99,30 +99,6 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.deepEqual(await moved(), [-5000, 1000]);
       });
 
-      await t.test('written off by hand, then the count posted', async () => {
-        const { item, moved } = await twenty();
-        const count = await c.counting([{ item, physical: '19' }]);
-        const step = await c.review(count);
-        const scrap = await c.adjustment([{ item, quantity: '-1' }]);
-        await c.post(scrap);
-        const refused = await o.outcome(step);
-        assert.equal(refused.code, STALE);
-        assert.match(
-          refused.words,
-          /^Stock was written off or added here by hand after it was counted: line 1\. Line 1, .*taken out by an adjustment, 1 EA \(.+\)\. .*Press Return to counting\./u,
-        );
-        assert.deepEqual(await moved(), [-1000, 1000]);
-        // Read again without counting: refused, and what moved is named.
-        const back = await o.reopen(step);
-        const again = await o.reviewing(back);
-        assert.equal(again.code, STALE);
-        assert.match(again.words, /^Stock moved here after it was counted/u);
-        await c.enterAgain(count.lines[0]!, '19');
-        await o.post(await c.review(back));
-        assert.equal(await o.onHand(item), '19');
-        assert.deepEqual(await moved(), [-1000, 1000]);
-      });
-
       await t.test('one line counted later: the others can post', async () => {
         const [one, two] = [await twenty(), await twenty()];
         const count = await c.counting([

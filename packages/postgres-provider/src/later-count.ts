@@ -400,7 +400,7 @@ export async function countedLaterRefusal(
     ? [`differences on lines ${others}`, 'were', 'them']
     : [`difference on line ${others}`, 'was', 'it'];
   const way = others
-    ? `The ${which} ${was} not booked either. To book ${it}, press Return to counting, then Edit, remove ${lineWords(found)} and save. Then review and post again.`
+    ? `The ${which} ${was} not booked either. To book ${it}, press Return to counting, then Edit, remove ${lineWords(found)}, save and confirm the removal. Then review and post again.`
     : 'Put this count away with Cancel count.';
   const sentence = error.details.takesBack
     ? `This count cannot be taken back alone. What it left was counted again since: ${lines}. Taking it back would change stock that was counted. Nothing was posted and stock did not change. Take the later count back first. Or put this one away with Cancel count and, if something is still wrong, count again or write an adjustment.`
