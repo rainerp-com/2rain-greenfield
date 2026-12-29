@@ -39,6 +39,7 @@ Branch `packet/PAPERS-GAPS-1` from `packet/BATCH-286`, with `packet/PROVE-1` 0ac
 `paper-sorted-by-unseen-field` (rights), run red. No other: nothing here touches money, stock, separation or signing.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
+- After the words of a choice: `paper-choice-words` (new, made-up types, each place, a second company) 5/5, its three print tests red on the old code; `prove-1-four-papers` 9, `paper-names` 18, `linked-paper` 12, `label-paper-clicks` 7, `document-templates` 9 and 1 skipped, `customer-statements` 11: pass. The page's function: `surface-data-binding`, `surface-runtime-contract`, `paper-gaps`, `label-paper`: 284 pass. Types, eslint, prettier, regen --check, expected-red check: green. Of seven architecture files only "matrix lock and legacy-process waits" is red here, named below. The removed option is proved in the unit test, not on PostgreSQL.
 - Types (both projects), eslint, prettier on touched files, `regen-shared --check`, `check-expected-red.sh`: green. Control run red.
 - PostgreSQL: `prove-1-four-papers` 9/9 on the final program; paper-names 18, paper-names-issued 3, paper-names-clicks 1, linked-paper 12, linked-paper-clicks 1, label-paper-clicks 7, document-templates 9, customer-statements 11, lot-expiry-paper 3: all pass, rerun after the merge. link-later-papers 6, role-papers 9, paper-source 5, batch-278-paper-later 2: pass before the line-order cure.
 - compiler 241, integration 503, web contracts 94: pass (compiler and integration before the last merge).
@@ -48,7 +49,8 @@ Branch `packet/PAPERS-GAPS-1` from `packet/BATCH-286`, with `packet/PROVE-1` 0ac
 - PROVE-1's shards were repacked (853 to 858).
 
 ## Filed
-- A choice field of the record or its lines prints its option ID, not its word (older, not touched).
+- Cured after the read: a choice, a stage and a yes/no print the word of the record's page in every place of a paper, by the page's own function (`packages/runtime/src/value-words.ts`); a choice the design no longer has reads "Unknown choice", on the page now too, which showed its ID there. On a French paper yes/no stays Oui/Non.
+- The same fault beside it, looked for and not found: the names in an email are numbers, amounts, a day and the customer's name; a paper's file is named by its template; the customer's own page gives the stored PDF; the printed page uses the page's function. `record-changes-read.ts` (history) has words of its own for a lost choice, no ID: left.
 - A table of records that link here sorts by its own fields only, and has no "Needed".
 - A number with decimals of a linked record can be neither printed nor sorted by (as before).
 - A typed one-line address is broken at each comma, which is a guess where a comma does not mean a new line.
