@@ -210712,6 +210712,13 @@
     {
       "schema": "platform",
       "grantor": "postgres",
+      "grantee": "north_star_visitor",
+      "privilege_type": "USAGE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "grantor": "postgres",
       "grantee": "north_star_workflow_verifier",
       "privilege_type": "USAGE",
       "is_grantable": false
