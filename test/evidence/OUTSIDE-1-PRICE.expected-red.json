@@ -14,8 +14,33 @@
       "kills": [
         {
           "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "units in no stage that is billed: each says so, in the words of the bill",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "agreed, and no price is published",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
           "name": "one of its prices is missing: the others are told, and no total",
           "expected": "CAD 720.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "a line that has no price yet leaves no total; taken off, it is there again",
+          "expected": "CAD 1220.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "by kind: one is priced for its booking, two are not",
+          "expected": "two at the price of one"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "booked for five days where three were agreed; then billed as asked",
+          "expected": "CAD 500.00"
         }
       ]
     },
@@ -55,7 +80,7 @@
     },
     {
       "name": "outside-price-may-read",
-      "claim": "Whoever may not read the prices is told so and nothing else; the second guard still keeps every amount back.",
+      "claim": "Whoever may not read the prices is told so and nothing else; behind it the current policy still refuses each price.",
       "file": "packages/postgres-provider/src/price-of-time.ts",
       "original": "if (!(await mayRead(view, company, family)))",
       "replacement": "if (!(await Promise.resolve(true)))",
@@ -66,7 +91,7 @@
         {
           "file": "test/postgres/price-of-time-meter.test.ts",
           "name": "without the prices nothing is told",
-          "expected": "Not everything on this record is shown to you"
+          "expected": "current policy denied query"
         }
       ]
     },

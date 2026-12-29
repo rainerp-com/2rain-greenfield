@@ -53,6 +53,8 @@ export const priceBeside = (
   type: typeof ORDER | typeof GOODS,
   name: string,
   currency: 'CAD' | 'USD',
+  /** What the binding is called, where the type has another. */
+  binding?: string,
 ): Step => {
   const [start, end] =
     type === ORDER ? ['from', 'until'] : ['starts_at', 'ends_at'];
@@ -72,6 +74,7 @@ export const priceBeside = (
         {
           kind: 'bindRatePlan',
           schemaVersion: 'v6',
+          ...(binding && { binding }),
           plan: { id: name, version: '1' },
           billedType: entity(type),
           source: { kind: 'agreedInterval' },

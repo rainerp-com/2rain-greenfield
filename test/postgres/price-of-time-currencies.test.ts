@@ -96,7 +96,7 @@ test(
         goods,
         priceBeside(ORDER, BORDER, 'USD'),
         priceBeside(GOODS, TRANSPORT, 'USD'),
-        priceBeside(GOODS, PACKING, 'CAD'),
+        priceBeside(GOODS, PACKING, 'CAD', 'packing'),
       ],
     );
   },
