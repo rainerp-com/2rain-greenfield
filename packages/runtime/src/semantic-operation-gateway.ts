@@ -174,10 +174,7 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import {
-  standingAuthorityOf,
-  type TrustedRequestContext,
-} from './request-context.js';
+import { whoActs, type TrustedRequestContext } from './request-context.js';
 import {
   firstMoveRefusal,
   finishesPiece,
@@ -2368,7 +2365,9 @@ export class SemanticOperationMediationAuthority {
     assertRequestRuntimeView(view);
     // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
     // with the server's own key. With nobody present there is none to sign.
-    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
+    // DOOR-1: nor does a program ever say yes for a person.
+    const { kind } = whoActs(trustedContextForRequestRuntimeView(view));
+    if (kind === 'scheduledRun' || kind === 'program')
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
@@ -2556,7 +2555,8 @@ function preparedByRun(
 ): boolean {
   return (
     token === null &&
-    standingAuthorityOf(trustedContextForRequestRuntimeView(view)) !== null &&
+    whoActs(trustedContextForRequestRuntimeView(view)).kind ===
+      'scheduledRun' &&
     isRegisteredCapabilityOperation(definition) &&
     definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
     preparedGenerates(view.projections.surface.payload).includes(

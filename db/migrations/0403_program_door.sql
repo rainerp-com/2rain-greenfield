@@ -1,0 +1,408 @@
+-- DOOR-1, slice 1a (docs/execution/packets/DOOR-1.md): a company's own program reads
+-- through a door of its own. Provisional number (0450 is kept for it).
+--
+--   1. A program is a connection (0150) with a key. The principal of a connection is
+--      minted with its row and is never a person, for ever.
+--   2. The process on the internet has the login `north_star_door`: two functions, no
+--      table. A right key gives a pass, good for one call and 30 seconds.
+--   3. The process that answers has the login `north_star_program`. It takes the pass
+--      once and shows the handle it was given at the start of every transaction. It is
+--      a member of the application's login, so every row policy and grant holds as it
+--      stands; its own name tells the two apart, and what a person says is refused to it.
+--   4. A program's row in the trail names itself, its company and its live call.
+--
+-- Nothing is switched on: no login has a password, no process of ours starts either
+-- side, and no page makes a key. Lock order: connection, then its calls.
+
+CREATE ROLE north_star_door LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION
+  CONNECTION LIMIT 5;
+CREATE ROLE north_star_program LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION
+  CONNECTION LIMIT 8;
+-- By inheritance, for this one membership: nobody switches to the other login, and a role
+-- reset comes back to this one. The tables of the modules still take a switch (0008).
+GRANT north_star_runtime TO north_star_program WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
+GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;
+
+-- ---------------------------------------------------------------------------
+-- 1. The principal of a connection.
+-- ---------------------------------------------------------------------------
+DROP FUNCTION platform.connection_set_service_principal(uuid, uuid, uuid, bigint);
+UPDATE platform.connections SET service_principal = gen_random_uuid();
+ALTER TABLE platform.connections ALTER COLUMN service_principal SET DEFAULT gen_random_uuid(),
+  ALTER COLUMN service_principal SET NOT NULL,
+  ADD CONSTRAINT connections_principal_once UNIQUE (service_principal);
+CREATE FUNCTION north_star_internal.connection_principal_fixed() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RAISE EXCEPTION 'connection.principalFixed' USING ERRCODE = '42501'; END $$;
+CREATE TRIGGER connection_principal_fixed BEFORE UPDATE OF service_principal ON platform.connections
+  FOR EACH ROW WHEN (NEW.service_principal IS DISTINCT FROM OLD.service_principal)
+  EXECUTE FUNCTION north_star_internal.connection_principal_fixed();
+
+-- Connections are never deleted (0150), so this stays true after one has ended.
+CREATE FUNCTION platform.is_program(t uuid, p uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT p IS NOT NULL AND EXISTS (SELECT FROM platform.connections c
+    WHERE (c.tenant_id, c.service_principal) = (t, p))
+$$;
+-- The person of a transaction is a setting, and the process that answers programs could
+-- be made to set anybody. So on its login nobody is a person in their own name. Asked
+-- about somebody else (0276, 0306), it answers as ever.
+CREATE OR REPLACE FUNCTION north_star_internal.is_not_a_person(t uuid, e uuid, p uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT p IS NULL
+    OR (session_user = 'north_star_program' AND p = nullif(current_setting('north_star.principal_id', true), '')::uuid)
+    OR platform.is_ai_employee(t, e, p) OR platform.is_standing_robot(t, p) OR platform.is_program(t, p)
+    OR EXISTS (SELECT FROM platform.workflow_definitions w WHERE w.tenant_id = t AND w.automation_principal_id = p)
+$$;
+
+-- 0245's guard on every column that names a person. A program is refused in all of
+-- them but one: it may hold a role, and the next trigger says where.
+CREATE OR REPLACE FUNCTION north_star_internal.standing_never_a_person() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE written jsonb := to_jsonb(NEW); named text; BEGIN
+  FOREACH named IN ARRAY TG_ARGV LOOP
+    IF platform.is_standing_robot(NEW.tenant_id, (written->>named)::uuid) THEN
+      RAISE EXCEPTION 'standing.notAPerson'; END IF;
+    IF TG_TABLE_NAME <> 'current_policy_memberships' AND platform.is_program(NEW.tenant_id, (written->>named)::uuid) THEN
+      RAISE EXCEPTION 'program.notAPerson'; END IF; END LOOP;
+  RETURN NEW; END $$;
+
+-- A membership without a company holds in all of them, and a question that names no
+-- company is answered by such a one alone. A program's always names its own company.
+CREATE FUNCTION north_star_internal.program_stands_in_its_company() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF platform.is_program(NEW.tenant_id, NEW.principal_id) AND NOT EXISTS (SELECT FROM platform.connections c
+      WHERE (c.tenant_id, c.environment_id, c.service_principal, c.company_id)
+        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, NEW.legal_entity_id))
+    THEN RAISE EXCEPTION 'program.otherCompany' USING ERRCODE = '42501'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER program_stands_in_its_company BEFORE INSERT OR UPDATE ON platform.current_policy_memberships
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_stands_in_its_company();
+
+-- Who asked only "is it an AI employee" took everybody else for a person. These are a
+-- person's to do, so they ask the one question. The rest, each with its reason, is
+-- listed in test/postgres/program-door.test.ts.
+DO $$ DECLARE x record; routine regprocedure; body text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ('north_star_internal', 'staff_require_decision_authority'), ('north_star_internal', 'ai_require_owner'),
+    ('platform', 'ai_employee_issue'), ('platform', 'open_item_receipt_cost'),
+    ('platform', 'ledger_apply_stock_setup'), ('platform', 'ledger_stock_setup_read'),
+    ('north_star_internal', 'staff_reviewer_authority'), ('north_star_internal', 'staff_reviewer_target'),
+    ('north_star_internal', 'staff_holds_customize_author'), ('north_star_internal', 'staff_approver_choices'),
+    ('north_star_internal', 'staff_sole_owner'), ('north_star_internal', 'role_press_held')) AS v(place, named) LOOP
+    SELECT p.oid INTO STRICT routine FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace = x.place::regnamespace AND p.proname = x.named
+        AND strpos(p.prosrc, 'platform.is_ai_employee(') > 0;
+    body := pg_catalog.pg_get_functiondef(routine);
+    IF length(body) - length(replace(body, 'platform.is_ai_employee(', '')) <> length('platform.is_ai_employee(')
+      THEN RAISE EXCEPTION 'program door: % asks otherwise than expected', routine; END IF;
+    EXECUTE replace(body, 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('); END LOOP; END $$;
+-- A price is a person's to enter (0291), and nobody but a person writes rights. An AI
+-- employee, and work of ours that names nobody, stay as they were in both.
+DO $$ DECLARE x record; routine regprocedure; body text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ('platform', 'billing_publish', 'platform.is_standing_robot(t, actor)',
+      '(platform.is_standing_robot(t, actor) OR platform.is_program(t, actor))'),
+    ('north_star_internal', 'ai_refuse_policy_write', 'THEN RAISE EXCEPTION ''ai_employee.ownPolicy''; END IF;',
+      'THEN RAISE EXCEPTION ''ai_employee.ownPolicy''; END IF;
+  IF platform.is_program(north_star_internal.trusted_tenant_id(), nullif(current_setting(''north_star.principal_id'', true), '''')::uuid)
+    THEN RAISE EXCEPTION ''program.needsAPerson'' USING ERRCODE = ''42501''; END IF;'),
+    -- Two checks of scope that name the logins they hold to their own scope.
+    ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),
+    ('north_star_internal', 'advance_semantic_aggregate_generation', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'',')
+  ) AS v(place, named, original, replacement) LOOP
+    SELECT p.oid INTO STRICT routine FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace = x.place::regnamespace AND p.proname = x.named
+        AND strpos(p.prosrc, split_part(x.original, chr(10), 1)) > 0;
+    body := pg_catalog.pg_get_functiondef(routine);
+    IF length(body) - length(replace(body, x.original, '')) <> length(x.original)
+      THEN RAISE EXCEPTION 'program door: % asks otherwise than expected', routine; END IF;
+    EXECUTE replace(body, x.original, x.replacement); END LOOP; END $$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Keys, calls and refusals. No login holds a right on these tables.
+-- ---------------------------------------------------------------------------
+CREATE TABLE platform.connection_keys (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
+  key_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  -- SHA-256 of 256 random bits that are shown once and kept nowhere.
+  key_hash bytea NOT NULL UNIQUE CHECK (octet_length(key_hash) = 32),
+  made_by uuid NOT NULL, made_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  ends_at timestamptz, ended_by uuid,
+  last_used_at timestamptz,
+  PRIMARY KEY (connection_id, key_id),
+  CONSTRAINT connection_keys_ended CHECK ((ends_at IS NULL) = (ended_by IS NULL)),
+  FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
+);
+-- One call: the pass the door was given, then the handle of the process that took it.
+-- Counted by for a minute; then its row serves a later call of the company, so nothing
+-- is deleted and nothing piles up. What a program did stands in the trail.
+CREATE TABLE platform.connection_calls (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
+  call_id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, key_id uuid NOT NULL,
+  pass_hash bytea NOT NULL UNIQUE CHECK (octet_length(pass_hash) = 32),
+  request_hash bytea NOT NULL CHECK (octet_length(request_hash) = 32),
+  opened_at timestamptz NOT NULL DEFAULT clock_timestamp(), take_by timestamptz NOT NULL,
+  taken_at timestamptz, handle_hash bytea UNIQUE CHECK (octet_length(handle_hash) = 32), deadline timestamptz,
+  closed_at timestamptz,
+  CONSTRAINT connection_calls_taken CHECK (num_nonnulls(taken_at, handle_hash, deadline) IN (0, 3)),
+  FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections,
+  FOREIGN KEY (connection_id, key_id) REFERENCES platform.connection_keys
+);
+CREATE INDEX connection_calls_recent ON platform.connection_calls (tenant_id, environment_id, company_id, opened_at);
+-- What was refused, counted: one row for each connection, reason and hour.
+CREATE TABLE platform.connection_refusals (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
+  hour timestamptz NOT NULL,
+  code text NOT NULL CHECK (code IN ('wrongKey', 'off', 'tooMany', 'tooLarge', 'origin', 'malformed', 'notAllowed', 'failed')),
+  refused bigint NOT NULL DEFAULT 1 CHECK (refused > 0),
+  last_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The ID of the list that was asked for last. Only a call with a right key names one.
+  last_asked text CHECK (last_asked ~ '^[a-z0-9.:_-]{1,200}$'),
+  PRIMARY KEY (connection_id, hour, code),
+  FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
+);
+DO $$ DECLARE tab regclass; BEGIN
+  FOREACH tab IN ARRAY ARRAY['platform.connection_keys', 'platform.connection_calls', 'platform.connection_refusals']::regclass[] LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', tab);
+    EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', tab);
+    EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, north_star_runtime, north_star_door, north_star_program', tab); END LOOP; END $$;
+CREATE TRIGGER no_delete BEFORE DELETE OR TRUNCATE ON platform.connection_keys
+  FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change();
+
+CREATE FUNCTION north_star_internal.connection_refused(c platform.connections, why text, asked text) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  INSERT INTO platform.connection_refusals AS r (tenant_id, environment_id, company_id, connection_id, hour, code, last_asked)
+    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, date_trunc('hour', clock_timestamp()), why, asked)
+    ON CONFLICT (connection_id, hour, code) DO UPDATE SET refused = r.refused + 1, last_at = clock_timestamp(),
+      last_asked = coalesce(excluded.last_asked, r.last_asked); END $$;
+
+-- A key that counts now, of a connection that is on.
+CREATE FUNCTION north_star_internal.connection_key_live(connection uuid, key uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.connection_keys k JOIN platform.connections c USING (connection_id)
+    WHERE (k.connection_id, k.key_id) = (connection, key) AND c.status = 'active'
+      AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp()))
+$$;
+
+-- The owner makes and ends a key. The seat is asked, and that it is a person: on the
+-- login that answers programs nobody is (is_not_a_person above).
+CREATE FUNCTION north_star_internal.connection_owner(c uuid) RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE p uuid := north_star_internal.connection_principal(); BEGIN
+  IF p IS NULL OR NOT north_star_internal.schedule_member(c)
+    OR NOT north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p)
+    THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;
+  RETURN p; END $$;
+CREATE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; BEGIN
+  c := north_star_internal.connection_row(scope_company, scope_connection, false);
+  IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
+  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
+    WHERE k.connection_id = c.connection_id AND k.ends_at IS NULL;
+  INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_hash, made_by)
+    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, hash, p) RETURNING key_id INTO made;
+  RETURN made; END $$;
+CREATE FUNCTION platform.connection_key_end(scope_company uuid, scope_connection uuid, ended uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; BEGIN
+  c := north_star_internal.connection_row(scope_company, scope_connection, false);
+  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
+    WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND k.ends_at IS NULL;
+  RETURN FOUND; END $$;
+CREATE FUNCTION platform.connection_calls_list(scope_company uuid)
+RETURNS TABLE (connection_id uuid, hour timestamptz, code text, refused bigint, last_at timestamptz, last_asked text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.connection_owner(scope_company);
+  RETURN QUERY SELECT r.connection_id, r.hour, r.code, r.refused, r.last_at, r.last_asked FROM platform.connection_refusals r
+    WHERE (r.tenant_id, r.environment_id, r.company_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), scope_company) AND r.hour > clock_timestamp() - interval '90 days'
+    ORDER BY r.hour DESC, r.connection_id, r.code LIMIT 500; END $$;
+
+-- ---------------------------------------------------------------------------
+-- 3. The door.
+-- ---------------------------------------------------------------------------
+-- An address that is not there, a wrong key and one switched off answer alike. A wrong
+-- key is counted for the owner and never against the program's own limit, or whoever
+-- knows the address could lock it out.
+CREATE FUNCTION platform.connection_call_open(address uuid, hash bytea, request bytea)
+RETURNS TABLE (outcome text, pass text, wait_seconds integer)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections; k platform.connection_keys; made text; oldest timestamptz; BEGIN
+  IF session_user <> 'north_star_door' OR hash IS NULL OR request IS NULL THEN
+    RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO c FROM platform.connections x WHERE x.connection_id = address;
+  IF NOT FOUND THEN RETURN QUERY SELECT 'refused'::text, NULL::text, NULL::integer; RETURN; END IF;
+  SELECT * INTO k FROM platform.connection_keys x WHERE (x.connection_id, x.key_hash) = (c.connection_id, hash)
+    AND (x.ends_at IS NULL OR x.ends_at > clock_timestamp());
+  IF k.key_id IS NULL OR c.status <> 'active' THEN
+    PERFORM north_star_internal.connection_refused(c, CASE WHEN k.key_id IS NULL THEN 'wrongKey' ELSE 'off' END, NULL);
+    RETURN QUERY SELECT 'refused'::text, NULL::text, NULL::integer; RETURN; END IF;
+  -- One after another for each company, so that two calls at once are both counted.
+  PERFORM pg_advisory_xact_lock(hashtextextended('north_star.connection_calls:' || c.tenant_id || ':' || c.environment_id || ':' || c.company_id, 0));
+  SELECT CASE
+      WHEN count(*) FILTER (WHERE y.connection_id = c.connection_id) >= 120 THEN min(y.opened_at) FILTER (WHERE y.connection_id = c.connection_id)
+      WHEN count(*) >= 600 THEN min(y.opened_at)
+      WHEN count(*) FILTER (WHERE y.connection_id = c.connection_id AND y.running) >= 2 OR count(*) FILTER (WHERE y.running) >= 3
+        THEN clock_timestamp() - interval '59 seconds' END INTO oldest
+    FROM (SELECT x.connection_id, x.opened_at, x.closed_at IS NULL AND coalesce(x.deadline, x.take_by) > clock_timestamp() AS running
+        FROM platform.connection_calls x
+       WHERE (x.tenant_id, x.environment_id, x.company_id) = (c.tenant_id, c.environment_id, c.company_id)
+         AND x.opened_at > clock_timestamp() - interval '1 minute') y;
+  IF oldest IS NOT NULL THEN
+    PERFORM north_star_internal.connection_refused(c, 'tooMany', NULL);
+    RETURN QUERY SELECT 'tooMany'::text, NULL::text,
+      greatest(1, ceil(extract(epoch FROM oldest + interval '1 minute' - clock_timestamp())))::integer; RETURN; END IF;
+  made := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE platform.connection_calls x SET connection_id = c.connection_id, call_id = gen_random_uuid(), key_id = k.key_id,
+      pass_hash = sha256(convert_to(made, 'UTF8')), request_hash = request, opened_at = clock_timestamp(),
+      take_by = clock_timestamp() + interval '30 seconds', taken_at = NULL, handle_hash = NULL, deadline = NULL, closed_at = NULL
+    WHERE x.call_id = (SELECT y.call_id FROM platform.connection_calls y
+      WHERE (y.tenant_id, y.environment_id, y.company_id) = (c.tenant_id, c.environment_id, c.company_id)
+        AND y.opened_at < clock_timestamp() - interval '1 minute' AND coalesce(y.deadline, y.take_by) < clock_timestamp()
+      ORDER BY y.opened_at LIMIT 1 FOR UPDATE SKIP LOCKED);
+  IF NOT FOUND THEN
+    INSERT INTO platform.connection_calls (tenant_id, environment_id, company_id, connection_id, key_id, pass_hash, request_hash, take_by)
+      VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, k.key_id, sha256(convert_to(made, 'UTF8')), request,
+        clock_timestamp() + interval '30 seconds'); END IF;
+  UPDATE platform.connection_keys x SET last_used_at = clock_timestamp() WHERE (x.connection_id, x.key_id) = (k.connection_id, k.key_id)
+    AND (x.last_used_at IS NULL OR x.last_used_at < clock_timestamp() - interval '1 minute');
+  RETURN QUERY SELECT 'open'::text, made, NULL::integer; END $$;
+
+-- What the door refuses before it asks: counted for an address that exists. It answers
+-- nothing, so it tells nobody whether one does.
+CREATE FUNCTION platform.connection_call_refused(address uuid, why text) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections; BEGIN
+  IF session_user <> 'north_star_door' OR why IS NULL OR why NOT IN ('tooMany', 'tooLarge', 'origin', 'malformed') THEN
+    RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO c FROM platform.connections x WHERE x.connection_id = address;
+  IF FOUND THEN PERFORM north_star_internal.connection_refused(c, why, NULL); END IF; END $$;
+
+-- ---------------------------------------------------------------------------
+-- 4. The process that answers.
+-- ---------------------------------------------------------------------------
+-- Once, for exactly this request, and in a transaction of its own: whatever is rolled
+-- back later, the pass stays used. The handle is given to nobody else, ever.
+CREATE FUNCTION platform.connection_pass_take(pass text, request bytea)
+RETURNS TABLE (tenant_id uuid, environment_id uuid, company_id uuid, connection_id uuid, principal_id uuid, handle text, milliseconds integer)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x platform.connection_calls; made text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''); BEGIN
+  IF session_user <> 'north_star_program' THEN RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END IF;
+  UPDATE platform.connection_calls y SET taken_at = clock_timestamp(), handle_hash = sha256(convert_to(made, 'UTF8')),
+      deadline = clock_timestamp() + interval '60 seconds'
+    WHERE y.pass_hash = sha256(convert_to(pass, 'UTF8')) AND y.request_hash = request
+      AND y.taken_at IS NULL AND y.closed_at IS NULL AND y.take_by > clock_timestamp()
+    RETURNING * INTO x;
+  IF x.call_id IS NULL OR NOT north_star_internal.connection_key_live(x.connection_id, x.key_id) THEN RETURN; END IF;
+  RETURN QUERY SELECT c.tenant_id, c.environment_id, c.company_id, c.connection_id, c.service_principal, made, 60000
+    FROM platform.connections c WHERE c.connection_id = x.connection_id; END $$;
+
+-- The connection whose call this handle is, now, or nothing. A write holds it, so that
+-- switching off and a write happen one after the other.
+CREATE FUNCTION north_star_internal.program_call(t uuid, e uuid, shown text, request text, hold boolean) RETURNS platform.connections
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x platform.connection_calls; c platform.connections; BEGIN
+  IF session_user <> 'north_star_program' OR shown IS NULL OR request !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
+  SELECT * INTO x FROM platform.connection_calls y WHERE y.handle_hash = sha256(convert_to(shown, 'UTF8'))
+    AND (y.tenant_id, y.environment_id, y.request_hash) = (t, e, decode(request, 'hex'));
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF hold THEN PERFORM 1 FROM platform.connections y WHERE y.connection_id = x.connection_id FOR SHARE; END IF;
+  IF x.closed_at IS NOT NULL OR x.deadline <= clock_timestamp()
+    OR NOT north_star_internal.connection_key_live(x.connection_id, x.key_id) THEN RETURN NULL; END IF;
+  SELECT * INTO c FROM platform.connections y WHERE y.connection_id = x.connection_id;
+  RETURN c; END $$;
+CREATE FUNCTION platform.connection_call_principal(t uuid, e uuid, shown text, request text, hold boolean) RETURNS uuid
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (north_star_internal.program_call(t, e, shown, request, hold)).service_principal
+$$;
+CREATE FUNCTION platform.connection_call_close(shown text, why text, asked text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x platform.connection_calls; c platform.connections; BEGIN
+  IF session_user <> 'north_star_program' OR (why IS NOT NULL AND why NOT IN ('malformed', 'notAllowed', 'failed', 'off')) THEN
+    RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END IF;
+  UPDATE platform.connection_calls y SET closed_at = clock_timestamp()
+    WHERE y.handle_hash = sha256(convert_to(shown, 'UTF8')) AND y.closed_at IS NULL RETURNING * INTO x;
+  IF x.call_id IS NULL THEN RETURN false; END IF;
+  IF why IS NOT NULL THEN
+    SELECT * INTO c FROM platform.connections y WHERE y.connection_id = x.connection_id;
+    PERFORM north_star_internal.connection_refused(c, why, asked); END IF;
+  RETURN true; END $$;
+
+-- ---------------------------------------------------------------------------
+-- 5. The trail, keyed on who (as 0245). The card settlement's SERVICE rows (0117) are
+-- somebody else's and pass. The principal of a connection that never had a key writes
+-- as its importer (0150, channel IMPORT) as before.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION north_star_internal.program_row_allowed(t uuid, e uuid, executor uuid, kind text, others uuid[], via text)
+RETURNS platform.connections LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE own platform.connections; calling platform.connections; BEGIN
+  IF EXISTS (SELECT FROM platform.connections c WHERE c.tenant_id = t AND c.service_principal = ANY (others)) THEN
+    RAISE EXCEPTION 'program.attribution' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO own FROM platform.connections c WHERE (c.tenant_id, c.environment_id, c.service_principal) = (t, e, executor);
+  IF own.connection_id IS NULL THEN
+    -- Whatever the process that answers programs is made to do, it writes as nobody else.
+    IF session_user = 'north_star_program' OR platform.is_program(t, executor) THEN
+      RAISE EXCEPTION 'program.attribution' USING ERRCODE = '42501'; END IF;
+    RETURN NULL; END IF;
+  IF kind <> 'SERVICE' OR num_nonnulls(VARIADIC others) > 0 THEN
+    RAISE EXCEPTION 'program.attribution' USING ERRCODE = '42501'; END IF;
+  IF via = 'IMPORT' AND session_user <> 'north_star_program'
+    AND NOT EXISTS (SELECT FROM platform.connection_keys k WHERE k.connection_id = own.connection_id) THEN RETURN own; END IF;
+  calling := north_star_internal.program_call(t, e, nullif(current_setting('north_star.program_call', true), ''),
+    nullif(current_setting('north_star.program_request', true), ''), true);
+  IF via IS DISTINCT FROM 'API' OR calling.connection_id IS DISTINCT FROM own.connection_id THEN
+    RAISE EXCEPTION 'program.notCalling' USING ERRCODE = '42501'; END IF;
+  RETURN own; END $$;
+CREATE FUNCTION north_star_internal.program_attribution_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE own platform.connections; written text; BEGIN
+  own := north_star_internal.program_row_allowed(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id,
+    NEW.execution_principal_kind, ARRAY[NEW.subject_principal_id, NEW.initiating_human_id, NEW.approving_human_id,
+      NEW.delegating_principal_id, NEW.delegated_to_principal_id], NEW.channel);
+  IF own.connection_id IS NULL OR NEW.channel = 'IMPORT' THEN RETURN NEW; END IF;
+  written := CASE WHEN NEW.policy_inputs #>> '{legalEntityId,representation}' = 'VALUE'
+    THEN NEW.policy_inputs #>> '{legalEntityId,value}' END;
+  IF (written IS NOT NULL OR NEW.outcome = 'SUCCEEDED') AND written IS DISTINCT FROM own.company_id::text THEN
+    RAISE EXCEPTION 'program.otherCompany' USING ERRCODE = '42501'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER program_attribution_guard BEFORE INSERT ON platform.trust_action_invocations
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_attribution_guard();
+CREATE FUNCTION north_star_internal.program_change_attribution_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.program_row_allowed(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id,
+    NEW.execution_principal_kind, ARRAY[NEW.subject_principal_id, NEW.initiating_human_id, NEW.approving_human_id,
+      NEW.delegating_principal_id, NEW.delegated_to_principal_id],
+    (SELECT i.channel FROM platform.trust_action_invocations i WHERE (i.tenant_id, i.environment_id, i.invocation_id)
+      = (NEW.tenant_id, NEW.environment_id, NEW.invocation_id)));
+  RETURN NEW; END $$;
+CREATE TRIGGER program_change_attribution_guard BEFORE INSERT ON platform.trust_business_change_documents
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_change_attribution_guard();
+
+-- That login says and spends no yes, and gives nobody a right: not one row of any table
+-- where a person is written down (0245's own list), nor of the rights themselves.
+CREATE FUNCTION north_star_internal.program_never_decides() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;
+  RETURN NULL; END $$;
+DO $$ DECLARE tab regclass; BEGIN
+  FOR tab IN SELECT g.tgrelid FROM pg_catalog.pg_trigger g WHERE g.tgname = 'standing_never_a_person'
+    UNION SELECT 'platform.current_policy_roles'::regclass UNION SELECT 'platform.current_policy_permission_grants'::regclass LOOP
+    EXECUTE format('CREATE TRIGGER program_never_decides BEFORE INSERT OR UPDATE OR DELETE ON %s
+      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.program_never_decides()', tab); END LOOP; END $$;
+
+-- ---------------------------------------------------------------------------
+-- 6. Who may run what.
+-- ---------------------------------------------------------------------------
+DO $$ DECLARE fn regprocedure; BEGIN
+  FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
+      AND (p.proname LIKE 'program\_%' OR p.proname IN ('is_program', 'connection_principal_fixed', 'connection_refused', 'connection_key_live',
+        'connection_owner', 'connection_key_put', 'connection_key_end', 'connection_calls_list', 'connection_call_open', 'connection_call_refused',
+        'connection_pass_take', 'connection_call_principal', 'connection_call_close')) LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
+GRANT EXECUTE ON FUNCTION platform.connection_call_open(uuid, bytea, bytea), platform.connection_call_refused(uuid, text) TO north_star_door;
+GRANT EXECUTE ON FUNCTION platform.connection_pass_take(text, bytea), platform.connection_call_principal(uuid, uuid, text, text, boolean),
+  platform.connection_call_close(text, text, text) TO north_star_program;
+GRANT EXECUTE ON FUNCTION platform.connection_key_put(uuid, uuid, bytea), platform.connection_key_end(uuid, uuid, uuid),
+  platform.connection_calls_list(uuid) TO north_star_runtime;

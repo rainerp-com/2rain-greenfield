@@ -183,11 +183,7 @@ import {
 import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
-import {
-  agentDelegationOf,
-  standingAuthorityOf,
-  type TrustedRequestContext,
-} from '@north-star/runtime';
+import { ruleByActor, type TrustedRequestContext } from '@north-star/runtime';
 import {
   type RequestRuntimeView,
   RequestRuntimeViewRefusalError,
@@ -229,6 +225,7 @@ import {
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import type { ResolvedActorAttribution } from '../../platform-runtime/src/trust/contracts.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
@@ -292,13 +289,16 @@ export function composeServingGateways(
      * shares. A test names a type of its own with it, in the database as well;
      * production never passes it and has the contacts' list, and nothing else. */
     readonly sharedPressList?: SharedPressList;
+    /** DOOR-1: a host with no standing identity of its own reads a release as
+     * the request that needs it. Absent: as `runtimeContext`. */
+    readonly loadRelease?: (releaseId: MintedUuid) => Promise<ServingRelease>;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
     scannerPool?: pg.Pool | undefined;
   },
 ) {
-  const actorIssuer = humanActorIssuer();
+  const actorIssuer = actingIssuer();
   if (options.confirmationGrantRows === 'issue' && !options.approvalPool)
     throw new Error(
       'issuing confirmation grant rows needs the approval issuer login',
@@ -591,7 +591,13 @@ export function composeServingGateways(
   };
   const servingFor = releaseServingRoute(
     (releaseId) =>
-      loadServingRelease(runtimePool, runtimeContext, releaseId as MintedUuid),
+      options.loadRelease
+        ? options.loadRelease(releaseId as MintedUuid)
+        : loadServingRelease(
+            runtimePool,
+            runtimeContext,
+            releaseId as MintedUuid,
+          ),
     (release) => buildServing(release),
   );
   const policy = bootPolicy;
@@ -1996,16 +2002,16 @@ export function requiredProjection(compiled: CompileSuccess, familyId: string) {
   return reference;
 }
 
-function humanActorIssuer(): TrustedActorEnvelopeIssuer {
+/** DOOR-1: who a trail row names, ruled for every kind of actor there is. */
+export function actingIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
-    async resolve(context) {
-      // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
-      // recorded as itself (AGENT), with that person as initiating human and
-      // delegator and the issuance as the delegation; SQL re-checks all of it
-      // and the off switch at the write (0156 ai_attribution_guard).
-      const agent = agentDelegationOf(context);
-      if (agent)
-        return {
+    resolve: async (context) =>
+      ruleByActor<ResolvedActorAttribution>(context, {
+        // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
+        // recorded as itself (AGENT), with that person as initiating human and
+        // delegator and the issuance as the delegation; SQL re-checks all of it
+        // and the off switch at the write (0156 ai_attribution_guard).
+        aiEmployee: (agent) => ({
           approvingHumanId: agent.approvingHumanId,
           delegation: {
             delegationId: agent.issuanceId,
@@ -2018,42 +2024,53 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           },
           initiatingHumanId: agent.humanId,
           subject: null,
-        };
-      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
-      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
-      // approving person. SQL re-checks all of it (0245 standing guard).
-      const standing = standingAuthorityOf(context);
-      if (standing) {
-        const executor = {
-          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
-          principalId: context.principalId,
-        } as const;
-        return {
-          approvingHumanId: null,
-          delegation: {
-            delegationId: standing.authorityId,
-            delegatingPrincipal: {
-              kind: 'HUMAN',
-              principalId: standing.holderId,
+        }),
+        // SCHED-3A: scheduled work is recorded as what carried it out (a robot
+        // is AUTOMATION, never HUMAN), acting for the authority's holder, with
+        // no approving person. SQL re-checks all of it (0245 standing guard).
+        scheduledRun: (standing) => {
+          const executor = {
+            kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+            principalId: context.principalId,
+          } as const;
+          return {
+            approvingHumanId: null,
+            delegation: {
+              delegationId: standing.authorityId,
+              delegatingPrincipal: {
+                kind: 'HUMAN',
+                principalId: standing.holderId,
+              },
+              delegatedTo: executor,
             },
-            delegatedTo: executor,
-          },
-          executionPrincipal: executor,
-          initiatingHumanId: standing.holderId,
-          subject: null,
-        };
-      }
-      return {
-        approvingHumanId: null,
-        delegation: null,
-        executionPrincipal: {
-          kind: 'HUMAN',
-          principalId: context.principalId,
+            executionPrincipal: executor,
+            initiatingHumanId: standing.holderId,
+            subject: null,
+          };
         },
-        initiatingHumanId: context.principalId,
-        subject: null,
-      };
-    },
+        // DOOR-1: a program is recorded as itself, for nobody. SQL holds its
+        // row to that, to its company and to its live call (0450).
+        program: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'SERVICE',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: null,
+          subject: null,
+        }),
+        person: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'HUMAN',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: context.principalId,
+          subject: null,
+        }),
+      }),
   });
 }
 

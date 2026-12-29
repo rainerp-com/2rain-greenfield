@@ -37,7 +37,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
-import { standingAuthorityOf } from '../../runtime/src/request-context.js';
+import { whoActs } from '../../runtime/src/request-context.js';
 import { storageOf } from './charge-so-far.js';
 import { CURRENT_POLICY_RUNTIME_BINDINGS } from './current-policy.js';
 import {
@@ -700,7 +700,7 @@ export function repeatingJournals(
       const context = trustedContextForRequestRuntimeView(view);
       const part = (name: string) =>
         openedRecordKey(wanted.repeatId, `${wanted.month} ${name}`);
-      const run = standingAuthorityOf(context) !== null;
+      const run = whoActs(context).kind === 'scheduledRun';
       const draftId = repeatDraftId(wanted.repeatId, wanted.month);
       const create = (
         operationId: string,

@@ -1,18 +1,22 @@
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { noteLostCommit } from '../../runtime/src/operation-fault.js';
+import { PROGRAM_LOGIN, RUNTIME_LOGIN } from './runtime-logins.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
-  agentDelegationOf,
   AuthenticationRequiredError,
   AuthenticatedRequestEntryAdapter,
   assertTrustedRequestContext,
-  standingAuthorityOf,
+  ruleByActor,
+  whoActs,
 } from '@north-star/runtime';
 import { Client, type Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-import type { TrustedRequestContext } from '@north-star/runtime';
+import type {
+  ProgramCallClaim,
+  TrustedRequestContext,
+} from '@north-star/runtime';
 
 export class UnsafeDatabaseRoleError extends Error {
   override readonly name = 'UnsafeDatabaseRoleError';
@@ -300,7 +304,15 @@ export async function runWriteCheck(
   client: PoolClient,
   context: TrustedRequestContext,
 ): Promise<(() => Promise<void>) | null> {
-  if (!standingAuthorityOf(context)) return null;
+  // DOOR-1: a program is held to its audit row as a run is.
+  const audited = ruleByActor(context, {
+    person: () => false,
+    // Its writes go through the gateways and its row is guarded in 0156.
+    aiEmployee: () => false,
+    scheduledRun: () => true,
+    program: () => true,
+  });
+  if (!audited) return null;
   const before = await rowsWritten(client);
   return () => refuseUnauditedRunWrite(client, before);
 }
@@ -312,7 +324,7 @@ async function runTrustedTransaction<T>(
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
   {
-    role = 'north_star_runtime',
+    role = RUNTIME_LOGIN,
     writerMode,
     writerMs = IMPORT_ATTEMPT_LIMITS.totalMs,
     readCommitted,
@@ -362,7 +374,7 @@ async function runTrustedTransaction<T>(
     transactionOpen = true;
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
-    await assertRuntimeLoginRole(client, role);
+    await assertRuntimeLoginRole(client, loginFor(context, role));
     await setTrustedIdentity(client, context, mode);
     const settleRun = await runWriteCheck(client, context);
     result = await openTransactions.run(opened, () => run(client));
@@ -1004,7 +1016,12 @@ class ReadSnapshot {
           client,
           this.deadline.remainingMilliseconds,
         );
-      await setTrustedIdentity(client, identity);
+      await setTrustedIdentity(
+        client,
+        identity,
+        // A program's call is only looked at: this transaction may not lock.
+        whoActs(identity).kind === 'program' ? 'read' : 'write',
+      );
       live =
         (
           await client.query<{ live_policy_version: string }>(
@@ -1055,7 +1072,7 @@ class ReadSnapshot {
           client,
           this.deadline.remainingMilliseconds,
         );
-      await assertRuntimeLoginRole(client);
+      await assertRuntimeLoginRole(client, loginFor(context, RUNTIME_LOGIN));
       await setTrustedIdentity(client, context, 'read');
       // Session verification publishes a database clock observation. Seal the
       // snapshot read-only before handing this client to any application read.
@@ -1165,9 +1182,14 @@ function sameIdentity(
   );
 }
 
+/** DOOR-1: a program's calls run on a login of their own, so the database tells
+ * the two apart. Neither login serves the other's requests. */
+const loginFor = (context: TrustedRequestContext, role: string): string =>
+  whoActs(context).kind === 'program' ? PROGRAM_LOGIN : role;
+
 async function assertRuntimeLoginRole(
   client: PoolClient,
-  expectedRole = 'north_star_runtime',
+  expectedRole: string,
 ): Promise<void> {
   const role = await client.query<{
     bypass_rls: boolean;
@@ -1251,13 +1273,16 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
   parameters: readonly unknown[],
 ): Promise<R | undefined> {
   assertTrustedRequestContext(context);
-  if (agentDelegationOf(context))
+  const refused = ruleByActor(context, {
+    person: () => null,
+    aiEmployee: () => 'AI employee issuance',
+    scheduledRun: () => 'standing authority',
+    // DOOR-1: it would take the program's name without asking its call.
+    program: () => 'call of a program',
+  });
+  if (refused)
     throw new UnsafeDatabaseRoleError(
-      'a trusted definer call carries no AI employee issuance',
-    );
-  if (standingAuthorityOf(context))
-    throw new UnsafeDatabaseRoleError(
-      'a trusted definer call carries no standing authority',
+      `a trusted definer call carries no ${refused}`,
     );
   const session = staffSessions.get(context);
   refuseWaitForItself(context, null);
@@ -1663,8 +1688,11 @@ export async function setTrustedIdentity(
   // SQL can record the asking person where a person of record is owed (0156).
   // SCHED-3A: work with nobody present names its authority, its work and its
   // lease, which SQL reads again on every decision and every write (0245).
-  const agent = agentDelegationOf(context);
-  const standing = standingAuthorityOf(context);
+  const who = whoActs(context);
+  const agent = who.kind === 'aiEmployee' ? who.claim : null;
+  const standing = who.kind === 'scheduledRun' ? who.claim : null;
+  if (who.kind === 'program')
+    return setProgramIdentity(client, context, who.claim, mode);
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),
               set_config('north_star.environment_id', $2, true),
@@ -1685,6 +1713,41 @@ export async function setTrustedIdentity(
       standing?.leaseToken ?? '',
     ],
   );
+}
+
+/**
+ * DOOR-1: a program's transaction shows the handle of its call, and the
+ * database says whose it is: the call open and in time, for this very request,
+ * the program on, its key live. A write also locks the connection, so that
+ * switching it off and a write happen one after the other. Only the login of
+ * the answering process may ask.
+ */
+async function setProgramIdentity(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call: ProgramCallClaim,
+  mode: 'read' | 'write',
+): Promise<void> {
+  const { rowCount } = await client.query(
+    `SELECT set_config('north_star.tenant_id',$1,true),
+      set_config('north_star.environment_id',$2,true),
+      set_config('north_star.principal_id',verified::text,true),
+      set_config('north_star.request_id',$4,true),
+      set_config('north_star.program_call',$5,true),
+      set_config('north_star.program_request',$6,true)
+      FROM platform.connection_call_principal($1::text::uuid,$2::text::uuid,$5,$6,$7) AS verified
+      WHERE verified=$3::uuid`,
+    [
+      context.tenantId,
+      context.environmentId,
+      context.principalId,
+      context.requestId,
+      call.handle,
+      call.requestDigest,
+      mode === 'write',
+    ],
+  );
+  if (!rowCount) throw new AuthenticationRequiredError('program call ended');
 }
 
 /**

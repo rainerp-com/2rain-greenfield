@@ -112,8 +112,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         const manager = randomUUID(),
           managerB = randomUUID(),
           reader = randomUUID(),
-          foreign = randomUUID(),
-          service = randomUUID();
+          foreign = randomUUID();
         for (const [tenant, slug] of [
           [t1, 'conn-one'],
           [t2, 'conn-two'],
@@ -152,11 +151,9 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await member(t1, managerB, companyB, true);
         await member(t1, reader, companyA, false);
         await member(t2, foreign, companyA, true);
-        // A tenant-wide manager, and the service principal, a member of company A
-        // (read only).
+        // A tenant-wide manager.
         const wide = randomUUID();
         await member(t1, wide, null, true);
-        await member(t1, service, companyA, false);
 
         // One released storage per tenant: a company master (the legal-entity
         // registry) and a company-owned customer record type.
@@ -817,12 +814,15 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         // A real trust chain: one release, the trust service writing the change
         // document of an IMPORT-channel invocation in the link's transaction.
         const { releaseId, pointer } = releases.get(t1)!;
-        await q(
-          runtime,
-          A,
-          'SELECT platform.connection_set_service_principal($1,$2,$3,2)',
-          [companyA, conn, service],
-        );
+        // DOOR-1: the principal is minted with the connection, never set; here it
+        // is a member of company A (read only).
+        const service = (
+          await admin.query<{ p: string }>(
+            'SELECT service_principal AS p FROM platform.connections WHERE connection_id=$1',
+            [conn],
+          )
+        ).rows[0]!.p;
+        await member(t1, service, companyA, false);
         const context = await new AuthenticatedRequestEntryAdapter(
           async () => ({
             tenantId: t1,
@@ -1342,30 +1342,19 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               /connection\.denied/,
               'a session with no principal wrote a link',
             );
-            // A connection whose service principal holds no membership in the company.
-            const stranger = randomUUID();
-            await q(
-              runtime,
-              A,
-              'SELECT platform.connection_set_service_principal($1,$2,$3,$4)',
-              [
-                companyA,
-                conn,
-                stranger,
-                (
-                  await one<{ r: string }>(
-                    runtime,
-                    A,
-                    'SELECT revision AS r FROM platform.connection_list($1) WHERE connection_id=$2',
-                    [companyA, conn],
-                  )
-                ).r,
-              ],
-            );
+            // The connection's own service principal, once it holds no membership in
+            // the company.
+            const stands = (on: boolean) =>
+              admin.query(
+                `UPDATE platform.current_policy_memberships SET revoked_at=${on ? 'NULL' : 'clock_timestamp()'}
+                  WHERE tenant_id=$1 AND principal_id=$2`,
+                [t1, service],
+              );
+            await stands(false);
             try {
               await refused(
                 link(
-                  { t: t1, e: env, p: stranger },
+                  { t: t1, e: env, p: service },
                   'C-ST',
                   await customer(companyA),
                   1,
@@ -1376,24 +1365,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                 'a service principal with no membership in the company wrote a link',
               );
             } finally {
-              await q(
-                runtime,
-                A,
-                'SELECT platform.connection_set_service_principal($1,$2,$3,$4)',
-                [
-                  companyA,
-                  conn,
-                  service,
-                  (
-                    await one<{ r: string }>(
-                      runtime,
-                      A,
-                      'SELECT revision AS r FROM platform.connection_list($1) WHERE connection_id=$2',
-                      [companyA, conn],
-                    )
-                  ).r,
-                ],
-              );
+              await stands(true);
             }
           },
         );
@@ -1954,14 +1926,6 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               [c, conn, 'paused'],
               false,
             ),
-          connection_set_service_principal: (s, c) =>
-            q(
-              runtime,
-              s,
-              'SELECT platform.connection_set_service_principal($1,$2,$3,3)',
-              [c, conn, s.p],
-              false,
-            ),
           connection_list: (s, c) =>
             q(
               runtime,
@@ -2177,7 +2141,10 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             await admin.query<{ name: string }>(
               `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace='platform'::regnamespace
                 AND p.prosecdef AND (p.proname LIKE 'connection\\_%' OR p.proname LIKE 'webhook\\_%')
-                AND p.proname NOT IN ('connection_add','connection_inbound_target') ORDER BY 1`,
+                AND p.proname NOT IN ('connection_add','connection_inbound_target')
+                -- DOOR-1's are attacked in program-door.test.ts: they ask the
+                -- owner's seat, or answer a login that nobody here has.
+                AND p.proname !~ '^connection_(key|call|calls|pass)_' ORDER BY 1`,
             )
           ).rows.map((r) => r.name);
           assert.deepEqual(declared, Object.keys(attacks).toSorted());

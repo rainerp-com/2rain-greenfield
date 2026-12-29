@@ -111,7 +111,8 @@ import {
   type WorkResourceRow,
   type WorkRow,
 } from './work-plan-read.js';
-import { standingAuthorityOf } from '@north-star/runtime';
+import { whoActs } from '@north-star/runtime';
+import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
 import { madeByPerson } from './line-maker.js';
 import {
   companyRoleKey,
@@ -15915,8 +15916,10 @@ function acceptedCommand(
   // ROLE-SHARED-1: a tick's press on a record no company owns keeps the company
   // it was made for; another company's role leaves such a contact alone.
   const pressedFor = request.rolePress?.()?.companyId;
+  // DOOR-1: a program's row names it as well.
+  const { kind } = whoActs(request.context);
   const decidedOn: EvidenceMetadataInput =
-    pressedFor || (owner && standingAuthorityOf(request.context))
+    pressedFor || (owner && (kind === 'scheduledRun' || kind === 'program'))
       ? Object.freeze({
           ...metadata,
           legalEntityId: classified('INTERNAL', pressedFor ?? owner!),
@@ -28660,7 +28663,7 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
     const assumed = await roleFacts(client);
     if (
       assumed.currentRole !== 'north_star_module_runtime' ||
-      assumed.sessionRole !== 'north_star_runtime' ||
+      !isRuntimeLogin(assumed.sessionRole) ||
       assumed.superuser ||
       assumed.bypassRls
     ) {
@@ -28674,10 +28677,7 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
     await client.query('RESET ROLE');
     if (!verify) return;
     const reset = await roleFacts(client);
-    if (
-      reset.currentRole !== 'north_star_runtime' ||
-      reset.sessionRole !== 'north_star_runtime'
-    ) {
+    if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
       throw failure(
         'MODULE_ROLE_RESET_FAILED',
         'trusted runtime role was not restored before evidence writes',
@@ -28717,10 +28717,7 @@ export async function withModuleRuntimeRole<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const initial = await roleFacts(client);
-  if (
-    initial.currentRole !== 'north_star_runtime' ||
-    initial.sessionRole !== 'north_star_runtime'
-  ) {
+  if (!worksAsRuntimeLogin(initial.currentRole, initial.sessionRole)) {
     throw failure(
       'MODULE_ROLE_ASSUMPTION_SOURCE_INVALID',
       'module role assumption requires the trusted runtime login',
@@ -28735,7 +28732,7 @@ export async function withModuleRuntimeRole<T>(
   );
   if (
     assumed.currentRole !== 'north_star_module_runtime' ||
-    assumed.sessionRole !== 'north_star_runtime' ||
+    !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
   ) {
@@ -28746,10 +28743,7 @@ export async function withModuleRuntimeRole<T>(
   }
   const result = await run();
   const reset = await roleFacts(client, 'RESET ROLE');
-  if (
-    reset.currentRole !== 'north_star_runtime' ||
-    reset.sessionRole !== 'north_star_runtime'
-  ) {
+  if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
     throw failure(
       'MODULE_ROLE_RESET_FAILED',
       'trusted runtime role was not restored before evidence writes',

@@ -13,7 +13,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
-import { standingAuthorityOf } from '@north-star/runtime';
+import { whoActs } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -2769,7 +2769,7 @@ function generateExecutor(
         expectedRevision = i.expectedRevision;
       const issued = receivableIssue(r.view, documentEntityId);
       // REPEAT-BILL-1: the daily run presses, and nobody is there to look.
-      const run = standingAuthorityOf(r.context) !== null;
+      const run = whoActs(r.context).kind === 'scheduledRun';
       // Fix round 2 (B1) and its review's N4: known coverage is at most that
       // of a plan THIS Generate drafts. Never one merely declared (a binding
       // rolled back leaves its plan declared and its charges issued), nor one

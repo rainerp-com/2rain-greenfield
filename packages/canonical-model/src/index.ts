@@ -343,6 +343,7 @@ export * from './reversal-words.js';
 export * from './taken-billing-words.js';
 export * from './permission-by-name.js';
 export * from './shared-names.js';
+export * from './program-rights.js';
 export * from './role-choices.js';
 export { RoleChoicesSchema } from './schemas.js';
 export * from './item-costs.js';

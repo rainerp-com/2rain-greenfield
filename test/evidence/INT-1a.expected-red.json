@@ -20,11 +20,6 @@
         },
         {
           "file": "test/postgres/connection-core.test.ts",
-          "name": "wall: connection_set_service_principal",
-          "expected": "connection_set_service_principal: (company B reached company A|tenant T2 reached tenant T1)"
-        },
-        {
-          "file": "test/postgres/connection-core.test.ts",
           "name": "wall: connection_secret_put",
           "expected": "connection_secret_put: (company B reached company A|tenant T2 reached tenant T1)"
         },
