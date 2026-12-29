@@ -1,4 +1,4 @@
-// postgres-suite: postgres-712 (estimate 200 s)
+// postgres-suite: postgres-817 (estimate 200 s)
 /**
  * NEW-BESIDE-1 in Chromium: a company sets up "+ New" beside its links in
  * Customize, changes it and takes it off, by clicks, on record types that no
