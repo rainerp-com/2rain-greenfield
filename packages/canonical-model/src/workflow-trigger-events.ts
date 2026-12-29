@@ -302,15 +302,22 @@ export interface WorkflowEngineFactTarget {
 
 /**
  * Whether anything here posts the goods receipt of `goodsReceiptPosted`. Only
- * releases recorded before BUILT-IN-OUT-1 have that record; elsewhere a
+ * releases recorded before BUILT-IN-OUT-1 have that button; elsewhere a
  * workflow on the event would be accepted and never start.
  */
 export function postsGoodsReceipts(definition: unknown): boolean {
-  const { entities } = definition as {
-    entities?: readonly { readonly entityId?: unknown }[];
+  const { operations } = definition as {
+    operations?: readonly {
+      readonly lifecycle?: unknown;
+      readonly effect?: { readonly capability?: { targetId?: unknown } };
+      readonly readBack?: { readonly targetId?: unknown };
+    }[];
   };
-  return (entities ?? []).some(({ entityId }) =>
-    String(entityId).endsWith(':entity.goods_receipt'),
+  return (operations ?? []).some(
+    ({ lifecycle, effect, readBack }) =>
+      lifecycle !== 'retired' &&
+      String(effect?.capability?.targetId).endsWith(':capability.receiving') &&
+      String(readBack?.targetId).endsWith(':query.goods_receipt_get'),
   );
 }
 

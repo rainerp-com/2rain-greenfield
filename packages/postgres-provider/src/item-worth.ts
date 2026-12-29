@@ -23,7 +23,7 @@ export interface ItemWorth {
   /** How many of it have no known cost; '0' when every one has. */
   readonly unvalued: string;
   /** Its cost is there and not this person's to see: never told as none. */
-  readonly kept: boolean;
+  readonly kept?: true;
 }
 
 /** What so many of an item are worth: all of it is exactly the item's value,
@@ -85,7 +85,7 @@ export async function itemWorths(
           onHand: String(figure('on_hand') ?? ''),
           whole: String(figure('inventory_value') ?? ''),
           unvalued: String(figure('unvalued_quantity') ?? ''),
-          kept: figure('unvalued_quantity') === NOT_TOLD,
+          ...(figure('unvalued_quantity') === NOT_TOLD && { kept: true }),
         });
       }
       cursor =
