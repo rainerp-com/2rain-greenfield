@@ -120,7 +120,8 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
             );
           // The same thing twice says nothing else.
           const twice = await tag(ada, '47 11', hinge);
-          const other = await tag(ada, '4712', bolt);
+          await tag(ada, '4712', bolt);
+          const other = await tag(ada, 'E-1', bolt);
           await refused(() =>
             w.edit('custom_tag', other, { mark: '4711' }, 'manager'),
           );

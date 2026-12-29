@@ -16,6 +16,21 @@
           "file": "test/postgres/partner-codes.test.ts",
           "name": "a second thing for one code of one partner is refused",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "of two people at once one is refused",
+          "expected": "fulfilled"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a file with their numbers",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "who may not see one of the two learns of neither",
+          "expected": "Missing expected rejection"
         }
       ]
     },
