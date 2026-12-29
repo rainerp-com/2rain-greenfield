@@ -180,6 +180,7 @@
     "test/unit/declare-prepared-bills-customize.test.ts": 15,
     "test/unit/declare-result-mark-customize.test.ts": 34,
     "test/unit/declare-stock-costs-customize.test.ts": 9,
+    "test/unit/declare-taken-limit-customize.test.ts": 9,
     "test/unit/delivered-unit-customize.test.ts": 21,
     "test/unit/delivered-unit-words.test.ts": 7,
     "test/unit/derived-chains.test.ts": 14,
