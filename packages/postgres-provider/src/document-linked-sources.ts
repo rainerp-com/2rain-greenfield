@@ -67,6 +67,7 @@ import {
   documentSourceField,
   documentSourceQuery,
   formatField,
+  paperSort,
   type LotDayWriter,
   isDocumentSqlCancellation,
   safeDocumentPdfText,
@@ -359,9 +360,7 @@ export function linkedPaperReader({
               pageSize: 100,
               search: '',
               matchMode: 'prefix',
-              sort: order
-                ? [{ fieldId: order.fieldId, direction: order.direction }]
-                : [],
+              sort: paperSort(query, order),
               relationLabels: [],
               [relation.ownership === 'reference'
                 ? 'referenceScope'

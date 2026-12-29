@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { OWNER } from '../helpers/bill-control-designs.js';
 import { bookButton, booksGaps, cellsOf } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
@@ -70,6 +71,17 @@ test(
         ...chain,
         off.button,
         taxed,
+        // BILL-CONTROL-1: above 500.00 somebody says yes before its Issue.
+        {
+          kind: 'requireApproval',
+          entity: type(LOST),
+          action: 'Issue',
+          amount: {
+            fieldId: `${NS}:field.${LOST}_subtotal`,
+            currencyCode: 'CAD',
+          },
+          steps: [{ above: '500.00', approver: OWNER }],
+        },
         { kind: 'declareOpenItemCarryIn', entity: type(MOORING) },
       ],
       async (w) => {
@@ -457,6 +469,22 @@ test(
               ['110', 'open'],
               'an invoice with sales tax was written off',
             );
+          },
+        );
+
+        await t.test(
+          'where such a credit note waits for an approval, the press says what to do and writes nothing',
+          async () => {
+            const large = await bill('600');
+            const before = (await w.documents(type(LOST))).length;
+            const review = await at(large).review(asked);
+            assert.match(
+              review.text,
+              /asks for an approval before a credit note like this is issued.*ask for its approval there/u,
+            );
+            assert.doesNotMatch(review.text, /What is posted/u);
+            assert.deepEqual(await state(large), ['600', 'open']);
+            assert.equal((await w.documents(type(LOST))).length, before);
           },
         );
 

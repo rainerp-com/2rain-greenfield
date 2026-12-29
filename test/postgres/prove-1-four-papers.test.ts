@@ -1,4 +1,4 @@
-// postgres-suite: postgres-882 (estimate 600 s)
+// postgres-suite: postgres-854 (estimate 600 s)
 /**
  * PROVE-1, item 3, and PAPERS-GAPS-1: four papers of one shipment from a
  * company's own templates: pick list, packing slip, bill of lading and a
@@ -437,6 +437,44 @@ test(
         );
       });
 
+      await t.test(
+        'twelve lines print by their number, which also settles ties',
+        async () => {
+          const long = await w.create(
+            SHIPMENT,
+            { number: 'SH-7003', ship_from: '1 Mill Lane' },
+            { carrier: hauler },
+          );
+          // Written in another order than their numbers.
+          const written = [7, 2, 11, 4, 12, 1, 9, 6, 3, 10, 8, 5];
+          const goods = (number: number) =>
+            `Peg ${String(number).padStart(2, '0')}`;
+          for (const number of written)
+            await w.create(
+              CRATES,
+              {
+                line_number: String(number),
+                goods: goods(number),
+                shelf: 'S-01',
+                quantity: '1',
+                unit_weight: '1',
+              },
+              { parent: long },
+            );
+          const numbers = [...written].sort((a, b) => a - b);
+          // No order chosen, and a chosen one where every line ties.
+          for (const [index, name] of ['Packing slip', 'Pick list'].entries()) {
+            const asked = await w.generate(SHIPMENT, long, templateId(name));
+            assert.equal(asked.status, 201, asked.body);
+            const text = (await w.papers(long))[index]!;
+            assert.deepEqual(
+              text.match(/Peg \d\d/gu),
+              numbers.map(goods),
+              `${name}:\n${text}`,
+            );
+          }
+        },
+      );
       await t.test('the second company gets no paper of it', async () => {
         for (const type of [SHIPMENT, HAULER])
           assert.deepEqual(await second.rows(type), [], type);
@@ -451,6 +489,17 @@ test(
           assert.notEqual(asked.status, 201, asked.body);
         }
         assert.equal((await w.papers(shipment)).length, MADE.length);
+        // Asked for the second company, the same label tells nothing.
+        const theirs = new URL(printed!, w.app.baseUrl);
+        theirs.searchParams.set('company', second.id);
+        const answer = await fetch(theirs, {
+          headers: { cookie: 'northstar-demo-actor=manager' },
+        });
+        assert.notEqual(answer.status, 200);
+        assert.doesNotMatch(
+          await answer.text(),
+          /Quay|North Freight|SHIP-7001/u,
+        );
         // Its own shipment on the same template carries nothing of the first.
         const carrier = await second.create(HAULER, {
           name: 'South Carriage',

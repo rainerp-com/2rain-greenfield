@@ -269,6 +269,27 @@ export function documentQueryDigest(query: RegisteredQueryDefinition): string {
   );
 }
 
+/**
+ * PAPERS-GAPS-1: the order a paper asks a list in: the one chosen for it, and
+ * the line number a person sees on screen, which also settles ties. A list
+ * without line numbers is asked as before.
+ */
+export function paperSort(
+  query: RegisteredQueryDefinition,
+  chosen?: { readonly fieldId: string; readonly direction: string },
+) {
+  const number = `${query.sourceEntityId.replace(':entity.', ':field.')}_line_number`;
+  return [
+    ...(chosen
+      ? [{ fieldId: chosen.fieldId, direction: chosen.direction }]
+      : []),
+    ...(chosen?.fieldId !== number &&
+    query.selections.some(({ fieldId }) => fieldId === number)
+      ? [{ fieldId: number, direction: 'ascending' }]
+      : []),
+  ];
+}
+
 export async function readDocumentTemplateSources(
   view: RequestRuntimeView,
   target: DocumentTarget,
@@ -312,7 +333,7 @@ export async function readDocumentTemplateSources(
               pageSize: DOCUMENT_TEMPLATE_MAX_ROWS,
               search: '',
               matchMode: 'prefix',
-              sort: [],
+              sort: paperSort(query),
               relationLabels: [],
               parentScope: {
                 relationId: parentRelationId,
