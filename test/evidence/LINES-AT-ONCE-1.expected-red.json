@@ -106,7 +106,7 @@
     },
     {
       "name": "given-record-two-presses",
-      "claim": "Two presses of one form wait for each other: one makes the record and the other is told which.",
+      "claim": "Two presses of one form wait for each other, on two servers too: one makes the record and the other is told which.",
       "file": "packages/postgres-provider/src/record-with-lines.ts",
       "original": "        lock(client, view, request),",
       "replacement": "        lock(client, view, { ...request, key: randomUUID(), source: undefined as never }),",
@@ -116,8 +116,42 @@
       "kills": [
         {
           "file": "test/postgres/record-with-lines.test.ts",
-          "name": "thirty lines, once under two presses at once",
+          "name": "one form on two servers is made once",
           "expected": "there|doubts|busy"
+        }
+      ]
+    },
+    {
+      "name": "given-record-link-filled",
+      "claim": "A link the design fills in is in the yes: another one since the look stops the press.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "        const { recordId, label } = row.relationLabels?.[id] ?? {};\n        if (links[id]) return [];",
+      "replacement": "        const { recordId, label } = row.relationLabels?.[id] ?? {};\n        if (links[id] || recordId) return [];",
+      "test": {
+        "files": ["test/postgres/record-with-lines-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-rules.test.ts",
+          "name": "a link the design fills in is read, and is in the yes",
+          "expected": "Ana Invented"
+        }
+      ]
+    },
+    {
+      "name": "given-record-bulk",
+      "claim": "Every line is an act of its own: an AI employee whose owner asks for many is not let past with thirty lines.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "step.together!.request.lines[kind]!.rows.map(() =>",
+      "replacement": "step.together!.request.lines[kind]!.rows.slice(0, 1).map(() =>",
+      "test": {
+        "files": ["test/postgres/record-with-lines-assistant.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-assistant.test.ts",
+          "name": "an AI employee asks for many, as its owner set",
+          "expected": "declined by the person"
         }
       ]
     }

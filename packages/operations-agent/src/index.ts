@@ -13,6 +13,7 @@ export {
   asData,
   OPERATIONS_AGENT_SYSTEM_PROMPT,
   OPERATIONS_AGENT_TOOLS,
+  OPERATIONS_AGENT_TOOLS_WITH_LINES,
   type ModelToolDefinition,
   type OperationsAgentToolId,
 } from './tools.js';

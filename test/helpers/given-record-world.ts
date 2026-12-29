@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import type { RecordWithLinesRequest } from '../../packages/runtime/src/record-with-lines.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -176,6 +177,52 @@ export const bagsProgram = () => ({
   },
 });
 
+export const KEEPER = `${NS}:entity.custom_kite_keeper`;
+/** The host of a festival has a usual keeper, and so has a maker of kites: the
+ * festival, each kite and each stall start with it. And a time on the clock of the place. */
+export const keepers = (): Record<string, unknown>[] => {
+  const link = (
+    entity: string,
+    target: string,
+    label: string,
+    required = false,
+  ) => ({
+    kind: 'addLink',
+    entity,
+    target,
+    label,
+    required,
+  });
+  const starts = (entity: string, from: string) => ({
+    kind: 'declareStartingValue',
+    entity,
+    fieldId: of(entity, 'relation', 'keeper'),
+    from: `${of(entity, 'relation', from)} ${of(MAKER, 'relation', 'usual_keeper')}`,
+  });
+  return [
+    type('Kite keeper', [{ label: 'Name', type: 'text', required: true }]),
+    link(MAKER, KEEPER, 'Usual keeper'),
+    link(FESTIVAL, MAKER, 'Host'),
+    link(FESTIVAL, KEEPER, 'Keeper'),
+    link(KITES, KEEPER, 'Keeper'),
+    starts(FESTIVAL, 'host'),
+    starts(KITES, 'maker'),
+    // A stall cannot stand without one.
+    link(STALLS, MAKER, 'Host'),
+    link(STALLS, KEEPER, 'Keeper', true),
+    starts(STALLS, 'host'),
+    {
+      kind: 'addDateTimeField',
+      schemaVersion: 'northstar.date-time-field/v1',
+      target: { kind: 'tenantRecordType', recordTypeId: FESTIVAL },
+      fieldId: of(FESTIVAL, 'field', 'opens'),
+      label: 'Opens',
+      required: false,
+      zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+    },
+  ];
+};
+
 export function festivalRelease(more: Record<string, unknown>[] = []) {
   const authored = authoredWith([...festivalTypes(), ...more]);
   authored.package = baseAuthored().package;
@@ -276,6 +323,27 @@ export function festivalOf(w: {
     );
     return rows;
   };
+  /** A second server on the same database, with a queue of its own. */
+  const secondHost = async (release: unknown = festivalRelease()) => {
+    const { user, host, port, database } = w.f.pool.options;
+    const other = await openComposedApplicationRuntime({
+      compiledApplication: release,
+      databaseUrl: `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`,
+      tenantSlug: 'order-entry',
+    });
+    const as = <T>(read: Parameters<typeof other.entry.run<T>>[1]) =>
+      other.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        read,
+      );
+    return {
+      look: (request: RecordWithLinesRequest) =>
+        as((view) => other.recordWithLines.look(view, request)),
+      make: (request: RecordWithLinesRequest, seen: string) =>
+        as((view) => other.recordWithLines.make(view, request, seen)),
+      close: () => other.close(),
+    };
+  };
   const secondCompany = async () => {
     const recordId = randomUUID();
     const made = await w.f.invoke('legal_entity_create', {
@@ -291,5 +359,5 @@ export function festivalOf(w: {
     assert.equal(made.outcome, 'succeeded');
     return recordId;
   };
-  return { as, ask, look, make, counts, live, secondCompany };
+  return { as, ask, look, make, counts, live, secondCompany, secondHost };
 }

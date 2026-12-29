@@ -403,6 +403,7 @@ export const reachabilityProducers = [
     'test/unit/stock-tracking-screen.test.ts',
     'test/unit/tax-report-page.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/declare-record-copy-customize.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -462,6 +463,7 @@ export const reachabilityProducers = [
     'test/unit/stored-release-proof.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/withheld-list-names.test.ts',
+    'test/unit/one-at-a-time.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
