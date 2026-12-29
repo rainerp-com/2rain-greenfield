@@ -27,24 +27,18 @@ import {
 } from '../../packages/customization/src/index.js';
 import { NOTE_LINES } from '../helpers/open-item-fixture.js';
 import {
-  JOURNAL,
-  JOURNAL_LINE_SHOP,
+  SHOP,
   LINE_SHOP,
   NS,
   withResultMarks,
 } from '../helpers/result-marks-world.js';
 import { PERIOD, reportOf } from '../helpers/result-report-world.js';
-import {
-  booksReportUrl,
-  reportRows,
-  sourceReportPatch,
-} from '../helpers/source-report-designs.js';
-import { withoutTags } from '../helpers/visible-text.js';
+import { sourceReportPatch } from '../helpers/source-report-designs.js';
+import { askedBy, readReportPage } from '../helpers/source-report-pages.js';
 
 type Json = Record<string, unknown>;
 const BLEND = `${NS}entity.custom_blend`;
 const LINE_BLEND = `${NS}relation.custom_fee_note_lines_blend`;
-const JOURNAL_LINE_BLEND = `${NS}relation.custom_bookkeeping_draft_line_blend`;
 const LIST = `${NS}surface.bookkeeping_draft_list`;
 const SOLD = 'Income, Other income';
 const COST = 'Cost of sales, Operating expenses, Other costs';
@@ -98,7 +92,7 @@ function added(authored: Json): Json {
       kind: 'declareResultMark',
       entity: BLEND,
       name: 'Blend',
-      sources: [LINE_BLEND, JOURNAL],
+      sources: [LINE_BLEND],
     },
   ]);
   reports.blend = margin(typed, 'Margin by blend', 'blend');
@@ -115,24 +109,24 @@ test(
       'lines',
       async (w) => {
         const r = await reportOf(w);
-        const visit = async (url: string, actor = 'manager') => {
-          const response = await fetch(url, {
-            headers: { cookie: `northstar-demo-actor=${actor}` },
-          });
-          const html = await response.text();
-          const main = /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html;
-          return {
-            html: main,
-            rows: reportRows(main),
-            text: withoutTags(main),
-          };
-        };
-        const read = (report: Json, company: string) =>
-          visit(
-            booksReportUrl(w.app.baseUrl, report as never, company, {
-              from: PERIOD.from,
-              through: PERIOD.asOf,
-            }),
+        const read = (
+          report: Json,
+          of: string,
+          asked: Record<string, string> | URLSearchParams = {
+            from: PERIOD.from,
+            through: PERIOD.asOf,
+          },
+        ) =>
+          w.app.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              readReportPage(
+                w.app.queryGateway as never,
+                view as never,
+                report,
+                of,
+                asked,
+              ),
           );
         const company = async () => {
           const owner = await w.company();
@@ -176,17 +170,55 @@ test(
             String(lines.reduce((sum, [amount]) => sum + Number(amount), 0)),
           );
         };
+        /** A cost entry as its writer takes one, marked with these records. */
         const cost = async (
-          owner: string,
-          amount: string,
-          links: Record<string, string> = {},
-        ) =>
-          (
-            await w.journal(owner, [
-              ['6000', 'debit', amount, links],
-              ['1000', 'credit', amount],
-            ])
-          ).post();
+          of: string,
+          account: string,
+          cash: string,
+          amount: number,
+          marks: Readonly<Record<string, string>> = {},
+        ) => {
+          const [released] = await w.trusted<{ id: string }>([
+            [
+              'SELECT release_id AS id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
+              w.scope,
+            ],
+          ]);
+          const dimensions = Object.entries(marks)
+            .sort(([x], [y]) => (x < y ? -1 : 1))
+            .map(([dimensionId, recordId]) => ({
+              dimensionId,
+              entityId: dimensionId === 'blend' ? BLEND : SHOP,
+              recordId,
+            }));
+          await w.trusted([
+            [
+              "SELECT set_config('north_star.principal_id',$1,true)",
+              [w.principal],
+            ],
+            [
+              "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)",
+              [
+                released!.id,
+                of,
+                JSON.stringify({ civil: '2025-03-01' }),
+                JSON.stringify([
+                  {
+                    accountId: account,
+                    side: 'D',
+                    amount,
+                    ...(dimensions.length && { dimensions }),
+                  },
+                  { accountId: cash, side: 'C', amount },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: crypto.randomUUID(),
+                  entryOrdinal: 1,
+                }),
+              ],
+            ],
+          ]);
+        };
 
         const { owner, id } = await company();
         const [peat, oak] = [await blend('Peat'), await blend('Oak')];
@@ -196,15 +228,20 @@ test(
           ['200', { [LINE_BLEND]: oak }],
           ['50', {}],
         ]);
-        await cost(owner, '300', {
-          [JOURNAL_LINE_BLEND]: peat,
-          [JOURNAL_LINE_SHOP]: north,
-        });
-        await cost(owner, '250', { [JOURNAL_LINE_BLEND]: oak });
-        await cost(owner, '40');
+        const spend = (amount: number, marks?: Record<string, string>) =>
+          cost(owner, id['6000']!, id['1000']!, amount, marks);
+        await spend(300_00, { blend: peat, shop: north });
+        await spend(250_00, { blend: oak });
+        await spend(40_00);
         await r.book(owner, 'bank.fee', id['6500']!, id['1000']!, 1_200);
         await r.book(owner, 'stock.issue', id['5000']!, id['1300']!, 12_000);
-        await r.book(owner, 'stock.count', id['5200']!, id['1300']!, 1_000);
+        // Only a count may book a stock difference; here it is a storage step,
+        // for what the report has to show is where such a line stands.
+        await w.pool.query(
+          'DELETE FROM platform.ledger_origin_accounts WHERE account_id=$1',
+          [id['5200']],
+        );
+        await r.book(owner, 'stock.issue', id['5200']!, id['1300']!, 1_000);
         await r.book(owner, 'bank.fee', id['6600']!, id['1000']!, 4);
 
         await t.test('by hand, and equal to the income statement', async () => {
@@ -257,19 +294,16 @@ test(
           const [, spent] = [
             ...row.matchAll(/data-report-figure href="([^"]*)"/gu),
           ];
-          const opened = await visit(
-            new URL(
-              spent![1]!.replaceAll('&amp;', '&'),
-              w.app.baseUrl,
-            ).toString(),
-          );
+          const opened = await read(reports.blend, owner, askedBy(spent![1]!));
           assert.equal(opened.rows.length, 2, opened.text.slice(0, 500));
           assert.equal(opened.rows[1]!.at(-1), '300.00 CAD');
         });
 
         await t.test('another company has none of it', async () => {
           const other = await company();
-          await cost(other.owner, '7', { [JOURNAL_LINE_BLEND]: peat });
+          await cost(other.owner, other.id['6000']!, other.id['1000']!, 7_00, {
+            blend: peat,
+          });
           const { rows } = await read(reports.blend, other.owner);
           assert.deepEqual(rows, [
             ['Peat', '0.00 CAD', '7.00 CAD', '-7.00 CAD', rows[0]![4]],
