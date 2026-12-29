@@ -86,6 +86,20 @@ DECLARE customer uuid; BEGIN
     INTO customer USING t, e, contact, company;
   RETURN customer; END $$;
 
+-- Where customers are kept now, worked out once in a transaction for a tenant, an
+-- environment and a type, for one change can touch thousands of accesses. The
+-- release stands in the key, as for a booked stock plan (booked_unit_stock), so
+-- another design in the same transaction is asked anew. It only says whether the
+-- end of an access is stored: a read asks its own plan (outside_customer).
+CREATE FUNCTION north_star_internal.outside_customer_place_once(t uuid, e uuid, customer_type text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE known jsonb := coalesce(nullif(current_setting('north_star.outside_customer_places', true), '')::jsonb, '{}'); at text; BEGIN
+  at := concat_ws(' ', t, e, (SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e)), customer_type);
+  IF NOT known ? at THEN
+    known := known || jsonb_build_object(at, north_star_internal.outside_customer_place(platform.document_storage(t, e), customer_type));
+    PERFORM set_config('north_star.outside_customer_places', known::text, true); END IF;
+  RETURN nullif(known->at, 'null'); END $$;
+
 -- An access is written down only for the customer the contact belongs to at that
 -- commit, and then only ends. A session only goes on, and ends once.
 CREATE FUNCTION north_star_internal.outside_access_only_ends() RETURNS trigger
@@ -122,16 +136,17 @@ CREATE FUNCTION north_star_internal.outside_access_lapsed() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE changed text; a record; customer uuid; BEGIN
   IF TG_TABLE_NAME = 'contact_accounts' THEN changed := NEW.contact_id::text; ELSE changed := NEW.record_id; END IF;
-  FOR a IN SELECT x.*, c.contact_type, c.contact_id FROM platform.outside_accesses x
-      JOIN platform.contact_accounts c USING (tenant_id, environment_id, company_id, account_id)
-      WHERE (x.tenant_id, x.environment_id) = (NEW.tenant_id, NEW.environment_id) AND x.ended_at IS NULL AND x.access_id IN (
-        SELECT o.access_id FROM platform.outside_accesses o
-          WHERE (o.tenant_id, o.environment_id, o.customer_id::text) = (NEW.tenant_id, NEW.environment_id, changed) AND o.ended_at IS NULL
-        UNION ALL SELECT o.access_id FROM platform.contact_accounts p JOIN platform.outside_accesses o USING (tenant_id, environment_id, company_id, account_id)
-          WHERE (p.tenant_id, p.environment_id, p.contact_id::text) = (NEW.tenant_id, NEW.environment_id, changed) AND o.ended_at IS NULL)
-      ORDER BY x.access_id LOOP
-    customer := north_star_internal.outside_customer_now(north_star_internal.outside_customer_place(
-      platform.document_storage(a.tenant_id, a.environment_id), a.customer_type), a.tenant_id, a.environment_id, a.company_id, a.contact_type, a.contact_id, false);
+  -- Two look-ups, each by its index: the customer of an access, and the contact
+  -- of an account. For almost every change both are empty, and that is all.
+  FOR a IN SELECT o.*, c.contact_type, c.contact_id FROM platform.outside_accesses o
+        JOIN platform.contact_accounts c USING (tenant_id, environment_id, company_id, account_id)
+        WHERE (o.tenant_id, o.environment_id, o.customer_id::text) = (NEW.tenant_id, NEW.environment_id, changed) AND o.ended_at IS NULL
+      UNION SELECT o.*, c.contact_type, c.contact_id FROM platform.contact_accounts c
+        JOIN platform.outside_accesses o USING (tenant_id, environment_id, company_id, account_id)
+        WHERE (c.tenant_id, c.environment_id, c.contact_id::text) = (NEW.tenant_id, NEW.environment_id, changed) AND o.ended_at IS NULL
+      ORDER BY access_id LOOP
+    customer := north_star_internal.outside_customer_now(north_star_internal.outside_customer_place_once(a.tenant_id, a.environment_id, a.customer_type),
+      a.tenant_id, a.environment_id, a.company_id, a.contact_type, a.contact_id, false);
     IF customer IS DISTINCT FROM a.customer_id THEN
       UPDATE platform.outside_accesses x SET ended_at = clock_timestamp(), end_reason = CASE WHEN customer IS NULL THEN 'archived' ELSE 'moved' END
         WHERE (x.tenant_id, x.environment_id, x.company_id, x.access_id) = (a.tenant_id, a.environment_id, a.company_id, a.access_id) AND x.ended_at IS NULL; END IF; END LOOP;
@@ -238,7 +253,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
      AND (p.v ? 'stateField') = (p.state_column IS NOT NULL)
 $$;
 -- outside_lines whole, with the link that says whose a record is, and with those
--- by which a linked record says it.
+-- by which a linked record or a line says it.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_reads_beside(items jsonb, storage jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH types AS MATERIALIZED (
@@ -282,6 +297,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       'lines', (SELECT t.place || jsonb_build_object('item', l.key, 'label', l.value->'label', 'parent', k.by,
             'number', t.columns #> ARRAY[l.value->>'numberField', 'column'],
             'fields', (SELECT coalesce(jsonb_agg(p.part ORDER BY p.at, p.key), '[]') FROM parts p WHERE p.above = l.key))
+            -- By which columns a line names customers, its own ID where it is one
+            -- itself. One that cannot be asked: none, and then no line goes out.
+            || CASE WHEN NOT l.value ? 'theirs' THEN '{}' ELSE jsonb_build_object('whose', (
+              SELECT CASE WHEN count(w.by) = count(*) THEN coalesce(jsonb_agg(w.by ORDER BY w.by), '[]') ELSE '[]' END
+                FROM jsonb_array_elements_text(l.value->'theirs') n LEFT JOIN LATERAL (
+                  SELECT t.place->>'id' AS by WHERE n = 'itself'
+                  UNION ALL SELECT o.by FROM links o WHERE (o.relation, o.source) = (n, l.value->>'entityId')) w ON true)) END
           FROM jsonb_each(items) l JOIN types t ON t.entity = l.value->>'entityId'
           JOIN links k ON (k.relation, k.source, k.target) = (l.value->>'relationId', l.value->>'entityId', v.value->>'entityId') AND k.by IS NOT NULL
          WHERE l.value->>'above' = v.key AND l.value->>'kind' = 'lines'))), '{}')
@@ -289,14 +311,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- 7. The one statement that reads record tables: outside_lines whole, and for a
--- customer one condition more on the record and on each linked record. For
+-- customer one condition more on the record, on each line and on each linked
+-- record. A line that is left out is told as one more than are shown. For
 -- everyone the statement is letter for letter what it was.
 DROP FUNCTION north_star_internal.outside_read(uuid, uuid, uuid, jsonb, uuid, uuid, boolean);
 CREATE FUNCTION north_star_internal.outside_read(t uuid, e uuid, company uuid, place jsonb, after uuid, one uuid, counting boolean, whose uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp SET row_security = on SET "TimeZone" = 'UTC' SET "DateStyle" = 'ISO, YMD' AS $$
 DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; found_rows text;
-  own text; own_links text; of_lines text; line_links text; lines jsonb := CASE WHEN one IS NOT NULL THEN nullif(place->'lines', 'null') END; answer jsonb; BEGIN
+  own text; own_links text; of_lines text; line_links text; line_fits text; lines jsonb := CASE WHEN one IS NOT NULL THEN nullif(place->'lines', 'null') END; answer jsonb; BEGIN
   -- Never every record there is; and none without a customer where the view is
   -- for customers, nor for a customer where it says nothing of whose they are.
   IF t IS NULL OR e IS NULL OR company IS NULL OR (place->>'only' IS NULL AND place->>'state' IS NULL AND place->'customer' IS NULL)
@@ -359,6 +382,10 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
   SELECT (SELECT v.said FROM values_ v WHERE NOT v.line), (SELECT j.tables FROM joined j WHERE NOT j.line),
          (SELECT v.said FROM values_ v WHERE v.line), (SELECT j.tables FROM joined j WHERE j.line)
     INTO own, own_links, of_lines, line_links;
+  -- Of a kind of lines that can name customers: each link is empty, for the
+  -- record says whose it is, or names this one.
+  IF lines ? 'whose' THEN
+    SELECT coalesce(string_agg(format('(l.%1$I IS NULL OR l.%1$I = $7)', n), ' AND '), 'false') INTO line_fits FROM jsonb_array_elements_text(lines->'whose') n; END IF;
   EXECUTE format('SELECT jsonb_build_object(''records'', coalesce(jsonb_agg(jsonb_build_object(''id'', r.%1$I, ''fields'',
         (SELECT coalesce(jsonb_agg(v ORDER BY n) FILTER (WHERE v IS NOT NULL), ''[]'') FROM unnest(ARRAY[%2$s]::jsonb[]) WITH ORDINALITY x(v, n))) %6$s
         ORDER BY r.%1$I) FILTER (WHERE r.place <= %3$s), ''[]''), ''more'', count(*) > %3$s)
@@ -368,12 +395,15 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
         || CASE WHEN one IS NULL THEN '' ELSE format('AND r.%I = $6', place->>'id') END,
       CASE WHEN of_lines IS NULL THEN '' ELSE format('|| jsonb_build_object(''lines'', (SELECT jsonb_build_object(''label'', %1$L::text, ''lines'',
             coalesce(jsonb_agg(jsonb_build_object(''fields'', (SELECT coalesce(jsonb_agg(v ORDER BY n) FILTER (WHERE v IS NOT NULL), ''[]'')
-              FROM unnest(ARRAY[%2$s]::jsonb[]) WITH ORDINALITY x(v, n))) ORDER BY l.place) FILTER (WHERE l.place <= %3$s), ''[]''), ''more'', count(*) > %3$s)
+              FROM unnest(ARRAY[%2$s]::jsonb[]) WITH ORDINALITY x(v, n))) ORDER BY l.place) FILTER (WHERE l.place <= %3$s), ''[]''), ''more'', count(*) > %3$s%11$s)
           FROM (SELECT l.*, row_number() OVER (ORDER BY %4$s) AS place FROM (SELECT l.* FROM north_star_module.%5$I l
             WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.%6$I = r.%7$I AND l.%8$I IS NULL %9$s ORDER BY %4$s LIMIT %3$s + 1) l) l %10$s))',
           lines->>'label', of_lines, lines_at_most, CASE WHEN lines->>'number' IS NULL THEN '' ELSE format('l.%I, ', lines->>'number') END || format('l.%I', lines->>'id'),
           lines->>'table', lines->>'parent', place->>'id', lines->>'archived',
-          CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END, line_links) END, own_links)
+          CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END || coalesce(' AND ' || line_fits, ''), line_links,
+          CASE WHEN line_fits IS NULL THEN '' ELSE format(' OR EXISTS (SELECT FROM north_star_module.%1$I l WHERE l.tenant_id = $1 AND l.environment_id = $2
+              AND l.%2$I = r.%3$I AND l.%4$I IS NULL %5$s AND (%6$s) IS NOT TRUE)', lines->>'table', lines->>'parent', place->>'id', lines->>'archived',
+            CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END, line_fits) END) END, own_links)
     INTO answer USING t, e, company, ARRAY(SELECT jsonb_array_elements_text(place->'stages')), after, one, whose;
   RETURN answer; END $$;
 ALTER FUNCTION north_star_internal.outside_read(uuid, uuid, uuid, jsonb, uuid, uuid, boolean, uuid) OWNER TO north_star_outside_reader;
@@ -428,7 +458,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
             || coalesce(', from the linked record: ' || (SELECT p.said FROM parts p WHERE p.above = l.key AND p.kind = 'linked'), ''), '' ORDER BY l.key)
           FROM jsonb_each(items) l WHERE l.value->>'above' = $2 AND l.value->>'kind' = 'lines'), '')
       || CASE WHEN NOT items->$2 ? 'ofLink' THEN '' ELSE '. Each customer sees only the records whose link “' || (items #>> ARRAY[$2, 'whose']) || '” names them'
-        || CASE WHEN EXISTS (SELECT FROM jsonb_each(items) l WHERE l.value->>'above' = $2 AND l.value->>'kind' = 'lines') THEN ', with their lines' ELSE '' END
+        || coalesce((SELECT CASE WHEN NOT l.value ? 'theirs' THEN ', with their lines'
+            WHEN l.value->'theirs' = '[]' THEN '. No list says which customer a line names, so no line is shown, and the customer reads that there are more lines'
+            ELSE ', with their lines. A line that names another customer is left out, and the customer reads that there are more lines' END
+          FROM jsonb_each(items) l WHERE l.value->>'above' = $2 AND l.value->>'kind' = 'lines'), '')
         || CASE WHEN EXISTS (SELECT FROM parts p WHERE p.kind = 'linked' AND (p.above = $2 OR items #>> ARRAY[p.above, 'above'] = $2))
           THEN '. Of a linked record that names a customer, or is one, these fields go only to that same customer; one of a kind that names no customer goes along as it is. Else it reads “not available”' ELSE '' END END
 $$;
@@ -446,7 +479,7 @@ $$;
 
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'north_star_internal'::regnamespace
-        AND p.proname IN ('outside_customer_place','outside_customer_now','outside_access_only_ends','outside_session_only_ends','outside_access_lapsed',
+        AND p.proname IN ('outside_customer_place','outside_customer_place_once','outside_customer_now','outside_access_only_ends','outside_session_only_ends','outside_access_lapsed',
           'outside_access_by','outside_access_of','outside_customer','outside_read','outside_window')
       OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('customer_session_start','customer_session_seen','customer_session_end',
           'customer_records','customer_record') LOOP

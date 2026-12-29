@@ -1,6 +1,6 @@
 # OUTSIDE-1-CUSTOMER — the customer's login, who was let in, and what they may ask
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0398_outside_customer.sql`

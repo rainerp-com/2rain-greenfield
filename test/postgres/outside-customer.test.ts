@@ -16,6 +16,10 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import {
+  LINES_NOBODY_TELLS,
+  OTHERS_LINES_LEFT_OUT,
+} from '../../packages/canonical-model/src/outside-view.js';
 import { endOutsideSessions } from '../../packages/postgres-provider/src/outside-door.js';
 import { LOGIN_RIGHTS } from '../helpers/login-rights.js';
 import {
@@ -25,6 +29,7 @@ import {
   CREW,
   CREW_NAME,
   crewDesign,
+  customerShop,
   customerWorld,
   FOR,
   FOR_ALL,
@@ -34,10 +39,13 @@ import {
   KEEPER,
   MACHINES,
   makeCustomerTables,
+  noListDesign,
   NONE,
   ON_SITE,
   OPEN,
   OWNER,
+  PAID,
+  PARENT,
   PLACE,
   PLACE_NAME,
   RATE,
@@ -46,12 +54,14 @@ import {
   table,
   TASK,
   USED,
+  WHAT,
   WHERE,
   WITH,
   words,
   type CustomerWorld,
 } from '../helpers/outside-customer-world.js';
 import { outcomeOf, type Json } from '../helpers/outside-door-world.js';
+import type { OneRecord } from '../helpers/outside-lines-world.js';
 import {
   type EphemeralPostgres,
   withEphemeralPostgres,
@@ -396,19 +406,218 @@ for (const [where, label] of [
             what,
           );
       }
-      // One that is itself a customer must be this one.
+      // One that is itself a customer must be this one. A line that names
+      // another does not go out at all (below).
       if (inLine)
         for (const [asked, told] of [
           [a, 'Family A'],
-          [b, NONE],
           [null, NONE],
         ] as const)
           assert.equal(
             words(await parts({ [ASKED]: asked }))['Asked by · Name'],
             told,
           );
+      else
+        for (const [name, told] of [
+          ['A twice', 'Family A'],
+          ['A and B', NONE],
+          ['A alone', NONE],
+        ] as const) {
+          const id = machines.find(([, , called]) => called === name)?.[1];
+          const seen = (await w.theirs(door, session, MACHINES))!.records.find(
+            ({ fields }) => words(fields).Name === name,
+          );
+          assert.ok(seen, name);
+          assert.ok(id === undefined || seen.id === id);
+          assert.equal(words(seen.fields)['Keeper · Name'], told, name);
+        }
     },
   );
+
+/** What a customer reads of the lines of one record. */
+const linesOf = async (
+  w: CustomerWorld,
+  door: string,
+  session: Buffer,
+  id: string,
+) => {
+  const { lines, more } = (await w.theirOne(door, session, id))!.lines!;
+  return [lines.map(({ fields }) => words(fields).What), more];
+};
+
+customerTest(
+  'a line that names another customer is left out, and the customer reads that there are more',
+  async (w) => {
+    const door = await w.openFor();
+    const [a, b] = [await w.house('Family A'), await w.house('Family B')];
+    const { session } = await w.person(a);
+    const job = async (...named: readonly (string | null)[][]) => {
+      const id = await w.job(a);
+      for (const [n, [asked, paid]] of named.entries())
+        await w.task(id, `Task ${String(n)}`, { [ASKED]: asked, [PAID]: paid });
+      return id;
+    };
+    const reads = (id: string) => linesOf(w, door, session, id);
+    // Each link says it by itself, and an empty one takes nothing away.
+    const theirs = [
+      [a, null],
+      [null, a],
+      [a, a],
+      [null, null],
+    ];
+    assert.deepEqual(await reads(await job(...theirs)), [
+      ['Task 0', 'Task 1', 'Task 2', 'Task 3'],
+      false,
+    ]);
+    const all = await job(...theirs, [b, null], [null, b], [a, b], [b, a]);
+    assert.deepEqual(await reads(all), [
+      ['Task 0', 'Task 1', 'Task 2', 'Task 3'],
+      true,
+    ]);
+    // Of which nothing is left, and of which there is nothing.
+    const none = await job([b, b]);
+    assert.deepEqual(await reads(none), [[], true]);
+    assert.deepEqual(await reads(await w.job(a)), [[], false]);
+    // What is no line of this record here says nothing either.
+    const quiet = await job([a, null]);
+    await w.task(quiet, 'Gone', { [ASKED]: b });
+    await w.admin.query(
+      `UPDATE north_star_module."${table(TASK).physicalTableName}" SET archived_at=now() WHERE "${column(TASK, ASKED)}"=$1 AND "${column(TASK, PARENT)}"=$2`,
+      [b, quiet],
+    );
+    await w.task(quiet, 'Of the east', { [ASKED]: b }, { company: w.east });
+    assert.deepEqual(await reads(quiet), [['Task 0'], false]);
+    // The one who is named reads it on a record of their own alone.
+    const ben = await w.person(b);
+    assert.equal(await w.theirOne(door, ben.session, all), null);
+  },
+);
+
+customerTest(
+  'a hundred lines and one that is left out: a hundred, and that there are more',
+  async (w) => {
+    const door = await w.openFor();
+    const [a, b] = [await w.house('Family A'), await w.house('Family B')];
+    const { session } = await w.person(a);
+    const id = await w.job(a);
+    const own = async (count: number) => {
+      for (let n = 0; n < count; n += 1) await w.task(id, 'Dig');
+    };
+    await own(50);
+    const other = await w.task(id, 'Of B', { [ASKED]: b });
+    await own(50);
+    const reads = async () => {
+      const [lines, more] = await linesOf(w, door, session, id);
+      return [new Set(lines as string[]), (lines as string[]).length, more];
+    };
+    assert.deepEqual(await reads(), [new Set(['Dig']), 100, true]);
+    await w.set(TASK, other, `"${column(TASK, ASKED)}"=NULL`);
+    assert.deepEqual(await reads(), [new Set(['Dig', 'Of B']), 100, true]);
+    await w.set(TASK, other, 'archived_at=now()');
+    assert.deepEqual(await reads(), [new Set(['Dig']), 100, false]);
+  },
+);
+
+customerTest(
+  'a line goes to another customer while the first one looks',
+  async (w) => {
+    const door = await w.openFor();
+    const [a, b] = [await w.house('Family A'), await w.house('Family B')];
+    const { session } = await w.person(a);
+    const id = await w.job(a);
+    const line = await w.task(id, 'Dig', { [ASKED]: a });
+    const seen = (await whileReading(
+      w,
+      TASK,
+      (on) => w.theirOne(door, session, id, JOBS, on),
+      (holding) =>
+        w.set(
+          TASK,
+          line,
+          `"${column(TASK, ASKED)}"='${b}', "${column(TASK, WHAT)}"='Of B'`,
+          holding,
+        ),
+    ))!;
+    // As it was at one moment: theirs with its words, or left out.
+    assert.doesNotMatch(JSON.stringify(seen), /Of B|Family B/u);
+    assert.notEqual(seen.lines!.lines.length === 1, seen.lines!.more);
+    assert.deepEqual(await linesOf(w, door, session, id), [[], true]);
+  },
+);
+
+customerTest(
+  'where no list says whom a line names, no line goes out, and the owner reads so',
+  async (w) => {
+    const door = await w.openFor();
+    const a = await w.house('Family A');
+    const { session } = await w.person(a);
+    const id = await w.job(a);
+    await w.task(id, 'Dig', { [ASKED]: a });
+    await w.task(id, 'Of nobody');
+    assert.deepEqual(await linesOf(w, door, session, id), [[], true]);
+    assert.deepEqual(await linesOf(w, door, session, await w.job(a)), [
+      [],
+      false,
+    ]);
+    const next = await w.prepare(w.ana, w.west, 'customer');
+    const { terms } = await w.desk.review(w.ana, w.west, next);
+    const [said] = (terms as { targets: Record<string, string>[] }).targets;
+    assert.ok(said!.records!.includes(`names them. ${LINES_NOBODY_TELLS}`));
+    assert.ok(!said!.records!.includes(OTHERS_LINES_LEFT_OUT));
+  },
+  noListDesign(),
+);
+
+customerTest(
+  'a line that is itself a customer goes to that customer alone',
+  async (w) => {
+    // As the note says it of a design whose customers are such lines.
+    const door = await w.openFor();
+    const a = await w.house('Family A');
+    const id = await w.job(a);
+    const mine = await w.task(id, 'Mine');
+    await w.set(TASK, mine, `record_id='${a}'`);
+    await w.task(id, 'Another');
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        [w.scope.tenantId, w.scope.environmentId],
+      );
+      const { rows } = await client.query<{
+        whose: unknown;
+        lines: { lines: OneRecord[]; more: boolean };
+      }>(
+        `WITH place AS (SELECT north_star_internal.outside_place(north_star_internal.outside_out(d), p.reads ||
+              north_star_internal.outside_reads_beside(jsonb_set(n.note->'customer', ARRAY[l.key,'theirs'], '["itself"]'), platform.document_storage($1,$2)), $4)
+              || north_star_internal.outside_place(north_star_internal.outside_out(d), p.reads, $4) - 'lines' AS v
+            FROM platform.outside_doors d JOIN platform.outside_plans p USING (tenant_id,environment_id,door_id)
+              JOIN platform.outside_notes n USING (tenant_id,environment_id), jsonb_each(n.note->'customer') l
+           WHERE d.door_id=$6 AND l.value->>'kind'='lines')
+         SELECT v#>'{lines,whose}' AS whose, north_star_internal.outside_read($1,$2,$3,v,NULL,$5,false,$7)#>'{records,0,lines}' AS lines FROM place`,
+        [
+          w.scope.tenantId,
+          w.scope.environmentId,
+          w.west,
+          `view ${JOBS}`,
+          id,
+          door,
+          a,
+        ],
+      );
+      assert.deepEqual(rows[0]!.whose, ['record_id']);
+      const { lines, more } = rows[0]!.lines;
+      assert.deepEqual(
+        [lines.map(({ fields }) => words(fields).What), more],
+        [['Mine'], true],
+      );
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  },
+);
 
 customerTest(
   'a record goes to another customer while the first one reads',
@@ -842,13 +1051,11 @@ customerTest(
     };
     const whole = await labels();
     assert.equal(whole.length, 8);
-    // To say whose a machine is, the list of the households is read: whoever
-    // may not read it shows no machine either.
+    // To say whose a machine or a line is, the list of the households is read:
+    // whoever may not read it shows no machine and no lines either.
     await w.right(HOUSE, false);
-    assert.deepEqual(
-      await labels(),
-      whole.filter((one) => !/machine|household|asked/iu.test(one)),
-    );
+    assert.deepEqual(await labels(), ['Name']);
+    assert.equal((await w.theirOne(a.door, a.session, id))!.lines, undefined);
     await w.right(HOUSE, true);
     assert.deepEqual(await labels(), whole);
     await w.right(PLACE, false);
@@ -1011,9 +1218,9 @@ customerTest('an owner reads in plain words who sees what', async (w) => {
     [
       '“Your jobs” shows of Jobs, to whom the link Households names, in the stages Done: Name, from the linked record: Household · Name, Machine · Name, ' +
         'and the lines of each record, “Tasks”, with Rate, What, from the linked record: Asked by · Name, Place · Name, Used machine · Name' +
-        `. Each customer sees only the records whose link “Households” names them, with their lines. ${linked}`,
-      '“Your machines” shows of Machines, to whom the link Households names: Name, Size (Large, Small)' +
-        '. Each customer sees only the records whose link “Households” names them',
+        `. Each customer sees only the records whose link “Households” names them, with their lines. ${OTHERS_LINES_LEFT_OUT.slice(0, -1)}. ${linked}`,
+      '“Your machines” shows of Machines, to whom the link Households names: Name, Size (Large, Small), from the linked record: Keeper · Name' +
+        `. Each customer sees only the records whose link “Households” names them. ${linked}`,
       '“Your machines on the site” shows of Machines, to whom the link Households names, where Show on the site says yes: Name' +
         '. Each customer sees only the records whose link “Households” names them',
     ].join('; '),
@@ -1054,6 +1261,127 @@ test('the login for customers may do what its closed list says and nothing else'
   );
   assert.equal(forced.length, 2);
 });
+
+test('nobody may run customer_session_start while it takes only a passkey’s ID: it proves nothing', async () => {
+  const { pool } = await database;
+  const client = await pool.connect();
+  const mayRun = async () =>
+    (
+      await client.query<{ who: string }>(
+        `SELECT r.rolname AS who FROM pg_proc p, pg_roles r
+          WHERE (p.pronamespace,p.proname,p.pronargs)=('platform'::regnamespace,'customer_session_start',1)
+            AND NOT r.rolsuper AND has_function_privilege(r.oid,p.oid,'EXECUTE')
+         UNION SELECT coalesce(r.rolname,'everybody') FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee
+          WHERE (p.pronamespace,p.proname,p.pronargs)=('platform'::regnamespace,'customer_session_start',1) AND a.grantee<>p.proowner
+          ORDER BY 1`,
+      )
+    ).rows.map(({ who }) => who);
+  try {
+    assert.deepEqual(
+      await mayRun(),
+      [],
+      'The ID of a passkey is no secret, so whoever runs this signs in as any customer. Before anybody may, there must stand beside it a one-time proof that this passkey signed a challenge of this installation, and the function itself must demand and spend that proof in the same transaction.',
+    );
+    // And it would be seen.
+    await client.query('BEGIN');
+    await client.query(
+      'GRANT EXECUTE ON FUNCTION platform.customer_session_start(text) TO north_star_runtime',
+    );
+    assert.ok((await mayRun()).includes('north_star_runtime'));
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
+
+/** How often the whole storage was read in this transaction so far. */
+const storageReads = async (client: pg.PoolClient) =>
+  Number(
+    (
+      await client.query<{ calls: string }>(
+        "SELECT coalesce(sum(calls),0) AS calls FROM pg_stat_xact_user_functions WHERE funcname='document_storage'",
+      )
+    ).rows[0]!.calls,
+  );
+
+customerTest(
+  'where customers are kept is worked out once in a transaction, and not at all where nobody was let in',
+  async (w) => {
+    const houses: string[] = [];
+    const accesses: string[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      const house = await w.house(`Family ${String(n)}`);
+      houses.push(house);
+      accesses.push((await w.person(house)).access);
+    }
+    const strange = await w.house('Family Z');
+    await w.together(async (write, client) => {
+      await client.query("SET LOCAL track_functions='all'");
+      await write(HOUSE, strange, 'revision=revision+1');
+      await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+      assert.equal(await storageReads(client), 0);
+      await client.query('SET CONSTRAINTS ALL DEFERRED');
+      for (const [n, house] of houses.entries())
+        await write(
+          HOUSE,
+          house,
+          n % 2 ? 'archived_at=now()' : 'revision=revision+1',
+        );
+      await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+      assert.equal(await storageReads(client), 1);
+    });
+    assert.deepEqual(await Promise.all(accesses.map(w.access)), [
+      null,
+      'archived',
+      null,
+      'archived',
+      null,
+    ]);
+  },
+);
+
+customerTest(
+  'a design that changes in the same transaction says anew where customers are kept',
+  async (w) => {
+    const [first, second] = [await w.house('First'), await w.house('Second')];
+    const [stays, goes] = [await w.person(first), await w.person(second)];
+    const releaseNow = () =>
+      w.one<string>(
+        `(SELECT release_id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=('${w.scope.tenantId}','${w.scope.environmentId}'))`,
+      );
+    const before = await releaseNow();
+    // The next one keeps households in another table, where these two are not.
+    const kept = structuredClone(customerShop.storage);
+    (kept.entities as Json[]).find(
+      ({ entityId }) => entityId === table(HOUSE).entityId,
+    )!.physicalTableName = table(PLACE).physicalTableName;
+    const next = await w.live(customerShop.design, { kept });
+    const goesLive = (release: string, on: pg.Pool | pg.PoolClient = w.admin) =>
+      on.query(
+        'UPDATE platform.active_release_pointers SET release_id=$3 WHERE (tenant_id,environment_id)=($1,$2)',
+        [w.scope.tenantId, w.scope.environmentId, release],
+      );
+    const unguarded = async (
+      client: pg.PoolClient,
+      work: () => Promise<unknown>,
+    ) => {
+      await client.query('SET LOCAL session_replication_role = replica');
+      await work();
+      await client.query('SET LOCAL session_replication_role = origin');
+    };
+    await w.together(async (write, client) => {
+      await unguarded(client, () => goesLive(before, client));
+      await write(HOUSE, first, 'revision=revision+1');
+      await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+      await client.query('SET CONSTRAINTS ALL DEFERRED');
+      await unguarded(client, () => goesLive(next, client));
+      await write(HOUSE, second, 'revision=revision+1');
+    });
+    assert.equal(await w.access(stays.access), null);
+    assert.equal(await w.access(goes.access), 'archived');
+  },
+);
 
 customerTest(
   'signed in as a customer, everything else is refused',

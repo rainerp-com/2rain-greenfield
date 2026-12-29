@@ -1,5 +1,7 @@
 import {
   amountsShown,
+  leftOutOf,
+  linesNaming,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
@@ -39,6 +41,11 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       audience.kind === 'everyone'
         ? 'everyone, also people nobody knows'
         : `the customer it belongs to, by its link “${name('owners', audience.relationId)}”`;
+    const owner =
+      audience.kind === 'customer' &&
+      type?.owners.find(({ id }) => id === audience.relationId);
+    const naming =
+      lines && owner && linesNaming(def, lines.relationId, owner.typeId);
     return [
       `“${one.title}” may show ${type?.label ?? one.entityId} outside the company to ${who}`,
       `: ${outsideRecordParts(one)
@@ -66,6 +73,7 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
         ? '; a linked record of another customer is not shown'
         : '',
       '.',
+      naming ? ` ${leftOutOf(naming)}` : '',
     ].join('');
   };
   const of = (def: unknown) =>

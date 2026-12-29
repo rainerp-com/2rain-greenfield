@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import { OTHERS_LINES_LEFT_OUT } from '../../packages/canonical-model/src/outside-view.js';
 import {
   ASKED,
   CHANGES_FOR_CUSTOMERS,
@@ -20,12 +21,15 @@ import {
   KEEPER,
   MACHINE,
   MACHINES,
+  NUMBER,
   OWNER,
+  PAID,
   PLACE,
   RATE,
   table,
   TASK,
   USED,
+  WHAT,
   WHERE,
   WITH,
 } from '../helpers/outside-customer-world.js';
@@ -97,6 +101,25 @@ const put = async (local: string, id: string, of: string, value: unknown) => {
     [id, value],
   );
   assert.equal(rowCount, 1);
+};
+/** So many lines more like this one, of nobody, with other numbers. */
+const copies = async (line: string, count: number) => {
+  const of = `north_star_module."${table(TASK).physicalTableName}"`;
+  const { rows } = await w.admin.query<{ name: string }>(
+    `SELECT attname AS name FROM pg_attribute WHERE attrelid='${of}'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+  );
+  const said: Record<string, string> = {
+    record_id: 'gen_random_uuid()',
+    [column(TASK, PAID)]: 'NULL',
+    [column(TASK, WHAT)]: "'Copied'",
+    [column(TASK, NUMBER)]: 'n + CASE WHEN n < 50 THEN 0 ELSE 1 END',
+  };
+  const { rowCount } = await w.admin.query(
+    `INSERT INTO ${of} (${rows.map(({ name }) => `"${name}"`).join(',')})
+     SELECT ${rows.map(({ name }) => said[name] ?? `l."${name}"`).join(',')} FROM ${of} l, generate_series(1,$2::int) n WHERE l.record_id=$1`,
+    [line, count],
+  );
+  assert.equal(rowCount, count);
 };
 /** A record of a kind that all companies share. */
 const shared = async (local: string, name: string) => {
@@ -187,6 +210,31 @@ test('the preview as one customer shows staff what that customer reads', async (
     assert.doesNotMatch(html, /Family B/u, name);
     told[name] = Object.fromEntries(preview.values)['Machine · Name'];
   }
+  // Lines that name another customer: one of three above; here all of them, and
+  // one beside a hundred. The customer reads that there are more, and no more
+  // than that; staff read why.
+  const [onlyB, hundred] = [
+    await w.made(JOB, { name: 'All asked by B', value: '1' }, { household: a }),
+    await w.made(JOB, { name: 'A hundred', value: '1' }, { household: a }),
+  ];
+  for (const id of [onlyB, hundred]) {
+    const line = await w.made(
+      TASK,
+      { line_number: '50', what: 'For the other', hours: '1' },
+      { parent: id },
+    );
+    await put(TASK, line, PAID, b);
+    if (id === hundred) await copies(line, 100);
+    await finish(id);
+    const { html, ...preview } = await previewed(w.app.baseUrl, JOBS, id, a);
+    assert.deepEqual(preview, asRead((await reads(key, JOBS, id))!));
+    assert.deepEqual(
+      [preview.lines.length, preview.more],
+      [id === hundred ? 100 : 0, true],
+    );
+    assert.doesNotMatch(html, /For the other|There are no lines/u);
+    assert.ok(html.includes(OTHERS_LINES_LEFT_OUT));
+  }
   // And it is no comparison of nothing with nothing.
   assert.deepEqual(told, {
     'Owned by A': 'Owned by A',
@@ -204,7 +252,6 @@ test('the preview as one customer shows staff what that customer reads', async (
     first.lines.map((line) => Object.fromEntries(line)),
     [
       ['Task 0', '45.5', 'Yard', 'Family A'],
-      ['Task 1', '–', NONE, NONE],
       ['Task 2', '–', NONE, NONE],
     ].map(([what, rate, place, asked]) => ({
       What: what,
@@ -214,6 +261,7 @@ test('the preview as one customer shows staff what that customer reads', async (
       'Asked by · Name': asked,
     })),
   );
+  assert.equal(first.more, true);
   // A view without a stage and without a yes, and which records both show.
   const { rows } = await w.reader.query<{ seen: { records: OneRecord[] } }>(
     'SELECT platform.customer_records($1,$2,$3,NULL) AS seen',

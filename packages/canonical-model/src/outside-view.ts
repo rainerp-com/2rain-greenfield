@@ -66,6 +66,13 @@ const LIKE_THIS = 'looks like an internal ID, such as “shop.north:gate”';
 export const ID_TEXTS_LEFT_OUT = `A text that ${LIKE_THIS}, is left out for people outside.`;
 export const ID_TEXT_LEFT_OUT = `Left out for people outside: it ${LIKE_THIS}`;
 
+/** Of the lines on a page for customers: said to staff and in the terms an owner
+ * signs (migration `outside_customer` says the same). */
+export const OTHERS_LINES_LEFT_OUT =
+  'A line that names another customer is left out, and the customer reads that there are more lines.';
+export const LINES_NOBODY_TELLS =
+  'No list says which customer a line names, so no line is shown, and the customer reads that there are more lines.';
+
 export interface OutsideChoice {
   readonly id: string;
   readonly label: string;
@@ -268,6 +275,34 @@ export function linksNaming(
       .map(({ relationId }) => [relationId, lists.get(relationId) ?? null]),
   );
 }
+
+/** In what says whom a line names: it is a customer itself. */
+export const ITSELF = 'itself';
+/** The same of the lines of a record, by the link that makes them its lines:
+ * that link names the record and no customer. Null for lines of a kind that can
+ * name none. */
+export function linesNaming(
+  def: unknown,
+  relationId: string,
+  typeId: string,
+): Readonly<Record<string, string | null>> | null {
+  const line = ref(
+    rows(def, 'relations').find((r) => r.relationId === relationId)
+      ?.sourceEntity,
+  );
+  const by = {
+    ...(line === typeId && {
+      [ITSELF]: String(wholeList(def, line)?.queryId),
+    }),
+    ...linksNaming(def, line, typeId),
+  };
+  return Object.keys(by).length > 0 ? by : null;
+}
+/** What staff read of such lines, and an owner in the terms. */
+export const leftOutOf = (
+  by: Readonly<Record<string, string | null>>,
+): string =>
+  Object.values(by).includes(null) ? LINES_NOBODY_TELLS : OTHERS_LINES_LEFT_OUT;
 
 /** Every record type that can be shown outside, and what may be chosen of it.
  * `former`: what held a cost in the releases that were live before. */

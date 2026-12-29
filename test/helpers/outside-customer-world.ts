@@ -2,8 +2,8 @@
  * OUTSIDE-1, the customer: a made-up shop whose customers are "Households", a
  * kind that all companies share, or "Crews", a kind of one company each. Jobs
  * name one of each; machines can name two households, an owner and a keeper; a
- * task names who asked for it, a machine and a place, a kind that names no
- * customer. With the customer's own login, and people who were let in.
+ * task names who asked for it and who pays, two households, a machine and a
+ * place, a kind that names no customer. With the customer's own login, and people who were let in.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -48,6 +48,7 @@ export const PARENT = relation(`${TASK}_parent`);
 export const USED = relation(`${TASK}_used_machine`);
 export const WHERE = relation(`${TASK}_place`);
 export const ASKED = relation(`${TASK}_asked_by`);
+export const PAID = relation(`${TASK}_paid_by`);
 
 const type = (label: string, owned: boolean) => ({
   kind: 'addRecordType',
@@ -87,6 +88,7 @@ export const CHANGES_FOR_CUSTOMERS: Parameters<typeof shopWith> = [
   link(TASK, 'Used machine', MACHINE),
   link(TASK, 'Place', PLACE),
   link(TASK, 'Asked by', HOUSE),
+  link(TASK, 'Paid by', HOUSE),
   (now: Json) =>
     view(JOB, 'Your jobs', FOR, {
       stages: [jobStage(now, 'Done')],
@@ -100,7 +102,9 @@ export const CHANGES_FOR_CUSTOMERS: Parameters<typeof shopWith> = [
       ],
     }),
   // Neither a stage nor a yes: whose they are says all.
-  view(MACHINE, 'Your machines', OWNER, { fields: [NAME, SIZE] }),
+  view(MACHINE, 'Your machines', OWNER, {
+    fields: [NAME, SIZE, `${KEEPER}>${HOUSE_NAME}`],
+  }),
   view(MACHINE, 'Your machines on the site', OWNER, {
     fields: [NAME],
     onlyWhen: SITE,
@@ -152,6 +156,24 @@ export const crewDesign = (): Json => {
       page.parts = (page.parts as Json[]).filter(
         ({ viewId }) => viewId === JOBS,
       );
+  return copy;
+};
+/** The same shop, where no list says who the households are: what is shown of
+ * them is taken off, and what else could name one stays. */
+export const noListDesign = (): Json => {
+  const copy = structuredClone(customerShop.design);
+  for (const query of copy.queries as Json[])
+    if ((query.sourceEntity as Json).targetId === entity(HOUSE))
+      if (query.queryType === 'list') query.lifecycle = 'retired';
+  const named = new Set([FOR, KEEPER, ASKED]);
+  const kept = (parts: unknown) =>
+    (parts as Json[]).filter(
+      (one) => one.kind !== 'linked' || !named.has(String(one.relationId)),
+    );
+  for (const one of copy.outsideViews as Json[])
+    one.parts = kept(one.parts).map((part) =>
+      part.kind === 'lines' ? { ...part, parts: kept(part.parts) } : part,
+    );
   return copy;
 };
 
@@ -269,31 +291,40 @@ export async function customerWorld(
     );
     assert.equal(rowCount, 1);
   };
-  /** A write as the application leaves it: with its change document. The rows a
-   * document hangs on are left out. */
-  const written = async (local: string, id: string, sql: string) => {
+  /** Writes as the application leaves them, in one transaction: each with its
+   * change document. The rows a document hangs on are left out. */
+  const together = async (
+    work: (
+      write: (local: string, id: string, sql: string) => Promise<void>,
+      client: pg.PoolClient,
+    ) => Promise<unknown>,
+  ) => {
     const documents = 'ALTER TABLE platform.trust_business_change_documents';
     await admin.query(
       `${documents} ENABLE ALWAYS TRIGGER outside_access_lapsed`,
     );
     try {
-      await inOne(async (client) => {
-        await client.query('SET LOCAL session_replication_role = replica');
-        await client.query(
-          `INSERT INTO platform.trust_business_change_documents(tenant_id,environment_id,change_document_id,document_version,invocation_id,
+      await inOne((client) =>
+        work(async (local, id, sql) => {
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(
+            `INSERT INTO platform.trust_business_change_documents(tenant_id,environment_id,change_document_id,document_version,invocation_id,
              request_id,action_id,correlation_id,release_id,release_content_hash,record_type,record_id,revision,changes,
              execution_principal_kind,execution_principal_id,domain_event_id,outbox_id)
            VALUES ($1,$2,gen_random_uuid(),'northstar.business-change-document/v1',gen_random_uuid(),gen_random_uuid(),'t',gen_random_uuid(),
              gen_random_uuid(),repeat('0',64),'t',$3,2,'[{"fieldId":"t"}]','HUMAN',gen_random_uuid(),gen_random_uuid(),gen_random_uuid())`,
-          [...at, id],
-        );
-        await client.query('SET LOCAL session_replication_role = origin');
-        await set(local, id, sql, client);
-      });
+            [...at, id],
+          );
+          await client.query('SET LOCAL session_replication_role = origin');
+          await set(local, id, sql, client);
+        }, client),
+      );
     } finally {
       await admin.query(`${documents} ENABLE TRIGGER outside_access_lapsed`);
     }
   };
+  const written = (local: string, id: string, sql: string) =>
+    together((write) => write(local, id, sql));
 
   const passkey = async (account: string) => {
     const credential = randomBytes(16).toString('base64url');
@@ -391,6 +422,7 @@ export async function customerWorld(
     customer,
     add,
     set,
+    together,
     written,
     passkey,
     letIn,

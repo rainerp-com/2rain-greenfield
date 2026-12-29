@@ -68,7 +68,8 @@ export interface OutsideItem {
   readonly ofType?: string;
   /** Of a linked record on a page for customers: it is a customer `itself`, or
    * the links by which it names one; none where no list can say whom. None at
-   * all for a type that names no customer. */
+   * all for a type that names no customer. Of lines there the same, and each is
+   * asked: `itself` stands among the links then. */
   readonly theirs?: 'itself' | readonly string[];
   /** Of a view: each right it rests on, and what the right is about. */
   readonly needs?: readonly (readonly [string, string])[];
@@ -417,7 +418,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         addPart(part, at, above, view.links);
         continue;
       }
-      const { label, queryId, numberFieldId, links } = view.lines!;
+      const { label, queryId, numberFieldId, links, whose } = view.lines!;
+      const says = Object.values(whose ?? {});
       const { relationId } = part;
       const of = typeOf(relationId, 'from');
       const key = `${above} lines ${relationId}`;
@@ -431,12 +433,21 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           of,
           made(relationId),
           numberFieldId ?? null,
+          // By which links a line names a customer, and what says whom.
+          ...(whose ? [whose] : []),
         ]),
         above,
         relationId,
         ...(numberFieldId && { numberField: numberFieldId }),
         ...of,
-        asks: once(asks(queryId)),
+        ...(whose && {
+          theirs: says.includes(null) ? [] : Object.keys(whose),
+        }),
+        asks: once(
+          [queryId, ...says].flatMap((list) =>
+            list === null ? [] : asks(list),
+          ),
+        ),
       };
       for (const [n, one] of part.parts.entries())
         addPart(one, n, key, links, { relationId, entityId: view.entityId });
