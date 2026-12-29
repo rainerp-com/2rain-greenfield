@@ -1,6 +1,6 @@
 # OUTSIDE-1-PICTURES — small pictures for people outside
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0397_outside_pictures.sql`
@@ -44,11 +44,24 @@ CI tier: pull request
 
 ## Times and memory, in the sandbox
 - A photo of 12 million points: 1.1 to 1.7 s and 283 MB in its own process (468 MB when its colours are stored in full); a PNG of that size 1.2 s and 160 MB.
-  A JPEG of 16.7 million points full of noise is refused at the limit of memory, as `large`. The worker itself grows by the file alone.
+  A JPEG of 16.7 million points full of noise is refused at the limit of memory, as `large`. The worker holds only the file itself.
 - 5,000 records with a picture, half shown: one picture 7 ms (worst 21), a page of 24 with marks 21 ms (worst 30; without pictures 15), a look of the worker 0.33 s.
 
 ## Tests and controls
-TESTS
+- **PostgreSQL, on `32cb8033e8`, 52 files, 493 cases, all green:** `outside-visitor` 24, `outside-door` 33, `outside-door-clicks`, `outside-preview` 30,
+  `outside-former-costs` 4, `application-grants`, `migrations`, `trust-substrate`, `role-reads` 3 files, storage and materializer 14, the worker's own 12, files of a
+  record 14. After it no program code changed. `outside-pictures` 13 and `outside-door-clicks` again on `ed22f18353`: a real browser and passkey, the tables of an
+  installation, the worker's own login, and a photo that stands upright in the preview.
+- **Unit and integration, on `ed22f18353` and `cc2a9b0e32`:** `small-picture` 6, `outside-door` 9, `document-http`, `staff-services`, and 95 more files
+  that read what changed. `merge-points-at` asked what a merge does with a small copy, and now has its answer.
+- **12 controls `outside-pictures-*`**, each red for its own reason alone and green when restored, on `0bc5c7c127` to `ed22f18353`: `-this-view-shows-this-field`,
+  `-record-is-shown`, `-record-of-the-company`, `-file-of-the-company`, `-worker-company`, `-asked-after-the-read`, `-isolation`, `-digest-of-the-original`,
+  `-copies-are-taken-away`, `-no-login-more`, `-limit-before-unpacking`, `-points-alone`. The 19 older ones that now quote `0397`: the same.
+- **Quick checks on `ed22f18353`:** both parts of the types, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, the check of the schema. The picture of a
+  fresh installation did not change.
+- **Architecture, 54 files:** green but for the six that need a real Docker or a user who is not root, the same as in the visitor's record. Changed there: the worker's
+  one statement may delete a small copy, and an address names by whose pages a picture is looked at.
+- **Red before this packet, left as it is:** `web-surface-hex-literal-ratchet`, six cases, for three colours in `outside-page.ts` from the page's own packet.
 
 ## What the next pieces must know
 - **Lines and linked records** will replace `outside_reads`, `outside_place`, `outside_sorted`, `outside_window` and the terms: start from the texts in `0397`,
@@ -58,5 +71,6 @@ TESTS
 - **Seen, not changed:** the upload refuses many photos of 12 million points, for the check there may use 96 MB. This maker allows more; the upload's limit is the owner's.
 
 ## Not checked
-- The full combination run: GitHub's. A worker killed by the machine itself was tried as work that fails and as work called off, not by pulling a process.
+- The full combination run: GitHub's. 14 files about papers, statements and sending: they read a record's files by a way that did not change.
+- A worker killed by the machine itself was tried as work that fails and as work called off, not by pulling a process.
 - Copies are not counted in the 100 MB of files a tenant may keep. Colours of a photo with a wide profile may look a little paler.
