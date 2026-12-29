@@ -1441,6 +1441,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The old key can work beside the new one for at most 7 days. Choose an earlier day.',
   'connection.nameTaken':
     'Your company has an app of this name already. Give this one another name.',
+  'connection.roleNotForApps':
+    'This role is no longer there for apps. Choose another one.',
   'connection.tooManyApps':
     'Your company has 20 apps. End one that is not used any more first.',
   'connection.notOpen':
@@ -1455,6 +1457,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Only a person can confirm this or give a right. Sign in and do it there.',
   'program.notAPerson': 'A program cannot stand here. Choose a person.',
   'program.notCalling': 'The call of this program is over. Let it ask again.',
+  'program.roleForApps':
+    'This role is for an app. Give the person another role.',
   'program.otherCompany':
     'A program works for the one company it is connected to. Choose that company.',
   'connection.notActive':
