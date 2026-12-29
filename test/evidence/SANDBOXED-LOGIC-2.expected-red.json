@@ -6,7 +6,7 @@
       "name": "logic-block-host-revalidation",
       "file": "packages/postgres-provider/src/logic-block-binding.ts",
       "claim": "A value an approved block returns is stored only after the host re-validates it against its field (type, precision, scale, length, choices) and the use's declared bounds; the platform, not the block, decides what is stored.",
-      "original": "      const stored = logicBlockStoredValue(\n        set,\n        port,\n        target,\n        evaluation.values[set.port],\n      );\n",
+      "original": "      const stored = logicBlockStoredValue(\n        set,\n        port as LogicBlockPort,\n        target,\n        evaluation.values[set.port],\n      );\n",
       "replacement": "      const stored = { value: String(evaluation.values[set.port]) } as\n        | { value: string }\n        | string;\n",
       "test": {
         "files": ["test/unit/logic-block-use.test.ts"],
@@ -96,8 +96,8 @@
       "name": "logic-block-serving-compile",
       "file": "packages/postgres-provider/src/logic-block-runtime.ts",
       "claim": "The serving process never compiles tenant TypeScript: the block runtime and the record save path never load the compiler half.",
-      "original": "import {\n  canonicalize,\n  logicBlockValuesProblem,\n",
-      "replacement": "import './logic-block-compile.js';\nimport {\n  canonicalize,\n  logicBlockValuesProblem,\n",
+      "original": "import {\n  canonicalize,\n  COMPANY_CODE_LIMITS,\n",
+      "replacement": "import './logic-block-compile.js';\nimport {\n  canonicalize,\n  COMPANY_CODE_LIMITS,\n",
       "test": {
         "files": ["test/architecture/logic-block-authority.test.ts"],
         "namePattern": "the serving process runs only the stored program"
@@ -348,7 +348,7 @@
       "name": "logic-block-release-examples",
       "file": "packages/postgres-provider/src/logic-block-runtime.ts",
       "claim": "Owner ruling 3: release verification runs every block’s stored program against each of its own examples; a block that fails one is not admitted.",
-      "original": "      else if (canonicalize(evaluation.values) !== canonicalize(example.output))\n",
+      "original": "      else if (!logicBlockExamplePassed(block, example, evaluation.values))\n",
       "replacement": "      else if (false)\n",
       "test": {
         "files": ["test/unit/logic-block-review-fixes.test.ts"],

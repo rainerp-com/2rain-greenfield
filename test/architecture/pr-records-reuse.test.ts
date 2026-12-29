@@ -858,6 +858,32 @@ test('a moved submodule pointer that .gitmodules hides never reuses', async (t) 
   assert.equal(decision.reuse, false, 'hidden submodule pointer reused');
 });
 
+test('a red full run of the head itself is not passed over when the pull request is reopened', async (t) => {
+  const w = world(t);
+  const { answers } = sourceFor(w);
+  const head = recordEdit(w);
+  const merged = w.merge(w.base, head);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const at = (changes: object) =>
+    decideAt(w, {
+      head,
+      get: recorded({
+        ...answers,
+        runs: {
+          ...answers.runs,
+          [head]: [{ ...fullRun(merged, head), id: 43, ...changes }],
+        },
+        commits: { ...answers.commits, [merged]: w.answerFor(merged) },
+      }),
+    });
+  for (const changes of [{ conclusion: 'failure' }, { run_attempt: 2 }]) {
+    const decision = await at(changes);
+    assert.equal(decision.reuse, false, JSON.stringify(changes));
+    assert.match(decision.reason ?? '', /full run 43 of this head/u);
+  }
+  assert.equal((await at({})).reuse, true);
+});
+
 test('a red run of the same code on a later page of the listing still refuses', async (t) => {
   const w = world(t);
   const { answers, mergePrev, run } = sourceFor(w);
@@ -933,7 +959,7 @@ test('reuse only downgrades to quick with no files, and the record readers still
   );
   assert.match(
     ci,
-    /promote: \$\{\{ steps\.proven\.outputs\.promote \|\| steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
+    /promote: \$\{\{ steps\.reuse\.outputs\.promote \|\| steps\.proven\.outputs\.promote \|\| steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
   );
   // The jobs a reused head still runs, by the conditions ci.yml has today.
   const { readCiJobs, runsOnQuick } = await loadJobs();
@@ -1427,11 +1453,14 @@ test('no full-only test reads packet records', async () => {
     'the quick reader scan finds record-claim-fidelity.ts',
   );
   const offenders: string[] = [];
+  // CI-ONCE-2: the select job runs on every tier. It reads whether the record
+  // says BUILT, only to hold a full run back, never to judge a test.
+  const HOLDS_BACK = '.github/scripts/ci-selection.mjs';
   for (const path of files) {
     const code = codeOf(path);
     if (RECORD_READERS.includes(path) || RECORD_CALLERS.includes(path))
       continue;
-    if (READS_RECORDS.test(code))
+    if (READS_RECORDS.test(code) && path !== HOLDS_BACK)
       offenders.push(`${path} reads docs/execution/packets`);
     if (WALKS_DOCS.test(code)) offenders.push(`${path} walks docs/`);
     for (const reader of RECORD_READERS)

@@ -304,7 +304,17 @@ test('a recordCreated workflow compiles at its reader rung, and only on a compan
   }
 });
 
-test('recordCreated replays clean over a label rename and names a retired record type', () => {
+/** Ruling 1 of batch 284 (CODE-FLOW-1): what a workflow names stops no upgrade.
+ * It is replayed as it was saved; the compiler then lets it rest (last test). */
+const giveWay = (replayed: ReturnType<typeof replayCustomizationPatches>) => {
+  assert.ok(replayed.status === 'applied', JSON.stringify(replayed));
+  assert.deepEqual(
+    (replayed.authored.workflows as Json[]).map(({ workflowId }) => workflowId),
+    ['appointment-follow-up'],
+  );
+};
+
+test('recordCreated replays clean over a label rename, and a retired record type is no conflict: it rests', () => {
   const renamed = structuredClone(clinic);
   const entities = renamed.entities as Json[];
   const target = entities.find((e) => e.entityId === appointment)!;
@@ -320,16 +330,12 @@ test('recordCreated replays clean over a label rename and names a retired record
   (retired.entities as Json[]).find(
     (e) => e.entityId === appointment,
   )!.lifecycle = 'retired';
-  const conflict = replayCustomizationPatches(
+  const without = replayCustomizationPatches(
     retired,
     [patch(save(recordCreated))],
     origin,
   );
-  assert.equal(conflict.status, 'replayConflict');
-  assert.deepEqual(
-    conflict.findings.map((f) => [f.code, f.subject]),
-    [['RETIRED_TARGET', appointment]],
-  );
+  giveWay(without);
 });
 
 test('each general-trigger eval case names a company-owned type its base creates', () => {
@@ -715,7 +721,7 @@ test('an occurrence starts only the definitions its kind and states match', () =
   );
 });
 
-test('recordTransitioned replays clean over a state label rename and names a retired record type', () => {
+test('recordTransitioned replays clean over a state label rename, and a retired record type is no conflict: it rests', () => {
   const renamed = structuredClone(inspections);
   const machine = (renamed.stateMachines as Json[]).find(
     (m) => (m.entity as Json).targetId === inspection,
@@ -735,16 +741,12 @@ test('recordTransitioned replays clean over a state label rename and names a ret
   (retired.entities as Json[]).find(
     (e) => e.entityId === inspection,
   )!.lifecycle = 'retired';
-  const conflict = replayCustomizationPatches(
+  const without = replayCustomizationPatches(
     retired,
     [patch(save(failed))],
     origin,
   );
-  assert.equal(conflict.status, 'replayConflict');
-  assert.deepEqual(
-    conflict.findings.map((f) => [f.code, f.subject]),
-    [['RETIRED_TARGET', inspection]],
-  );
+  giveWay(without);
 });
 
 test('each recordTransitioned eval case names a state an admitted transition enters', () => {
@@ -1725,4 +1727,58 @@ test('a stored value with no representable instant is invalid by name, never a t
   // The bounds themselves still resolve.
   assert.equal(derive('9999-12-28', after), 'armed');
   assert.equal(derive('0001-01-04', before), 'past/already-past');
+});
+
+test('a kept workflow whose start is gone rests: it stops no upgrade and no other change, and is refused only when it is drafted', async () => {
+  const kept = patch(save(failed));
+  // The type and the stage it starts from are not in this version of ours.
+  const without = {
+    acknowledgement,
+    base: clinic,
+    tip: customization.serializeRelease(tip),
+  };
+  const drafted = await customization.compileInSandbox({
+    ...without,
+    chain: [kept],
+  });
+  assert.notEqual(drafted.status, 'compiled', 'drafting it is refused');
+  const upgraded = await customization.compileInSandbox({
+    ...without,
+    chain: [kept],
+    // Saved over a version of ours that had both.
+    origins: [{ patchId: '1', differentBase: true, parent: inspections }],
+    upgradeBaseRoot: tip.compiled.releaseRoot,
+  });
+  assert.ok(upgraded.status === 'compiled', JSON.stringify(upgraded));
+  const first = upgraded.steps.at(-1)!;
+  const flows = (step: typeof first) =>
+    customization.restingWorkflows(
+      customization.parseSerializedRelease(
+        step.release as Parameters<
+          typeof customization.parseSerializedRelease
+        >[0],
+      ).compiled,
+    );
+  assert.deepEqual(flows(first), ['appointment-follow-up']);
+  assert.match(
+    first.rendered.text,
+    /The workflow “appointment-follow-up” rests from now on: nothing starts it\. What starts it, or an action or list it uses, is not there any more/u,
+  );
+  const next = await customization.compileInSandbox({
+    ...without,
+    tip: first.release,
+    startAt: 1,
+    chain: [
+      kept,
+      patch({
+        kind: 'addRecordType',
+        label: 'Zibbet',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text' }],
+      }),
+    ],
+  });
+  assert.ok(next.status === 'compiled', JSON.stringify(next));
+  assert.deepEqual(flows(next.steps.at(-1)!), ['appointment-follow-up']);
+  assert.doesNotMatch(next.steps.at(-1)!.rendered.text, /rests from now on/u);
 });

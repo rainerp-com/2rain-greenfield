@@ -2,6 +2,10 @@
  * BOOKS-REPORT-1: one run of a report over what an engine lists: which days it
  * reads, what it answers, and the same figures as a file. It knows no engine.
  */
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../canonical-model/src/company-code.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
@@ -33,6 +37,9 @@ export interface SourceReportPage {
   /** Whether the reader chose only some answers. */
   readonly chosen: boolean;
   readonly said: readonly string[];
+  /** CODE-READ-1: a company's program gave the rows. Its time is no part of
+   * what the report says. */
+  readonly workedOut?: WorkedOutMark;
   readonly resultDigest: string;
 }
 /** The choices of a report over a source, or null for every other report. */
@@ -116,7 +123,8 @@ export function sourceReportAsk(
 }
 
 /** What stands beside the figures, on the page and in the file. */
-export const saidWith = ({ said, chosen }: SourceReportPage) => [
+export const saidWith = ({ said, chosen, workedOut }: SourceReportPage) => [
+  ...(workedOut ? [workedOutWords(workedOut)] : []),
   ...said,
   ...(chosen
     ? ['Only what was chosen is listed; what is said here speaks of all of it.']

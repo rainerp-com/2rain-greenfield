@@ -169,6 +169,8 @@ const KIND_EFFECTS: Readonly<
   // It opens nothing, but says what a customer may one day see.
   declareOutsideView: PRICE,
   declareOutsidePage: PRICE,
+  // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
+  declareCompanyLook: NONE,
   declareStepDeadline: NONE,
   declareFollower: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
@@ -283,6 +285,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareFirstPage: 'Sets the first page of a role',
   declareOutsideView: 'Says what outsiders may see of a record type',
   declareOutsidePage: 'Makes a page for people outside the company',
+  declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',
   declareFollower: 'Makes a record that follows',
@@ -316,7 +319,7 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
-  removeCompanyRule: 'Takes off a company rule',
+  removeCompanyRule: 'Takes off a company rule or query',
 };
 
 /**

@@ -107,3 +107,18 @@ Orchestrator ruling after the independent review of the merged Board (slice 1a, 
 - **2 · Calendar.** Exercise a due date, a tenant absence interval with two dates and inclusive end, and the first-party Location “Status changed” UTC timestamp across DST. Exercise a Toronto March 8 leave on a Vancouver axis through both the two-date and typed date-only paths. Test a spanning interval, the exclusive end, crowded month page two, compact agenda, assistant coverage, historical replay, reader admission and budget. Booking as a source waits for the owner-collection query.
 - **3a · Read-only resource timeline.** Use a tenant type with two date fields and a resource link, without a Booking declaration. Exercise authorized bars, compact navigation, coverage, page continuation, admission and budget.
 - **3b · Booking timeline and edits.** Depends on BOOKING-1 **1a, 2 and 3** for the writer, scheduling reads and Make bookable in Customize. Use rooms and bookable units from separate customer-built modules. Race an extension, shorten the other edge with script off, retry a lost reply and check the receipt, stored interval and actual-use legs. Exercise expiry, kit rules, hidden occupancy, snapshot continuation and the twenty-resource hourly fixture. Apply ADR-0082 slice 4’s check for booking- or example-specific branches in the renderer.
+
+## Amendment, 2026-12-25 (SCREENS-UPGRADE-1): bars say more, and dates can be dragged
+
+An ordinary related-interval timeline may also bind, each optional and absent by
+default: a whole or decimal List number read as percent done; one single link of
+the type to itself, read as what a record waits for; and `overlap: 'warn'`. A body
+with any of them needs reader `TIMELINE_DETAIL_SURFACE_READER`; one without keeps its bytes
+and its reader. The awaited record is read under the same company scope and query
+filters; one the person may not read is not named. A warning is words, never a refusal.
+
+A bar over two civil dates may be moved or stretched by whole days when the person
+may use the record's Edit form and it holds both dates. The drop opens that form with
+the dates filled in, counted from the dates the record has now; Save is the form's own
+update with its revision check. No new operation, permission or write binding.
+Booking bars keep Change interval and are not dragged here.

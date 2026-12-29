@@ -69,11 +69,18 @@ export function repositoryGet(env = process.env) {
   };
 }
 
-// Quick with no selected files keeps quality, architecture and the security
+// A pull request (pr-records-reuse.mjs): quick with no selected files keeps quality, architecture and the security
 // scans (and reachability's roll-up) and skips every full-only job.
 export function reuseOutputs(runId) {
   if (!Number.isInteger(runId)) throw new Error('reuse needs a run id');
   return `tier=quick\nfiles=[]\nbrowser=false\npromote=false\nreused_run=${runId}\n`;
+}
+
+// CI-ONCE-2: main holds the very commit that passed, so only the scans run:
+// what they read (known holes in packages, leaked keys) changes without a push.
+export function landedOutputs(runId) {
+  if (!Number.isInteger(runId)) throw new Error('reuse needs a run id');
+  return `tier=quick\nfiles=[]\nbrowser=false\npromote=true\nproven=${runId}\nlanded=true\nreused_run=${runId}\n`;
 }
 
 export async function lookupReuse(sha, tier, get) {
@@ -109,10 +116,10 @@ async function main() {
   }
   console.log(JSON.stringify(decision));
   if (!decision.reuse) return;
-  out(reuseOutputs(decision.runId));
+  out(landedOutputs(decision.runId));
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
-    `Full CI for \`${GITHUB_SHA}\` already succeeded in run ${decision.runId} (${decision.url ?? 'n/a'}); the full-only jobs are skipped here.\n`,
+    `Full CI for \`${GITHUB_SHA}\` already succeeded in run ${decision.runId} (${decision.url ?? 'n/a'}); only the security scans run here.\n`,
   );
 }
 

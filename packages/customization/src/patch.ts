@@ -52,6 +52,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
@@ -153,7 +154,9 @@ import {
   ConsentTextSchema,
   ConsentTitleSchema,
   RoleChoicesSchema,
+  SurfaceListSchema,
   WorkflowDefinitionSchema,
+  WorkflowTakenOffSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { changeMemberTitle } from './change-member.js';
@@ -1061,6 +1064,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   OutsidePagePatch,
   HeldMoneyPatch,
   StepDeadlinePatch,
+  CompanyLookPatch,
   DueTermsPatch,
   FollowerPatch,
   ClockStartPatch,
@@ -1190,13 +1194,20 @@ const singlePatchKinds = [
   ...ChangeMemberSchema.options,
   z.strictObject({
     kind: z.literal('saveWorkflow'),
-    workflow: WorkflowDefinitionSchema,
+    // CODE-FLOW-1: or the workflow of this name is taken off.
+    workflow: z.union([WorkflowDefinitionSchema, WorkflowTakenOffSchema]),
   }),
   // SANDBOXED-LOGIC-1: a pure calculation with its own examples. Saving the
   // same ID again is its next version in this lineage.
   z.strictObject({
     kind: z.literal('saveLogicBlock'),
     block: LogicBlockDefinitionSchema,
+    /** CODE-SCREEN-1: the columns of a drawn list nobody arranged before,
+     * written when it is drafted (`drawing-draft.ts`); applying copies them. */
+    arranged: SurfaceListSchema.pick({
+      columns: true,
+      pageSize: true,
+    }).optional(),
   }),
   // COMPANY-RULES-1: takes one company rule off, and with it the steps it may
   // propose. What it asked for before stays as it is.

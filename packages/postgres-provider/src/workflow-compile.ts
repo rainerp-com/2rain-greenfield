@@ -254,9 +254,12 @@ function workflowSites(
   function visit(node: ts.Node, branch: boolean, loop: boolean) {
     if (ts.isCallExpression(node) && isSdkAccess(node.expression)) {
       const method = node.expression.name.text;
-      const targeted = ['query', 'operation', 'requestApproval'].includes(
-        method,
-      );
+      const targeted = [
+        'query',
+        'operation',
+        'requestApproval',
+        'propose',
+      ].includes(method);
       const argument = node.arguments[method === 'requestApproval' ? 1 : 0];
       if (targeted && argument && !ts.isStringLiteralLike(argument))
         throw new Error('Workflow review requires a literal SDK target');
@@ -267,7 +270,11 @@ function workflowSites(
         const inputType = checker.getTypeAtLocation(input);
         for (const property of inputType.getProperties()) {
           fields.push(property.name);
-          if (['values', 'patch', 'relations'].includes(property.name)) {
+          if (
+            ['values', 'patch', 'relations', 'arguments'].includes(
+              property.name,
+            )
+          ) {
             const type = checker.getTypeOfSymbolAtLocation(property, input);
             fields.push(...type.getProperties().map((field) => field.name));
           }
@@ -339,6 +346,9 @@ function lintWorkflowBody(
           'operation',
           'requestApproval',
           'waitForEvent',
+          'propose',
+          'withdraw',
+          'waitFor',
         ].includes(node.parent.name.text)
       )) ||
     node.kind === ts.SyntaxKind.ImportKeyword ||

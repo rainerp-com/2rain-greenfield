@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/workflow-schedule.js';
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
+import { PROPOSABLE_EFFECTS } from '../../canonical-model/src/workflow-rests.js';
 
 type CatalogEntry = Record<string, unknown>;
 
@@ -46,6 +47,28 @@ function selectGrants(
       (collection === 'operations' &&
         (entry.tier !== 'o0' || !entry.inputContract)) ||
       (collection === 'queries' && entry.readModel)
+    )
+      throw new WorkflowGrantBindingError(id);
+    return entry;
+  });
+}
+
+/** CODE-FLOW-1: the acts a body may propose. Of either tier: the body runs
+ * none of them, a person does. */
+function selectProposed(payload: unknown, ids: readonly string[]) {
+  const values = (payload as Record<string, unknown> | null)?.operations;
+  if (!Array.isArray(values)) throw new WorkflowGrantBindingError(null);
+  const byId = new Map(
+    (values as CatalogEntry[]).map((entry) => [entry.operationId, entry]),
+  );
+  return ids.map((id) => {
+    const entry = byId.get(id);
+    if (
+      entry?.lifecycle !== 'active' ||
+      !entry.inputContract ||
+      !PROPOSABLE_EFFECTS.has(
+        String((entry.effect as { kind?: unknown } | undefined)?.kind),
+      )
     )
       throw new WorkflowGrantBindingError(id);
     return entry;
@@ -546,5 +569,10 @@ export function workflowSdkBindingDigest(
   return hashCanonical('northstar.workflow-sdk-binding/v1', {
     operations: selectGrants(operations, 'operations', grants.operations),
     queries: selectGrants(queries, 'queries', grants.queries),
+    ...(grants.proposes && {
+      proposes: selectProposed(operations, grants.proposes),
+    }),
+    // What each gives is worked out from the live design (`enginesInUse`).
+    ...(grants.reads && { reads: grants.reads }),
   }).digest;
 }
