@@ -46,9 +46,11 @@ test(
           const sendBack = `${ns}operation.${SENT}_action_move_goods`;
           await w.books.enable(sendBack);
           const quiet = async () =>
-            assert.deepEqual(await w.reconciled(), [
-              { difference: '0', first: null },
-            ]);
+            assert.deepEqual(
+              await w.reconciled(),
+              [{ difference: '0', first: null }],
+              'right books are called wrong',
+            );
 
           const filter = await w.item('FILTER');
           await t.test(

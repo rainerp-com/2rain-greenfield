@@ -1012,14 +1012,18 @@ export async function figures(
         return rows;
       };
       // Both ways come to 900.00 of cost, as the books do.
-      assert.deepEqual(await told('paid'), [
-        { 'cost 6000': -247 },
-        { 'goods 2250': -653 },
-        { 'goods 1200': 450 },
-        { 'hand 6010': -60 },
-        { 'goods 1200': -390 },
-        {},
-      ]);
+      assert.deepEqual(
+        await told('paid'),
+        [
+          { 'cost 6000': -247 },
+          { 'goods 2250': -653 },
+          { 'goods 1200': 450 },
+          { 'hand 6010': -60 },
+          { 'goods 1200': -390 },
+          {},
+        ],
+        'a wage that waits counts twice, or a piece never',
+      );
       assert.deepEqual(await told('sold'), [
         { 'cost 6000': -247, 'goods 5000': -653, 'moved 6000': 247 },
         { 'goods 5000': 653, 'stock 2250': -653 },
