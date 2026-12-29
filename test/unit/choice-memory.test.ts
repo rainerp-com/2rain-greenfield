@@ -165,6 +165,7 @@ test('the form of Customize and the draft of the assistant are one change', () =
         fieldId: CUSTOMER,
         name: 'Customer',
         kind: 'link',
+        linkTo: entity('party'),
       },
     ],
     notIn: { fieldId: one!.remembers!.notIn!.fieldId, stateIds: [stage] },

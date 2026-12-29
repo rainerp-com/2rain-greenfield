@@ -10311,7 +10311,7 @@ async function stillChosen(
       if (why === null) return { value: choice.choice, choice };
       continue;
     }
-    if (remembers.choices && !remembers.choices.includes(choice.choice))
+    if (remembers.choices && !Object.hasOwn(remembers.choices, choice.choice))
       continue;
     const record = await loadRawRecord(
       client,

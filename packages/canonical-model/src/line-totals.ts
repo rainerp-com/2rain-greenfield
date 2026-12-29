@@ -4097,6 +4097,15 @@ export function bindLineTotals(
     if (start.sourceFieldId !== fieldId || names.same?.length !== same.length)
       return 'What was chosen before is a choice in the field itself, and every field it goes by has a name.';
     const evidence = new Set(starts.flatMap(startingEvidence));
+    const optionsOf = (type: {
+      readonly options: readonly {
+        readonly optionId: string;
+        readonly label: string;
+      }[];
+    }) =>
+      Object.fromEntries(
+        type.options.map(({ optionId, label }) => [optionId, label]),
+      );
     const found: CompiledMemory['same'] = [];
     for (const [at, { via: way, fieldId: id }] of same.entries()) {
       const name = names.same[at]!;
@@ -4170,17 +4179,23 @@ export function bindLineTotals(
           : field!.fieldType.kind === 'textFieldType'
             ? 'text'
             : 'value',
+        ...(link ? { linkTo: link.targetEntity.targetId } : {}),
+        ...(field?.fieldType.kind === 'enumFieldType'
+          ? { options: optionsOf(field.fieldType) }
+          : {}),
       });
     }
     const target = fieldOf(entityId, fieldId);
-    const allowed =
+    const allowed = (
+      v6.logicalFields?.find((one) => one.fieldId === fieldId) as
+        { readonly allowedValues?: readonly string[] } | undefined
+    )?.allowedValues;
+    const choices =
       target?.fieldType.kind === 'enumFieldType'
-        ? target.fieldType.options.map(({ optionId }) => String(optionId))
-        : (
-            v6.logicalFields?.find((one) => one.fieldId === fieldId) as
-              { readonly allowedValues?: readonly string[] } | undefined
-          )?.allowedValues;
-    const choices = allowed ? { choices: [...allowed] } : {};
+        ? { choices: optionsOf(target.fieldType) }
+        : allowed
+          ? { choices: Object.fromEntries(allowed.map((one) => [one, one])) }
+          : {};
     if (!notIn) return { same: found, ...choices };
     const machine = v6.stateMachines.find(
       (one) => one.entity.targetId === entityId,

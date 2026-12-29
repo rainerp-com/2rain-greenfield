@@ -231,12 +231,15 @@ export function startingValueSchemas(id: z.ZodType<string>) {
               fieldId: id,
               name: NAME,
               kind: z.enum(['text', 'link', 'value']),
+              /** Of a choice: what each is called; of a link: its type. */
+              options: z.record(z.string(), z.string()).optional(),
+              linkTo: id.optional(),
             }),
           )
           .min(1)
           .max(MAXIMUM_SAME),
-        /** Of a choice or a currency: what can still be chosen. */
-        choices: z.array(z.string()).optional(),
+        /** Of a choice or a currency: what can still be chosen, and its name. */
+        choices: z.record(z.string(), z.string()).optional(),
         notIn: z
           .strictObject({ fieldId: id, stateIds: z.array(id).min(1).max(32) })
           .optional(),
