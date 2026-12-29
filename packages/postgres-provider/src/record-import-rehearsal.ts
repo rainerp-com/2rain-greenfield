@@ -45,6 +45,7 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 
+export const CAME_OUT_OTHERWISE = 'import.cameOutOtherwise';
 interface ScalarRehearsal {
   readonly jobId: string;
   readonly revision: number;
@@ -62,7 +63,17 @@ interface ScalarRehearsal {
   readonly observe?: (
     row: number,
     values: Readonly<Record<string, unknown>>,
+    revision: number,
   ) => void;
+  /** EXCEL-IN-1: how each row came out when it was checked; one that comes out
+   * differently is refused and leaves nothing. */
+  readonly expected?: (row: number) => string;
+  /** The number of a row in its job, where these are a part of it. */
+  readonly keyOf?: (row: number) => number;
+  /** Asked after each row: whether the next one is still for this piece. */
+  readonly goOn?: () => boolean;
+  /** BULK-1: the rights are read once for each row. */
+  readonly rights?: 'once';
   /** IMPORT-FILE-1: the links of a row, as the ordinary create takes them. */
   readonly links?: (row: number) => Readonly<Record<string, string>>;
   /** IMPORT-BOOKS-1: what a row takes beside its cells: the currency a person
@@ -209,24 +220,28 @@ export async function evaluateScalarRecordRows(
         ...(job.links && { relations: job.links(row) }),
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };
-      const result = await withRecordWriterChildRequest(view, (child) =>
-        gateway.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: job.operationId,
-            input,
-            confirmationGrant: null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              job.jobId,
-              job.revision,
-              row,
-              1,
-            ),
-          },
-          mediation.issueInvocation(child, 'IMPORT'),
-        ),
+      const keyRow = job.keyOf?.(row) ?? row;
+      const result = await withRecordWriterChildRequest(
+        view,
+        (child) =>
+          gateway.invoke(
+            child,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: job.operationId,
+              input,
+              confirmationGrant: null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                job.jobId,
+                job.revision,
+                keyRow,
+                1,
+              ),
+            },
+            mediation.issueInvocation(child, 'IMPORT'),
+          ),
+        job.rights,
       ).catch((error: unknown) => {
         // Field and validation errors are mapped below. Provider faults keep
         // their SQLSTATE so the host can enforce its retry/timeout policy.
@@ -263,6 +278,13 @@ export async function evaluateScalarRecordRows(
         .update(importResultDigest(result, job.provisional))
         .update(importResultDigest(readBack, readProvisional))
         .digest('hex');
+      if (job.expected && job.expected(row) !== digest)
+        throw new RecordImportInputError(
+          CAME_OUT_OTHERWISE,
+          'It came out differently from what you read. It was not saved.',
+          row,
+          0,
+        );
       links.push({
         row,
         recordId,
@@ -271,12 +293,16 @@ export async function evaluateScalarRecordRows(
           mode,
           job.jobId,
           job.revision,
-          row,
+          keyRow,
           1,
         ),
       });
       rows.push({ row, outcome: 'ok', digest });
-      job.observe?.(row, readBack.records[0].values);
+      job.observe?.(
+        row,
+        readBack.records[0].values,
+        readBack.records[0].revision,
+      );
     } catch (error) {
       await client.query('ROLLBACK TO SAVEPOINT import_source_row');
       if (error instanceof RecordImportInputError) {
@@ -335,6 +361,7 @@ export async function evaluateScalarRecordRows(
     }
     await client.query('RELEASE SAVEPOINT import_source_row');
     job.onEvaluated?.(row);
+    if (job.goOn && !job.goOn()) break;
   }
   // Only a complete successful rehearsal can supply the six terms for a
   // decision. Bind stable record IDs and row order even if a target declares

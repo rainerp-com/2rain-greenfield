@@ -3,6 +3,7 @@ import type {
   ImportField,
   ImportNewFieldType,
 } from './import-profile/plan.js';
+import type { ColumnAsk, ColumnReads } from './import-profile/sheet-table.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /**
@@ -134,6 +135,8 @@ export interface FileImportStart {
     readonly then: 'refuse' | 'replace';
   };
   readonly most: number;
+  /** EXCEL-IN-1: a workbook too, and any number of rows. */
+  readonly many?: true;
   /** A step of the catalogue follows on each record. */
   readonly step?: true;
   /** What the step says beforehand; `closed`: why nothing can come in now. */
@@ -143,13 +146,114 @@ export interface FileImportStart {
   readonly says?: readonly string[];
 }
 
+/** The sheets of a workbook, and which one and which row of names is read. */
+export interface FileSheetsChosen {
+  readonly sheets: readonly { readonly sheet: number; readonly name: string }[];
+  readonly sheet: number;
+  readonly headerRow: number;
+}
+/** EXCEL-IN-1: a file that is a job of many rows, as its page shows it. */
+export interface FileJobSummary {
+  readonly jobId: string;
+  readonly name: string;
+  readonly state:
+    'gathering' | 'shown' | 'running' | 'paused' | 'stopped' | 'done';
+  readonly why?: string;
+  /** It takes an import back. */
+  readonly undo?: true;
+  /** While its rows are checked: how many are, of how many. */
+  readonly checked?: number;
+  readonly of?: number;
+  readonly total: number;
+  readonly done: number;
+  readonly skipped: number;
+  readonly failed: number;
+  /** Of a stopped one: what it did not do. */
+  readonly rest: number;
+  readonly madeAt: string;
+}
+/** All that the one yes is given to. */
+export interface FileJobReview {
+  readonly new: number;
+  readonly change: number;
+  /** Their records are archived, and are brought back. */
+  readonly back: number;
+  /** They are in already. */
+  readonly same: number;
+  readonly wrong: number;
+  /** Archived, and left so by this person. */
+  readonly left: number;
+  /** Rows that are lines of the records. */
+  readonly lines?: number;
+  /** Records that are made because a row names them. */
+  readonly makes: readonly { readonly label: string; readonly count: number }[];
+  readonly columns: readonly string[];
+  readonly examples: readonly {
+    readonly row: number;
+    readonly cells: readonly string[];
+    /** More rows of the same record. */
+    readonly more?: number;
+  }[];
+  readonly changes: readonly FileImportReplaced[];
+  readonly backs: readonly string[];
+  /** Where the company's own setup works a given value out otherwise. */
+  readonly differs: {
+    readonly records: number;
+    readonly some: readonly string[];
+  };
+  readonly totals: readonly {
+    readonly label: string;
+    readonly currency: string | null;
+    readonly sum: string;
+    /** Records without one in the file, and what the design gives them. */
+    readonly filled?: { readonly records: number; readonly sum: string };
+  }[];
+  readonly typed: readonly {
+    readonly label: string;
+    readonly total: string;
+    readonly currency: string | null;
+  }[];
+  readonly notes: readonly string[];
+  readonly leftOut: readonly { readonly row: number; readonly kind: string }[];
+  readonly leftOutCount: number;
+  readonly ignored: readonly string[];
+}
+export interface FileJobState {
+  readonly stage: 'job';
+  readonly job: FileJobSummary;
+  readonly review?: FileJobReview;
+  /** Before an import is taken back: how many records are archived or get their
+   * old values again. */
+  readonly undo?: { readonly records: number };
+  readonly refused?: readonly FileImportRefusedRow[];
+  readonly givenBack?: FileImportGivenBack;
+  /** What was not taken back, by name. */
+  readonly stay?: FileImportReturn['stay'];
+}
+export type FileJobPress =
+  | 'begin'
+  /** Without the records that are archived. */
+  | 'beginNew'
+  | 'pause'
+  | 'goOn'
+  | 'stop'
+  | 'rest'
+  | 'undo';
+
 export type FileImportState = {
   /** The company the records go into, by its name. */
   readonly company?: string;
   /** Records of this type are not one company's: every company sees them. */
   readonly shared?: true;
 } & (
-  | { readonly stage: 'file'; readonly problem?: string }
+  | {
+      readonly stage: 'file';
+      readonly problem?: string;
+      /** The file is there, and its sheet or its row of names is not right. */
+      readonly job?: string;
+      readonly chosen?: FileSheetsChosen;
+    }
+  | FileJobState
   | {
       readonly stage: 'match';
       /** The fields a column may go to, by the names their owner gave them. */
@@ -174,6 +278,17 @@ export type FileImportState = {
       readonly rows: number;
       readonly missing: readonly string[];
       readonly problem?: string;
+      /** EXCEL-IN-1: the file is kept in this job, and is not sent again. */
+      readonly job?: string;
+      readonly chosen?: FileSheetsChosen;
+      readonly reads?: readonly (ColumnReads | null)[];
+      /** One question for a whole column that can be read two ways. */
+      readonly asks?: readonly ColumnAsk[];
+      /** Rows that are the same in every cell, and nobody said what they are. */
+      readonly repeated?: {
+        readonly groups: number;
+        readonly some: readonly (readonly number[])[];
+      };
     }
   | {
       readonly stage: 'check';
@@ -253,6 +368,12 @@ export type FileImportState = {
 
 export interface FileImportFile {
   readonly bytes: Uint8Array;
+  /** EXCEL-IN-1: the job that holds the file, instead of its bytes. */
+  readonly job?: string;
+  readonly sheet?: number;
+  readonly headerRow?: number;
+  /** One per column: how it is read, where it can be read two ways. */
+  readonly reads?: readonly (ColumnReads | null)[];
   /** What the person's own computer calls it. */
   readonly name: string;
   /** One per column: a field's id, or null to leave the column out. */
@@ -403,6 +524,34 @@ export interface RecordFileImportGateway {
     recordId: string,
     company: string | null,
   ): Promise<RecordFileOrigin | null>;
+  /** EXCEL-IN-1: files that are jobs; not there where no job is open. */
+  readonly jobs?: {
+    look(
+      view: RequestRuntimeView,
+      target: FileImportTarget,
+      jobId: string,
+      milliseconds: number,
+    ): Promise<FileImportState>;
+    press(
+      view: RequestRuntimeView,
+      target: FileImportTarget,
+      jobId: string,
+      press: FileJobPress,
+      key: string,
+      milliseconds: number,
+    ): Promise<FileImportState>;
+    /** This person's files of this page that are checked, wait or run. */
+    mine(
+      view: RequestRuntimeView,
+      target: FileImportTarget,
+    ): Promise<readonly FileJobSummary[]>;
+    /** Whether an import is such a job of this person, still whole. */
+    isMine(
+      view: RequestRuntimeView,
+      target: FileImportTarget,
+      importId: string,
+    ): Promise<boolean>;
+  };
   /** Null when this person may not propose changes to the application. */
   field?(
     view: RequestRuntimeView,

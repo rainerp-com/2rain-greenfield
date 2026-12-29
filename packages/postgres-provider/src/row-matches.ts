@@ -73,6 +73,8 @@ export async function recordsOfKeys(
       readonly fieldId: string;
       readonly values: readonly string[];
     };
+    /** EXCEL-IN-1: those that are archived instead of those that are live. */
+    readonly archived?: true;
   },
   wanted: ReadonlySet<string>,
   /** Links to read along: an ordinary read answers fields only. */
@@ -111,7 +113,7 @@ export async function recordsOfKeys(
          FROM north_star_module.${quoted(entity.physicalTableName)} r
         WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()
-          AND r.${quoted(entity.archive.archivedAtColumn)} IS NULL
+          AND r.${quoted(entity.archive.archivedAtColumn)} IS ${of.archived ? 'NOT ' : ''}NULL
           AND ${entity.legalEntity && of.company ? `r.${quoted(entity.legalEntity.column)} = $1::uuid` : '$1::text IS NULL'}
           ${of.gone ? `AND ${columnOf(storage, of.entityId, of.gone.fieldId)}::text <> ALL ($2::text[])` : 'AND $2::text[] IS NULL'}
           ${asked.join(' ')}`,

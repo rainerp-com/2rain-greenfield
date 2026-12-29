@@ -43,7 +43,7 @@ export interface RecordWithLinesRequest extends GivenRecord {
   readonly lines: readonly GivenLines[];
   /** What it is made from; one source gives one record. */
   readonly source?: { readonly kind: string; readonly id: string };
-  readonly channel: 'UI' | 'AGENT';
+  readonly channel: 'UI' | 'AGENT' | 'IMPORT';
 }
 
 /** Where something stands, in the company's words. */
@@ -82,6 +82,8 @@ export interface RecordWithLinesReady {
   readonly status: 'ready';
   /** The mark of exactly this; the press takes it back. */
   readonly seen: string;
+  /** The same for a job (`RecordWithLinesJob`): never shown to anybody. */
+  readonly kept: string;
   readonly type: string;
   /** The ID it is made under. */
   readonly recordId: string;
@@ -147,6 +149,26 @@ export type RecordWithLinesMade =
       readonly rules?: true;
     };
 
+/** EXCEL-IN-1: a press for a yes that was given to many records at once. */
+export interface RecordWithLinesJob {
+  /** Instead of the mark of a look, which only the host that made it knows:
+   * what comes out has to have this mark, kept where no person reads it. */
+  readonly kept: string;
+  /** Written in the transaction that makes the record, or neither is. */
+  readonly beside: (
+    client: unknown,
+    made: {
+      readonly recordId: string;
+      readonly revision: number;
+      /** In the order they were given. */
+      readonly lines: readonly {
+        readonly entityId: string;
+        readonly recordId: string;
+      }[];
+    },
+  ) => Promise<void>;
+}
+
 export interface RecordWithLinesGateway {
   look(
     view: RequestRuntimeView,
@@ -155,7 +177,7 @@ export interface RecordWithLinesGateway {
   make(
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
-    seen: string,
+    seen: string | RecordWithLinesJob,
   ): Promise<RecordWithLinesMade>;
 }
 

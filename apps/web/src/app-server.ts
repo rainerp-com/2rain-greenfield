@@ -3167,6 +3167,8 @@ async function acceptsImportMultipart(
   );
 }
 
+/** EXCEL-IN-1: a file that becomes a job is sent once, as it is. */
+const FILE_IMPORT_UPLOAD_BYTES = 16 * 1024 * 1024;
 /** IMPORT-FILE-1: a 256 KB file in base64, form-encoded, and its choices. */
 const FILE_IMPORT_FORM_BYTES = 640 * 1024;
 
@@ -3180,12 +3182,16 @@ async function readFormSubmission(
   if (prepared) return prepared;
   const contentType = String(request.headers['content-type'] ?? '');
   if (importUpload) {
+    const most =
+      maximumBytes === FILE_IMPORT_FORM_BYTES
+        ? FILE_IMPORT_UPLOAD_BYTES
+        : 1024 * 1024;
     const chunks: Buffer[] = [];
     let bytes = 0;
     for await (const part of request) {
       const chunk = Buffer.from(part);
       bytes += chunk.length;
-      if (bytes > 1024 * 1024 + 8192)
+      if (bytes > most + 8192)
         throw new Error('Import upload exceeds the request limit.');
       chunks.push(chunk);
     }
@@ -3202,7 +3208,7 @@ async function readFormSubmission(
     if (
       typeof file !== 'object' ||
       !file ||
-      file.size > 1024 * 1024 ||
+      file.size > most ||
       form.get('importAction') !== 'upload' ||
       asked.length > 64 ||
       [...form.entries()].some(

@@ -52,7 +52,11 @@ export async function recordNamed(
     readonly codes?: readonly string[] | undefined;
   },
   name: string,
-): Promise<{ id: string } | { reason: string }> {
+): Promise<
+  | { readonly id: string; readonly none?: never }
+  /** `none`: the list was read, and nobody is called so. */
+  | { readonly reason: string; readonly none?: true }
+> {
   const { entityId } = field;
   const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
   const none = {
@@ -105,7 +109,7 @@ export async function recordNamed(
     // A read that is refused tells nothing about what is there.
     return none;
   }
-  if (!records.length) return none;
+  if (!records.length) return { ...none, none: true };
   if (records.length === 1) return { id: records[0]!.recordId };
   const fields = recordLabelFields(view, entityId);
   const names = records.slice(0, 3).map((one) => recordLabel(one, fields));

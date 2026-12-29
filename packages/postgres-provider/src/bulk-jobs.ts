@@ -212,6 +212,8 @@ export interface BulkMark {
  */
 export interface BulkDoer {
   readonly limits: Parameters<typeof commitRecordWrites>[4] & object;
+  /** Records of one piece. */
+  readonly most: (job: BulkJob) => number;
   /** What the job rests on now; `null`: it cannot go on here. */
   contract(
     view: RequestRuntimeView,
@@ -1252,6 +1254,8 @@ export class BulkJobs {
         if (!(error instanceof BulkRefusal)) throw error;
         return this.#turn(view, companyId, jobId, 'pause', null, 'changed');
       }
+      if (contract === null)
+        return this.#turn(view, companyId, jobId, 'pause', null, 'noRight');
       if (contract !== job.contract)
         return this.#turn(view, companyId, jobId, 'pause', null, 'changed');
       if (await this.#limited(view, job))
@@ -1396,7 +1400,7 @@ export class BulkJobs {
           taken = await ask<readonly BulkTaken[]>(
             client,
             'bulk_job_take($1,$2,false,$3,0)',
-            [job.companyId, job.jobId, TOGETHER.most],
+            [job.companyId, job.jobId, doer?.most(job) ?? TOGETHER.most],
           );
           const goOn = () => performance.now() - began <= TOGETHER.milliseconds;
           const marks: BulkMark[] = doer

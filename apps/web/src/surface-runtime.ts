@@ -17,10 +17,14 @@ import {
   type TickRunGateway,
 } from './tick-actions.js';
 import { BULK_ALL, BULK_JOB, bulkable, bulkPages } from './bulk-pages.js';
-import type {
-  BulkCompanyJob,
-  BulkJobs,
+import {
+  type BulkCompanyJob,
+  type BulkJobs,
+  BulkNotNow,
+  BulkRefusal,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
+import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
+import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -8119,19 +8123,24 @@ function fileImportTarget(
 ): FileImportTarget | null {
   const entityId = surfaceSourceEntityId(view, selected);
   const form = findRelatedSurface(view, selected, surfaces, 'form');
+  const own =
+    entityId === undefined || entityId === null
+      ? undefined
+      : fileImportOf(view.projections.surface.payload, entityId, page);
   if (
     !entityId ||
     !form?.fields ||
     // A document of lines is made by hand, except where the design says which
     // of its columns a row has.
-    (form.documentEditor &&
-      !fileImportOf(view.projections.surface.payload, entityId, page)
-        ?.columns) ||
+    (form.documentEditor && !own?.columns && !own?.lines) ||
     selected.surfaceRole !== 'list' ||
     selected.report ||
     selected.openItemAccount
   )
     return null;
+  // EXCEL-IN-1: a row may also say what stands on a line of the record.
+  const line = own?.lines && lineSurfaces(view, surfaces, own.lines.entityId);
+  if (own?.lines && !line) return null;
   // A field that holds another record's ID (its form fills it by choosing a
   // record, or the platform names it `..._id`) never takes words from a file.
   // An owner's own field may be called "Site ID" and is ordinary text.
@@ -8174,8 +8183,52 @@ function fileImportTarget(
           required: relation.required,
         }),
       ),
+      ...(line ?? []),
     ],
   };
+}
+
+/** What a form of a kind of lines shows, each field named with its lines. */
+function lineSurfaces(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+): FileImportTarget['fields'] | null {
+  const form = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'form' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  if (!form?.fields) return null;
+  const shown = new Set(formFieldIds(form));
+  const authority = readCompiledSurfaceDataBinding(view, form).relationInputs;
+  const named = (id: string) =>
+    `${entityLabel(form)}: ${fieldLabel(id, entityId, form)}`;
+  return [
+    ...form.fields
+      .filter(({ fieldId }) => shown.has(fieldId))
+      .map((field) => ({
+        fieldId: field.fieldId,
+        label: named(field.fieldId),
+        formLabel: fieldLabel(field.fieldId, entityId, form),
+        kind: field.kind,
+        required: false,
+        line: entityId,
+        ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
+        ...fileImportCurrency(field, form.fields ?? []),
+      })),
+    ...(authority.status === 'known' ? authority.relationInputs : []).map(
+      (relation) => ({
+        fieldId: relation.relationId,
+        label: named(relation.relationId),
+        formLabel: fieldLabel(relation.relationId, entityId, form),
+        kind: 'link',
+        required: relation.required,
+        line: entityId,
+      }),
+    ),
+  ];
 }
 
 /**
@@ -8227,10 +8280,13 @@ export async function renderFileImport(
   const surfaceId = url.searchParams.get('importFile');
   const company = url.searchParams.get('importCompany');
   const importPage = url.searchParams.get('importPage') ?? undefined;
+  const importJob = url.searchParams.get('importJob') ?? undefined;
   if (
     !surfaceId ||
     !company ||
-    [...url.searchParams.keys()].length !== (importPage === undefined ? 2 : 3)
+    [...url.searchParams.keys()].length !==
+      2 + Number(importPage !== undefined) + Number(importJob !== undefined) ||
+    (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
     return missing();
   const selection = selectSurface(
@@ -8328,9 +8384,37 @@ export async function renderFileImport(
     const name =
       (form?.fileName ?? '').trim().slice(0, 200) ||
       (importAction === 'paste' ? 'Pasted rows' : 'file.csv');
+    const reads = choices.map((_, i): ColumnReads | null => {
+      const at = `-${String(i + 1)}`;
+      const own = {
+        ...(['whole', 'fraction'].includes(form?.[`percent${at}`] ?? '') && {
+          percent: form![`percent${at}`] as 'whole',
+        }),
+        ...(['dot', 'comma'].includes(form?.[`numbers${at}`] ?? '') && {
+          numbers: form![`numbers${at}`] as 'dot',
+        }),
+        ...(['dayFirst', 'monthFirst'].includes(form?.[`dates${at}`] ?? '') && {
+          dates: form![`dates${at}`] as 'dayFirst',
+        }),
+      };
+      return Object.keys(own).length ? own : null;
+    });
+    const wholeNumber = (text: string | undefined) =>
+      /^[1-9]\d{0,6}$/u.test(text ?? '') ? Number(text) : undefined;
+    const sheet = wholeNumber(form?.sheet);
+    const headerRow =
+      // Another sheet has a row of names of its own.
+      form?.sheet === form?.sheetBefore
+        ? wholeNumber(form?.headerRow)
+        : undefined;
+    const kept = form?.importJob;
+    if (kept !== undefined && !UUID_PATTERN.test(kept)) return missing();
     const file = {
       bytes,
       name,
+      ...(kept !== undefined && { job: kept, reads }),
+      ...(sheet !== undefined && { sheet }),
+      ...(headerRow !== undefined && { headerRow }),
       ...(choices.length ? { choices, currencies } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
@@ -8347,6 +8431,7 @@ export async function renderFileImport(
       typed,
       saidCurrency,
       ...(style ? { style } : {}),
+      ...(repeats ? { repeats } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
@@ -8399,11 +8484,74 @@ export async function renderFileImport(
       // Shown only to who may propose changes; every step asks again.
       mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
     });
+    const { jobs } = gateway;
+    const job = async (state: Promise<FileImportState>) => {
+      const now = await state.catch((error: unknown) => {
+        if (error instanceof BulkNotNow || error instanceof BulkRefusal)
+          return error;
+        throw error;
+      });
+      return now instanceof Error
+        ? shown(
+            {
+              ...opened,
+              state: { stage: 'file', problem: now.message },
+              files: (await jobs?.mine(view, target)) ?? [],
+              earlier: await gateway.imports(view, target),
+            },
+            409,
+          )
+        : shown({ ...opened, state: now });
+    };
+    if (importJob !== undefined && !form)
+      return jobs
+        ? job(jobs.look(view, target, importJob, FILE_JOB_MILLISECONDS))
+        : missing();
     if (!form)
-      return shown({ ...opened, earlier: await gateway.imports(view, target) });
+      return shown({
+        ...opened,
+        files: (await jobs?.mine(view, target)) ?? [],
+        earlier: await gateway.imports(view, target),
+      });
     if (bytes.toString('base64') !== artifact) return missing();
     switch (importAction) {
+      case 'job': {
+        const press = FILE_JOB_PRESSES.find((one) => one === form.press);
+        const { jobId = '', key = '' } = form;
+        return jobs &&
+          press &&
+          UUID_PATTERN.test(jobId) &&
+          UUID_PATTERN.test(key)
+          ? job(
+              jobs.press(
+                view,
+                target,
+                jobId,
+                press,
+                key,
+                FILE_JOB_MILLISECONDS,
+              ),
+            )
+          : missing();
+      }
       case 'takeBack': {
+        const { importId = '' } = form;
+        // One that came in as a job goes back as one, with its own review.
+        if (
+          jobs &&
+          UUID_PATTERN.test(importId) &&
+          (await jobs.isMine(view, target, importId))
+        )
+          return job(
+            jobs.press(
+              view,
+              target,
+              importId,
+              'undo',
+              randomUUID(),
+              FILE_JOB_MILLISECONDS,
+            ),
+          );
         const taken = await gateway.takeBack(view, target, form.importId ?? '');
         return shown({
           ...opened,
@@ -8415,6 +8563,8 @@ export async function renderFileImport(
       case 'paste': {
         const page = await matching();
         const { state } = page;
+        if (state.stage === 'file' && state.job === undefined)
+          return shown({ ...page, ...opened, state }, 422);
         // The company named the columns, and every one was found under its
         // name: there is nothing left to match, so the rows are checked.
         if (state.stage === 'match' && start.columns && !state.missing.length) {
@@ -8428,7 +8578,14 @@ export async function renderFileImport(
               choices: own,
               currencies: own.map((id) => saidCurrency[id] ?? null),
             };
-            const now = await gateway.check(view, target, { ...file, ...more });
+            const now = await gateway.check(view, target, {
+              ...file,
+              ...more,
+              ...(state.job !== undefined && {
+                job: state.job,
+                bytes: new Uint8Array(),
+              }),
+            });
             if (now.stage !== 'match') return checked(now, more);
             return shown({ ...page, state: now, ...more }, 422);
           }
