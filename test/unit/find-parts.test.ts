@@ -1,0 +1,261 @@
+// BANK-MATCH-1: which open amounts make up one amount, and when that is sure.
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { describe, it } from 'node:test';
+
+import {
+  findParts,
+  type FindOptions,
+  type OpenAmount,
+} from '../../packages/domain/src/matching/find-parts.js';
+
+const DAY = '2026-04-15';
+const open = (
+  id: string,
+  amount: number,
+  more: Partial<OpenAmount> = {},
+): OpenAmount => ({
+  id,
+  amount,
+  day: DAY,
+  days: { before: 5, after: 5 },
+  party: id,
+  ...more,
+});
+const find = (
+  amount: number,
+  text: string,
+  rows: readonly OpenAmount[],
+  options?: FindOptions,
+) => findParts({ amount, day: DAY, text }, rows, options);
+const ids = (found: ReturnType<typeof findParts>, at = 0) =>
+  found.answers[at]?.parts.map(({ id }) => id).sort();
+
+describe('findParts', () => {
+  it('finds 1,043.00 in 500.00, 300.00 and 243.00 of one party', () => {
+    const rows = [
+      open('a', 50000, { party: 'p', names: ['Alder Works'] }),
+      open('b', 30000, { party: 'p', names: ['Alder Works'] }),
+      open('c', 24300, { party: 'p', names: ['Alder Works'] }),
+      open('d', 11100, { party: 'p', names: ['Alder Works'] }),
+      open('e', 99900),
+    ];
+    const named = find(104300, 'PAYMENT ALDER WORKS', rows);
+    assert.deepEqual(ids(named), ['a', 'b', 'c']);
+    assert.equal(named.sure, 'exact');
+    const plain = find(104300, 'PAYMENT', rows);
+    assert.deepEqual(ids(plain), ['a', 'b', 'c']);
+    assert.deepEqual(plain.unsure, { why: 'notNamed' });
+  });
+
+  it('tells an allowed difference apart, and finds none beyond it', () => {
+    const rows = [open('a', 50000, { numbers: ['INV-1042'] })];
+    const found = find(49750, 'Deposit INV-1042', rows, {
+      allowedDifference: 250,
+    });
+    assert.equal(found.sure, 'exactWithDifference');
+    assert.equal(found.answers[0]?.difference, -250);
+    for (const allowedDifference of [0, 249])
+      assert.deepEqual(
+        find(49750, 'Deposit INV-1042', rows, {
+          allowedDifference,
+        }).answers.filter(({ how }) => how === 'whole'),
+        [],
+      );
+  });
+
+  it('keeps the sign of money out, of its parts and of its difference', () => {
+    const found = find(
+      -50250,
+      'BIRCH LTD',
+      [open('in', 50000), open('out', -50000, { names: ['Birch Ltd'] })],
+      { allowedDifference: 250 },
+    );
+    assert.deepEqual(ids(found), ['out']);
+    assert.equal(found.answers[0]?.parts[0]?.amount, -50000);
+    assert.equal(found.answers[0]?.difference, -250);
+  });
+
+  it('asks where two amounts are equal, whatever the text names', () => {
+    for (const text of ['PAYMENT', 'ALDER WORKS', 'INV 1042']) {
+      const found = find(85000, text, [
+        open('a', 85000, { names: ['Alder Works'], numbers: ['INV 1042'] }),
+        open('b', 85000, { names: ['Birch Ltd'] }),
+      ]);
+      assert.equal(found.sure, 'ask');
+      assert.deepEqual(found.unsure, { why: 'several', answers: 2 });
+    }
+  });
+
+  it('asks where a second set of the same party has the amount', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const found = find(30000, 'ALDER WORKS', [
+      open('a', 10000, own),
+      open('b', 20000, own),
+      open('c', 20000, own),
+    ]);
+    assert.deepEqual(found.unsure, { why: 'several', answers: 2 });
+  });
+
+  it('does not take an equal amount outside the days as a second answer, and never as exact', () => {
+    const near = open('near', 85000, { names: ['Alder Works'] });
+    const far = open('far', 85000, {
+      names: ['Alder Works'],
+      day: '2026-04-03',
+    });
+    assert.deepEqual(ids(find(85000, 'ALDER WORKS', [far, near])), ['near']);
+    assert.equal(find(85000, 'ALDER WORKS', [far, near]).sure, 'exact');
+    assert.deepEqual(find(85000, 'ALDER WORKS', [far]).unsure, {
+      why: 'days',
+      apart: 12,
+      allowed: 5,
+    });
+  });
+
+  it('asks where another open line could take the answer, or a part of it', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const rows = [open('a', 50000, own), open('b', 30000, own)];
+    const sure = (amount: number, day = DAY) =>
+      find(80000, 'ALDER WORKS', rows, { otherLines: [{ amount, day }] });
+    for (const amount of [80000, 50000, 30000])
+      assert.deepEqual(sure(amount).unsure, { why: 'otherLine' });
+    for (const amount of [-80000, 20000])
+      assert.equal(sure(amount).sure, 'exact');
+    assert.equal(sure(80000, '2026-04-21').sure, 'exact');
+  });
+
+  it('counts the last allowed day, on both sides', () => {
+    const at = (day: string) =>
+      find(100, 'ALDER WORKS', [
+        open('a', 100, {
+          names: ['Alder Works'],
+          day,
+          days: { before: 3, after: 1 },
+        }),
+      ]).sure;
+    assert.deepEqual(
+      ['2026-04-11', '2026-04-12', '2026-04-16', '2026-04-17'].map(at),
+      ['ask', 'exact', 'exact', 'ask'],
+    );
+  });
+
+  it('takes a whole name and a whole number only as proof', () => {
+    const sure = (text: string, more: Partial<OpenAmount>, amount = 7000) =>
+      find(amount, text, [open('a', amount, more)]).sure;
+    const name = { names: ['Érable & Fils'] };
+    assert.equal(sure('VIR ERABLE FILS 04', name), 'exact');
+    assert.equal(sure('VIR ERABLE', name), 'ask');
+    assert.equal(sure('VIR ERABLE FILSON', name), 'ask');
+    assert.equal(sure('X', { names: ['X'] }), 'ask');
+    const number = { numbers: ['INV-1042'] };
+    assert.equal(sure('REF INV1042', number), 'exact');
+    assert.equal(sure('REF INV-10420', number), 'ask');
+    assert.equal(sure('REF 1042', number), 'ask');
+    assert.equal(sure('REF 12', { numbers: ['12'] }), 'ask');
+    // The text says the amount, not the paper of that number.
+    assert.equal(sure('TRANSFER 500', { numbers: ['500'] }, 50000), 'ask');
+    assert.equal(sure('ANYTHING', { ruled: true }), 'exact');
+  });
+
+  it('is never exact where one part of several is not named', () => {
+    const found = find(30000, 'ALDER WORKS', [
+      open('a', 10000, { names: ['Alder Works'] }),
+      open('b', 20000, { names: ['Birch Ltd'] }),
+    ]);
+    assert.deepEqual(ids(found), ['a', 'b']);
+    assert.equal(found.answers[0]?.parties, 'several');
+    assert.deepEqual(found.unsure, { why: 'notNamed' });
+  });
+
+  it('uses the papers the text names, also more than four of several parties', () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((n) =>
+      open(`r${String(n)}`, n * 1000, { numbers: [`90${String(n)}1`] }),
+    );
+    const found = find(21000, '9011 9021 9031 9041 9051 9061', rows);
+    assert.equal(found.answers[0]?.parts.length, 6);
+    assert.equal(found.sure, 'exact');
+  });
+
+  it('proposes a piece of a larger amount, and asks', () => {
+    const found = find(20000, 'ALDER WORKS PART 1', [
+      open('a', 50000, { names: ['Alder Works'] }),
+    ]);
+    assert.deepEqual(found.answers[0]?.parts[0]?.amount, 20000);
+    assert.deepEqual(found.unsure, { why: 'piece' });
+  });
+
+  it('is not exact where not all was given or not all was tried', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const one = [open('a', 85000, own)];
+    assert.deepEqual(
+      find(85000, 'ALDER WORKS', one, { notAllGiven: true }).unsure,
+      { why: 'notAllGiven' },
+    );
+    const many = Array.from({ length: 24 }, (_, n) =>
+      open(`m${String(n)}`, 2 * (3000 + n * 7), own),
+    );
+    // An odd amount no other set can make: only a whole search knows that.
+    const found = find(85001, 'ALDER WORKS', [open('a', 85001, own), ...many], {
+      steps: 10,
+    });
+    assert.deepEqual(ids(found), ['a']);
+    assert.deepEqual(found.unsure, { why: 'notAllTried' });
+  });
+
+  it('puts what was chosen before first, and still asks', () => {
+    const found = find(85000, 'PAYMENT', [
+      open('a', 85000),
+      open('b', 85000, { before: 2 }),
+    ]);
+    assert.deepEqual(ids(found), ['b']);
+    assert.equal(found.sure, 'ask');
+  });
+
+  it('says that nothing fits, and refuses what is no amount, no day or given twice', () => {
+    assert.deepEqual(find(100, 'X', [open('a', 900)]).unsure, {
+      why: 'nothing',
+    });
+    assert.throws(() => find(0, 'X', []), RangeError);
+    assert.throws(() => find(1.5, 'X', []), RangeError);
+    assert.throws(() => find(1, 'X', [open('a', 1), open('a', 1)]), RangeError);
+    assert.throws(
+      () => find(1, 'X', [open('a', 1, { day: '1 May' })]),
+      RangeError,
+    );
+  });
+
+  it('gives the same answer whatever the order of what is open', () => {
+    const rows = Array.from({ length: 12 }, (_, n) =>
+      open(`r${String(n)}`, 1000 + ((n * 700) % 2900), {
+        party: `p${String(n % 3)}`,
+      }),
+    );
+    const straight = find(5000, 'X', rows);
+    assert.ok(straight.answers.length > 0);
+    assert.deepEqual(
+      find(5000, 'X', [...rows].reverse()).answers[0],
+      straight.answers[0],
+    );
+  });
+
+  it('answers over 200 open amounts in under a second, of one party and of many', () => {
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    for (const parties of [1, 20, 200]) {
+      const rows = Array.from({ length: 200 }, (_, n) =>
+        open(`r${String(n)}`, 1000 + (next() % 900000), {
+          party: `p${String(n % parties)}`,
+        }),
+      );
+      for (const amount of [104300, 7777777, 999]) {
+        const began = performance.now();
+        find(amount, 'PAYMENT', rows);
+        const took = performance.now() - began;
+        assert.ok(
+          took < 1000,
+          `${String(parties)}/${String(amount)}: ${String(took)} ms`,
+        );
+      }
+    }
+  });
+});
