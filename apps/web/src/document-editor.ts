@@ -2305,10 +2305,30 @@ async function editorResponse(
           )
         : [];
     const said = new Map<string, string>();
-    for (const one of byCode) {
-      const record = await readSelectable(field, one.thing.recordId, draft);
+    // As the list itself shows them, in one read, with its own restrictions.
+    const coded = new Map<string, SemanticRecordDto>();
+    for (let at = 0; at < byCode.length; at += 50)
+      for (const record of (
+        await workspaceSearch(
+          view,
+          gateways.queryGateway,
+          field.reference.queryId,
+          scope,
+          '',
+          null,
+          field.reference.eligibility,
+          parent ?? undefined,
+          undefined,
+          undefined,
+          joins,
+          byCode.slice(at, at + 50).map(({ thing }) => thing.recordId),
+        )
+      ).records)
+        coded.set(record.recordId, record);
+    for (const { thing, said: by } of byCode) {
+      const record = coded.get(thing.recordId);
       if (!record) continue;
-      said.set(record.recordId, one.said);
+      said.set(record.recordId, by);
       records.push(record);
     }
     for (let page = 0; page < state.pages; page++) {

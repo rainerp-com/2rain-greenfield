@@ -290,6 +290,8 @@ export async function workspaceSearch(
   figures?: ImmutableJsonValue,
   /** SMALL-CURES-1: what a line names, where the records are lines. */
   relationLabels: readonly LabelJoin[] = [],
+  /** PARTNER-CODES-1: of these records alone, a hundred at most. */
+  recordIds?: readonly string[],
 ): Promise<{
   records: readonly SemanticRecordDto[];
   hasMore: boolean;
@@ -320,10 +322,14 @@ export async function workspaceSearch(
         list: {
           schemaVersion: SHARED_LIST_QUERY_VERSION,
           cursor,
-          pageSize: Math.min(definition.maximumResultCount, 20),
+          pageSize: Math.min(
+            definition.maximumResultCount,
+            recordIds?.length ?? 20,
+          ),
           search,
           matchMode: 'substring',
           sort: [],
+          ...(recordIds ? { recordIds: [...recordIds] } : {}),
           relationLabels: relationLabels.map((label) => ({ ...label })),
           ...(figures ? { figures } : {}),
           ...(relatedFilter ? { relatedFilter } : {}),

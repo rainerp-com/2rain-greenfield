@@ -3,7 +3,7 @@
  * PARTNER-CODES-1 in Chromium, on a made-up garden's types: a crate for grower
  * Bo finds what Bo calls "4711", a crate for Ada something else, and one for
  * nobody shows both with whose they are. A code nobody has is remembered with
- * one yes. The crate's paper says each grower's own code and words. Twenty
+ * one yes. The crate's paper says each grower's own code and words. A hundred
  * thousand codes are found as fast as a name.
  */
 import assert from 'node:assert/strict';
@@ -510,59 +510,71 @@ test(
             },
           );
 
-          await t.test('twenty thousand codes, as fast as a name', async () => {
-            const table = physicalNameFor('table', entity('tag'));
-            const { rows: columns } = await pool.query<{ column_name: string }>(
-              `SELECT column_name FROM information_schema.columns
+          await t.test(
+            'a hundred thousand codes, as fast as a name',
+            async () => {
+              // Ada has a code for each of fifty things, two thousand times over:
+              // what begins with two letters is all of them.
+              const things: string[] = [];
+              for (let at = 0; at < 50; at += 1)
+                things.push(await add('bulb', { name: `Kind ${String(at)}` }));
+              const table = physicalNameFor('table', entity('tag'));
+              const at = (relation: string) =>
+                physicalNameFor('column', `${relation}/target-record-id`);
+              const { rows: columns } = await pool.query<{ name: string }>(
+                `SELECT column_name AS name FROM information_schema.columns
                 WHERE table_schema='north_star_module' AND table_name=$1
                   AND is_generated='NEVER'`,
-              [table],
-            );
-            const names = columns.map(({ column_name: name }) => name);
-            const { rows: one } = await pool.query<Record<string, unknown>>(
-              `SELECT * FROM north_star_module.${table} WHERE archived_at IS NULL LIMIT 1`,
-            );
-            const mark = names.find((name) =>
-              ['4710', '4711', 'HX-9', 'B-77'].includes(String(one[0]![name])),
-            )!;
-            const id = names.find((name) => /record_id/u.test(name))!;
-            await pool.query(
-              `INSERT INTO north_star_module.${table} (${names.join(',')})
-               SELECT ${names
-                 .map((name) =>
-                   name === id
-                     ? 'gen_random_uuid()'
-                     : name === mark
-                       ? "'Z-' || n"
-                       : `t.${name}`,
-                 )
-                 .join(',')}
+                [table],
+              );
+              const names = columns.map(({ name }) => name);
+              const own: Record<string, string> = {
+                record_id: 'gen_random_uuid()',
+                [physicalNameFor('column', field('tag_mark'))]: "'ZQ-' || lpad(n::text, 6, '0')",
+                [at(link('tag_grower'))]: `'${ada}'::uuid`,
+                [at(link('tag_bulb'))]: '($1::uuid[])[1 + n % 50]',
+              };
+              assert.ok(Object.keys(own).every((one) => names.includes(one)));
+              await pool.query(
+                `INSERT INTO north_star_module.${table} (${names.join(',')})
+               SELECT ${names.map((name) => own[name] ?? `t.${name}`).join(',')}
                  FROM (SELECT * FROM north_star_module.${table} WHERE archived_at IS NULL LIMIT 1) t,
-                      generate_series(1, 20000) n`,
-            );
-            await pool.query(`ANALYZE north_star_module.${table}`);
-            await crateFor(null);
-            const time = async (text: string) => {
-              const all: number[] = [];
-              for (let at = 0; at < 5; at += 1) {
-                await look('Line 1 bulb', 'nothing');
-                const from = performance.now();
-                const [first] = await look('Line 1 bulb', text);
-                all.push(performance.now() - from);
-                assert.ok(first, text);
-              }
-              return all.sort((a, b) => a - b)[2]!;
-            };
-            const byName = await time('Hinge');
-            const byCode = await time('Z-19999');
-            t.diagnostic(
-              `by name ${byName.toFixed(0)} ms, by code ${byCode.toFixed(0)} ms`,
-            );
-            assert.ok(
-              byCode < byName + 500,
-              `${String(byCode)} against ${String(byName)}`,
-            );
-          });
+                      generate_series(1, 100000) n`,
+                [things],
+              );
+              await pool.query(`ANALYZE north_star_module.${table}`);
+              const time = async (text: string, most = 1) => {
+                const all: number[] = [];
+                for (let at = 0; at < 5; at += 1) {
+                  await look('Line 1 bulb', 'nothing');
+                  const from = performance.now();
+                  const found = await look('Line 1 bulb', text);
+                  all.push(performance.now() - from);
+                  assert.ok(found.length >= most, `${text}: ${found.join()}`);
+                }
+                return all.sort((a, b) => a - b)[2]!;
+              };
+              await crateFor(null);
+              const byName = await time('Hinge');
+              const byCode = await time('ZQ-099999');
+              await crateFor('Ada');
+              const theirs = await time('ZQ-099999');
+              const heaviest = await time('ZQ', 50);
+              let from = performance.now();
+              await tag(ada, hinge, 'LAST-1');
+              const adding = performance.now() - from;
+              from = performance.now();
+              await add('bulb', { name: 'Plain' });
+              const plain = performance.now() - from;
+              t.diagnostic(
+                `by name ${byName.toFixed(0)} ms, by code ${byCode.toFixed(0)} ms, with a partner ${theirs.toFixed(0)} ms, two letters and fifty things ${heaviest.toFixed(0)} ms, adding one ${adding.toFixed(0)} ms, a plain record ${plain.toFixed(0)} ms`,
+              );
+              assert.ok(
+                byCode < byName + 500 && heaviest < byName + 700,
+                `${String(byCode)} and ${String(heaviest)} against ${String(byName)}`,
+              );
+            },
+          );
         } finally {
           await browser.close();
           await app.close();

@@ -169,37 +169,53 @@ async function rowsOf(
   };
 }
 
-/** The record itself, as this person may open it, or null. */
-async function opened(
+/** What the live records among these are called, for who may see them; absent:
+ * removed, or not for this person. A hundred in one read. */
+async function shownOf(
   { view, company, queries }: PartnerCodeAsk,
-  readQueryId: string | null,
-  recordId: string,
-): Promise<SemanticRecordDto | null> {
-  const query = readQueryId
-    ? registeredQueryFromPinnedView(view, readQueryId)
-    : undefined;
-  const scope = query?.legalEntityScope;
-  if (!query || (scope && !company)) return null;
-  const result = await queries
-    .invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId,
-          includeArchived: false,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company!],
-          }),
+  side: BoundPartnerCodes['partner'],
+  recordIds: readonly string[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const shown = new Map<string, string | null>();
+  const list = registeredQueryFromPinnedView(view, side.queryId);
+  const scope = list?.legalEntityScope;
+  if (!list || (scope && !company)) return shown;
+  const wanted = [...new Set(recordIds)];
+  const size = Math.min(100, list.maximumResultCount);
+  for (let at = 0; at < wanted.length; at += size) {
+    const ids = wanted.slice(at, at + size);
+    const result = await queries
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: list.queryId,
+          arguments: {
+            includeArchived: false,
+            ...(scope && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company!],
+            }),
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              pageSize: ids.length,
+              search: '',
+              matchMode: 'substring',
+              sort: [],
+              relationLabels: [],
+              recordIds: ids,
+            },
+          },
         },
-      },
-      { acceptNamesOnly: true },
-    )
-    .catch(passedOver);
-  const record = result?.records[0];
-  return record?.recordId === recordId && !record.archived ? record : null;
+        { acceptNamesOnly: true },
+      )
+      .catch(passedOver);
+    for (const row of result?.records ?? [])
+      if (ids.includes(row.recordId) && !row.archived)
+        shown.set(row.recordId, textOf(row, side.fieldId));
+  }
+  return shown;
 }
 
 /**
@@ -318,71 +334,46 @@ export async function partnerCodesNamed(
         }
     }
   // Both ends once more as records: a name alone may be of one that was removed.
-  const known = new Map<string, Promise<SemanticRecordDto | null>>();
-  const open = (readQueryId: string | null, recordId: string) => {
-    const at = `${readQueryId ?? ''} ${recordId}`;
-    const asked = known.get(at) ?? opened(ask, readQueryId, recordId);
-    known.set(at, asked);
-    return asked;
-  };
-  const codes: PartnerCode[] = [];
-  let exact = 0;
-  for (const one of [...found].sort(
-    (a, b) => Number(b.exact) - Number(a.exact),
-  )) {
-    const type = pinnedPartnerCodes(ask.view.projections.surface.payload).find(
-      ({ entityId }) => entityId === one.code.row.entityId,
-    )!;
-    if (
-      !(await open(type.partner.readQueryId, one.code.partner.recordId)) ||
-      !(await open(type.thing.readQueryId, one.code.thing.recordId))
-    )
+  const sorted = [...found].sort((a, b) => Number(b.exact) - Number(a.exact));
+  const kept = new Set<PartnerCode>();
+  for (const type of pinnedPartnerCodes(ask.view.projections.surface.payload)) {
+    const own = sorted.flatMap(({ code }) =>
+      code.row.entityId === type.entityId ? [code] : [],
+    );
+    if (!own.length || !type.partner.readQueryId || !type.thing.readQueryId)
       continue;
-    codes.push(one.code);
-    if (one.exact) exact += 1;
+    const partners = await shownOf(
+      ask,
+      type.partner,
+      own.map(({ partner }) => partner.recordId),
+    );
+    const things = await shownOf(
+      ask,
+      type.thing,
+      own.map(({ thing }) => thing.recordId),
+    );
+    for (const code of own)
+      if (
+        partners.has(code.partner.recordId) &&
+        things.has(code.thing.recordId)
+      )
+        kept.add(code);
   }
-  return { codes, exact, more };
+  const told = sorted.filter(({ code }) => kept.has(code));
+  return {
+    codes: told.map(({ code }) => code),
+    exact: told.filter(({ exact }) => exact).length,
+    more,
+  };
 }
 
 /** What a partner is called, for who may see it. */
-export async function partnerName(
-  { view, company, queries }: PartnerCodeAsk,
+export const partnerName = async (
+  ask: PartnerCodeAsk,
   side: BoundPartnerCodes['partner'],
   recordId: string,
-): Promise<string | null> {
-  const list = registeredQueryFromPinnedView(view, side.queryId);
-  const scope = list?.legalEntityScope;
-  if (!list || (scope && !company)) return null;
-  const result = await queries
-    .invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: list.queryId,
-        arguments: {
-          includeArchived: false,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company!],
-          }),
-          list: {
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            cursor: null,
-            pageSize: 1,
-            search: '',
-            matchMode: 'substring',
-            sort: [],
-            relationLabels: [],
-            recordIds: [recordId],
-          },
-        },
-      },
-      { acceptNamesOnly: true },
-    )
-    .catch(passedOver);
-  const row = result?.records[0];
-  return row?.recordId === recordId ? textOf(row, side.fieldId) : null;
-}
+): Promise<string | null> =>
+  (await shownOf(ask, side, [recordId])).get(recordId) ?? null;
 
 /** Each thing once, with the code and the partner it was found by. */
 export function thingsOf(
