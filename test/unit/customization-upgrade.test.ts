@@ -63,6 +63,7 @@ import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   BookingSlotPatch,
@@ -714,8 +715,7 @@ declaration(
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
 // COPY-RECORD-1: everything of it that may go along.
-const repairOrderParts = customization
-  .recordCopyOffers(repairOrders as never)
+const repairOrderParts = recordCopyOffers(repairOrders as never)
   .find((one) => one.entityId === id('entity.custom_repair_order'))!
   .parts.map(({ value }) => value);
 // BOOKS-MONTH-1: the journal draft, and the same retired.

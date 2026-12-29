@@ -39,7 +39,13 @@ export const BLOCKS = {
   link: { label: 'Links', kinds: ['addLink'], engines: [] },
   line: {
     label: 'Lines',
-    kinds: ['addLineTable', 'declareLineFill', 'declareStructure'],
+    // COPY-RECORD-1: a copy takes a record and its lines, as a fill takes lines.
+    kinds: [
+      'addLineTable',
+      'declareLineFill',
+      'declareRecordCopy',
+      'declareStructure',
+    ],
     engines: [],
   },
   stage: {
