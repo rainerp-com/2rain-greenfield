@@ -1971,7 +1971,7 @@ async function openedTotalPage(
     ),
   });
   const gone = () =>
-    page(404, '<section role="alert"><h1>View not available</h1></section>');
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const asked = openedTotalOf(url);
   const recordId = url.searchParams.get('record');
   const { query } = binding;

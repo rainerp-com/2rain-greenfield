@@ -860,7 +860,11 @@ test('review 5: the record page shows a clocked total, and Hidden (never 0) to a
     /<dt>Actual hours<\/dt><dd>0\.5<\/dd>/u,
     'the record page showed no clocked total',
   );
-  assert.match(shown, /<dt>Sub-order hours<\/dt><dd>0\.0<\/dd>/u);
+  // TOTALS-LINE-1: the figure is also the way to the orders it adds up.
+  assert.match(
+    shown,
+    /<dt>Sub-order hours<\/dt><dd><a data-total-opens [^>]*>0\.0<\/a><\/dd>/u,
+  );
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const hidden = await page(w, 'buyer', ro);
