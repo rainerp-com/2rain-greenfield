@@ -821,6 +821,14 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // CLOSE-LIST-1: emitted only when declared; the lists of a press keep the
+    // order they were put in, which is the one a person reads them in.
+    ...(authored.languageVersion === 'v6' &&
+      authored.readyBefore && {
+        readyBefore: [...authored.readyBefore].sort((left, right) =>
+          compareCodeUnits(left.operationId, right.operationId),
+        ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

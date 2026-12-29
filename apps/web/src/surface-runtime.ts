@@ -1,3 +1,4 @@
+import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -1719,6 +1720,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
+  /** CLOSE-LIST-1: what a press waits for. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */

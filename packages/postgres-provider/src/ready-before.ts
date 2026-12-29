@@ -45,10 +45,12 @@ import {
   pressUnderWay,
   readyBeforePress as waitsFor,
 } from '../../runtime/src/ready-before-press.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import type {
-  CurrentPolicyGateway,
-  RequestRuntimeView,
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -67,6 +69,7 @@ import { quoteFulfillmentIdentifier as quoted } from './fulfillment.js';
 import {
   readsOnHeldConnection,
   withoutReadSnapshot,
+  withTrustedRequestTransaction,
 } from './request-context.js';
 
 /** What one server reads lists with, found by its pool. */
@@ -83,8 +86,9 @@ export const readListsWith = (pool: Pool, reader: ReadyReader): void => {
   readers.set(pool, reader);
 };
 
-/** The longest one list may take. */
-export const READY_LIST_MILLISECONDS = 5_000;
+/** The longest all lists of one press may take together: whoever posts meanwhile
+ * waits for the press. */
+export const READY_MILLISECONDS = 5_000;
 
 interface Asking {
   readonly pool: Pool;
@@ -92,6 +96,10 @@ interface Asking {
   readonly context: TrustedRequestContext;
   readonly view: RequestRuntimeView;
   readonly company: string;
+  readonly recordId: string;
+  /** When all the lists of the press have to have answered, by a clock that
+   * only goes forward. */
+  readonly until: number;
   /** The day of the press, `YYYY-MM-DD`. */
   readonly day: string;
 }
@@ -251,6 +259,12 @@ async function standingOf(
         ...(conditions && { conditions }),
         ...(check.sourceId && { source: check.sourceId }),
         ...(check.engine.length && { engine: check.engine }),
+        ...(check.link && {
+          [check.link.parent ? 'parentScope' : 'referenceScope']: {
+            recordId: asking.recordId,
+            relationId: check.link.id,
+          },
+        }),
       },
     },
   });
@@ -265,6 +279,8 @@ async function standingOf(
     result.companyScopeRestricted
   )
     return { state: 'notAll' };
+  // A tab that compares an amount leaves out one in another currency.
+  if (coverage.notCompared) return { state: 'notCompared' };
   const count = coverage.totalCount;
   if (count === 0) return { state: 'empty' };
   const rows = result.records.map((record): OpenRow => {
@@ -315,8 +331,10 @@ async function onThePress(
   const reader = readers.get(pool);
   // No reader here: nobody can say that the list is empty.
   if (!reader) return { state: 'gone' };
+  const left = Math.floor(asking.until - performance.now());
+  if (left <= 0) return { state: 'tooMany' };
   await client.query(
-    `SAVEPOINT ready_list; SET LOCAL statement_timeout = ${String(READY_LIST_MILLISECONDS)}; SET LOCAL ROLE NONE`,
+    `SAVEPOINT ready_list; SET LOCAL statement_timeout = ${String(left)}; SET LOCAL ROLE NONE`,
   );
   try {
     return await withoutReadSnapshot(() =>
@@ -360,6 +378,8 @@ export async function listEmptyFact({
       client,
       view: given.view,
       company: given.company,
+      recordId: given.recordId,
+      until: performance.now() + READY_MILLISECONDS,
       day: await todayOf(client, given.company),
     },
     condition,
@@ -425,6 +445,9 @@ async function askReadyBefore(
   view: RequestRuntimeView,
   waits: BoundReadyBefore,
   record: { readonly recordId: string; readonly company: string | null },
+  /** Before the press takes its locks: what would refuse, refuses without
+   * holding anybody up. Nothing is kept, for it is asked again. */
+  ahead = false,
 ): Promise<void> {
   const here = writing.getStore();
   if (!here || record.company === null)
@@ -444,21 +467,38 @@ async function askReadyBefore(
       : undefined;
   const { company } = record;
   const day = dayOf(waits, own?.input) ?? (await todayOf(client, company));
+  const until = performance.now() + READY_MILLISECONDS;
+  // A page shows the person which rows; anybody else's log keeps none.
+  const words = (
+    label: string,
+    standing: Parameters<typeof standingWords>[1],
+  ) =>
+    standing.state === 'open' && !own?.byPerson
+      ? READY_SENTENCES.held(label)
+      : standingWords(label, standing);
   const said: string[] = [];
   for (const check of waits.checks) {
     const standing = await onThePress(
-      { ...here, client, view, company, day },
+      {
+        ...here,
+        client,
+        view,
+        company,
+        recordId: record.recordId,
+        day,
+        until,
+      },
       check,
     );
     const past = own?.past.find(({ key }) => key === check.key);
     if (standing.state !== 'empty') {
       if (standing.state !== 'open' || !past) {
-        said.push(standingWords(check.label, standing));
+        said.push(words(check.label, standing));
         continue;
       }
       if (!check.mayPass || standing.seen === null) {
         said.push(
-          standingWords(check.label, standing),
+          words(check.label, standing),
           READY_SENTENCES.notPassable(check.label),
         );
         continue;
@@ -468,6 +508,7 @@ async function askReadyBefore(
         continue;
       }
     }
+    if (ahead) continue;
     here.answers.push({
       operation: waits.operationId,
       record: record.recordId,
@@ -524,7 +565,11 @@ export async function readyBeforeMove(
 
 /** Around one accepted write: what is asked inside it is kept with it. */
 export interface AskedPress {
-  readonly during: <T>(work: () => Promise<T>) => Promise<T>;
+  readonly during: <T>(
+    client: PoolClient,
+    actionId: string,
+    work: () => Promise<T>,
+  ) => Promise<T>;
   /** After the press did its work: asks it, unless it was a move that was asked
    * already, and keeps every answer beside the invocation. */
   readonly settle: (
@@ -542,7 +587,41 @@ export function asksOfPress(
 ): AskedPress {
   const here: Writing = { pool, context, answers: [] };
   return {
-    during: (work) => writing.run(here, work),
+    during: (client, actionId, work) =>
+      writing.run(here, async () => {
+        const press = pressUnderWay();
+        const recordId = (press?.input as { recordId?: unknown } | null)
+          ?.recordId;
+        const waits =
+          press?.operationId === actionId
+            ? waitsFor(press.view, actionId)
+            : undefined;
+        if (press && waits) {
+          // Everything rests on a fresh look once the locks are held.
+          const { rows } = await client.query<{ level: string }>(
+            "SELECT current_setting('transaction_isolation') AS level",
+          );
+          if (rows[0]?.level !== 'read committed')
+            throw new Error(
+              'a press that waits for lists reads what is committed',
+            );
+          if (typeof recordId === 'string')
+            await askReadyBefore(
+              client,
+              press.view,
+              waits,
+              {
+                recordId,
+                company: await companyOf(pool, client, press.view, {
+                  entityId: waits.entityId,
+                  recordId,
+                }),
+              },
+              true,
+            );
+        }
+        return work();
+      }),
     settle: (client, { actionId, invocationId, recordId }) =>
       writing.run(here, async () => {
         const press = pressUnderWay();
@@ -571,3 +650,38 @@ export function asksOfPress(
       }),
   };
 }
+
+/** What a person reads before a press that waits: the same question on the same
+ * lists, asked without holding anything. The press asks again. */
+export const createReadyBeforeGateway = (pool: Pool): ReadyBeforeGateway => ({
+  standing: async (view, { operationId, recordId, company, input }) => {
+    const waits = waitsFor(view, operationId);
+    if (!waits) return null;
+    const context = trustedContextForRequestRuntimeView(view);
+    return withoutReadSnapshot(() =>
+      withTrustedRequestTransaction(pool, context, async (client) => {
+        const day = dayOf(waits, input) ?? (await todayOf(client, company));
+        const until = performance.now() + READY_MILLISECONDS;
+        const checks = [];
+        for (const check of waits.checks) {
+          const standing = await onThePress(
+            { pool, client, context, view, company, recordId, day, until },
+            check,
+          );
+          checks.push({
+            key: check.key,
+            label: check.label,
+            surfaceId: check.surfaceId,
+            ...(check.viewId && { viewId: check.viewId }),
+            standing,
+            mayPass:
+              check.mayPass === true &&
+              standing.state === 'open' &&
+              standing.seen !== null,
+          });
+        }
+        return { label: waits.label, day, checks };
+      }),
+    );
+  },
+});

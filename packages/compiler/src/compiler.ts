@@ -910,6 +910,7 @@ function compileApplicationInternal(
   const readyProblem = readyBeforeProblem(
     packageRevision,
     () => engineCatalogue(packageRevision).sources,
+    () => guardableMachineIds(packageRevision),
   );
   if (readyProblem)
     return failure(

@@ -25,6 +25,7 @@ import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -373,6 +374,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
+  /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
+  readonly readyBefore: ReadyBeforeGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
@@ -717,6 +720,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
       fileImports,
       pressTold,
       recordMerges,
@@ -792,6 +796,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
       fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,

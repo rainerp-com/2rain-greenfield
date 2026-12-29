@@ -102,7 +102,7 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { createRecordCodesGateway } from './record-codes.js';
-import { readListsWith } from './ready-before.js';
+import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
 import { openLabelsEngine } from './open-labels.js';
@@ -1307,6 +1307,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     recordCodes,
+    readyBefore: createReadyBeforeGateway(runtimePool),
     fileImports,
     pressTold,
     recordMerges,

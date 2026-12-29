@@ -1,5 +1,5 @@
 import type { GonePast } from '../../canonical-model/src/ready-before.js';
-import { duringPress } from './ready-before-press.js';
+import { duringPress, inputWithPast } from './ready-before-press.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -2453,7 +2453,7 @@ export class SemanticOperationMediationAuthority {
       releaseFence: view.pointer.fence,
       environmentId: view.environmentId,
       expectedRevision: binding.expectedRevision,
-      inputDigest: digestOperationInput(input),
+      inputDigest: digestOperationInput(inputWithPast(operationId, input)),
       operationId,
       principalId: view.principalId,
       releaseContentHash: view.release.contentHash,
@@ -2513,7 +2513,8 @@ export class SemanticOperationMediationAuthority {
       claims.operationId !== definition.operationId ||
       claims.targetRecordId !== binding.targetRecordId ||
       claims.expectedRevision !== binding.expectedRevision ||
-      claims.inputDigest !== digestOperationInput(input)
+      claims.inputDigest !==
+        digestOperationInput(inputWithPast(definition.operationId, input))
     ) {
       throw new SemanticOperationConfirmationStaleError(definition.operationId);
     }
@@ -6644,7 +6645,13 @@ export class SemanticOperationGateway {
     const result = await (typeof operationId === 'string'
       ? // CLOSE-LIST-1: every press by its name, for what it waits for.
         duringPress(
-          { view, operationId, input, past: invocation.readyPast ?? [] },
+          {
+            view,
+            operationId,
+            input,
+            past: invocation.readyPast ?? [],
+            byPerson: invocation.channel === 'UI',
+          },
           press,
         )
       : press());
@@ -8812,11 +8819,14 @@ export class SemanticOperationGateway {
           ? invocation.tickCompanyId
           : undefined;
       const inputDigest = digestOperationInput(
-        recordCompanyId
-          ? { input: request.input, recordCompanyId }
-          : tickCompanyId
-            ? { input: request.input, tickCompanyId }
-            : request.input,
+        inputWithPast(
+          request.operationId,
+          recordCompanyId
+            ? { input: request.input, recordCompanyId }
+            : tickCompanyId
+              ? { input: request.input, tickCompanyId }
+              : request.input,
+        ),
       );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;

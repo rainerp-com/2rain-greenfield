@@ -13,6 +13,7 @@ import {
   pinnedReadyBefore,
   type BoundReadyBefore,
   type GonePast,
+  type ListStanding,
 } from '../../canonical-model/src/ready-before.js';
 import type {
   ImmutableJsonValue,
@@ -24,6 +25,8 @@ export interface PressUnderWay {
   readonly operationId: string;
   readonly input: ImmutableJsonValue;
   readonly past: readonly GonePast[];
+  /** A person pressed it on a page and reads the answer there. */
+  readonly byPerson: boolean;
 }
 
 const underWay = new AsyncLocalStorage<PressUnderWay>();
@@ -33,6 +36,21 @@ export const duringPress = <T>(
   press: PressUnderWay,
   work: () => Promise<T>,
 ): Promise<T> => underWay.run(press, work);
+
+/** What is gone past belongs to the yes and to the form's key: the digest of an
+ * input that goes past something is another one, wherever it is worked out. */
+export const inputWithPast = (
+  operationId: string,
+  input: ImmutableJsonValue,
+): ImmutableJsonValue => {
+  const press = underWay.getStore();
+  return press?.operationId === operationId && press.past.length
+    ? ({
+        input,
+        readyPast: press.past.map((one) => ({ ...one })),
+      } as unknown as ImmutableJsonValue)
+    : input;
+};
 
 /** What a press of this release waits for; undefined: nothing. */
 export const readyBeforePress = (
@@ -62,4 +80,32 @@ export function parseGonePast(value: unknown): readonly GonePast[] | null {
     past.push(Object.freeze({ key, seen, reason: reason.trim() }));
   }
   return Object.freeze(past);
+}
+
+/** For the page of a yes: what each list says now, to this person. */
+export interface ReadyStanding {
+  readonly label: string;
+  readonly day: string;
+  readonly checks: readonly {
+    readonly key: string;
+    readonly label: string;
+    /** Where the list opens. */
+    readonly surfaceId: string;
+    readonly viewId?: string;
+    readonly standing: ListStanding;
+    /** This person may go past it, with a reason. */
+    readonly mayPass: boolean;
+  }[];
+}
+export interface ReadyBeforeGateway {
+  /** Null: the press waits for nothing. */
+  readonly standing: (
+    view: RequestRuntimeView,
+    press: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly company: string;
+      readonly input?: unknown;
+    },
+  ) => Promise<ReadyStanding | null>;
 }

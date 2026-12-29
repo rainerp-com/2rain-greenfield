@@ -35,6 +35,9 @@ export interface ReadyCheck {
   readonly viewId?: string;
   /** Only rows up to the day of the press; a row without a day counts too. */
   readonly untilColumnId?: string;
+  /** Only rows that name the record of the press, by this link of the list;
+   * without it, all rows of the company. */
+  readonly linkId?: string;
   /** Told beside each open row. */
   readonly whoColumnId?: string;
   readonly dueColumnId?: string;
@@ -53,6 +56,7 @@ export const readyCheckSchema = (id: z.ZodType<string>) =>
     surfaceId: id,
     viewId: id.optional(),
     untilColumnId: id.optional(),
+    linkId: id.optional(),
     whoColumnId: id.optional(),
     dueColumnId: id.optional(),
     mayPass: z.literal(true).optional(),
@@ -89,17 +93,31 @@ export const declaresReadyBefore = (def: unknown): boolean =>
   readyBeforeOf(def).length > 0;
 
 /**
- * Which argument of a capability is the day it is about, said once beside its
- * name for whoever cuts a list by "up to the day of the press". A press without
- * an entry is about the company's today.
+ * Which presses ask, and so can wait. A press by an engine of its own is offered
+ * on the day its door asks (`READY_DOORS` of the tests lists every door there is):
+ * a check on any other would stand in the design and hold nothing back. A move of a
+ * record is asked by the state writer and needs no entry. `day`: the argument that
+ * is the day the press is about, for a list cut "up to the day of the press";
+ * without it that is the company's today.
+ *
+ * Never here: a change of the design, roles and rights, signing in. A check there
+ * that nobody may go past could never be taken off again.
  */
-const DAY_ARGUMENTS: Readonly<Record<string, string>> = {
-  'northstar.ledger:capability.ledger_books_close': 'date',
-};
-export const dayArgumentOf = (operation: unknown): string | undefined => {
+export const PRESSES_THAT_ASK: Readonly<
+  Record<string, { readonly day?: string }>
+> = Object.freeze({
+  'northstar.ledger:capability.ledger_books_close': { day: 'date' },
+  'northstar.ledger:capability.ledger_books_reopen': { day: 'date' },
+  'northstar.ledger:capability.ledger_recognition_run': { day: 'date' },
+  'northstar.ledger:capability.ledger_recognition_reverse': {},
+  'northstar.ledger:capability.general_ledger': {},
+});
+const capabilityOf = (operation: unknown): string => {
   const effect = (operation as Json | undefined)?.effect as Json | undefined;
-  return DAY_ARGUMENTS[target(effect?.capability)];
+  return target(effect?.capability);
 };
+export const dayArgumentOf = (operation: unknown): string | undefined =>
+  PRESSES_THAT_ASK[capabilityOf(operation)]?.day;
 
 /** The record a press stands on, by its type. */
 export const pressedTypeOf = (
@@ -120,6 +138,8 @@ const isCompany = (entityId: string) =>
 export function readyPressRefusal(
   def: unknown,
   operationId: string,
+  /** The compiler's census of machines only a person's generic move moves. */
+  guardable: ReadonlySet<string>,
 ): string | null {
   const operation = rows(def, 'operations').find(
     (one) => one.operationId === operationId,
@@ -133,6 +153,33 @@ export function readyPressRefusal(
     return 'it only writes down what a person typed';
   if (operation.confirmation !== 'humanRequired')
     return 'nobody reads and confirms it';
+  if (
+    effect.kind === 'registeredCapabilityEffect' &&
+    !PRESSES_THAT_ASK[capabilityOf(operation)]
+  )
+    return 'its engine does not ask for lists yet';
+  if (effect.kind === 'transitionStateEffect') {
+    const machine = rows(def, 'stateMachines').find((one) =>
+      rows(one, 'transitions').some(
+        (move) => move.transitionId === target(effect.transition),
+      ),
+    );
+    if (!active(machine) || !guardable.has(String(machine.machineId)))
+      return 'the system makes this move by itself';
+  }
+  // A customer's answer by a link moves the record without the state writer.
+  if (
+    rows(def, 'customerLinks').some((link) => {
+      const purpose = link.purpose as Json | undefined;
+      return (
+        purpose?.kind === 'decide' &&
+        [purpose.approveOperationId, purpose.declineOperationId].includes(
+          operationId,
+        )
+      );
+    })
+  )
+    return 'a customer makes this move by a link';
   const type = pressedTypeOf(def, operation);
   const entity = rows(def, 'entities').find((one) => one.entityId === type);
   if (!type || !active(entity)) return 'it stands on no record';
@@ -165,9 +212,11 @@ export const sourceRefusal = (
             ? 'its rows are worked out in a step of their own, not while the press waits'
             : source.reaches
               ? 'it goes back only so far, so an older row would not be seen'
-              : source.judged && !source.tellsAll
-                ? 'it leaves out in silence what the person may not see'
-                : null;
+              : source.untold || source.elsewhere
+                ? 'some of what waits is no row of it'
+                : source.judged && !source.tellsAll
+                  ? 'it leaves out in silence what the person may not see'
+                  : null;
 
 /** A cut by the day of the press, joined to the tab's own condition. */
 export function untilCondition(
@@ -230,6 +279,49 @@ export interface ReadyColumnOffer {
   readonly columnId: string;
   readonly label: string;
 }
+/** A link of a list's rows to a record: what "rows that name this record" goes
+ * by. Of an engine's rows only a column it can be narrowed by. */
+export interface ReadyLinkOffer {
+  readonly linkId: string;
+  readonly label: string;
+  readonly typeIds: readonly string[];
+  readonly parent?: true;
+}
+export function readyLinksOf(
+  def: unknown,
+  surface: Json,
+  source: ProvidedSource | undefined,
+): readonly ReadyLinkOffer[] {
+  if ((surface.list as Json | undefined)?.source)
+    return (source?.columns ?? []).flatMap(({ columnId, label, value }) =>
+      value.kind === 'record' && source!.narrowedBy?.includes(columnId)
+        ? [{ linkId: columnId, label, typeIds: value.typeIds }]
+        : [],
+    );
+  const listed = target(
+    rows(def, 'queries').find((q) => q.queryId === target(surface.dataSource))
+      ?.sourceEntity,
+  );
+  return rows(def, 'relations').flatMap((one): ReadyLinkOffer[] => {
+    const type = target(one.targetEntity);
+    const parent = one.ownership === 'parentScopedChild';
+    return active(one) &&
+      target(one.sourceEntity) === listed &&
+      (one.cardinality === 'manyToOne' || parent)
+      ? [
+          {
+            linkId: String(one.relationId),
+            label: String(
+              rows(def, 'entities').find(({ entityId }) => entityId === type)
+                ?.label ?? type,
+            ),
+            typeIds: [type],
+            ...(parent && { parent: true as const }),
+          },
+        ]
+      : [];
+  });
+}
 /** A saved list a press can wait for, with what may be said of it. */
 export interface ReadyListOffer {
   readonly surfaceId: string;
@@ -239,6 +331,7 @@ export interface ReadyListOffer {
     readonly label: string;
   }[];
   readonly days: readonly ReadyColumnOffer[];
+  readonly links: readonly ReadyLinkOffer[];
   readonly columns: readonly ReadyColumnOffer[];
 }
 
@@ -266,6 +359,8 @@ export function readyCheckProblem(
   def: unknown,
   check: ReadyCheck,
   sources: ReadonlyMap<string, ProvidedSource>,
+  /** The type the press stands on; asked where the rows name its record. */
+  pressedType?: string,
 ): string | null {
   const surface = surfaceOf(def, check.surfaceId);
   if (!surface)
@@ -310,6 +405,15 @@ export function readyCheckProblem(
     return `${named} does not show that column. Choose a column of the list.`;
   if (until && !isDay(def, until, source))
     return `“${until.label}” of ${named} is not a day, so its rows cannot be cut by the day of the press.`;
+  if (
+    check.linkId !== undefined &&
+    !readyLinksOf(def, surface, source).some(
+      ({ linkId, typeIds }) =>
+        linkId === check.linkId &&
+        (pressedType === undefined || typeIds.includes(pressedType)),
+    )
+  )
+    return `The rows of ${named} do not name the record of this press by that link.`;
   if (until && !roomForUntil(view?.conditions))
     return `The condition of ${named} is too long to be cut by a day as well. Make it shorter.`;
   return null;
@@ -319,20 +423,26 @@ export function readyCheckProblem(
 export function readyBeforeProblem(
   def: unknown,
   sources: () => ReadonlyMap<string, ProvidedSource>,
+  guardable: () => ReadonlySet<string>,
 ): { readonly operationId: string; readonly message: string } | null {
   for (const { operationId, checks } of readyBeforeOf(def)) {
     const press = rows(def, 'operations').find(
       (one) => one.operationId === operationId,
     );
     const label = String(press?.label ?? operationId);
-    const why = readyPressRefusal(def, operationId);
+    const why = readyPressRefusal(def, operationId, guardable());
     if (why)
       return {
         operationId,
         message: `“${label}” cannot wait for a list, because ${why}.`,
       };
     for (const check of checks) {
-      const problem = readyCheckProblem(def, check, sources());
+      const problem = readyCheckProblem(
+        def,
+        check,
+        sources(),
+        press && pressedTypeOf(def, press),
+      );
       if (problem)
         return {
           operationId,
@@ -371,6 +481,7 @@ export function readyListOffers(
         days: list.columns
           .filter((column) => isDay(def, column, source))
           .map(named),
+        links: readyLinksOf(def, surface, source),
         columns: list.columns.filter(({ role }) => role !== 'title').map(named),
       },
     ];
@@ -421,6 +532,12 @@ export interface CompiledListEmpty {
   readonly due?: ReadyColumn;
   /** The field or column that is cut by the day of the press. */
   readonly until?: string;
+  /** Only rows that name the record of the press: the link, whether the rows are
+   * its lines. */
+  readonly link?: {
+    readonly id: string;
+    readonly parent?: true;
+  };
   readonly mayPass?: true;
 }
 
@@ -463,6 +580,10 @@ export function compileListEmpty(
   const due = read(check.dueColumnId);
   const until = read(check.untilColumnId);
   const conditions = view?.conditions as BoundCondition | undefined;
+  const child = rows(def, 'relations').some(
+    (one) =>
+      one.relationId === check.linkId && one.ownership === 'parentScopedChild',
+  );
   return {
     kind: 'listEmpty',
     otherwise: 'refuse',
@@ -498,6 +619,9 @@ export function compileListEmpty(
     ...(who && { who }),
     ...(due && { due }),
     ...(until && { until: until.fieldId }),
+    ...(check.linkId && {
+      link: { id: check.linkId, ...(child && { parent: true as const }) },
+    }),
     ...(check.mayPass && { mayPass: check.mayPass }),
   };
 }
@@ -562,6 +686,8 @@ export type ListStanding =
   /** This person may not see all of it: whether it is empty is not told. */
   | { readonly state: 'notAll' }
   | { readonly state: 'tooMany' }
+  /** Rows its tab cannot compare: amounts in another currency. */
+  | { readonly state: 'notCompared' }
   | { readonly state: 'gone' };
 
 const rowWords = ({ name, who, due }: OpenRow) =>
@@ -573,8 +699,14 @@ export const READY_SENTENCES = Object.freeze({
     `${label}: ${String(count)} open (${rows.slice(0, 3).map(rowWords).join('; ')}${count > Math.min(3, rows.length) ? '; and more' : ''}).`,
   notAll: (label: string) =>
     `“${label}” could not be looked at: you may not see all of it. Ask somebody who may.`,
+  /** For whoever is not there to read it: an automation's log, a company's
+   * program. No row, and no number: the right to the press is not the right to
+   * the list. */
+  held: (label: string) => `“${label}” holds it back.`,
   tooMany: (label: string) =>
     `“${label}” is too large to look at in one go. Give it a tab with fewer rows.`,
+  notCompared: (label: string) =>
+    `“${label}” holds amounts in a currency its tab does not compare, so nobody can say that it is empty. Give the tab a condition for each currency.`,
   gone: (label: string) =>
     `“${label}” is not there any more, or can no longer be read whole. Take it off this press in Customize, or put the list back.`,
   changed: (label: string) =>

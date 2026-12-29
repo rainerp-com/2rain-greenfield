@@ -751,8 +751,26 @@ async function listRows(
     hidden,
     remaining,
   };
+  // CLOSE-LIST-1: only the rows that name one record, by a column the engine can
+  // be narrowed by. They are narrowed again below, whatever it gives.
+  const of = query.referenceScope;
+  const link =
+    of &&
+    (source.columns.find(
+      ({ columnId, value }) =>
+        columnId === of.relationId &&
+        value.kind === 'record' &&
+        source.narrowedBy?.includes(columnId) &&
+        allowed.some((one) => one.columnId === columnId),
+    ) ??
+      refuse(of.relationId, 'the rows do not name a record by this column'));
+  const named =
+    link?.value.kind === 'record'
+      ? link.value.typeIds.map((typeId) => `${typeId} ${of!.recordId}`)
+      : [];
+  const only = link && { by: { columnId: link.columnId, values: named } };
   const relation =
-    prepared ?? (await reader.source!(at, source.sourceId, partIds));
+    prepared ?? (await reader.source!(at, source.sourceId, partIds, only));
   if (
     relation.kind === 'tooMany' ||
     (relation.kind === 'rows' && relation.rows.length > source.limits.rows)
@@ -866,7 +884,10 @@ async function listRows(
     )
     .join('');
   const bind = bindTo(values);
-  const wanted = searched(bind);
+  const words = searched(bind);
+  const wanted = link
+    ? `${words === 'true' ? '' : `${words} AND `}r.${columnName(link.columnId)} = ANY(${bind(named)}::text[])`
+    : words;
   const isKept = kept(query.conditions, bind);
   const elsewhere = query.conditions
     ? notComparedSql(query.conditions.where, {
@@ -1025,6 +1046,7 @@ async function listRows(
       : null,
     pageOffset: query.pageOffset,
     parentScope: query.parentScope,
+    ...(of && { referenceScope: of }),
     source: source.sourceId,
     on: { day: days[0]!.day, zone: days[0]!.zone },
     ...(query.conditions ? { conditions: query.conditions } : {}),

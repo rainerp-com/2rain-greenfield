@@ -295,7 +295,9 @@ export class PostgresTrustService {
       );
       // CLOSE-LIST-1: what the press waits for is asked inside its transaction.
       const asked = asksOfPress(this.pool, context);
-      const attempted = await asked.during(() => mutate(client));
+      const attempted = await asked.during(client, binding.actionId, () =>
+        mutate(client),
+      );
       assertCommandMatchesIdempotencyBinding(attempted.command, binding);
       const prepared = prepareInvocation(attempted.command, 'SUCCEEDED');
       const changes = redactBusinessChanges(attempted.command.change.changes);
