@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import test, { after, before } from 'node:test';
 
 import {
@@ -19,12 +20,16 @@ import {
   machines,
   NAME,
   outcomeOf,
+  pageOf,
   PRICE,
   wider,
   without,
   type DoorWorld,
+  JOBS,
   type Json,
 } from '../helpers/outside-door-world.js';
+import pg from 'pg';
+import { outsideTypes } from '../../packages/canonical-model/src/outside-view.js';
 import {
   type EphemeralPostgres,
   withEphemeralPostgres,
@@ -129,7 +134,10 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   const { terms } = await w.desk.review(w.ana, w.west, door);
   const [said] = (terms as { targets: Record<string, string>[] }).targets;
   assert.match(said!.label!, /to everyone on the internet/u);
-  assert.match(said!.pages!, /“Our machines”: .*# Machines for a day/u);
+  assert.equal(
+    said!.pages,
+    '“Our machines” at the address our-machines, where a visit begins: the records “What we rent” / # Machines for a day',
+  );
   assert.match(
     said!.records!,
     /^“What we rent” shows of Machines, where Show on the site says yes: .*Size \(Large, Small\)/u,
@@ -657,4 +665,340 @@ shopTest('the staff application writes no note and no plan', async (w) => {
   await w.live(design());
   assert.equal(await note(3), 'outside.noteNotDue');
   assert.equal(await note(2), 'ok');
+});
+
+/** The page for everyone gets a button to a second page for everyone, and one to
+ * the page for customers. */
+const buttons = (change?: (of: Json) => void) =>
+  design((of) => {
+    const how = 'northstar.app:outside_page.how_it_works';
+    (of.outsidePages as Json[]).push({
+      schemaVersion: 'v6',
+      pageId: how,
+      address: 'how-it-works',
+      title: 'How it works',
+      audience: 'everyone',
+      parts: [{ kind: 'words', text: 'Ring us' }],
+    });
+    (pageOf(of, 'Our machines').parts as Json[]).push(
+      { kind: 'page', pageId: how },
+      { kind: 'page', pageId: pageOf(of, 'Your account').pageId },
+    );
+    change?.(of);
+  });
+
+shopTest(
+  'the words on a button and over the records are signed, and a button waits with its page',
+  async (w) => {
+    await w.live(buttons());
+    await w.worker();
+    const { terms } = await w.desk.review(w.ana, w.west, await w.prepare());
+    const { pages } = (terms as { targets: Record<string, string>[] })
+      .targets[0]!;
+    assert.match(pages!, / \/ a button “How it works” \/ /u);
+    assert.match(
+      pages!,
+      /a button “Your account” \(while the pages for customers are open\)/u,
+    );
+    const door = await w.open();
+    const all = ['# Machines for a day', 'How it works', 'What we rent'];
+    const but = (gone: string) =>
+      ['Ring us', ...all].filter((one) => one !== gone).sort();
+    assert.deepEqual(await w.parts(door), ['Ring us', ...all].sort());
+    for (const [what, change, out] of [
+      [
+        'another name of the page a button leads to',
+        (of: Json) => {
+          pageOf(of, 'How it works').title = 'How we work';
+        },
+        // The page waits, and what stands on it.
+        all.filter((one) => one !== 'How it works').sort(),
+      ],
+      [
+        'another name of the view, which stands over the records',
+        (of: Json) => {
+          machines(of).title = 'For rent';
+        },
+        but('What we rent'),
+      ],
+      [
+        'another address of the page a button leads to, and the same words',
+        (of: Json) => {
+          pageOf(of, 'How it works').address = 'how-we-work';
+        },
+        all.filter((one) => one !== 'How it works').sort(),
+      ],
+      ['the design as it was signed', undefined, ['Ring us', ...all].sort()],
+    ] as const) {
+      await w.live(buttons(change));
+      await w.worker();
+      assert.deepEqual(await w.parts(door), out, what);
+    }
+  },
+);
+
+shopTest(
+  'a button to the pages for the other people goes out only while their door shows that page',
+  async (w) => {
+    await w.live(buttons());
+    await w.worker();
+    const door = await w.open();
+    const leads = async () => (await w.parts(door)).includes('Your account');
+    assert.equal(await leads(), false);
+    assert.deepEqual(
+      (await w.shown())!
+        .door!.leftOut.filter(({ why }) => why === 'otherDoor')
+        .map(({ label }) => label),
+      ['Your account'],
+    );
+    // The same page of the other company is not this one.
+    await w.open(w.ana, w.east, 'customer');
+    assert.equal(await leads(), false);
+    const theirs = await w.open(w.ben, w.west, 'customer');
+    assert.equal(await leads(), true);
+    assert.deepEqual(
+      (await w.shown())!.door!.leftOut.filter(({ why }) => why === 'otherDoor'),
+      [],
+    );
+    // Their door is open, and their page waits.
+    await w.live(
+      buttons((of) => {
+        pageOf(of, 'Your account').address = 'your-page';
+      }),
+    );
+    await w.worker();
+    assert.equal((await w.door(theirs)).dark, null);
+    assert.equal(await leads(), false);
+    await w.live(buttons());
+    await w.worker();
+    assert.equal(await leads(), true);
+    assert.equal(await w.close(w.ana, w.west, 'customer'), true);
+    assert.equal((await w.door(door)).dark, null);
+    assert.equal(await leads(), false);
+  },
+);
+
+shopTest('a kind of item that nobody named stays in', async (w) => {
+  const items = {
+    'page x': { kind: 'page', digest: '1' },
+    'page x words': { kind: 'words', digest: '2', above: 'page x' },
+    'page x film': { kind: 'film', digest: '3', above: 'page x' },
+    'page x none': { digest: '4', above: 'page x' },
+  };
+  const { rows } = await w.admin.query<{ item: string; why: string | null }>(
+    "SELECT item, why FROM north_star_internal.outside_sorted($1,'{}',$1,'{}','{}') ORDER BY item",
+    [JSON.stringify(items)],
+  );
+  assert.deepEqual(
+    rows.map(({ item, why }) => [item, why]),
+    [
+      ['page x', null],
+      ['page x film', 'later'],
+      ['page x none', 'later'],
+      ['page x words', null],
+    ],
+  );
+});
+
+shopTest('a yes is for the digests too, not for the words alone', async (w) => {
+  const door = await w.prepare();
+  const proof = await w.issue(w.ana, door);
+  const guard = (does: string) =>
+    w.admin.query(
+      `ALTER TABLE platform.outside_doors ${does} TRIGGER outside_door_only_ends`,
+    );
+  await guard('DISABLE');
+  try {
+    await w.admin.query(
+      `UPDATE platform.outside_doors SET signed = jsonb_set(signed, ARRAY[(SELECT min(k) FROM jsonb_object_keys(signed) k), 'digest'], '"another"')
+        WHERE door_id=$1`,
+      [door],
+    );
+  } finally {
+    await guard('ENABLE');
+  }
+  assert.equal(await outcomeOf(w.apply(proof)), 'reviewed decision changed');
+  assert.equal((await w.door(door)).state, 'prepared');
+});
+
+shopTest('a stage that was not signed makes its view wait', async (w) => {
+  const door = await w.open(w.ana, w.west, 'customer');
+  const more = (of: Json) => {
+    const view = (of.outsideViews as Json[]).find(
+      ({ title }) => title === 'Your jobs',
+    )!;
+    const other = outsideTypes(of)
+      .find(({ entityId }) => entityId === JOBS)!
+      .stages.find(({ id }) => !(view.stateIds as string[]).includes(id))!;
+    view.stateIds = [...(view.stateIds as string[]), other.id];
+  };
+  assert.notDeepEqual(await w.out(door), []);
+  await w.live(design(more));
+  await w.worker();
+  assert.deepEqual(await w.out(door), []);
+  assert.equal((await w.door(door)).dark, null);
+});
+
+shopTest(
+  'a company is archived: closed with that commit, and it stays so',
+  async (w) => {
+    const door = await w.open();
+    const theirs = await w.open(w.ben, w.east);
+    await w.archiveCompany(w.west);
+    const now = await w.door(door);
+    assert.deepEqual(
+      [now.state, now.reason, now.dark, now.shown],
+      ['suspended', 'archived', 'closed', null],
+    );
+    assert.equal((await w.door(theirs)).dark, null);
+    assert.equal(await outcomeOf(w.prepare()), 'outside.unavailable');
+    // It comes back, and nothing opens by itself.
+    await w.archiveCompany(w.west, false);
+    assert.equal((await w.door(door)).state, 'suspended');
+    assert.equal((await w.shown())!.door!.stopReason, 'archived');
+    assert.equal((await w.door(await w.open(w.ben))).dark, null);
+  },
+);
+
+shopTest(
+  'an archived company is asked for again, also when no trigger wrote it down',
+  async (w) => {
+    const door = await w.open();
+    const proof = await w.issue(w.ben, await w.prepare(w.ben));
+    for (const gone of [
+      () => w.companyRow(w.west, true),
+      () => w.companyRow(w.west, false, 'archived'),
+    ]) {
+      await gone();
+      const now = await w.door(door);
+      assert.deepEqual([now.state, now.dark], ['live', 'archived']);
+      assert.equal(await w.goesOut(door), null);
+      assert.equal(
+        await outcomeOf(w.apply(proof)),
+        'decision target unavailable',
+      );
+    }
+    await w.companyRow(w.west, false);
+    assert.equal((await w.door(door)).dark, null);
+  },
+);
+
+shopTest(
+  'closing and a yes that is being applied do not stop each other',
+  async (w) => {
+    const door = await w.open();
+    const waiting = await w.prepare(w.ben);
+    const applying = await w.admin.connect();
+    let closing: Promise<string> | undefined;
+    try {
+      // The rows in the order in which a yes takes them.
+      await applying.query('BEGIN');
+      await applying.query("SET LOCAL lock_timeout='800ms'");
+      const take = (id: string) =>
+        outcomeOf(
+          applying.query(
+            'SELECT FROM platform.outside_doors WHERE door_id=$1 FOR UPDATE',
+            [id],
+          ),
+        );
+      assert.equal(await take(waiting), 'ok');
+      closing = outcomeOf(w.close(w.ben));
+      for (let tries = 0; ; tries += 1) {
+        const { rowCount } = await w.admin.query(
+          "SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%outside_door_close%' AND pid<>pg_backend_pid()",
+        );
+        if (rowCount) break;
+        assert.ok(tries < 100, 'the press never came to the row that is held');
+        await pause(50);
+      }
+      assert.equal(await take(door), 'ok', 'the press held the open door');
+    } finally {
+      await applying.query('ROLLBACK');
+      applying.release();
+    }
+    assert.equal(await closing, 'ok');
+    assert.deepEqual(
+      [(await w.door(door)).state, (await w.door(waiting)).state],
+      ['ended', 'ended'],
+    );
+  },
+);
+
+shopTest('the right to sign is asked of the person who signs', async (w) => {
+  const may = async (who: typeof w.ana) =>
+    (
+      await w.admin.query<{ may: boolean }>(
+        "SELECT north_star_internal.outside_decision_authority($1,$2,$3,$4,'openOutside','open','{}') AS may",
+        [w.scope.tenantId, w.scope.environmentId, who.principalId, w.west],
+      )
+    ).rows[0]!.may;
+  assert.deepEqual([await may(w.ana), await may(w.staff)], [true, false]);
+});
+
+shopTest(
+  'whose account holds a site open is told of its own tenant',
+  async (w) => {
+    await w.open();
+    const { connection } = await database;
+    const identity = new pg.Pool({
+      ...connection,
+      user: 'north_star_identity',
+    });
+    const client = await identity.connect();
+    const ask = async (tenant: string) => {
+      await client.query('BEGIN');
+      try {
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+          [tenant, w.scope.environmentId],
+        );
+        return (
+          await client.query(
+            'SELECT * FROM platform.outside_door_holders($1,$2)',
+            [w.scope.tenantId, w.scope.environmentId],
+          )
+        ).rowCount;
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    };
+    try {
+      assert.equal(await ask(w.scope.tenantId), 1);
+      assert.equal(await ask(randomUUID()), 0);
+    } finally {
+      client.release();
+      await identity.end();
+    }
+  },
+);
+
+test('each login may run its own few functions of the door, and touch no table', async () => {
+  const { pool } = await database;
+  const { rows } = await pool.query<{ may: string }>(
+    `SELECT r.rolname || ' ' || p.proname AS may FROM pg_proc p CROSS JOIN pg_roles r
+      WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) AND p.proname LIKE 'outside\\_%'
+        AND NOT r.rolsuper AND r.rolname !~ '^pg_' AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+     UNION ALL
+     SELECT r.rolname || ' ' || c.relname || ' ' || x.may FROM pg_class c CROSS JOIN pg_roles r
+       CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) x(may)
+      WHERE c.relnamespace='platform'::regnamespace AND c.relkind='r' AND c.relname LIKE 'outside\\_%'
+        AND NOT r.rolsuper AND r.rolname !~ '^pg_' AND has_table_privilege(r.oid, c.oid, x.may)
+     ORDER BY 1`,
+  );
+  assert.deepEqual(
+    rows.map(({ may }) => may),
+    [
+      'north_star_activation_verifier outside_note_due',
+      'north_star_activation_verifier outside_note_write',
+      'north_star_identity outside_door_holders',
+      'north_star_identity outside_door_offered',
+      'north_star_runtime outside_door_close',
+      'north_star_runtime outside_door_prepare',
+      'north_star_runtime outside_door_shown',
+    ],
+  );
+  const { rows: functions } = await pool.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM pg_proc WHERE proname LIKE 'outside\\_%'",
+  );
+  assert.ok(functions[0]!.n > 20, 'the names are not matched any more');
 });

@@ -45,13 +45,15 @@ function standing({
     seat: `${by}, who opened them, is no longer an owner`,
     company: `${by}, who opened them, may no longer see this company`,
     right: `${by}, who opened them, may no longer read something they show`,
+    archived: 'this company was archived',
   };
   const why = door.stopReason ?? door.dark;
   if (
     why === 'account' ||
     why === 'seat' ||
     why === 'company' ||
-    why === 'right'
+    why === 'right' ||
+    why === 'archived'
   )
     return [
       `Closed${door.stoppedAt ? ` on ${day(door.stoppedAt)}` : ''}: ${lost[why]}. They stay closed until an owner opens them.`,
@@ -84,8 +86,13 @@ function standing({
 }
 
 const LEFT_OUT: Readonly<
-  Record<OutsideDoorLeftOut['why'], (names: string, many: number) => string>
+  Record<
+    OutsideDoorLeftOut['why'],
+    (names: string, many: number, audience: OutsideAudience) => string
+  >
 > = {
+  otherDoor: (names, _many, audience) =>
+    `Left out, for these buttons lead to pages for ${audience === 'everyone' ? 'customers' : 'everyone'} that are not open: ${names}.`,
   waits: (names, many) =>
     many === 1
       ? `1 change waits for an owner’s yes: ${names}.`
@@ -114,13 +121,17 @@ export function outsideDoorWords(
     said: [
       ...(pressed?.refusal ? [REFUSED[pressed.refusal]] : []),
       sentence,
-      ...(['waits', 'cost', 'workedOut', 'later'] as const).flatMap((why) => {
+      ...(
+        ['waits', 'otherDoor', 'cost', 'workedOut', 'later'] as const
+      ).flatMap((why) => {
         const of = left.filter((one) => one.why === why);
         // Two words of a page can be long: the first of each name is enough.
         const names = of.map(({ label }) =>
           label.length > 60 ? `${label.slice(0, 57)}…` : label,
         );
-        return of.length ? [LEFT_OUT[why](names.join(', '), of.length)] : [];
+        return of.length
+          ? [LEFT_OUT[why](names.join(', '), of.length, audience)]
+          : [];
       }),
     ],
     ...(written && {

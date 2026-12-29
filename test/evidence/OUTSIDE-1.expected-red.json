@@ -78,7 +78,7 @@
       "name": "outside-door-company-exists",
       "claim": "A door is written down only for a company of this tenant.",
       "file": "db/migrations/0395_outside_door.sql",
-      "original": "\n    OR NOT north_star_internal.connection_company_live(c) THEN",
+      "original": "\n    OR NOT north_star_internal.outside_company_live(north_star_internal.outside_company(platform.document_storage(t, e)), t, e, c, false) THEN",
       "replacement": " THEN",
       "test": {
         "files": ["test/postgres/outside-door.test.ts"],
@@ -438,8 +438,8 @@
       "name": "outside-door-view-by-its-page",
       "claim": "A view goes out only while a page that shows it goes out.",
       "file": "db/migrations/0395_outside_door.sql",
-      "original": "          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)) THEN",
-      "replacement": "          WHERE r.now->>'opens' = o.key)) THEN",
+      "original": "          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)\n",
+      "replacement": "          WHERE r.now->>'opens' = o.key)\n",
       "test": {
         "files": ["test/postgres/outside-door.test.ts"],
         "namePattern": "^(?:a part that is not what was signed waits)$"
@@ -449,6 +449,402 @@
           "file": "test/postgres/outside-door.test.ts",
           "name": "a part that is not what was signed waits",
           "expected": "another name of the only page that shows it"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-button-by-its-page",
+      "claim": "A button goes out only while the page it leads to does.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "\n        OR o.now->>'kind' = 'button' AND NOT o.now ? 'through' AND NOT EXISTS (SELECT FROM own g\n          WHERE g.key = o.now->>'opens' AND g.why IS NULL)) THEN",
+      "replacement": ") THEN",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:the words on a button and over the records are signed, and a button waits with its page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "the words on a button and over the records are signed, and a button waits with its page",
+          "expected": "another address of the page a button leads to"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-button-by-the-other-door",
+      "claim": "A button to a page for the other people goes out only while their door shows it.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "AND (NOT i.value ? 'through' OR EXISTS",
+      "replacement": "AND (true OR EXISTS",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a button to the pages for the other people goes out only while their door shows that page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a button to the pages for the other people goes out only while their door shows that page",
+          "expected": "\\+ true|true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-button-of-this-company",
+      "claim": "The door of another company never carries a button of this one.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "(o.tenant_id, o.environment_id, o.company_id, o.audience, o.state)\n             = (d.tenant_id, d.environment_id, d.company_id, i.value",
+      "replacement": "(o.tenant_id, o.environment_id, o.audience, o.state)\n             = (d.tenant_id, d.environment_id, i.value",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a button to the pages for the other people goes out only while their door shows that page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a button to the pages for the other people goes out only while their door shows that page",
+          "expected": "\\+ true|true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-named-kinds",
+      "claim": "A kind of item that nobody named stays in.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "WHEN coalesce(p.now->>'kind', '') NOT IN ('page','words','button','records','view','stage','field','choice') THEN",
+      "replacement": "WHEN p.now->>'kind' IN ('picture','linked','lines') THEN",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a kind of item that nobody named stays in)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a kind of item that nobody named stays in",
+          "expected": "- +'later'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-digests-of-the-yes",
+      "claim": "The yes stands over the digest of each item, not over its words alone.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "encode(sha256(convert_to(d.signed::text, 'UTF8')), 'hex')",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a yes is for the digests too, not for the words alone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a yes is for the digests too, not for the words alone",
+          "expected": "\\+ 'ok'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-added-stage",
+      "claim": "A stage that was not signed makes its view wait.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits'",
+      "replacement": "AND c.now->>'kind' = 'choice' AND c.why = 'waits'",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a stage that was not signed makes its view wait)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a stage that was not signed makes its view wait",
+          "expected": "\\+   'custom_jobs_name'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-archived-in-that-commit",
+      "claim": "A door is suspended with the commit that archives its company.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "  IF NOT north_star_internal.outside_company_live(north_star_internal.outside_company(\n      platform.document_storage(NEW.",
+      "replacement": "  IF false AND NOT north_star_internal.outside_company_live(north_star_internal.outside_company(\n      platform.document_storage(NEW.",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a company is archived: closed with that commit, and it stays so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a company is archived: closed with that commit, and it stays so",
+          "expected": "\\+   'live'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-archived-asked-again",
+      "claim": "Whether the company is archived is asked again before anything goes out.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "    WHEN NOT north_star_internal.outside_company_live((SELECT",
+      "replacement": "    WHEN false AND NOT north_star_internal.outside_company_live((SELECT",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:an archived company is asked for again, also when no trigger wrote it down)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "an archived company is asked for again, also when no trigger wrote it down",
+          "expected": "\\+   null"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-archived-at-the-yes",
+      "claim": "A yes opens nothing for an archived company.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": " OR NOT north_star_internal.outside_company_live(\n      north_star_internal.outside_company(platform.document_storage(t, e)), t, e, company, true)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:an archived company is asked for again, also when no trigger wrote it down)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "an archived company is asked for again, also when no trigger wrote it down",
+          "expected": "\\+ 'ok'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-close-in-order",
+      "claim": "Closing takes the rows in the order in which a yes takes them.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "ARRAY['prepared','live']",
+      "replacement": "ARRAY['live','prepared']",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:closing and a yes that is being applied do not stop each other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "closing and a yes that is being applied do not stop each other",
+          "expected": "the press held the open door"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-owner-writes-down",
+      "claim": "Only an owner writes down what is to be opened.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "  IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'outside.ownerOnly'; END IF;\n  IF NOT north_star_internal.outside_word",
+      "replacement": "  IF NOT north_star_internal.outside_word",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:only an owner writes down, signs and closes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "only an owner writes down, signs and closes",
+          "expected": "- 'outside.ownerOnly'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-owner-closes",
+      "claim": "Only an owner closes.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "  IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'outside.ownerOnly'; END IF;\n  -- In the order",
+      "replacement": "  -- In the order",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:only an owner writes down, signs and closes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "only an owner writes down, signs and closes",
+          "expected": "- 'outside.ownerOnly'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-owner-signs",
+      "claim": "Only an owner may sign.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "  RETURN north_star_internal.standing_is_owner(t, e, p); END $$;",
+      "replacement": "  RETURN true; END $$;",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:the right to sign is asked of the person who signs)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "the right to sign is asked of the person who signs",
+          "expected": "\\+   true"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-signed-by-who-wrote-it",
+      "claim": "Nobody signs what another owner wrote down.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
+      "replacement": "x.door_id, x.state) = (t, e, company, target, 'prepared')",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:only an owner writes down, signs and closes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "only an owner writes down, signs and closes",
+          "expected": "\\+ 'ok'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-not-held",
+      "claim": "Nobody writes down pages that show what they may not read.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "  IF north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN RAISE EXCEPTION 'outside.notHeld'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a right that is held in another company does not carry this one)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a right that is held in another company does not carry this one",
+          "expected": "\\+ 'ok'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-shown-to-its-people",
+      "claim": "Only the people of a company read of its door.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "SELECT CASE WHEN north_star_internal.schedule_member(c)\n      AND (",
+      "replacement": "SELECT CASE WHEN (",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:another company and another tenant are never meant)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "another company and another tenant are never meant",
+          "expected": "\\+ \\{|mayOpen"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-holders-of-its-tenant",
+      "claim": "Whose account holds a site open is told of the asking tenant alone.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "= (t, e, 'live')\n     AND (t, e) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) ORDER BY",
+      "replacement": "= (t, e, 'live') ORDER BY",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:whose account holds a site open is told of its own tenant)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "whose account holds a site open is told of its own tenant",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-rights-per-login",
+      "claim": "No login may run more of the door than its own few functions.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "outside_note_write(uuid, uuid, bigint, jsonb) TO north_star_activation_verifier;",
+      "replacement": "outside_note_write(uuid, uuid, bigint, jsonb) TO north_star_activation_verifier, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:each login may run its own few functions of the door, and touch no table)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "each login may run its own few functions of the door, and touch no table",
+          "expected": "\\+   'north_star_runtime outside_note_write'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-words-over-records",
+      "claim": "Another name of a view makes its heading wait.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "            digest: digestOf([part, view?.title ?? null]),",
+      "replacement": "            digest: digestOf([part, null]),",
+      "test": {
+        "files": ["test/unit/outside-door.test.ts"],
+        "namePattern": "^(?:a change makes the items different that people would read differently, and no other)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-door.test.ts",
+          "name": "a change makes the items different that people would read differently, and no other",
+          "expected": "-   'records For rent'"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-words-on-a-button",
+      "claim": "The words on a button belong to what is signed.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "            digest: digestOf([part, to?.title ?? null]),",
+      "replacement": "            digest: digestOf([part, null]),",
+      "test": {
+        "files": ["test/unit/outside-door.test.ts"],
+        "namePattern": "^(?:the stored form of a part of a page is what owners have signed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-door.test.ts",
+          "name": "the stored form of a part of a page is what owners have signed",
+          "expected": "stored form of a part"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-what-fills-a-field",
+      "claim": "A field waits when the design fills it with something else.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "  for (const { to, by } of fillsOf(def)) add(to, by);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-door.test.ts"],
+        "namePattern": "^(?:a field is another when what the design fills it with is another)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-door.test.ts",
+          "name": "a field is another when what the design fills it with is another",
+          "expected": "1 !== 5|!=="
+        }
+      ]
+    },
+    {
+      "name": "outside-door-unknown-right",
+      "claim": "A read whose right is not known makes no note.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "    if (about === undefined)\n      throw new Error(`The right to read by “${queryId}” is not known.`);\n",
+      "replacement": "    if (about === undefined) return [];\n",
+      "test": {
+        "files": ["test/unit/outside-door.test.ts"],
+        "namePattern": "^(?:a right that is not known and a part nobody named make no note)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-door.test.ts",
+          "name": "a right that is not known and a part nobody named make no note",
+          "expected": "Missing expected exception"
         }
       ]
     }

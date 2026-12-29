@@ -3,7 +3,8 @@
 -- to its customers, item by item; any owner closes it with one press.
 --
 -- Nothing can be read through it. No login, no function that gives a record and
--- no page stands behind it; what reads one day must ask `outside_dark` first.
+-- no page stands behind it; what reads one day must take what goes out from
+-- `outside_out`, which asks `outside_dark` first.
 -- And nothing opens on an installation without the installer's word
 -- `outsideDoor` (0277).
 
@@ -26,7 +27,7 @@ CREATE TABLE platform.outside_doors (
   proof_id uuid REFERENCES platform.staff_decision_proofs,
   opened_at timestamptz,
   stopped_at timestamptz, stopped_by uuid,
-  stop_reason text CHECK (stop_reason IN ('owner','replaced','account','seat','company','right')),
+  stop_reason text CHECK (stop_reason IN ('owner','replaced','account','seat','company','right','archived')),
   PRIMARY KEY (tenant_id, environment_id, door_id),
   FOREIGN KEY (tenant_id, environment_id, holder_principal_id) REFERENCES platform.staff_accounts,
   FOREIGN KEY (tenant_id, environment_id, release_id) REFERENCES platform.tenant_releases (tenant_id, environment_id, release_id),
@@ -55,6 +56,9 @@ CREATE TABLE platform.outside_plans (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, door_id uuid NOT NULL,
   release_id uuid NOT NULL, fence bigint NOT NULL,
   shown jsonb NOT NULL CHECK (jsonb_typeof(shown) = 'object'),
+  -- Where that release keeps the company's own record, so that asking whether it
+  -- is still there never opens a design (outside_company).
+  company jsonb,
   -- [{item, label, why}]
   left_out jsonb NOT NULL CHECK (jsonb_typeof(left_out) = 'array'),
   planned_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -122,10 +126,31 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           d.holder_principal_id, d.company_id, x->>0, x->>1))) END
 $$;
 
+-- Where a release keeps the companies' own records, and which word there says
+-- that one is not archived; null where it does not say.
+CREATE FUNCTION north_star_internal.outside_company(storage jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN count(*) = 1 THEN min(jsonb_build_object('table', x->>'physicalTableName',
+      'status', x #>> '{legalEntityMaster,fieldColumns,status}', 'live', x #>> '{legalEntityMaster,activeStatusValue}')::text)::jsonb END
+    FROM jsonb_array_elements(storage->'entities') x WHERE x ? 'legalEntityMaster'
+$$;
+
+-- Whether that company is there and not archived, as `connection_company_live`
+-- (0150) asks it, but of the tenant of the door and not of the connection. `hold`:
+-- it also stays so until this commit.
+CREATE FUNCTION north_star_internal.outside_company_live(kept jsonb, t uuid, e uuid, c uuid, hold boolean) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE found_one uuid; BEGIN
+  IF kept IS NULL OR c IS NULL THEN RETURN false; END IF;
+  EXECUTE format('SELECT record_id FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3)
+      AND archived_at IS NULL AND %I::text = $4 %s', kept->>'table', kept->>'status', CASE WHEN hold THEN 'FOR SHARE' END)
+    INTO found_one USING t, e, c, kept->>'live';
+  RETURN found_one IS NOT NULL; END $$;
+
 -- The one question before anything goes out: why this door shows nothing now,
 -- or null. The right is asked here again, beside what the triggers wrote down.
 CREATE FUNCTION north_star_internal.outside_dark(d platform.outside_doors) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
     WHEN d.state IS DISTINCT FROM 'live' THEN 'closed'
     WHEN NOT north_star_internal.outside_word(d.tenant_id, d.environment_id) THEN 'word'
@@ -134,7 +159,25 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN north_star_internal.outside_holder_lapse(d)
     WHEN NOT EXISTS (SELECT FROM platform.outside_plans x JOIN platform.active_release_pointers p
         USING (tenant_id, environment_id, release_id, fence)
-        WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id)) THEN 'checking' END
+        WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id)) THEN 'checking'
+    WHEN NOT north_star_internal.outside_company_live((SELECT x.company FROM platform.outside_plans x
+        WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id)),
+      d.tenant_id, d.environment_id, d.company_id, false) THEN 'archived' END
+$$;
+
+-- What goes out by this door now, by item; null while it is dark. A button to a
+-- page for the other people goes out only while their own door of this company
+-- shows that page.
+CREATE FUNCTION north_star_internal.outside_out(d platform.outside_doors) RETURNS jsonb
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN north_star_internal.outside_dark(d) IS NULL THEN (SELECT coalesce(jsonb_object_agg(i.key, i.value), '{}')
+      FROM platform.outside_plans x, jsonb_each(x.shown) i
+     WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id)
+       AND (NOT i.value ? 'through' OR EXISTS (SELECT FROM platform.outside_doors o
+         JOIN platform.outside_plans q USING (tenant_id, environment_id, door_id)
+         WHERE (o.tenant_id, o.environment_id, o.company_id, o.audience, o.state)
+             = (d.tenant_id, d.environment_id, d.company_id, i.value->>'through', 'live')
+           AND q.shown ? (i.value->>'opens') AND north_star_internal.outside_dark(o) IS NULL))) END
 $$;
 
 -- A loss is written down with the commit that brings it, so a right that comes
@@ -159,6 +202,21 @@ CREATE CONSTRAINT TRIGGER outside_suspend_lapsed AFTER UPDATE OF status ON platf
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
   EXECUTE FUNCTION north_star_internal.outside_suspend_lapsed();
 
+-- The same for the company itself: archived by whichever write, its doors are
+-- suspended with that commit, and a company that comes back opens nothing. The
+-- change document of a write names its record; no record type is named here.
+CREATE FUNCTION north_star_internal.outside_suspend_archived() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT EXISTS (SELECT FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id::text, x.state)
+      = (NEW.tenant_id, NEW.environment_id, NEW.record_id, 'live')) THEN RETURN NULL; END IF;
+  IF NOT north_star_internal.outside_company_live(north_star_internal.outside_company(
+      platform.document_storage(NEW.tenant_id, NEW.environment_id)), NEW.tenant_id, NEW.environment_id, NEW.record_id::uuid, false) THEN
+    UPDATE platform.outside_doors x SET state = 'suspended', stopped_at = clock_timestamp(), stop_reason = 'archived'
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.state) = (NEW.tenant_id, NEW.environment_id, NEW.record_id::uuid, 'live'); END IF;
+  RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER outside_suspend_archived AFTER INSERT ON platform.trust_business_change_documents
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.outside_suspend_archived();
+
 -- Where the live release keeps a type, or one of its fields; null: nowhere, so it
 -- is worked out when it is read. No name comes from a caller.
 CREATE FUNCTION north_star_internal.outside_stored(storage jsonb, entity text, field text) RETURNS text
@@ -172,8 +230,9 @@ $$;
 -- Each item a release shows, with why it does not go out, or null. `wanted` is
 -- what was signed. An item that is not the same as signed waits. So does a view
 -- with a stage, and a field with a choice, that was not signed: it would show
--- more; and a view that stands on no page that goes out. What stands on an item
--- that stays in stays in with it.
+-- more; a view that stands on no page that goes out; and a button to a page that
+-- does not. Only the kinds that are named here go out at all. What stands on an
+-- item that stays in stays in with it.
 CREATE FUNCTION north_star_internal.outside_sorted(today jsonb, costs jsonb, wanted jsonb, struck text[], storage jsonb)
 RETURNS TABLE (item text, why text, kept_in text) LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE placed AS MATERIALIZED (
@@ -184,7 +243,7 @@ RETURNS TABLE (item text, why text, kept_in text) LANGUAGE sql STABLE SET search
   ), own AS (
     SELECT p.key, p.now, p.kept_in, CASE
         WHEN costs ?| ARRAY(SELECT jsonb_array_elements_text(coalesce(p.now->'shows', '[]'))) THEN 'cost'
-        WHEN p.now->>'kind' IN ('picture','linked','lines') THEN 'later'
+        WHEN coalesce(p.now->>'kind', '') NOT IN ('page','words','button','records','view','stage','field','choice') THEN 'later'
         WHEN p.now->>'kind' IN ('view','field') AND p.kept_in IS NULL THEN 'workedOut'
         WHEN p.key = ANY(struck) OR p.now->>'digest' IS DISTINCT FROM wanted #>> ARRAY[p.key, 'digest'] THEN 'waits' END AS why
       FROM placed p
@@ -192,7 +251,9 @@ RETURNS TABLE (item text, why text, kept_in text) LANGUAGE sql STABLE SET search
     SELECT o.key, o.now->>'above' AS above, o.kept_in, CASE WHEN o.why IS NULL AND (EXISTS (SELECT FROM own c
           WHERE c.now->>'above' = o.key AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits')
         OR o.now->>'kind' = 'view' AND NOT EXISTS (SELECT FROM own r JOIN own g ON g.key = r.now->>'above'
-          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)) THEN 'waits' ELSE o.why END AS why
+          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)
+        OR o.now->>'kind' = 'button' AND NOT o.now ? 'through' AND NOT EXISTS (SELECT FROM own g
+          WHERE g.key = o.now->>'opens' AND g.why IS NULL)) THEN 'waits' ELSE o.why END AS why
       FROM own o
   ), down AS (
     SELECT f.key, f.why, f.kept_in FROM firm f WHERE f.above IS NULL
@@ -211,7 +272,7 @@ $$;
 -- of them dropped is struck. The caller holds the door and the pointer.
 CREATE FUNCTION north_star_internal.outside_plan(door uuid) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE d platform.outside_doors; n platform.outside_notes; gone text[]; today jsonb; made jsonb; kept_out jsonb; lapse text; BEGIN
+DECLARE d platform.outside_doors; n platform.outside_notes; gone text[]; today jsonb; made jsonb; kept_out jsonb; lapse text; storage jsonb; BEGIN
   SELECT * INTO STRICT d FROM platform.outside_doors x WHERE x.door_id = door AND x.state = 'live' FOR UPDATE;
   gone := d.struck;
   FOR n IN SELECT * FROM platform.outside_notes x WHERE (x.tenant_id, x.environment_id) = (d.tenant_id, d.environment_id)
@@ -222,11 +283,12 @@ DECLARE d platform.outside_doors; n platform.outside_notes; gone text[]; today j
     gone := gone || ARRAY(SELECT k FROM jsonb_object_keys(d.signed) k WHERE NOT today ? k AND k <> ALL(gone) ORDER BY k); END LOOP;
   IF n.fence IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence)
       = (d.tenant_id, d.environment_id, n.release_id, n.fence)) THEN RAISE EXCEPTION 'outside.notChecked'; END IF;
-  SELECT coalesce(jsonb_object_agg(s.item, jsonb_strip_nulls(jsonb_build_object('keptIn', s.kept_in))) FILTER (WHERE s.why IS NULL), '{}'),
+  storage := platform.document_storage(d.tenant_id, d.environment_id);
+  SELECT coalesce(jsonb_object_agg(s.item, jsonb_strip_nulls(jsonb_build_object('keptIn', s.kept_in, 'through', today #> ARRAY[s.item, 'through'],
+        'opens', CASE WHEN today->s.item ? 'through' THEN today #> ARRAY[s.item, 'opens'] END))) FILTER (WHERE s.why IS NULL), '{}'),
       coalesce(jsonb_agg(jsonb_build_object('item', s.item, 'label', today #>> ARRAY[s.item, 'label'], 'why', s.why) ORDER BY s.item)
         FILTER (WHERE s.why <> 'above'), '[]')
-    INTO made, kept_out FROM north_star_internal.outside_sorted(today, n.note->'costs', d.signed, gone,
-      platform.document_storage(d.tenant_id, d.environment_id)) s;
+    INTO made, kept_out FROM north_star_internal.outside_sorted(today, n.note->'costs', d.signed, gone, storage) s;
   UPDATE platform.outside_doors x SET struck = gone, needs = north_star_internal.outside_needs(
       (SELECT jsonb_object_agg(k, today->k) FROM jsonb_object_keys(made) k))
     WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id) RETURNING * INTO d;
@@ -235,10 +297,10 @@ DECLARE d platform.outside_doors; n platform.outside_notes; gone text[]; today j
     UPDATE platform.outside_doors x SET state = 'suspended', stopped_at = clock_timestamp(), stop_reason = lapse
       WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
     RETURN; END IF;
-  INSERT INTO platform.outside_plans (tenant_id, environment_id, door_id, release_id, fence, shown, left_out)
-    VALUES (d.tenant_id, d.environment_id, d.door_id, n.release_id, n.fence, made, kept_out)
+  INSERT INTO platform.outside_plans (tenant_id, environment_id, door_id, release_id, fence, shown, company, left_out)
+    VALUES (d.tenant_id, d.environment_id, d.door_id, n.release_id, n.fence, made, north_star_internal.outside_company(storage), kept_out)
     ON CONFLICT (tenant_id, environment_id, door_id) DO UPDATE SET release_id = excluded.release_id, fence = excluded.fence,
-      shown = excluded.shown, left_out = excluded.left_out, planned_at = clock_timestamp(); END $$;
+      shown = excluded.shown, company = excluded.company, left_out = excluded.left_out, planned_at = clock_timestamp(); END $$;
 
 -- Worker: the next release that went live and has no note, in the order in which
 -- they went live; the first note is of the release that is live now. None while
@@ -285,7 +347,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'outside.ownerOnly'; END IF;
   IF NOT north_star_internal.outside_word(t, e) THEN RAISE EXCEPTION 'outside.notOpenedHere'; END IF;
   IF for_audience IS NULL OR for_audience NOT IN ('everyone','customer') OR NOT north_star_internal.schedule_member(c)
-    OR NOT north_star_internal.connection_company_live(c) THEN RAISE EXCEPTION 'outside.unavailable'; END IF;
+    OR NOT north_star_internal.outside_company_live(north_star_internal.outside_company(platform.document_storage(t, e)), t, e, c, false) THEN RAISE EXCEPTION 'outside.unavailable'; END IF;
   SELECT r.restore_generation INTO generation FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id) = (t, e);
   IF generation IS NULL THEN RAISE EXCEPTION 'outside.noRestoreNumber'; END IF;
   SELECT x.* INTO n FROM platform.outside_notes x JOIN platform.active_release_pointers a USING (tenant_id, environment_id, release_id, fence)
@@ -306,17 +368,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION platform.outside_door_close(c uuid, for_audience text) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  p uuid := north_star_internal.address_principal(); BEGIN
+  p uuid := north_star_internal.address_principal(); one text; closed boolean := false; BEGIN
   PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id, x.environment_id) = (t, e) FOR SHARE;
   IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'outside.ownerOnly'; END IF;
-  UPDATE platform.outside_doors x SET state = 'ended', stopped_at = clock_timestamp(), stopped_by = p, stop_reason = 'owner'
-    WHERE (x.tenant_id, x.environment_id, x.company_id, x.audience) = (t, e, c, for_audience) AND x.state IN ('prepared','live');
-  RETURN FOUND; END $$;
+  -- In the order in which a yes that is being applied takes them, so that neither
+  -- waits for the other; a yes that comes first is seen by the second statement.
+  FOREACH one IN ARRAY ARRAY['prepared','live'] LOOP
+    UPDATE platform.outside_doors x SET state = 'ended', stopped_at = clock_timestamp(), stopped_by = p, stop_reason = 'owner'
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.audience) = (t, e, c, for_audience) AND x.state = one;
+    closed := closed OR FOUND; END LOOP;
+  RETURN closed; END $$;
 
 -- Runtime: what the people of a company read of its door; null where the
 -- installer has not stored the word and nothing was ever opened.
 CREATE FUNCTION platform.outside_door_shown(c uuid, for_audience text) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH who AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e,
       north_star_internal.address_principal() AS p),
   latest AS (SELECT x.* FROM who JOIN platform.outside_doors x ON (x.tenant_id, x.environment_id) = (t, e)
@@ -329,7 +395,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         'openedBy', (SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id, s.environment_id, s.principal_id) = (t, e, d.holder_principal_id)),
         'stoppedAt', d.stopped_at, 'stopReason', d.stop_reason,
         'stoppedBy', (SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id, s.environment_id, s.principal_id) = (t, e, d.stopped_by)),
-        'leftOut', coalesce((SELECT o.left_out FROM platform.outside_plans o WHERE (o.tenant_id, o.environment_id, o.door_id) = (t, e, d.door_id)), '[]'))
+        'leftOut', coalesce((SELECT o.left_out || coalesce((SELECT jsonb_agg(jsonb_build_object('item', i.key, 'label', d.signed #>> ARRAY[i.key, 'label'],
+              'why', 'otherDoor') ORDER BY i.key) FROM jsonb_each(o.shown) i, north_star_internal.outside_out(d.*::platform.outside_doors) goes
+              WHERE goes IS NOT NULL AND NOT goes ? i.key), '[]')
+          FROM platform.outside_plans o WHERE (o.tenant_id, o.environment_id, o.door_id) = (t, e, d.door_id)), '[]'))
       FROM latest d)) END FROM who
 $$;
 
@@ -347,13 +416,19 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
   SELECT r.restore_generation INTO generation FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id) = (t, e);
   -- What was written down is of one release: under another one nothing opens.
   IF d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR north_star_internal.outside_holder_lapse(d) IS NOT NULL
-    OR generation IS DISTINCT FROM d.restore_generation OR NOT north_star_internal.connection_company_live(company)
+    OR generation IS DISTINCT FROM d.restore_generation OR NOT north_star_internal.outside_company_live(
+      north_star_internal.outside_company(platform.document_storage(t, e)), t, e, company, true)
     OR NOT EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)
       = (t, e, d.release_id, d.fence)) THEN RETURN NULL; END IF;
   RETURN (WITH i AS (SELECT s.key, s.value AS v FROM jsonb_each(d.signed) s)
     SELECT jsonb_build_object('label', CASE d.audience WHEN 'everyone' THEN 'Show this company’s pages to everyone on the internet'
           ELSE 'Show this company’s customers their own records' END,
-      'pages', (SELECT string_agg('“' || (g.v->>'label') || '”' || coalesce(': ' || (SELECT string_agg(w.v->>'label', ' / ' ORDER BY w.key)
+      'pages', (SELECT string_agg('“' || (g.v->>'label') || '” at the address ' || (g.v->>'address')
+          || CASE WHEN g.v ? 'first' THEN ', where a visit begins' ELSE '' END
+          || coalesce(': ' || (SELECT string_agg(CASE w.v->>'kind' WHEN 'button' THEN 'a button “' || (w.v->>'label') || '”'
+              || CASE w.v->>'through' WHEN 'customer' THEN ' (while the pages for customers are open)'
+                WHEN 'everyone' THEN ' (while the pages for everyone are open)' ELSE '' END
+            WHEN 'records' THEN 'the records “' || (w.v->>'label') || '”' ELSE w.v->>'label' END, ' / ' ORDER BY w.key)
           FROM i w WHERE w.v->>'above' = g.key), ''), '; ' ORDER BY g.key) FROM i g WHERE g.v->>'kind' = 'page'),
       'records', (SELECT string_agg('“' || (g.v->>'label') || '” shows of ' || (g.v->>'type')
           || coalesce(', to whom the link ' || (g.v->>'whose') || ' names', '') || coalesce(', where ' || (g.v->>'only') || ' says yes', '')
@@ -364,7 +439,8 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
             WHERE f.v->>'above' = g.key AND f.v->>'kind' = 'field'), 'nothing'), '; ' ORDER BY g.key) FROM i g WHERE g.v->>'kind' = 'view'),
       'amountsThatGoOut', coalesce((SELECT string_agg((i.v->>'label') || ' in “' || (d.signed #>> ARRAY[i.v->>'above', 'label']) || '”', ', ' ORDER BY i.key)
           FROM i WHERE i.v->'amount' = 'true'), 'none'),
-      'whatStaffTypeThere', 'is seen at once, without another yes',
+      'whatPeopleOrTheCompanysOwnCodeWriteThere', 'is seen at once, without another yes',
+      'theOrderOfPartsAndFields', 'can change without another yes',
       'closedSince', (SELECT max(x.stopped_at) FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id, x.audience)
         = (t, e, company, d.audience) AND x.opened_at IS NOT NULL),
       'audience', d.audience, 'door', d.door_id, 'release', d.release_id, 'fence', d.fence,

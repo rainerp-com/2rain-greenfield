@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 
 import { AGREED_PRICE_LISTS } from './item-costs.js';
 import { bindOutsideViews } from './outside-binding.js';
-import { costPartsOf, costsAfter, type FormerCosts } from './outside-costs.js';
+import {
+  costPartsOf,
+  costsAfter,
+  fillsOf,
+  type FormerCosts,
+} from './outside-costs.js';
 import { outsidePagesOf, outsidePartKey } from './outside-page.js';
 import {
   outsideTypes,
@@ -36,8 +41,15 @@ export interface OutsideItem {
   /** The item it stands on: it goes out only with that one. */
   readonly above?: string;
   readonly fieldId?: string;
-  /** The view a page shows here: it goes out only while such a page does. */
+  /** The view a page shows here, which goes out only while such a page does;
+   * or the page a button leads to: the button goes out only while that does. */
   readonly opens?: string;
+  /** Of a button to a page for the other people: by whose door that goes out. */
+  readonly through?: OutsideAudience;
+  /** Of a page: the last word of its web address, and whether a visit begins
+   * with it. */
+  readonly address?: string;
+  readonly first?: true;
   /** A cost is asked of each: the fields of the lines stand in one item. */
   readonly shows?: readonly string[];
   readonly amount?: true;
@@ -92,16 +104,20 @@ const digestOf = (value: unknown): string =>
     .update(JSON.stringify(plain(value)))
     .digest('hex');
 
-/** The rows that say what an ID is, and all they are made of. */
+/** The rows that say what an ID is, and all they are made of: also what the
+ * design fills a field with, a starting value or a copy (`fillsOf`). What a
+ * person or a company's own code writes there is not known, and the words an
+ * owner signs say so. */
 function madeOf(def: unknown): (id: string) => readonly unknown[] {
-  const known = new Map<string, Row[]>();
+  const known = new Map<string, unknown[]>();
+  const add = (id: string, row: unknown) =>
+    known.set(id, [...(known.get(id) ?? []), row]);
   for (const section of MADE_OF)
-    for (const row of rows(def, section)) {
-      const id = String(row.fieldId ?? row.relationId);
-      known.set(id, [...(known.get(id) ?? []), row]);
-    }
+    for (const row of rows(def, section))
+      add(String(row.fieldId ?? row.relationId), row);
+  for (const { to, by } of fillsOf(def)) add(to, by);
   return (id) => {
-    const found = new Map<string, readonly Row[]>();
+    const found = new Map<string, readonly unknown[]>();
     const walk = (value: unknown): void => {
       if (typeof value === 'string') {
         const more = known.get(value);
@@ -116,6 +132,14 @@ function madeOf(def: unknown): (id: string) => readonly unknown[] {
   };
 }
 
+/** A part nobody said here how an owner signs it: no note is written, and
+ * without one every site stays dark. */
+function unknownPart(kind: never): never {
+  throw new Error(
+    `No owner can sign a part of the kind “${String(kind)}” yet.`,
+  );
+}
+
 function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
   const items: Record<string, OutsideItem> = {};
   const pages = outsidePagesOf(def).filter((one) => one.audience === audience);
@@ -126,30 +150,53 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       kind: 'page',
       label: page.title,
       digest: digestOf([page.address, page.title, page.opensFirst ?? false]),
+      address: page.address,
+      ...(page.opensFirst && { first: true }),
     };
     for (const part of page.parts) {
-      const what = digestOf(part);
-      if (part.kind === 'words')
-        items[`${above} words ${what}`] = {
-          kind: 'words',
-          label: part.text,
-          digest: what,
-          above,
-        };
-      else {
-        if (part.kind === 'records') shown.add(part.viewId);
-        const to = part.kind === 'records' ? part.viewId : part.pageId;
-        const named =
-          part.kind === 'records'
-            ? outsideViewsOf(def).find((one) => one.viewId === to)
-            : outsidePagesOf(def).find((one) => one.pageId === to);
-        items[`${above} ${outsidePartKey(part)}`] = {
-          kind: part.kind === 'records' ? 'records' : 'button',
-          label: named?.title ?? to,
-          digest: what,
-          above,
-          ...(part.kind === 'records' && { opens: `view ${to}` }),
-        };
+      const kind = part.kind;
+      switch (kind) {
+        case 'words': {
+          const digest = digestOf(part);
+          items[`${above} words ${digest}`] = {
+            kind,
+            label: part.text,
+            digest,
+            above,
+          };
+          break;
+        }
+        // With the words people read there: the name of what it leads to.
+        case 'records': {
+          shown.add(part.viewId);
+          const view = outsideViewsOf(def).find(
+            (one) => one.viewId === part.viewId,
+          );
+          items[`${above} ${outsidePartKey(part)}`] = {
+            kind,
+            label: view?.title ?? part.viewId,
+            digest: digestOf([part, view?.title ?? null]),
+            above,
+            opens: `view ${part.viewId}`,
+          };
+          break;
+        }
+        case 'page': {
+          const to = outsidePagesOf(def).find(
+            (one) => one.pageId === part.pageId,
+          );
+          items[`${above} ${outsidePartKey(part)}`] = {
+            kind: 'button',
+            label: to?.title ?? part.pageId,
+            digest: digestOf([part, to?.title ?? null]),
+            above,
+            opens: `page ${part.pageId}`,
+            ...(to && to.audience !== audience && { through: to.audience }),
+          };
+          break;
+        }
+        default:
+          unknownPart(kind);
       }
     }
   }
@@ -171,12 +218,17 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
     ]),
   );
   const queries = rows(def, 'queries');
+  /** The right one read rests on. A read or a right the design does not have
+   * is no "none is needed". */
   const reads = (queryId: string | null | undefined): [string, string][] => {
+    if (queryId === null || queryId === undefined) return [];
     const right = ref(
       queries.find((one) => one.queryId === queryId)?.permission,
     );
     const about = rights.get(right);
-    return about === undefined ? [] : [[right, about]];
+    if (about === undefined)
+      throw new Error(`The right to read by “${queryId}” is not known.`);
+    return [[right, about]];
   };
   const priceLists = AGREED_PRICE_LISTS.flatMap((type) =>
     queries
@@ -218,19 +270,22 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         };
         continue;
       }
+      const { kind } = part;
+      if (kind !== 'field' && kind !== 'picture' && kind !== 'linked')
+        return unknownPart(kind);
       const place = placeOf(part);
-      const key = `${above} ${part.kind} ${place}`;
+      const key = `${above} ${kind} ${place}`;
       const label = view.labels[place] ?? place;
       const amount = offered.find((one) => one.id === place)?.amount;
       amounts ||= amount === true;
       items[key] = {
-        kind: part.kind,
+        kind,
         label,
         digest: digestOf([
           part,
           label,
           made(part.fieldId),
-          part.kind === 'linked' ? made(part.relationId) : null,
+          kind === 'linked' ? made(part.relationId) : null,
         ]),
         above,
         fieldId: part.fieldId,

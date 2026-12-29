@@ -20,11 +20,13 @@ import {
 } from '../../packages/postgres-provider/src/outside-door.js';
 import {
   design,
+  machines,
+  NAME,
   PRICE,
   SIZE,
   type Json,
 } from '../helpers/outside-door-world.js';
-import { field, MACHINE } from '../helpers/role-reads-fixture.js';
+import { entity, field, MACHINE } from '../helpers/role-reads-fixture.js';
 
 const note = (change?: (of: Json) => void) =>
   outsideNoteOf(design(change), new Map());
@@ -90,6 +92,13 @@ test('a change makes the items different that people would read differently, and
       ['page All machines'],
     ],
     [
+      'the name of a view, which stands over its records too',
+      (of: Json) => {
+        machines(of).title = 'For rent';
+      },
+      ['records For rent', 'view For rent'],
+    ],
+    [
       'which records are shown',
       (of: Json) => {
         delete (of.outsideViews as Json[]).find(
@@ -110,6 +119,88 @@ test('a value that is worked out changes with what it is made of', () => {
     total.aggregateFunction = 'max';
   });
   assert.deepEqual(touched, ['field Worth of jobs']);
+});
+
+test('a field is another when what the design fills it with is another', () => {
+  // Who fills it, and from where: a rule it starts by, and a copy.
+  const note = field(`${MACHINE}_internal_note`);
+  const basis = field(`${MACHINE}_name_from`);
+  const start = (more?: Json) => (of: Json) => {
+    of.resolvedValues = [
+      ...((of.resolvedValues as Json[] | undefined) ?? []),
+      {
+        schemaVersion: 'v6',
+        kind: 'start',
+        entityId: entity(MACHINE),
+        fieldId: NAME,
+        relationId: 'test.shop:relation.of',
+        sourceFieldId: note,
+        basisFieldId: basis,
+        names: { source: 'Internal note' },
+        ...more,
+      },
+    ];
+  };
+  const copy =
+    (label: string, from = note) =>
+    (of: Json) => {
+      of.documentGenerations = [
+        ...((of.documentGenerations as Json[] | undefined) ?? []),
+        { label, target: { copies: [{ from, to: NAME }] } },
+      ];
+    };
+  const name = (change?: (of: Json) => void) =>
+    Object.values(outsideNoteOf(design(change), new Map()).everyone).find(
+      ({ fieldId }) => fieldId === NAME,
+    )!.digest;
+  const forms = [
+    name(),
+    name(start()),
+    name(start({ sourceFieldId: PRICE })),
+    name(copy('Take over')),
+    name(copy('Take over', PRICE)),
+  ];
+  assert.equal(new Set(forms).size, forms.length);
+  // The words beside the rule or on the button fill nothing.
+  assert.equal(name(start({ names: { source: 'A note' } })), forms[1]);
+  assert.equal(name(copy('Take it over')), forms[3]);
+  // And no field but the one that is filled.
+  assert.deepEqual(changed(copy('Take over')), ['field Name']);
+});
+
+test('a right that is not known and a part nobody named make no note', () => {
+  const [, right] = Object.values(before.everyone)
+    .find(({ kind }) => kind === 'view')!
+    .needs!.map(([permission]) => permission);
+  for (const gone of ['permissions', 'queries'])
+    assert.throws(
+      () =>
+        note((of) => {
+          for (const one of of[gone] as Json[])
+            if (one.permissionId === right) one.permissionId = 'test.shop:gone';
+            else if ((one.permission as Json | undefined)?.targetId === right)
+              one.permission = { targetId: 'test.shop:gone' };
+        }),
+      /The right to read by “.*” is not known/u,
+    );
+  assert.throws(
+    () =>
+      note((of) => {
+        (
+          (of.outsidePages as Json[]).find(
+            ({ title }) => title === 'Our machines',
+          )!.parts as Json[]
+        ).push({ kind: 'film', viewId: 'test.shop:film' });
+      }),
+    /No owner can sign a part of the kind “film” yet/u,
+  );
+  assert.throws(
+    () =>
+      note((of) => {
+        (machines(of).parts as Json[]).push({ kind: 'film', fieldId: NAME });
+      }),
+    /No owner can sign a part of the kind “film” yet/u,
+  );
 });
 
 test('only what a page shows is an item, with each right it rests on', () => {
@@ -138,13 +229,14 @@ test('the stored form of a part of a page is what owners have signed', () => {
   // One of each kind, and the exact text its digest is made of.
   const fixed = [
     [{ kind: 'words', text: '# Hello' }, '{"kind":"words","text":"# Hello"}'],
+    // With the name of what it leads to, which people read there; no view here.
     [
       { kind: 'records', viewId: 'test.shop:view.one', as: 'cards' },
-      '{"as":"cards","kind":"records","viewId":"test.shop:view.one"}',
+      '[{"as":"cards","kind":"records","viewId":"test.shop:view.one"},null]',
     ],
     [
       { kind: 'page', pageId: 'test.shop:page.two' },
-      '{"kind":"page","pageId":"test.shop:page.two"}',
+      '[{"kind":"page","pageId":"test.shop:page.two"},"Two"]',
     ],
   ] as const;
   const { outsidePages } = outsidePageSchemas(CanonicalIdSchema);
@@ -157,6 +249,14 @@ test('the stored form of a part of a page is what owners have signed', () => {
       title: 'One',
       audience: 'everyone',
       parts: fixed.map(([part]) => part),
+    },
+    {
+      schemaVersion: 'v6',
+      pageId: 'test.shop:page.two',
+      address: 'two',
+      title: 'Two',
+      audience: 'customer',
+      parts: [{ kind: 'words', text: 'Two' }],
     },
   ]);
   const signed = Object.values(
@@ -212,12 +312,24 @@ test('the preview says whether the pages are open, why not, and what can be pres
     waits.buttons.map(({ label }) => label),
     ['Sign as it stands now', 'Close now'],
   );
+  const elsewhere = [{ item: 'x', label: 'Your account', why: 'otherDoor' }];
+  assert.match(
+    outsideDoorWords(shown({ leftOut: elsewhere as never }), 'everyone')
+      .said[1]!,
+    /pages for customers that are not open: Your account/u,
+  );
   for (const dark of ['checking', 'word', 'restored'] as const) {
     const words = outsideDoorWords(shown({ dark }), 'customer');
     assert.doesNotMatch(words.said[0]!, /are open/u);
     assert.ok(pressed(words).includes('close'), dark);
   }
-  for (const reason of ['account', 'seat', 'company', 'right'] as const)
+  for (const reason of [
+    'account',
+    'seat',
+    'company',
+    'right',
+    'archived',
+  ] as const)
     // Written down, or found by the question before anything goes out.
     for (const door of [
       shown({ state: 'suspended', dark: 'closed', stopReason: reason }),

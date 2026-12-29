@@ -103,6 +103,30 @@ function copiesOf(def: unknown): readonly Copy[] {
   return found;
 }
 
+/**
+ * What the design writes into a field by itself: the rule it starts by, and each
+ * field that is copied into it. The words beside either are left out, for they
+ * fill nothing.
+ */
+export function fillsOf(
+  def: unknown,
+): readonly { readonly to: string; readonly by: unknown }[] {
+  return [
+    ...startsOf(def).flatMap((rule) => {
+      const by = Object.fromEntries(
+        Object.entries(rule).filter(([key]) => key !== 'names'),
+      );
+      return startingValueFields(rule).map((to) => ({ to, by }));
+    }),
+    ...new Map(
+      copiesOf(def).map(({ from, to }) => [
+        `${from} ${to}`,
+        { to, by: { copiedFrom: from } },
+      ]),
+    ).values(),
+  ];
+}
+
 export function costPartsOf(def: unknown): CostParts {
   return {
     entities: rows(def, 'entities').map(({ entityId }) => ({ entityId })),

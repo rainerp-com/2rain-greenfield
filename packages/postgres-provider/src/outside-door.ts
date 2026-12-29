@@ -23,8 +23,9 @@ export const OUTSIDE_DOOR_DECISION = 'openOutside';
 export interface OutsideDoorLeftOut {
   readonly item: string;
   readonly label: string;
-  /** `waits`: not signed, or not the same any more. */
-  readonly why: 'cost' | 'later' | 'waits' | 'workedOut';
+  /** `waits`: not signed, or not the same any more. `otherDoor`: a button to a
+   * page for the other people, whose door does not show it now. */
+  readonly why: 'cost' | 'later' | 'otherDoor' | 'waits' | 'workedOut';
 }
 export interface OutsideDoorShown {
   readonly mayOpen: boolean;
@@ -41,13 +42,21 @@ export interface OutsideDoorShown {
       | 'seat'
       | 'company'
       | 'right'
+      | 'archived'
       | null;
     readonly openedAt: string;
     readonly openedBy: string | null;
     readonly stoppedAt: string | null;
     readonly stoppedBy: string | null;
     readonly stopReason:
-      'owner' | 'replaced' | 'account' | 'seat' | 'company' | 'right' | null;
+      | 'owner'
+      | 'replaced'
+      | 'account'
+      | 'seat'
+      | 'company'
+      | 'right'
+      | 'archived'
+      | null;
     readonly leftOut: readonly OutsideDoorLeftOut[];
   } | null;
 }

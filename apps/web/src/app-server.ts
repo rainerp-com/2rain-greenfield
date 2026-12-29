@@ -1813,11 +1813,9 @@ async function handleRequest(
       url.searchParams.has(OUTSIDE_PARAMETER) &&
       !submission?.localDemoActAs
     ) {
-      const press = submission?.outsideDoor;
-      if (
-        submission &&
-        (!sameOriginRequest(request) || (press !== 'open' && press !== 'close'))
-      ) {
+      const said = submission?.outsideDoor;
+      const press = said === 'open' || said === 'close' ? said : undefined;
+      if (submission && (!sameOriginRequest(request) || !press)) {
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }

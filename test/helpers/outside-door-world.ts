@@ -45,7 +45,7 @@ export type Json = Record<string, unknown>;
 export const SIZE = field(`${MACHINE}_size`);
 export const PRICE = field(`${MACHINE}_sell_price`);
 export const NAME = field(`${MACHINE}_name`);
-export const CHANGES = [
+export const CHANGES: Parameters<typeof shop> = [
   onTheSite,
   {
     kind: 'addField',
@@ -68,9 +68,9 @@ export const CHANGES = [
     title: 'Your account',
     parts: [`table ${viewIdOf(now, 'Your jobs')}`],
   }),
-] as const;
+];
 export const DESIGN = ((): Json => {
-  const { authored, said } = shop(...(CHANGES as never[]));
+  const { authored, said } = shop(...CHANGES);
   assert.equal(said, null);
   // Customize offers no total that is worked out when it is read; a design
   // whose read gives one shows it all the same.
@@ -89,8 +89,7 @@ export const DESIGN = ((): Json => {
 let storage: Json | undefined;
 const storageOf = () =>
   (storage ??= storageTarget(
-    parseCompiledApplication(roleReadsRelease(...(CHANGES as never[])))
-      .application.compiled,
+    parseCompiledApplication(roleReadsRelease(...CHANGES)).application.compiled,
   ) as unknown as Json);
 
 /** The same design, but for what `change` does to a copy of it. */
@@ -104,6 +103,8 @@ const row = (of: Json, section: string, key: string, id: string) =>
   (of[section] as Rows).find((one) => one[key] === id)!;
 export const machines = (of: Json) =>
   (of.outsideViews as Rows).find((one) => one.title === 'What we rent')!;
+export const pageOf = (of: Json, title: string) =>
+  (of.outsidePages as Rows).find((one) => one.title === title)!;
 /** A view loses a field, or a field one of its choices, or gets one. */
 export const without = (fieldId: string) => (of: Json) => {
   const view = machines(of);
@@ -177,6 +178,55 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     );
   await addCompany(west);
   await addCompany(east);
+
+  /** The company's row alone, as a write of any kind leaves it. */
+  const companyRow = async (id: string, archived: boolean, word?: string) => {
+    const { rowCount } = await admin.query(
+      `UPDATE north_star_module."${table}" SET archived_at=CASE WHEN $4 THEN now() END, "${status}"=$5
+        WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+      [
+        ...at,
+        id,
+        archived,
+        word ?? (company.legalEntityMaster as Json).activeStatusValue,
+      ],
+    );
+    assert.equal(rowCount, 1);
+  };
+  /** The same as the application leaves it: with the change document. The rows a
+   * document hangs on are left out; the real write is in
+   * `companies-together-rights`. */
+  const archiveCompany = async (id: string, archived = true) => {
+    const documents = 'ALTER TABLE platform.trust_business_change_documents';
+    await admin.query(
+      `${documents} ENABLE ALWAYS TRIGGER outside_suspend_archived`,
+    );
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await client.query(
+        `INSERT INTO platform.trust_business_change_documents(tenant_id,environment_id,change_document_id,document_version,invocation_id,
+           request_id,action_id,correlation_id,release_id,release_content_hash,record_type,record_id,revision,changes,
+           execution_principal_kind,execution_principal_id,domain_event_id,outbox_id)
+         VALUES ($1,$2,gen_random_uuid(),'northstar.business-change-document/v1',gen_random_uuid(),gen_random_uuid(),'t',gen_random_uuid(),
+           gen_random_uuid(),repeat('0',64),'t',$3,2,'[{"fieldId":"archiveStatus"}]','HUMAN',gen_random_uuid(),gen_random_uuid(),gen_random_uuid())`,
+        [...at, id],
+      );
+      await client.query('SET LOCAL session_replication_role = origin');
+      await client.query(
+        `UPDATE north_star_module."${table}" SET archived_at=CASE WHEN $4 THEN now() END WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+        [...at, id, archived],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+      await admin.query(`${documents} ENABLE TRIGGER outside_suspend_archived`);
+    }
+  };
 
   const ana = await signedIn(admin, scope);
   const ben = await signedIn(admin, scope);
@@ -331,9 +381,20 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     await desk.sign(who, company, door);
     return door;
   };
+  /** What goes out by a door now, as a page one day has to ask. */
+  const goesOut = async (id: string) =>
+    (
+      await admin.query<{ out: Json | null }>(
+        'SELECT north_star_internal.outside_out(d) AS out FROM platform.outside_doors d WHERE d.door_id=$1',
+        [id],
+      )
+    ).rows[0]!.out;
   return {
     admin,
     scope,
+    companyRow,
+    archiveCompany,
+    goesOut,
     west,
     east,
     ana,
@@ -383,16 +444,21 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
       return rows[0];
     },
     /** What of the machines goes out, by the last word of each item. */
-    out: async (id: string) => {
-      const { rows } = await admin.query<{ item: string }>(
-        `SELECT item FROM platform.outside_plans p, jsonb_object_keys(p.shown) item WHERE p.door_id=$1 ORDER BY item`,
-        [id],
-      );
-      return rows
-        .filter(({ item }) => item.startsWith('view'))
-        .map(({ item }) => item.split(' ').slice(2).join(' ').split('.').at(-1))
+    out: async (id: string) =>
+      Object.keys((await goesOut(id)) ?? {})
+        .filter((item) => item.startsWith('view'))
+        .map((item) => item.split(' ').slice(2).join(' ').split('.').at(-1))
         .filter(Boolean)
-        .sort();
+        .sort(),
+    /** What of the pages goes out, in the words that were signed. */
+    parts: async (id: string) => {
+      const out = Object.keys((await goesOut(id)) ?? {});
+      const { rows } = await admin.query<{ label: string }>(
+        `SELECT i.value->>'label' AS label FROM platform.outside_doors d, jsonb_each(d.signed) i
+          WHERE d.door_id=$1 AND i.key = ANY($2) AND i.value->>'above' LIKE 'page %' ORDER BY 1`,
+        [id, out],
+      );
+      return rows.map(({ label }) => label).sort();
     },
     /** Rows of the policy, changed as an installer's own login could. */
     policy: async (sql: string, ...values: readonly unknown[]) => {

@@ -23,7 +23,7 @@ import {
 import { setStaffPart } from '../helpers/staff-parts.js';
 
 test('one owner opens the pages with a passkey, another closes them with one press', async () => {
-  const { authored } = shop(...(CHANGES as never[]));
+  const { authored } = shop(...CHANGES);
   const { pageId } = outsidePagesOf(authored).find(
     ({ audience }) => audience === 'everyone',
   )!;
@@ -144,7 +144,7 @@ test('one owner opens the pages with a passkey, another closes them with one pre
       drafts: true,
       initial: {
         authored,
-        compiled: roleReadsRelease(...(CHANGES as never[])),
+        compiled: roleReadsRelease(...CHANGES),
       } as never,
     },
   );
