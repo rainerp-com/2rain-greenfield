@@ -101,6 +101,7 @@ import {
   type BusinessCalendar,
 } from './business-context.js';
 import { businessMapStructure, renderBusinessMap } from './business-map.js';
+import { SOURCE_WORDS } from '../../canonical-model/src/source-ask.js';
 import {
   businessEffect,
   businessWords,
@@ -327,7 +328,7 @@ export interface KeptPlanState {
 
 /** Questions about rights show nothing of a record. */
 const ASKS_RIGHTS = new Set(['previewTaskEligibility', 'mayTouchRecord']);
-const READS = new Set(['invoke', 'invokeAggregate']);
+const READS = new Set(['invoke', 'invokeAggregate', 'invokeSource']);
 /** The same product, and `note` is told of what is asked of its two gateways. */
 function noted<
   R extends Pick<
@@ -956,7 +957,12 @@ export class OperationsAgentSession {
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const usable = await this.#usableIds(view, catalog);
-      return renderBusinessMap(businessMapStructure(view), usable);
+      return [
+        renderBusinessMap(businessMapStructure(view), usable),
+        askableMap(await this.#askable(view)),
+      ]
+        .filter(Boolean)
+        .join('\n');
     });
   }
 
@@ -1999,6 +2005,12 @@ export class OperationsAgentSession {
           .split(/[^a-z0-9]+/u)
           .filter((term) => term.length > 1);
         const scored = [
+          ...(await this.#askable(view)).open.map(({ id, label, what }) => ({
+            id,
+            kind: what,
+            text: searchableText(id, label),
+            summary: { id, kind: what, label },
+          })),
           ...operations.map((op) => ({
             id: op.operationId,
             kind: 'operation' as const,
@@ -2062,6 +2074,18 @@ export class OperationsAgentSession {
       }
       if (mode === 'contracts') {
         const ids = stringList(input.canonicalIds, 'canonicalIds').slice(0, 5);
+        const sources = new Map<string, ImmutableJsonValue>();
+        for (const id of ids) {
+          const query = catalog.query(id);
+          if (catalog.operation(id) || (query && query.queryType !== 'list'))
+            continue;
+          const found = await this.#options.runtime.queryGateway.describeSource(
+            view as never,
+            query?.queryId ?? id,
+            this.#options.companyId,
+          );
+          if (found) sources.set(id, found);
+        }
         return {
           mode,
           contracts: ids.map((id) => {
@@ -2071,11 +2095,15 @@ export class OperationsAgentSession {
                 ? operationContract(catalog, operation)
                 : { id, outcome: 'denied' };
             const query = catalog.query(id);
+            const source = sources.get(id);
             if (query)
               return usable.queries.has(query.queryId)
-                ? queryContract(catalog, query)
+                ? {
+                    ...queryContract(catalog, query),
+                    ...(isRecord(source) && { addedUpBy: source.columns! }),
+                  }
                 : { id, outcome: 'denied' };
-            return { id, outcome: 'not-found' };
+            return source ?? { id, outcome: 'not-found' };
           }),
         };
       }
@@ -2151,6 +2179,65 @@ export class OperationsAgentSession {
 
   // ------------------------------------------------------------------- query
 
+  /** BOOKS-ASK-1: the reports and sources this person may ask, by the same key
+   * as `#usableIds`: a right that is gone is asked again on the next call. */
+  readonly #asks = new Map<string, AskableSources>();
+  async #askable(view: RequestRuntimeView): Promise<AskableSources> {
+    const company = this.#options.companyId;
+    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
+    let known = this.#asks.get(key);
+    if (!known) {
+      known = await this.#options.runtime.queryGateway.askableSources(
+        view as never,
+        company,
+      );
+      this.#asks.clear();
+      this.#asks.set(key, known);
+    }
+    return known;
+  }
+
+  /** BOOKS-ASK-1: figures of a report or a source, or of the records of a list.
+   * Null: the company has nothing by this name. */
+  async #source(
+    view: RequestRuntimeView,
+    queryId: string,
+    words: Record<string, ImmutableJsonValue>,
+    limit: number,
+    cursor: ImmutableJsonValue | undefined,
+    notUsed: readonly string[],
+  ): Promise<ImmutableJsonValue> {
+    const answer = await this.#options.runtime.queryGateway.invokeSource(
+      view as never,
+      {
+        queryId,
+        company: this.#options.companyId,
+        words,
+        offset: cursorOffset(cursor),
+        most: limit,
+      },
+    );
+    if (!answer) return null;
+    // By its full name, whatever short one was asked.
+    this.#note(String(answer.content.queryId));
+    for (const { typeId, recordId, label } of answer.records) {
+      this.#touched.delete(recordId);
+      this.#touched.set(recordId, {
+        recordId,
+        entityId: typeId,
+        label: label || null,
+        wrote: false,
+      });
+      this.#newTouched.add(recordId);
+      this.#noteCandidate(typeId, recordId);
+    }
+    const all = [
+      ...(Array.isArray(answer.content.notUsed) ? answer.content.notUsed : []),
+      ...notUsed,
+    ];
+    return { ...answer.content, ...(all.length && notUsedWords(all)) };
+  }
+
   #query(
     input: Record<string, ImmutableJsonValue>,
   ): Promise<ImmutableJsonValue> {
@@ -2158,18 +2245,91 @@ export class OperationsAgentSession {
       const catalog = pinnedCatalog(view);
       const asked = requiredText(input.queryId, 'queryId');
       const query = catalog.query(asked);
-      if (!query)
-        return {
-          queryId: asked,
-          outcome: 'unsupported',
-          reason: 'no registered query has this id in the pinned release',
-        };
-      const queryId = query.queryId;
       const args = isRecord(input.arguments) ? input.arguments : {};
       for (const key of Object.keys(args))
         if (hostOwnedKeys.has(key))
           throw new ToolInputError(`${key} is supplied by the host`);
       const limit = boundedInteger(input.limit, 25, 100);
+      // What the tool does not know is said, never dropped without a word.
+      const outside = [
+        ...Object.keys(input).filter((key) => !QUERY_INPUT.has(key)),
+        ...(input.arguments !== undefined && !isRecord(input.arguments)
+          ? ['arguments (it is an object)']
+          : []),
+      ];
+      if (!query) {
+        const answer = await this.#source(
+          view,
+          asked,
+          args,
+          limit,
+          input.cursor,
+          [
+            ...outside,
+            ...(input.selection === undefined
+              ? []
+              : ['selection (name columns in "by" or "figures")']),
+          ],
+        );
+        return (
+          answer ?? {
+            queryId: asked,
+            outcome: 'unsupported',
+            reason:
+              'no query, report or source of this company has this id. What a company did not add in Customize is not there: say so, and that a report on it can be added there.',
+          }
+        );
+      }
+      const queryId = query.queryId;
+      // The records of a list, added up or picked by conditions.
+      if (
+        query.queryType === 'list' &&
+        SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
+        !Object.hasOwn(args, 'metric')
+      ) {
+        const { search, view: listed, filters, parent, ...words } = args;
+        const instead = Object.entries({
+          search,
+          view: listed,
+          filters,
+          parent,
+        })
+          .filter(([, value]) => value !== undefined)
+          .map(
+            ([word]) =>
+              `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
+          );
+        const answer = await this.#source(
+          view,
+          queryId,
+          ['by', 'figures', 'rows'].some((word) => Object.hasOwn(words, word))
+            ? words
+            : { ...words, rows: true },
+          limit,
+          input.cursor,
+          [...outside, ...instead],
+        );
+        return (
+          answer ?? {
+            queryId,
+            outcome: 'unsupported',
+            reason:
+              'the records of this list cannot be added up; list them with "search", "view" or "filters"',
+          }
+        );
+      }
+      const said = <T extends Record<string, ImmutableJsonValue>>(
+        answer: T,
+      ) => {
+        const unused = [
+          ...outside,
+          ...unusedArguments(query, args),
+          ...(input.cursor !== undefined && query.queryType !== 'list'
+            ? ['cursor']
+            : []),
+        ];
+        return unused.length ? { ...answer, ...notUsedWords(unused) } : answer;
+      };
       const selection = Array.isArray(input.selection)
         ? input.selection.filter((id): id is string => typeof id === 'string')
         : null;
@@ -2186,11 +2346,11 @@ export class OperationsAgentSession {
             ),
           },
         );
-        return {
+        return said({
           queryId,
           outcome: result.outcome,
           value: canonicalDecimal(result.value.value),
-        };
+        });
       }
       if (query.queryType === 'list') {
         if (Object.hasOwn(args, 'metric')) {
@@ -2222,7 +2382,7 @@ export class OperationsAgentSession {
         for (const record of listed.records.slice(0, 10))
           this.#touch(query.sourceEntityId, record, false);
         this.#learn(query.sourceEntityId, listed.records);
-        return {
+        return said({
           queryId,
           outcome: listed.records.length === 0 ? 'not-found' : 'exact',
           records: listed.records.map((record) =>
@@ -2232,7 +2392,7 @@ export class OperationsAgentSession {
             ),
           ),
           ...(listed.nextCursor ? { nextCursor: listed.nextCursor } : {}),
-        };
+        });
       }
       const argumentsForType =
         query.queryType === 'get'
@@ -2243,6 +2403,9 @@ export class OperationsAgentSession {
               ).toLowerCase(),
               ...(isAvailabilityQuery(query)
                 ? { availability: requiredWindow(args.availability) }
+                : {}),
+              ...(takesInquiry(query) && isRecord(args.inquiry)
+                ? { inquiry: args.inquiry }
                 : {}),
             }
           : query.queryType === 'search' || query.queryType === 'resolve'
@@ -2269,7 +2432,7 @@ export class OperationsAgentSession {
           exactId,
         );
       }
-      return {
+      return said({
         queryId,
         outcome: result.outcome,
         records: result.records
@@ -2279,7 +2442,7 @@ export class OperationsAgentSession {
         ...(result.unsupportedReason
           ? { reason: result.unsupportedReason }
           : {}),
-      };
+      });
     });
   }
 
@@ -4916,6 +5079,90 @@ export class OperationsAgentSession {
 }
 
 // ------------------------------------------------------------------ helpers
+
+type AskableSources = Awaited<
+  ReturnType<AgentRuntime['queryGateway']['askableSources']>
+>;
+/** What the map says of reports and sources; nothing where there are none. */
+const MOST_MAP = 14_000;
+function askableMap({ open, kept }: AskableSources): string {
+  if (!open.length && !kept.length) return '';
+  const lines = open.map(
+    ({ id, label, what, words }) =>
+      `- ${what === 'report' ? localName(id) : id} "${label}" [${what}]: ${words}`,
+  );
+  const short = open.map(
+    ({ id, label, what }) =>
+      `- ${what === 'report' ? localName(id) : id} "${label}" [${what}]`,
+  );
+  let long = lines.length;
+  const text = () => [...lines.slice(0, long), ...short.slice(long)];
+  while (long > 0 && text().join('\n').length > MOST_MAP) long -= 1;
+  return [
+    '## reports and sources (erp_query; columns by their short names)',
+    ...text(),
+    ...(long < lines.length
+      ? ['The columns of the last ones: erp_discover contracts.']
+      : []),
+    ...(kept.length
+      ? [
+          `Kept from this person, so no figure of it is given; say so when they ask: ${kept.map((one) => `"${one}"`).join(', ')}.`,
+        ]
+      : []),
+  ].join('\n');
+}
+
+const QUERY_INPUT = new Set([
+  'queryId',
+  'arguments',
+  'selection',
+  'cursor',
+  'limit',
+  'outputMode',
+]);
+const notUsedWords = (words: readonly ImmutableJsonValue[]) => ({
+  notUsed: words,
+  notUsedMeans:
+    'These words changed nothing in this answer. Do not give it as if they had: ask again in another way, or say so.',
+});
+/** A statement that takes days and more under one word. */
+const takesInquiry = (query: QueryCatalogEntry): boolean =>
+  query.readModel?.queries?.inquiryOwner !== undefined;
+/** Arguments that this query has no use for, or cannot read. */
+function unusedArguments(
+  query: QueryCatalogEntry,
+  args: Record<string, ImmutableJsonValue>,
+): string[] {
+  const text = (value: ImmutableJsonValue) => typeof value === 'string';
+  const reads: Record<string, (value: ImmutableJsonValue) => boolean> =
+    query.queryType === 'list'
+      ? {
+          search: text,
+          view: text,
+          filters: Array.isArray,
+          parent: isRecord,
+          metric: text,
+        }
+      : query.queryType === 'get'
+        ? {
+            recordId: text,
+            ...(isAvailabilityQuery(query) && { availability: isRecord }),
+            ...(takesInquiry(query) && { inquiry: isRecord }),
+          }
+        : query.queryType === 'search' || query.queryType === 'resolve'
+          ? { text }
+          : Object.fromEntries(
+              (query.parameters ?? []).map(({ parameterId }) => [
+                parameterId,
+                () => true,
+              ]),
+            );
+  return Object.entries(args)
+    .filter(
+      ([word, value]) => !(Object.hasOwn(reads, word) && reads[word]!(value)),
+    )
+    .map(([word]) => `arguments.${word}`);
+}
 
 /** The screen in words, only when the pinned release declares that surface. */
 function screenFacts(

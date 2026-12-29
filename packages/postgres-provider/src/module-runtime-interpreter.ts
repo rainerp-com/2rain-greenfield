@@ -388,7 +388,9 @@ import {
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
 import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import type { SourceAskAnswer } from '../../runtime/src/source-answer.js';
 import {
+  runSource,
   runSourceReport,
   sourceReadable,
   type SourceRun,
@@ -1591,6 +1593,34 @@ export class PostgresModuleRuntimeInterpreter
       today: page.today,
       rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
     });
+  }
+
+  /** BOOKS-ASK-1: the same reading for whoever asks it in words. */
+  async executeSourceAsk({
+    view,
+    company,
+    reads,
+    parameters,
+    taking,
+    queries,
+    remaining,
+  }: Parameters<
+    NonNullable<SemanticQueryExecutor['executeSourceAsk']>
+  >[0]): Promise<SourceAskAnswer> {
+    const answer = await runSource(
+      this.#sourceRun(view, company, queries, remaining, this.#reportLimits),
+      reads,
+      parameters,
+      taking,
+    );
+    // As after a report: whoever lost the right meanwhile is told nothing.
+    await withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => verifyReportAuthority(client, view, remaining),
+      remaining,
+    );
+    return answer;
   }
 
   /** Whether the engine shows this person anything here (menus, links). */

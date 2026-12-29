@@ -17,6 +17,7 @@ import {
   sourceReportProblem,
   type SourceReportChoices,
 } from './source-report.js';
+import { takingColumns, type SourceTaking } from './source-ask.js';
 import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
@@ -121,8 +122,12 @@ export function usedSourceColumns(
 const only = (
   source: ProvidedSource,
   choices: SourceReportChoices,
+  also: readonly string[] = [],
 ): ProvidedSource => {
-  const used = usedSourceColumns(source, choices);
+  const used = new Set([...usedSourceColumns(source, choices), ...also]);
+  for (const { columnId, value } of source.columns)
+    if (used.has(columnId) && value.kind === 'record' && value.title)
+      used.add(value.title.columnId);
   return {
     ...source,
     columns: source.columns.filter((c) => used.has(c.columnId)),
@@ -146,6 +151,32 @@ export function openedSourceReport(
   return {
     choices,
     source: only(source, choices),
+    ...(stood && { stood: only(stood, choices) }),
+  };
+}
+
+/** BOOKS-ASK-1: a source as somebody asks it, with no more of it than that. */
+export function askedSourceReport(
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+  taking: SourceTaking,
+): SourceReport | null {
+  const source = sources.of(choices.sourceId);
+  if (!source) return null;
+  const stood =
+    choices.balance && source.stoodAt !== undefined
+      ? sources.of(source.stoodAt)
+      : undefined;
+  return {
+    choices,
+    source: taking.rows
+      ? {
+          ...source,
+          columns: source.columns.filter(
+            ({ known, value }) => known !== 'shown' && value.kind !== 'page',
+          ),
+        }
+      : only(source, choices, takingColumns(taking, conditionColumns)),
     ...(stood && { stood: only(stood, choices) }),
   };
 }

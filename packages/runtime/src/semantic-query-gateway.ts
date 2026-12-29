@@ -70,6 +70,18 @@ import {
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
 import {
+  answerSource,
+  askable,
+  lookedUp,
+  mayAsk,
+  sourceContract,
+  type SourceAnswer,
+  type SourceAnswerHost,
+  type SourceAskAnswer,
+  type SourceQuestion,
+} from './source-answer.js';
+import type { SourceTaking } from '../../canonical-model/src/source-ask.js';
+import {
   reportBodyFields,
   reportCollection,
   reportDependencies,
@@ -692,6 +704,15 @@ export interface SemanticQueryExecutor {
   executeReportRecords?(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
   ): Promise<ReportRecordsResult>;
+  /** BOOKS-ASK-1: a source as somebody asks it, under the same rights. */
+  executeSourceAsk?(
+    request: Pick<GroupedExecution, 'view' | 'queries' | 'remaining'> & {
+      readonly company: string;
+      readonly reads: SourceReport;
+      readonly parameters: Readonly<Record<string, unknown>>;
+      readonly taking: SourceTaking;
+    },
+  ): Promise<SourceAskAnswer>;
   execute(
     request: SemanticQueryExecutionRequest,
   ): Promise<SemanticQueryResultEnvelope>;
@@ -1997,6 +2018,133 @@ export class SemanticQueryGateway {
         }
       },
     );
+  }
+
+  /** BOOKS-ASK-1: what a report or a source is asked with. Everything goes
+   * through the run of a person's report, which asks the rights. */
+  #sourceHost(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): SourceAnswerHost {
+    const now =
+      this.registeredQueryLatency?.monotonicMilliseconds ??
+      (() => performance.now());
+    const readable = async (reads: SourceReport) =>
+      (await this.executor?.sourceReportReadable?.({
+        view,
+        reads,
+        company,
+        queries: this,
+      })) === true;
+    return {
+      view,
+      sources: this.reportSources(),
+      mayReport: (queryId) => this.previewReport(view, queryId, company),
+      readable,
+      grouped: (queryId, parameters, cursor) =>
+        this.invokeGrouped(view, {
+          queryId,
+          company,
+          parameters,
+          pageSize: REPORT_READER_POLICY.page,
+          ...(cursor !== undefined && { cursor }),
+        }),
+      run: (reads, parameters, taking) => {
+        const deadline = now() + REPORT_READER_POLICY.deadlineMs;
+        const outer = requestDeadline.getStore();
+        const remaining = () => {
+          const ms = Math.min(outer?.() ?? Infinity, deadline - now());
+          if (ms <= 0) throw new Error('REPORT_DEADLINE');
+          return Math.max(1, Math.floor(ms));
+        };
+        return requestDeadline.run(
+          () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
+          async (): Promise<SourceAskAnswer> => {
+            if (!this.executor?.executeSourceAsk)
+              return { kind: 'unavailable' };
+            try {
+              return await this.executor.executeSourceAsk({
+                view,
+                company,
+                reads,
+                parameters,
+                taking,
+                queries: this,
+                remaining,
+              });
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                (error.message === 'REPORT_DEADLINE' ||
+                  ('code' in error && error.code === '57014'))
+              )
+                return { kind: 'narrow' };
+              throw error;
+            }
+          },
+        );
+      },
+    };
+  }
+  /** Null: the company's design has nothing by this name. */
+  async invokeSource(
+    view: IssuedRequestRuntimeView,
+    request: SourceQuestion & { readonly company: string },
+  ): Promise<SourceAnswer | null> {
+    assertRequestRuntimeView(view);
+    return answerSource(this.#sourceHost(view, request.company), request);
+  }
+  /** The reports and sources this person may ask here, for a map. */
+  async askableSources(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): ReturnType<typeof askable> {
+    assertRequestRuntimeView(view);
+    return askable(this.#sourceHost(view, company));
+  }
+  /** What can be asked of one, by its columns; null: nothing by this name, or
+   * it is not this person's to read. */
+  async describeSource(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<ReturnType<typeof sourceContract>> {
+    assertRequestRuntimeView(view);
+    const host = this.#sourceHost(view, company);
+    return (await mayAsk(host, queryId)) ? sourceContract(host, queryId) : null;
+  }
+
+  /** Whether this person may read ALL that a report, a source or the records of
+   * a list are worked out from: a figure of it may then be told them. */
+  async seesSource(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<{ readonly label: string; readonly whole: boolean }> {
+    assertRequestRuntimeView(view);
+    const host = this.#sourceHost(view, company);
+    const found = lookedUp(host, queryId);
+    // What is not there any more can be asked of nobody.
+    if (!found) return { label: 'something that was read', whole: false };
+    if (found.report && !(await host.mayReport(found.report.queryId)))
+      return { label: 'a report', whole: false };
+    if (found.kind === 'grouped')
+      return { label: found.report.label, whole: true };
+    const { source, label } = found;
+    const ask = this.askRests(view, company);
+    for (const { rests } of [...source.parts, ...source.columns]) {
+      if (!rests) continue;
+      const may = await ask(rests);
+      if (
+        !may ||
+        may.hidden.size > 0 ||
+        [...may.own.values()].some((plans) => plans.length > 0)
+      )
+        return { label, whole: false };
+    }
+    // One that judges its rows itself, or gives each person their own, is told
+    // to nobody else.
+    return { label, whole: !source.judged && source.rows !== 'mine' };
   }
 
   async invokeAggregate(

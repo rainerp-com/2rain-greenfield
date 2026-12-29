@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withJobMonths } from './job-months-world.js';
 import { applicationFromFixture } from './open-item-fixture.js';
@@ -29,13 +30,29 @@ export async function withResultMarks(
   added = (authored: Record<string, unknown>) => authored,
   counterparty?: string,
 ) {
-  const { authored, bindings } = markedDesign(papers, plain, counterparty);
+  const { authored: marked, bindings } = markedDesign(
+    papers,
+    plain,
+    counterparty,
+  );
+  const authored = added(marked as Record<string, unknown>);
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
-    applicationFromFixture({ authored: added(authored), bindings } as never),
+    applicationFromFixture({
+      authored,
+      // What was added has rights of its own.
+      bindings: [
+        ...new Map(
+          [
+            ...customPermissionBindings(authored as never),
+            ...(bindings as { permissionId: string }[]),
+          ].map((one) => [one.permissionId, one]),
+        ).values(),
+      ],
+    } as never),
     options,
   );
 }
