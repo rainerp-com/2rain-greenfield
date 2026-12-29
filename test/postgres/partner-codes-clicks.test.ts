@@ -1,4 +1,4 @@
-// postgres-suite: postgres-657 (estimate 220 s)
+// postgres-suite: postgres-826 (estimate 150 s)
 /**
  * PARTNER-CODES-1 in Chromium, on a made-up garden's types: a crate for grower
  * Bo finds what Bo calls "4711", a crate for Ada something else, and one for
@@ -14,6 +14,9 @@ import test from 'node:test';
 
 import { chromium } from '@playwright/test';
 
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
@@ -22,9 +25,10 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { BUSINESS_CALENDAR, COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
 import { paperTargets } from '../helpers/paper-names-design.js';
 import {
   entity,
@@ -38,6 +42,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { scannerTypes } from '../helpers/scanner-keys.js';
+import { readyList } from '../helpers/source-lists.js';
 
 const N = 'northstar.app:';
 const parsed = (patch: unknown): CustomizationPatch => {
@@ -56,6 +61,7 @@ const applied = applyCustomizationPatches(
   true,
 );
 assert.ok(applied.status === 'applied', JSON.stringify(applied));
+const FIND = parsed(readyList(FIND_SOURCE)(applied.authored as never));
 const targets = paperTargets(applied.authored);
 /** What a paper may show beside a line, by the words of the lists. */
 const offered = targets
@@ -100,7 +106,7 @@ test(
         );
         const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
         const app = await startComposedApplication({
-          compiledApplication: installableRelease([TYPES, parsed(PAPER)]),
+          compiledApplication: installableRelease([TYPES, FIND, parsed(PAPER)]),
           databaseUrl,
           port: 0,
           tenantSlug: 'partner-codes-clicks',
@@ -265,6 +271,7 @@ test(
           await t.test(
             'the paper says the partner’s code and words',
             async () => {
+              let last = '';
               const slip = async (grower: string | null) => {
                 const crate = await add(
                   'crate',
@@ -277,6 +284,7 @@ test(
                     { line_number: String(number + 1), how_many: '3' },
                     { parent: crate, bulb },
                   );
+                last = crate;
                 const ask = async (more: Record<string, string>) => {
                   const url = new URL('/documents', app.baseUrl);
                   url.search = new URLSearchParams({
@@ -316,6 +324,76 @@ test(
               const forNobody = await slip(null);
               assert.match(forNobody, /Hinge/u);
               assert.doesNotMatch(forNobody, /4711|B-77|Door/u, forNobody);
+              // Who may not see codes is told what stays empty, before it is made.
+              const buyer = await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                (view) => Promise.resolve(view.principalId),
+              );
+              const people = await rolesOf(pool, app.runtime.identity, buyer);
+              await people({ company: null, without: ['custom_tag_read'] });
+              const url = new URL('/documents', app.baseUrl);
+              url.search = new URLSearchParams({
+                surface: `${N}surface.custom_crate_detail`,
+                record: last,
+                company: COMPANY,
+                template: PAPER.templateId,
+                mode: 'generate',
+                retryKey: randomUUID(),
+              }).toString();
+              const asked = await fetch(url, {
+                method: 'POST',
+                headers: {
+                  origin: app.baseUrl,
+                  cookie: 'northstar-demo-actor=buyer',
+                },
+              });
+              const words = await asked.text();
+              assert.ok(!asked.ok, words);
+              assert.match(words, /Bulb · Mark of Grower/u);
+            },
+          );
+
+          await t.test(
+            'the search and the assistant say whose code it is',
+            async () => {
+              const found = await fetch(
+                `${app.baseUrl}/?${new URLSearchParams({
+                  surface: `${N}surface.custom_find_anything_list`,
+                  [`${N}parameter.custom_find_anything_list_legal_entity_scope`]:
+                    COMPANY,
+                  q: '4711',
+                }).toString()}`,
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+              );
+              const page = (await found.text()).replace(/<[^>]+>/gu, ' ');
+              assert.match(page, /Code: 4711 at Ada/u);
+              assert.match(page, /Code: 4711 at Bo/u);
+              const assistant = new OperationsAgentSession({
+                immediateEdits: firstPartyImmediateEdits(),
+                runtime: app.runtime,
+                personHeaders: { cookie: 'northstar-demo-actor=manager' },
+                companyId: COMPANY,
+                businessCalendar: BUSINESS_CALENDAR,
+                approve: () => Promise.resolve(true),
+              });
+              const ask = async (search: string) =>
+                JSON.stringify(
+                  (
+                    await assistant.call('erp_discover', {
+                      mode: 'resolve',
+                      canonicalIds: [entity('bulb')],
+                      search,
+                    })
+                  ).content,
+                ).replaceAll('\\', '');
+              const one = await ask('HX-9');
+              assert.match(one, /"outcome":"exact"/u, one);
+              assert.match(one, /HX-9 at Bo/u, one);
+              assert.ok(one.includes(hinge), one);
+              const both = await ask('4711');
+              assert.match(both, /"outcome":"ambiguous"/u, both);
+              assert.match(both, /4711 at Ada/u, both);
+              assert.match(both, /4711 at Bo/u, both);
             },
           );
 

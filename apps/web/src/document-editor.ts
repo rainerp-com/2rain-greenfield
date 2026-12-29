@@ -2456,7 +2456,8 @@ async function editorResponse(
           registeredSemanticQueryFromPinnedView(view, reference.queryId)
             ?.sourceEntityId;
         const recordId =
-          row.values[fieldId] ?? row.record?.relationLabels?.[fieldId]?.recordId;
+          row.values[fieldId] ??
+          row.record?.relationLabels?.[fieldId]?.recordId;
         return entityId &&
           partners.has(entityId) &&
           typeof recordId === 'string' &&

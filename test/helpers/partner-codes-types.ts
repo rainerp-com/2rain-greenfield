@@ -56,6 +56,22 @@ export const gardenTypes = (): Record<string, unknown>[] => [
   },
   names('crate_lines', 'bulb', 'Bulb'),
 ];
+/** A nursery and a pot every company shares, and each company's own stickers. */
+export const sharedGarden = (): Record<string, unknown>[] => [
+  { ...type('Nursery'), companyOwnership: 'tenantShared' },
+  { ...type('Pot'), companyOwnership: 'tenantShared' },
+  type('Sticker'),
+  names('sticker', 'nursery', 'Nursery', true),
+  names('sticker', 'pot', 'Pot', true),
+  {
+    kind: 'declarePartnerCodes',
+    entity: entity('sticker'),
+    codes: 'on',
+    partner: link('sticker_nursery'),
+    thing: link('sticker_pot'),
+    code: field('sticker_name'),
+  },
+];
 export const TAGS_ARE_CODES = {
   kind: 'declarePartnerCodes',
   entity: entity('tag'),

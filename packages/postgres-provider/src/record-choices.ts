@@ -118,7 +118,9 @@ export async function recordChoices(
       } catch (error) {
         if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
       }
-  const lost = [...new Set([...chosen, ...coded.keys()])].filter((id) => id && !found.has(id));
+  const lost = [...new Set([...chosen, ...coded.keys()])].filter(
+    (id) => id && !found.has(id),
+  );
   if (lost.length)
     for (const [id, label] of await readRecordLabels(
       queryGateway,

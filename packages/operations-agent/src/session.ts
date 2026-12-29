@@ -1280,7 +1280,11 @@ export class OperationsAgentSession {
                 await this.#options.runtime.queryGateway.invoke(view, {
                   schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
                   queryId: query.queryId,
-                  arguments: withScope(query, { text }, this.#options.companyId),
+                  arguments: withScope(
+                    query,
+                    { text },
+                    this.#options.companyId,
+                  ),
                 })
               ).records.filter(({ recordId }) => !known.has(recordId))
             : [];

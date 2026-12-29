@@ -409,10 +409,7 @@ export function countLineEngine(
         : [];
       if (looked)
         for (const one of (
-          await recordsNamed(
-            { view, company, queries, codes, named },
-            looked,
-          )
+          await recordsNamed({ view, company, queries, codes, named }, looked)
         ).records)
           if (types.includes(one.entityId))
             offer(

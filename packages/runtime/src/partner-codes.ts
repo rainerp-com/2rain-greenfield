@@ -390,7 +390,10 @@ export function thingsOf(
   }
   return [...things.values()].map(({ thing, said }) => ({
     thing,
-    said: [...new Set(said)].join(', '),
+    // A few of many codes say it well enough.
+    said: [...new Set(said)]
+      .flatMap((one, at) => (at < 3 ? [one] : at === 3 ? ['and more'] : []))
+      .join(', '),
   }));
 }
 

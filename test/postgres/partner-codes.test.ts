@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 150 s)
+// postgres-suite: postgres-817 (estimate 150 s)
 /**
  * PARTNER-CODES-1 on PostgreSQL: what one partner calls a thing. The types are
  * a made-up garden's (`partner-codes-types.ts`); the program knows none.
@@ -30,6 +30,7 @@ import {
   entity,
   gardenTypes,
   NO_CODES,
+  sharedGarden,
   TAGS_ARE_CODES,
 } from '../helpers/partner-codes-types.js';
 
@@ -368,10 +369,41 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
           'Their own: 4711 at Ada',
         ]);
         assert.equal((await found('4711')).length, 2);
+        // Of a partner all companies share, each has codes of its own.
+        const shared = async (kind: string, name: string) => {
+          const recordId = randomUUID();
+          const done = await w.f.invoke(
+            `custom_${kind}_create`,
+            {
+              recordId,
+              values: { [`northstar.app:field.custom_${kind}_name`]: name },
+              relations: {},
+            },
+            randomUUID(),
+            'manager',
+          );
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          return recordId;
+        };
+        const nursery = await shared('nursery', 'North');
+        const clay = await shared('pot', 'Clay pot');
+        const glass = await shared('pot', 'Glass pot');
+        await w.add(
+          'custom_sticker',
+          { name: 'P-1' },
+          { nursery, pot: clay },
+          'manager',
+        );
+        await own('sticker', { name: 'P-1' }, { nursery, pot: glass });
+        assert.deepEqual(await found('P-1'), ['Clay pot: P-1 at North']);
+        assert.deepEqual(await found('P-1', [], 'manager', second), [
+          'Glass pot: P-1 at North',
+        ]);
       });
     },
     shopRelease([
       ...gardenTypes(),
+      ...sharedGarden(),
       TAGS_ARE_CODES,
       takesFile(entity('bed')),
       takesFile(entity('tag')),
