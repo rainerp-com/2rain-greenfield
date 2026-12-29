@@ -20,3 +20,5 @@ CI-ONCE-2 (accepted; it reaches main with the screens batch, take it with your n
 - A red that looks like chance is repeated ONCE, by the orchestrator. A note or an empty commit does not start the count again. The same test red by chance a second time is a defect: cure it.
 - After a landing main runs the security scans only; main runs full once a night.
 - Before every push run `bash scripts/check-expected-red.sh` (under two minutes): it finds a control that quotes a line you changed. It cost batch 283 a full run on 28 December.
+
+A FAULT OF 29 DECEMBER, binding for every lane that merges packet/BATCH-286 or anything standing on it (COPY-RECORD-1, OUTSIDE-1-JOIN, PAPERS-GAPS-1, SETS-1, TOTALS-LINE-1, TOTALS-RULE-1 have it now): `.github/workflows/ci.yml` held the job `postgres-b` twice, so GitHub refused the whole file and ran nothing. Merge packet/BATCH-286 at 540246786 or later before your last commit; its new test in `test/architecture/ci-tiers.test.ts` ("no job of a workflow is written down twice") must be green. After every merge that touches ci.yml: `grep -E '^  [a-zA-Z0-9_-]+:$' .github/workflows/ci.yml | sort | uniq -d` prints nothing.
