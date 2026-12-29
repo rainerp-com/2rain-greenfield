@@ -199,6 +199,7 @@ import { whoHasRead } from './who-has-read.js';
 import { storageOf } from './charge-so-far.js';
 import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
+import { mailFiles } from './mail-files.js';
 import { outlookReturn, type OutlookAppName } from './mailbox-acts.js';
 import {
   companySenderReader,
@@ -420,6 +421,8 @@ export interface ComposedApplicationRuntime {
   readonly companySender: CompanySenderReader;
   /** MAIL-1: only where a test handed an app in. */
   readonly cameBack?: ReturnType<typeof outlookReturn>;
+  /** MAIL-2: the files of emails, for the block that fills a form. */
+  readonly mailFiles: ReturnType<typeof mailFiles>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
@@ -844,6 +847,7 @@ export async function createComposedApplicationRuntime(
       ...(options.outlookApp && {
         cameBack: outlookReturn({ pool: runtimePool }),
       }),
+      mailFiles: mailFiles(runtimePool),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),

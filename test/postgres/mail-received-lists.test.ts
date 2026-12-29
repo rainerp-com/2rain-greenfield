@@ -8,17 +8,22 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { formFillEndpoint } from '../../apps/api/src/form-fill-services.js';
 import { MAILBOX, RECEIVED } from '../../packages/canonical-model/src/index.js';
 import { mailReadingKeyring } from '../../packages/postgres-provider/src/mailbox-acts.js';
+import type { FileReaderModel } from '../../packages/runtime/src/file-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openEmailWorld } from '../helpers/document-email-world.js';
 import { BUYER, MANAGER, mailPress, words } from '../helpers/mail-press.js';
 import {
   BILLS,
+  cleanScanner,
   email,
   openReadingWorld,
 } from '../helpers/mail-reading-world.js';
@@ -212,6 +217,99 @@ test(
                 String(answer!.text[RECEIVED.warning]),
                 /not from the address you wrote to/u,
               );
+            },
+          );
+
+          await t.test(
+            'a file of an email fills a form for whoever may read it, and says who it says it is from',
+            async () => {
+              const asked: string[] = [];
+              const endpoint = formFillEndpoint(
+                w.runtime,
+                {
+                  scanner: cleanScanner,
+                  model: {
+                    read: ({ parts, system }) => {
+                      asked.push(
+                        parts.map((part) => part.kind).join(' '),
+                        system,
+                      );
+                      return Promise.resolve({
+                        stop: 'end',
+                        text: '{"fields":[]}',
+                      });
+                    },
+                  } as FileReaderModel,
+                },
+                w.runtime.mailFiles,
+              );
+              const http = createServer((request, response) => {
+                void endpoint.handle(
+                  request,
+                  response,
+                  new URL(request.url!, 'http://here.invalid'),
+                  true,
+                );
+              });
+              await new Promise<void>((resolve) =>
+                http.listen(0, '127.0.0.1', resolve),
+              );
+              try {
+                const form = `${NS}:surface.custom_fee_note_form`;
+                const page = await p.path(form);
+                const post = async (
+                  what: string,
+                  body: object,
+                  headers = MANAGER,
+                ) => {
+                  const { port } = http.address() as AddressInfo;
+                  const query = new URLSearchParams({
+                    formFill: what,
+                    surface: form,
+                    operation: `${NS}:operation.custom_fee_note_create`,
+                    mode: 'create',
+                    page: page.slice(1),
+                  });
+                  const got = await fetch(
+                    `http://127.0.0.1:${String(port)}/?${query.toString()}`,
+                    { method: 'POST', headers, body: JSON.stringify(body) },
+                  );
+                  return {
+                    status: got.status,
+                    answer: (await got.json()) as {
+                      files?: { ref: string; label: string }[];
+                      notices?: string[];
+                    },
+                  };
+                };
+                const { answer } = await post('here', {});
+                assert.equal(answer.files?.length, 1, JSON.stringify([page, answer]));
+                const [file] = answer.files!;
+                assert.match(
+                  file!.label,
+                  /^pic\.png, .*says it is from ada@clinic\.example\. Not checked/u,
+                );
+                const read = await post('read', {
+                  files: [{ here: file!.ref }],
+                });
+                assert.equal(read.status, 200, JSON.stringify(read.answer));
+                assert.match(read.answer.notices![0]!, /came by email/u);
+                assert.match(asked[0]!, /image|file/u);
+                // Nobody else is told of it, also not by its name.
+                assert.deepEqual(
+                  (await post('here', {}, BUYER)).answer.files ?? [],
+                  [],
+                );
+                const no = await post(
+                  'read',
+                  { files: [{ here: file!.ref }] },
+                  BUYER,
+                );
+                assert.notEqual(no.status, 200);
+                assert.equal(asked.length, 2, 'a file was read for a stranger');
+              } finally {
+                await new Promise((resolve) => http.close(resolve));
+              }
             },
           );
 

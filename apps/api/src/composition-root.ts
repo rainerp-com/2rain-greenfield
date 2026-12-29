@@ -467,7 +467,16 @@ export async function startComposedApplication(
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
         ...(options.formFill
-          ? { formFill: formFillEndpoint(runtime, options.formFill) }
+          ? {
+              formFill: formFillEndpoint(
+                runtime,
+                options.formFill,
+                // MAIL-2: in the local demo alone.
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.mailFiles
+                  : undefined,
+              ),
+            }
           : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).

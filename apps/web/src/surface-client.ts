@@ -2061,6 +2061,29 @@ export const SURFACE_CLIENT_SCRIPT =
       reader.readAsDataURL(file);
     });
     const names = (list) => list.map((entry) => entry.label).join(', ');
+    const hereButton = block.querySelector('[data-fill-here]');
+    const hereList = block.querySelector('[data-fill-here-list]');
+    const claimOf = (what) => new URLSearchParams({
+      formFill: what, surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
+      mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
+    });
+    const post = (what, body) => {
+      const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+      return fetch('/?' + claimOf(what), { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+    };
+    // Files that came by email and this person may read: each is named with who
+    // it says it is from, as text.
+    hereButton?.addEventListener('click', async () => {
+      if (busy) return;
+      say('Looking for files of emails…');
+      const response = await post('here', '{}').catch(() => null);
+      const found = response?.ok ? (await response.json().catch(() => ({}))).files || [] : [];
+      hereList.replaceChildren(new Option('Choose a file', ''), ...found.map(({ ref, label }) => new Option(label, ref)));
+      hereList.hidden = !found.length;
+      say(found.length ? 'Choose the file. Nothing is saved until you save it yourself.' : 'There is no file of an email of the last 30 days that you may read.');
+      if (found.length) hereList.focus();
+    });
+    hereList?.addEventListener('change', () => { const ref = hereList.value; hereList.value = ''; if (ref) void run([{ here: ref }]); });
     const run = async (list) => {
       const files = Array.from(list);
       if (busy || !files.length) return;
@@ -2068,13 +2091,8 @@ export const SURFACE_CLIENT_SCRIPT =
       pick.disabled = true;
       say('Checking and reading ' + files.length + (files.length === 1 ? ' file…' : ' files…'));
       try {
-        const query = new URLSearchParams({
-          formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
-          mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
-        });
-        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => encode(await shrink(file)))) });
-        const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
-        const response = await fetch('/?' + query, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => file.here ? file : encode(await shrink(file)))) });
+        const response = await post('read', body);
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
         const results = answer.fields.map((item) => mark(item));

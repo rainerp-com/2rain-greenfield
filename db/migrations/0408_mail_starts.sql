@@ -382,10 +382,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company) AND x.message_id = ANY(messages)
       AND north_star_internal.mail_may_read(x.tenant_id,x.environment_id,north_star_internal.connection_principal(),x.connection_id) $$;
 
+-- Slice 3: one checked file of one message, for a form that is filled from it, by
+-- who reads that mailbox. Nobody else is told that there is one.
+CREATE FUNCTION platform.mail_in_file(company uuid,message uuid,number integer) RETURNS TABLE (file_name text,content_type text,bytes bytea,sender_check text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT f.file_name,f.content_type,f.bytes,m.sender_check FROM platform.mail_received m
+    JOIN platform.mail_received_files f USING (tenant_id,environment_id,message_id)
+    JOIN platform.mailboxes b ON b.connection_id = m.connection_id
+    WHERE (m.tenant_id,m.environment_id,m.company_id,m.message_id,f.file_no)
+        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,message,number)
+      AND f.bytes IS NOT NULL AND m.blanked_at IS NULL AND NOT north_star_internal.mail_over(b,m.taken_at)
+      AND north_star_internal.mail_may_read(m.tenant_id,m.environment_id,north_star_internal.connection_principal(),m.connection_id) $$;
+
 DO $access$ DECLARE routine regprocedure; BEGIN
   FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid
     WHERE n.nspname IN ('north_star_internal','platform') AND (left(p.proname,5) = 'mail_' OR p.proname = 'workflow_mail_instance') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
-GRANT EXECUTE ON FUNCTION platform.mail_start_put(uuid,text,uuid,uuid,uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.mail_start_put(uuid,text,uuid,uuid,uuid), platform.mail_in_file(uuid,uuid,integer) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.mail_start_next(), platform.mail_start_failed(uuid,text), platform.mail_of_run(uuid) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION north_star_internal.mail_started_read(uuid,uuid[]) TO north_star_module_runtime;

@@ -150,7 +150,7 @@ test(
           await desk.automate(
             tallyOf('asks-first', { where: { text: ['please ask'] } }, true),
           );
-          const hand = await desk.somebody('Hand', {});
+          const hand = await desk.somebody('Hand', { opens: true });
           const bea = await desk.somebody('Bea', { may: [], opens: true });
           await desk.approves(bea);
           box = await r.connect({ address: BILLS });

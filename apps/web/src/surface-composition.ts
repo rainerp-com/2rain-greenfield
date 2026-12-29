@@ -74,6 +74,7 @@ import type {
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
   FORM_FILL_UNAVAILABLE,
+  filesHereOffered,
   formFillOffered,
   type FillMode,
   type FormFillTarget,
@@ -11171,7 +11172,7 @@ export function renderFillButton(target: {
   ]
     .map(([name, value]) => ` ${name}="${h(value!)}"`)
     .join('');
-  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from">${filesHereOffered() ? '<button type="button" class="link-action" data-fill-here>From an email</button><select data-fill-here-list aria-label="A file of an email" hidden></select>' : ''}<span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
 }
 
 /**

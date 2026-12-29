@@ -30,6 +30,7 @@ import {
 import { isCalendarDate, plainNumber, quoteProof } from './file-quote.js';
 import { numberReadings } from '@north-star/runtime/file-words';
 import type { FileTable, FileTableCell, FileTables } from './file-table.mjs';
+import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /** What one fill takes. The request, the intake and the page read these. */
 export const FORM_FILL_LIMITS = Object.freeze({
@@ -69,6 +70,29 @@ export type FileIntake = (
   },
   signal: AbortSignal,
 ) => Promise<FileReadInput>;
+
+/**
+ * MAIL-2: files that are here already, beside those a person adds: a list this
+ * person may choose from, and one of them by its name in that list. The source
+ * itself asks whether they may have it; null: there is none for them.
+ */
+export interface FillFileSource {
+  list(
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<readonly { readonly ref: string; readonly label: string }[]>;
+  read(
+    view: RequestRuntimeView,
+    company: string,
+    ref: string,
+  ): Promise<{
+    readonly fileName: string;
+    readonly declaredType: string;
+    readonly bytes: Buffer;
+    /** What the person has to know of where it is from. */
+    readonly notice: string;
+  } | null>;
+}
 
 /**
  * Bank account, IBAN and payment-terms fields are never offered, so a forged

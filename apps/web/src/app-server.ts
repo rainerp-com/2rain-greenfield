@@ -520,7 +520,7 @@ export function createSurfaceRuntimeServer(
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      return fill ? withFormFillOffer(page) : page();
+      return fill ? withFormFillOffer(page, fill.here) : page();
     };
     const probe = options.requestWork;
     void (probe
