@@ -108,6 +108,9 @@ export interface BulkJob {
   readonly emptied: boolean;
   /** Of a stopped one: how many were not done, and nothing took up yet. */
   readonly rest: number;
+  /** EXCEL-IN-1: while it is put together: how many records are there, and how
+   * many of them wait for their check. */
+  readonly gathered: { readonly rows: number; readonly waiting: number } | null;
   /** An AI began it, and what it said of it; `null`: a person did. */
   readonly deed: BulkDeed | null;
   readonly state: BulkState;
@@ -160,7 +163,7 @@ export interface BulkPreview {
   /** What the operation moves, added up; `null`: it cannot be told. */
   readonly amounts: Readonly<Record<string, string>> | null;
 }
-interface Taken {
+export interface BulkTaken {
   readonly ordinal: number;
   readonly recordId: string;
   readonly revision: number;
@@ -179,11 +182,60 @@ interface Found {
   lines: string | null;
   seen: string | null;
 }
-interface Mark {
+/** A record as it is put into a job; `alone`: it waits for its check. */
+export interface BulkGathered {
+  readonly id: string;
+  readonly revision: number;
+  readonly label: string | null;
+  readonly before: Readonly<Record<string, ImmutableJsonValue>>;
+  readonly after: Readonly<Record<string, ImmutableJsonValue>>;
+  readonly seen: string | null;
+  readonly state: 'alone' | 'open' | 'skipped';
+  readonly why: string | null;
+}
+export interface BulkMark {
   readonly ordinal: number;
   readonly state: Exclude<BulkRecordState, 'begun'>;
   readonly why?: string;
   readonly revision?: number | null;
+}
+
+/**
+ * EXCEL-IN-1: records that come from elsewhere than a list. The engine keeps the
+ * job, gives out its records, marks them and begins it once; what is checked,
+ * written and put back for each of them is the doer's, in the transaction in
+ * which the engine marks it.
+ */
+export interface BulkDoer {
+  readonly limits: Parameters<typeof commitRecordWrites>[4] & object;
+  /** What the job rests on now; `null`: it cannot go on here. */
+  contract(
+    view: RequestRuntimeView,
+    job: Pick<BulkJob, 'description' | 'companyId' | 'undoOf'>,
+  ): Promise<string | null>;
+  /** Checks records of a job that is put together, for about so long. */
+  check(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    milliseconds: number,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** Does these in the caller's transaction, and says what became of each. */
+  together(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    job: BulkJob,
+    taken: readonly BulkTaken[],
+    goOn: () => boolean,
+  ): Promise<readonly BulkMark[]>;
+  /** One that has a transaction of its own; `undefined`: as the others. */
+  one(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    taken: BulkTaken,
+  ): Promise<BulkMark | null> | undefined;
+  /** A job of what a stopped one did not do. */
+  rest(view: RequestRuntimeView, job: BulkJob): Promise<BulkJob>;
 }
 
 /** The job as described cannot be done; nothing was written. */
@@ -373,6 +425,67 @@ export class BulkJobs {
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
   ) {}
+
+  #file: BulkDoer | null = null;
+  /** EXCEL-IN-1: who does the jobs whose records are the rows of a file. */
+  rowsOfFilesBy(doer: BulkDoer): void {
+    this.#file = doer;
+  }
+  #doerOf({ description }: Pick<BulkJob, 'description'>): BulkDoer | null {
+    if (!description.file) return null;
+    if (!this.#file) throw new BulkRefusal('Files are not read here.');
+    return this.#file;
+  }
+
+  /** The three steps by which a job is put together, for a doer. */
+  make(
+    view: RequestRuntimeView,
+    companyId: string,
+    jobId: string,
+    description: BulkDescription,
+    contract: string,
+    together: boolean,
+    restOf: string | null = null,
+  ) {
+    return this.#ask<null>(view, 'bulk_job_make($1,$2,$3,$4,$5,$6)', [
+      companyId,
+      jobId,
+      JSON.stringify(BulkDescriptionSchema.parse(description)),
+      contract,
+      together,
+      restOf,
+    ]);
+  }
+  gather(
+    view: RequestRuntimeView,
+    companyId: string,
+    jobId: string,
+    first: number,
+    rows: readonly BulkGathered[],
+  ) {
+    return this.#ask<number>(view, 'bulk_job_gather($1,$2,$3,$4)', [
+      companyId,
+      jobId,
+      first,
+      JSON.stringify(rows),
+    ]);
+  }
+  show(view: RequestRuntimeView, companyId: string, jobId: string) {
+    return this.#ask<BulkJob>(view, 'bulk_job_show($1,$2)', [companyId, jobId]);
+  }
+  /** Records that the person leaves out of what they read, before the yes. */
+  leave(
+    view: RequestRuntimeView,
+    companyId: string,
+    jobId: string,
+    marks: readonly BulkMark[],
+  ) {
+    return this.#ask<BulkJob>(view, 'bulk_job_mark($1,$2,$3)', [
+      companyId,
+      jobId,
+      JSON.stringify(marks),
+    ]);
+  }
 
   #ask<T>(
     view: RequestRuntimeView,
@@ -998,7 +1111,7 @@ export class BulkJobs {
       job = await this.#turn(view, companyId, jobId, 'stop', null, job.why);
     if (job.emptied) throw new BulkNotNow(GONE);
     if (job.state !== 'stopped') return job;
-    const marks: Mark[] = [];
+    const marks: BulkMark[] = [];
     for (const { ordinal, underWay } of await this.#allRecords(
       view,
       companyId,
@@ -1032,7 +1145,10 @@ export class BulkJobs {
     companyId: string,
     jobId: string,
   ): Promise<BulkPreview> {
-    const { description, undoOf } = await this.#over(view, companyId, jobId);
+    const over = await this.#over(view, companyId, jobId);
+    const { description, undoOf } = over;
+    const doer = undoOf ? null : this.#doerOf(over);
+    if (doer) return this.#shown(view, await doer.rest(view, over), null);
     // An undo that takes what this one did not.
     return undoOf
       ? this.undo(view, companyId, undoOf)
@@ -1049,8 +1165,22 @@ export class BulkJobs {
     companyId: string,
     jobId: string,
   ): Promise<BulkPreview> {
-    const { description } = await this.#over(view, companyId, jobId);
-    const { operation } = this.#operation(view, description.operationId);
+    const over = await this.#over(view, companyId, jobId);
+    const doer = this.#doerOf(over);
+    if (doer) {
+      const contract = await doer.contract(view, { ...over, undoOf: jobId });
+      if (contract === null)
+        throw new BulkRefusal(
+          'You may not take this back: it takes the right to archive these records.',
+        );
+      const back = await this.#ask<BulkJob>(
+        view,
+        'bulk_job_undo($1,$2,$3,$4,$5,$6)',
+        [companyId, jobId, randomUUID(), contract, true, BULK_SAYS.unread],
+      );
+      return this.#shown(view, back, null);
+    }
+    const { operation } = this.#operation(view, over.description.operationId);
     if (operation.effect.kind !== 'updateRecordEffect')
       throw new BulkRefusal(
         'This cannot be put back with one button: only changed fields can.',
@@ -1085,25 +1215,34 @@ export class BulkJobs {
     const until = performance.now() + milliseconds;
     let job = await this.look(view, companyId, jobId);
     let denied = 0;
+    const doer = job.description.file ? this.#doerOf(job) : null;
+    if (doer && job.state === 'gathering') {
+      await doer.check(view, job, milliseconds, signal);
+      return this.look(view, companyId, jobId);
+    }
     while (job.state === 'running' && !signal?.aborted) {
-      let operation: RegisteredOperationDefinition;
+      let how: BulkDoer | RegisteredOperationDefinition;
+      let contract: string | null;
       try {
-        ({ operation } = this.#operation(view, job.description.operationId));
+        how =
+          doer ?? this.#operation(view, job.description.operationId).operation;
+        contract =
+          'together' in how
+            ? await how.contract(view, job)
+            : contractOf(how as RegisteredOperationDefinition);
       } catch (error) {
         if (!(error instanceof BulkRefusal)) throw error;
         return this.#turn(view, companyId, jobId, 'pause', null, 'changed');
       }
-      if (contractOf(operation) !== job.contract)
+      if (contract !== job.contract)
         return this.#turn(view, companyId, jobId, 'pause', null, 'changed');
       if (await this.#limited(view, job))
         return this.#turn(view, companyId, jobId, 'pause', null, 'limit');
-      const together = job.together
-        ? await this.#pieces(view, job, operation)
-        : 0;
+      const together = job.together ? await this.#pieces(view, job, how) : 0;
       // The application was published in between. Nothing was written; it goes
       // on with the next turn, which begins with the application as it is then.
       if (together === 'moved') return this.look(view, companyId, jobId);
-      const alone = await this.#alone(view, job, operation);
+      const alone = await this.#alone(view, job, how);
       if (alone.moved) return this.look(view, companyId, jobId);
       denied =
         alone.taken > 0 && alone.denied === alone.taken
@@ -1153,7 +1292,7 @@ export class BulkJobs {
   #inputOf(
     operation: RegisteredOperationDefinition,
     job: BulkJob,
-    { recordId, revision, after }: Taken,
+    { recordId, revision, after }: BulkTaken,
   ): Record<string, ImmutableJsonValue> {
     const keys = keysOf(operation);
     return {
@@ -1177,13 +1316,13 @@ export class BulkJobs {
   async #pieces(
     view: RequestRuntimeView,
     job: BulkJob,
-    operation: RegisteredOperationDefinition,
+    how: BulkDoer | RegisteredOperationDefinition,
   ): Promise<number | 'moved'> {
     const { total, done, skipped, failed } = job;
     const left = Math.ceil((total - done - skipped - failed) / TOGETHER.most);
     const ended = await Promise.allSettled(
       Array.from({ length: Math.min(PIECES_BESIDE, left) }, () =>
-        this.#together(view, job, operation),
+        this.#together(view, job, how),
       ),
     );
     let sum = 0;
@@ -1201,7 +1340,7 @@ export class BulkJobs {
   async #stillAsSeen(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
-    { recordId, seen }: Taken,
+    { recordId, seen }: BulkTaken,
     { about, review }: Omit<Seen, 'lines'>,
   ): Promise<(client: PoolClient) => Promise<void>> {
     const storage = await storageOf(this.pool, view);
@@ -1224,23 +1363,28 @@ export class BulkJobs {
   async #together(
     view: RequestRuntimeView,
     job: BulkJob,
-    operation: RegisteredOperationDefinition,
+    how: BulkDoer | RegisteredOperationDefinition,
   ): Promise<number | 'moved'> {
+    const doer = 'together' in how ? (how as BulkDoer) : null;
+    const operation = how as RegisteredOperationDefinition;
     const began = performance.now();
-    let taken: readonly Taken[] = [];
+    let taken: readonly BulkTaken[] = [];
     try {
       return await commitRecordWrites(
         this.pool,
         trustedContextForRequestRuntimeView(view),
         randomUUID(),
         async (client) => {
-          taken = await ask<readonly Taken[]>(
+          taken = await ask<readonly BulkTaken[]>(
             client,
             'bulk_job_take($1,$2,false,$3,0)',
             [job.companyId, job.jobId, TOGETHER.most],
           );
-          const marks: Mark[] = [];
-          for (const one of taken) {
+          const goOn = () => performance.now() - began <= TOGETHER.milliseconds;
+          const marks: BulkMark[] = doer
+            ? [...(await doer.together(client, view, job, taken, goOn))]
+            : [];
+          for (const one of doer ? [] : taken) {
             if (performance.now() - began > TOGETHER.milliseconds) break;
             try {
               const result = await withRecordWriterChildRequest(
@@ -1292,7 +1436,7 @@ export class BulkJobs {
             ]);
           return marks.length;
         },
-        TOGETHER_LIMITS,
+        doer?.limits ?? TOGETHER_LIMITS,
       );
     } catch (error) {
       if (releaseMoved(error)) return 'moved';
@@ -1314,14 +1458,14 @@ export class BulkJobs {
   async #alone(
     view: RequestRuntimeView,
     job: BulkJob,
-    operation: RegisteredOperationDefinition,
+    how: BulkDoer | RegisteredOperationDefinition,
   ): Promise<{
     readonly taken: number;
     readonly denied: number;
     readonly moved: boolean;
   }> {
     const taken = [
-      ...(await this.#ask<readonly Taken[]>(
+      ...(await this.#ask<readonly BulkTaken[]>(
         view,
         'bulk_job_take($1,$2,true,$3,$4)',
         [job.companyId, job.jobId, ALONE.most, ALONE.holdSeconds],
@@ -1333,9 +1477,16 @@ export class BulkJobs {
     const next = async (): Promise<void> => {
       for (let one = taken.shift(); one; one = taken.shift()) {
         const { ordinal } = one;
-        const mark: Mark | null = moved
+        const mark: BulkMark | null = moved
           ? { ordinal, state: 'alone' }
-          : await this.#one(view, job, operation, one);
+          : 'together' in how
+            ? await this.#oneOf(how as BulkDoer, view, job, one)
+            : await this.#one(
+                view,
+                job,
+                how as RegisteredOperationDefinition,
+                one,
+              );
         if (mark === null) continue;
         if (mark.state === 'alone') moved = true;
         if (mark.why === BULK_SAYS.noRight) denied += 1;
@@ -1348,6 +1499,45 @@ export class BulkJobs {
     };
     await Promise.all(Array.from({ length: ALONE.beside }, next));
     return { taken: count, denied, moved };
+  }
+
+  /** One record of a doer, marked in the transaction that does it. */
+  async #oneOf(
+    doer: BulkDoer,
+    view: RequestRuntimeView,
+    job: BulkJob,
+    one: BulkTaken,
+  ): Promise<BulkMark | null> {
+    const { ordinal } = one;
+    try {
+      const own = doer.one(view, job, one);
+      if (own) return await own;
+      return await commitRecordWrites(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        randomUUID(),
+        async (client) => {
+          const marks = await doer.together(
+            client,
+            view,
+            job,
+            [one],
+            () => true,
+          );
+          await ask(client, 'bulk_job_mark($1,$2,$3)', [
+            job.companyId,
+            job.jobId,
+            JSON.stringify(marks),
+          ]);
+          return marks[0] ?? null;
+        },
+        doer.limits,
+      );
+    } catch (error) {
+      if (connectionLost(error)) return null;
+      if (releaseMoved(error)) return { ordinal, state: 'alone' };
+      return { ordinal, ...refusalOf(error) };
+    }
   }
 
   /** What amount a record is about now, by the read that its operation names. */
@@ -1378,8 +1568,8 @@ export class BulkJobs {
     view: RequestRuntimeView,
     job: BulkJob,
     operation: RegisteredOperationDefinition,
-    one: Taken,
-  ): Promise<Mark | null> {
+    one: BulkTaken,
+  ): Promise<BulkMark | null> {
     const { ordinal } = one;
     const { operationId } = operation;
     const key = recordWriterRequestKey('commit', job.jobId, 1, ordinal, 2);
@@ -1564,7 +1754,7 @@ const connectionLost = (error: unknown): boolean =>
       error.message,
     ));
 
-function refusalOf(error: unknown): Pick<Mark, 'state' | 'why'> {
+function refusalOf(error: unknown): Pick<BulkMark, 'state' | 'why'> {
   const codes = codesOf(error);
   if (codes.includes('MODULE_REVISION_CONFLICT'))
     return { state: 'skipped', why: BULK_SAYS.changed };
