@@ -398,6 +398,7 @@ export async function readTakePosition(
     number: string;
     item: string | null;
     stocked: boolean;
+    in_parts: boolean;
     direct: boolean;
     quantity: string | null;
     limit_per_slip: string | null;
@@ -412,6 +413,7 @@ export async function readTakePosition(
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false)
               AND NOT ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS stocked,
+            ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS in_parts,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${limit} AS limit_per_slip,
@@ -463,6 +465,7 @@ export async function readTakePosition(
     lineNumber: Number(row.number),
     itemId: row.item,
     stocked: row.stocked,
+    ...(row.in_parts && { inParts: true as const }),
     direct: row.direct,
     quantity: row.quantity,
   }));

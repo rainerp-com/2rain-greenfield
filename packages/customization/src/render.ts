@@ -704,10 +704,23 @@ function totalsOfRule(definition: Json, rule: Json) {
       String(one.label),
     ]),
   );
+  const fields = new Map(
+    ((definition.fields ?? []) as readonly Json[]).map((one) => [
+      String(one.fieldId),
+      String(one.label),
+    ]),
+  );
   const [read, atLeast] = [new Set<string>(), new Set<string>()];
+  /** The record's own fields that the rule wants empty. */
+  const empty = new Set<string>();
   const visit = (part: Json): void => {
     for (const one of (part.terms ?? []) as readonly Json[]) visit(one);
-    if (part.term) visit(part.term as Json);
+    const term = part.term as Json | undefined;
+    if (term) visit(term);
+    const asked = term?.kind === 'required' && (term.operand as Json);
+    const label_ = asked && fields.get(String(asked.fieldId));
+    if (part.kind === 'not' && label_ && asked.kind === 'field')
+      empty.add(label_);
     const operator = String(part.operator);
     for (const [side, more] of [
       ['operand', ''],
@@ -723,7 +736,7 @@ function totalsOfRule(definition: Json, rule: Json) {
     }
   };
   visit(rule.predicate as Json);
-  return { read, atLeast };
+  return { read, atLeast, empty };
 }
 
 /** TOTALS-RULE-1: a rule of the company's own that is asked at an action. */
@@ -739,7 +752,7 @@ export function actionRuleSentence(
     ({ entityId }) => entityId === rule.targetId,
   );
   if (!action) return null;
-  const { atLeast, read } = totalsOfRule(definition, rule);
+  const { atLeast, empty, read } = totalsOfRule(definition, rule);
   // Only a total can change by the steps, so only such a rule is asked again.
   const again = read.size
     ? `, and again, as everything then stands, when the action's own steps are done`
@@ -748,6 +761,13 @@ export function actionRuleSentence(
     (total) =>
       ` This rule wants at least so much of “${total}” after those steps, too: if they use it up themselves, “${action.label}” can never be done.`,
   );
+  if (read.size)
+    usedUp.push(
+      ...[...empty].map(
+        (field) =>
+          ` This rule wants “${field}” empty after those steps, too: if the action fills it in itself, “${action.label}” can never be done.`,
+      ),
+    );
   return `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved${again}.${usedUp.join('')} Saving the record is not stopped.`;
 }
 

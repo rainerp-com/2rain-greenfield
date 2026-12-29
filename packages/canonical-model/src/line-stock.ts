@@ -2560,6 +2560,9 @@ export interface LineStockHostLine {
   readonly itemId: string | null;
   /** The item's stocking policy is Stocked. */
   readonly stocked: boolean;
+  /** SETS-1: its parts stand for it (`linePartsSql`), so it wants no goods of
+   * its own: what is out of them is to be put back. */
+  readonly inParts?: true | undefined;
   readonly quantity: string | null;
   /** DROP-SHIP-1: the supplier delivers it to the customer: nothing of it is
    * taken from a shelf or held on one. Required, so that no caller forgets it
@@ -2672,7 +2675,7 @@ export function lineStockPosition(
     const taken = out.get(line.lineId) ?? 0n;
     const quantity = line.quantity === null ? 0n : decimalUnits(line.quantity);
     const stockLine = line.itemId !== null && (line.stocked || taken > 0n);
-    const wanted = stockLine && quantity > 0n ? quantity : 0n;
+    const wanted = stockLine && !line.inParts && quantity > 0n ? quantity : 0n;
     // What came back and is not sent again lowers what is owed, never below
     // nothing: a line lowered afterwards does not ask for goods back.
     const owed = wanted - taken;

@@ -1179,6 +1179,7 @@ async function figuresOf(
         baseUnit: facts?.baseUnit ?? null,
         lineUnit: host.unit ? readable(row, host.unit) : null,
         stocked: facts?.stocked === true && !inParts.has(row.recordId),
+        ...(inParts.has(row.recordId) && { inParts: true as const }),
         direct:
           host.orderedOn?.direct !== undefined &&
           cell(row, host.orderedOn.direct.field) === 'true',
