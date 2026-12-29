@@ -445,7 +445,8 @@ function listOf(view: RequestRuntimeView, queryId: string) {
 
 /**
  * What the company's own lists over this query show and the door does not give:
- * what an engine works out (on hand, open amount, days booked), a total, a link.
+ * what an engine works out (on hand, open amount, days booked), a total, a link,
+ * the name of a record of another list.
  * By the words the company reads above the column. A list that no page shows
  * says the last word of the value's ID.
  */
@@ -472,6 +473,7 @@ export function columnsNotGiven(
           readonly field: string;
           readonly label: string;
           readonly relation?: boolean;
+          readonly reference?: unknown;
         }[];
       };
     }[];
@@ -493,6 +495,13 @@ export function columnsNotGiven(
       ...columns
         .filter(({ field, relation }) => relation === true || !given.has(field))
         .map(({ label }) => label),
+      // The page looks up the name in the other list; here it is an ID.
+      ...columns
+        .filter(
+          ({ field, relation, reference }) =>
+            reference !== undefined && relation !== true && given.has(field),
+        )
+        .map(({ label }) => `${label}: the name (the ID is given)`),
       ...[
         ...Object.values(query?.readModel?.resultFields ?? {}),
         ...selected.filter((field) => closed.has(field)),

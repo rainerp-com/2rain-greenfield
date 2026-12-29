@@ -40,6 +40,10 @@ const OLD_KEY = [
 ] as const;
 /** What the database refuses, as a reason of the catalogue and in words. */
 const REFUSED: Readonly<Record<string, readonly [string, string?]>> = {
+  '55P03': [
+    'unavailable',
+    'The app is in the middle of something that does not end. End its keys: that works at once.',
+  ],
   'connection.ownerOnly': ['notAllowed'],
   'connection.denied': ['notAllowed'],
   'connection.notFound': ['notFound'],
@@ -146,7 +150,8 @@ export function programAppEngines({
         ),
       );
     } catch (error) {
-      const known = REFUSED[(error as Error).message];
+      const { code, message } = error as Error & { readonly code?: string };
+      const known = REFUSED[code === '55P03' ? code : message];
       if (!known) throw error;
       const [reason, sentence] = known;
       return { kind: 'refused', reason, ...(sentence && { sentence }) };

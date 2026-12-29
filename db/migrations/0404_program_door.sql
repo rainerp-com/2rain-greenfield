@@ -24,6 +24,11 @@ ALTER ROLE north_star_door SET log_parameter_max_length = 0;
 ALTER ROLE north_star_door SET log_parameter_max_length_on_error = 0;
 ALTER ROLE north_star_program SET log_parameter_max_length = 0;
 ALTER ROLE north_star_program SET log_parameter_max_length_on_error = 0;
+-- It waits briefly for others, and nobody waits long for it: a change of the design needs
+-- each table for itself for a moment. A call has 10 seconds in all.
+ALTER ROLE north_star_program SET lock_timeout = '2s';
+ALTER ROLE north_star_program SET statement_timeout = '10s';
+ALTER ROLE north_star_program SET idle_in_transaction_session_timeout = '15s';
 
 -- ---------------------------------------------------------------------------
 -- 1. The principal of a connection.
@@ -287,10 +292,25 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_id, key_hash, made_by)
     VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, new_key, hash, p) RETURNING key_id INTO made;
   RETURN made; END $$;
+-- A write of the app that is under way holds its connection, and an end waits for it: for
+-- two seconds. An answering part that is taken over could hold it for ever; the keys end
+-- all the same, and with them all that it may read.
+CREATE FUNCTION north_star_internal.connection_row_soon(scope_company uuid, scope_connection uuid) RETURNS platform.connections
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections; before text := current_setting('lock_timeout'); BEGIN
+  <<wait>> BEGIN
+    PERFORM set_config('lock_timeout', '2s', true);
+    c := north_star_internal.connection_row(scope_company, scope_connection, false);
+  EXCEPTION WHEN lock_not_available THEN
+    SELECT * INTO c FROM platform.connections k WHERE (k.tenant_id, k.environment_id, k.company_id, k.connection_id)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), scope_company, scope_connection);
+    IF NOT FOUND THEN RAISE EXCEPTION 'connection.notFound' USING ERRCODE = '42704'; END IF; END;
+  PERFORM set_config('lock_timeout', before, true);
+  RETURN c; END $$;
 CREATE FUNCTION platform.connection_key_end(scope_company uuid, scope_connection uuid, ended uuid) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; BEGIN
-  c := north_star_internal.connection_row(scope_company, scope_connection, false);
+  c := north_star_internal.connection_row_soon(scope_company, scope_connection);
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
     WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
   RETURN FOUND; END $$;
@@ -298,7 +318,7 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
 CREATE FUNCTION platform.connection_key_end_all(scope_company uuid, scope_connection uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; ended integer; BEGIN
-  c := north_star_internal.connection_row(scope_company, scope_connection, false);
+  c := north_star_internal.connection_row_soon(scope_company, scope_connection);
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
     WHERE k.connection_id = c.connection_id AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
   GET DIAGNOSTICS ended = ROW_COUNT;
@@ -445,10 +465,12 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
     EXCEPTION WHEN insufficient_privilege THEN manages := false; END;
   RETURN NEXT; END $$;
 CREATE FUNCTION north_star_internal.connection_may_turn(company uuid, next_status text) RETURNS void
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE may record; BEGIN
   SELECT * INTO may FROM north_star_internal.program_app_rights(company);
-  IF may.owner OR (may.manages AND next_status = 'paused') THEN RETURN; END IF;
+  IF may.owner OR (may.manages AND next_status = 'paused') THEN
+    -- It waits for a write that is under way, and not for ever.
+    PERFORM set_config('lock_timeout', '5s', true); RETURN; END IF;
   IF may.manages THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;
   RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END $$;
 -- The yes with the passkey, for a connection of any kind: the owner, whose seat is of
@@ -710,7 +732,7 @@ SELECT north_star_internal.program_guard_tables();
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
       AND (p.proname LIKE 'program\_%' OR p.proname IN ('is_program', 'connection_principal_fixed', 'connection_refused', 'connection_key_live', 'connection_kind_of_another_login',
-        'connection_staff_terms', 'connection_consume', 'connection_choices', 'connection_may_turn', 'connection_owner', 'connection_key_put', 'connection_key_end', 'connection_key_end_all', 'connection_calls_list', 'connection_call_open', 'connection_call_refused',
+        'connection_staff_terms', 'connection_consume', 'connection_choices', 'connection_may_turn', 'connection_owner', 'connection_row_soon', 'connection_key_put', 'connection_key_end', 'connection_key_end_all', 'connection_calls_list', 'connection_call_open', 'connection_call_refused',
         'connection_pass_take', 'connection_call_principal', 'connection_call_close')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.connection_call_open(uuid, bytea, bytea), platform.connection_call_refused(uuid, text) TO north_star_door;

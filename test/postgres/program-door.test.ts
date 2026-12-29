@@ -232,7 +232,11 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         // missing.
         const orders = await ask(`${NS}query.commercial_purchase_order_list`);
         assert.ok(orders.records, JSON.stringify(orders));
-        assert.ok(orders.notGiven!.length > 0);
+        // Also what a list shows of a type that is not ticked for this app.
+        assert.ok(
+          orders.notGiven!.includes('Supplier: the name (the ID is given)'),
+          String(orders.notGiven),
+        );
         // Nothing is missing from a list of values alone.
         assert.equal((await ask(ZIBBETS)).notGiven, undefined);
       },
@@ -639,6 +643,159 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             /permission denied/u,
             role,
           );
+      },
+    );
+
+    await t.test(
+      'the answering login waits briefly, and holds nobody up for long',
+      async () => {
+        await world.forgetCalls();
+        const table = await world.tableOf('custom_zibbet');
+        const { rows } = await pools.program.query<Record<string, string>>(
+          `SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement,
+             current_setting('idle_in_transaction_session_timeout') AS idle,
+             (SELECT rolconnlimit::text FROM pg_roles WHERE rolname=session_user) AS connections`,
+        );
+        assert.deepEqual(rows[0], {
+          lock: '2s',
+          statement: '10s',
+          idle: '15s',
+          connections: '10',
+        });
+        // While a change of the design holds the table, a call gives up soon.
+        const change = await pool.connect();
+        try {
+          await change.query('BEGIN');
+          await change.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+          const from = performance.now();
+          const { status } = await world.call(planner.connection, planner.key, {
+            list: ZIBBETS,
+          });
+          assert.ok(status >= 500, String(status));
+          assert.ok(performance.now() - from < 6_000, 'it waited on');
+        } finally {
+          await change.query('ROLLBACK');
+          change.release();
+        }
+        // One that is taken over lifts its own limits and holds the connection:
+        // turning off gives up after a while, ending the keys does not, and then
+        // no call reads any more.
+        await world.forgetCalls();
+        const held = await world.taken(planner);
+        const bad = await pools.program.connect();
+        try {
+          await bad.query('SET idle_in_transaction_session_timeout=0');
+          await bad.query('BEGIN');
+          const scope = [
+            ...world.tenantScope,
+            held.handle,
+            held.digest.toString('hex'),
+          ];
+          const mine = 'platform.connection_call_principal($1,$2,$3,$4,true)';
+          const { rows: one } = await bad.query<{ p: string | null }>(
+            `SELECT ${mine} AS p`,
+            scope,
+          );
+          assert.equal(one[0]!.p, planner.principal);
+          await assert.rejects(
+            world.setStatus(planner, 'paused'),
+            /lock timeout/u,
+          );
+          await world.byOwner('SELECT platform.connection_key_end_all($1,$2)', [
+            planner.company,
+            planner.connection,
+          ]);
+          const { rows: none } = await bad.query<{ p: string | null }>(
+            `SELECT ${mine} AS p`,
+            scope,
+          );
+          assert.equal(none[0]!.p, null, 'it reads on without a key');
+        } finally {
+          await bad.query('ROLLBACK');
+          bad.release(true);
+        }
+        Object.assign(planner, await world.newKey(planner));
+        // Itself it can take no lock that stops a page from reading or writing.
+        for (const mode of ['SHARE ROW EXCLUSIVE', 'EXCLUSIVE', 'SHARE'])
+          await assert.rejects(
+            world.as(pools.program, planner.principal, (client) =>
+              client.query(`LOCK TABLE ${table} IN ${mode} MODE`),
+            ),
+            /permission denied/u,
+            mode,
+          );
+      },
+    );
+
+    await t.test(
+      'no report runs past the live call and the tick: a function with rights of its own asks first',
+      async () => {
+        await world.forgetCalls();
+        // Every such function that this login may run, with what it asks before
+        // it reads. A report of the pages is opened for apps by a line here, and
+        // only when it asks for the live call and for `program_type` of every
+        // type that it reads; until then its column is told as not given.
+        const functions: Readonly<
+          Record<string, { asks: RegExp; run: string }>
+        > = {
+          connection_call_close: {
+            asks: /connection_calls/u,
+            run: 'platform.connection_call_close(gen_random_uuid()::text,NULL,NULL)',
+          },
+          connection_call_principal: {
+            asks: /program_call\(/u,
+            run: "platform.connection_call_principal(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),'a','a',false)",
+          },
+          connection_pass_take: {
+            asks: /connection_calls/u,
+            run: "platform.connection_pass_take('a',sha256('a'))",
+          },
+          program_fields_signed: {
+            asks: /program_scope\(\)/u,
+            run: 'platform.program_fields_signed()',
+          },
+          program_scope: {
+            asks: /program_call\(/u,
+            run: 'north_star_internal.program_scope()',
+          },
+          program_signed_now: {
+            asks: /program_scope\(\)/u,
+            run: 'north_star_internal.program_signed_now()',
+          },
+          program_type: {
+            asks: /program_scope\(\)/u,
+            run: `north_star_internal.program_type('${NS}entity.custom_zibbet',false)`,
+          },
+          read_tenant_release_artifacts: {
+            asks: /program_(scope|call)\(|trusted_tenant_id\(\)/u,
+            run: 'platform.read_tenant_release_artifacts(gen_random_uuid())',
+          },
+        };
+        const { rows } = await pool.query<{ name: string; source: string }>(
+          `SELECT p.proname AS name, p.prosrc AS source FROM pg_proc p
+            WHERE p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE') ORDER BY 1`,
+        );
+        assert.deepEqual(
+          rows.map(({ name }) => name),
+          Object.keys(functions).sort(),
+        );
+        for (const { name, source } of rows) {
+          assert.match(source, functions[name]!.asks, name);
+          // Without a live call it says nothing, whatever the settings are.
+          const said = await world
+            .as(pools.program, planner.principal, async (client) =>
+              (
+                await client.query<{ said: unknown }>(
+                  `SELECT to_jsonb(x) AS said FROM ${functions[name]!.run} x`,
+                )
+              ).rows.filter(({ said }) => said !== null && said !== false),
+            )
+            .catch((error: Error) => {
+              assert.match(error.message, /program\.|connection\.|denied/u);
+              return [];
+            });
+          assert.deepEqual(said, [], name);
+        }
       },
     );
 
@@ -1257,6 +1414,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             asked: row.last_asked ?? of.get(row.code)?.asked ?? null,
           });
         assert.deepEqual([...of.keys()].sort(), [
+          'failed',
           'malformed',
           'notAllowed',
           'off',
@@ -1398,7 +1556,15 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           ];
           assert.deepEqual(settings, [
             { who: 'north_star_door', has: silent },
-            { who: 'north_star_program', has: silent },
+            {
+              who: 'north_star_program',
+              has: [
+                'idle_in_transaction_session_timeout=15s',
+                'lock_timeout=2s',
+                ...silent,
+                'statement_timeout=10s',
+              ],
+            },
             { who: 'north_star_runtime', has: silent },
           ]);
         }),
