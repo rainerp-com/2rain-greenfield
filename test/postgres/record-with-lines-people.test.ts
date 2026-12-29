@@ -183,6 +183,18 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       const nobody = await w.look(order('Nobody & Sons', item));
       assert.ok(nobody.status === 'doubts', JSON.stringify(nobody));
       assert.match(nobody.doubts[0]!.reason, /called "Nobody & Sons"/u);
+      // A moment kept in UTC is never guessed from a clock without a zone.
+      const dated = order(party, item);
+      const zoneless = await w.look({
+        ...dated,
+        values: {
+          ...dated.values,
+          [id('field', '_order_date')]: '2026-12-01T09:00',
+        },
+      });
+      assert.ok(zoneless.status === 'doubts', JSON.stringify(zoneless));
+      assert.equal(zoneless.doubts.length, 1);
+      assert.match(zoneless.doubts[0]!.reason, /in UTC, such as 2026-12-10T/u);
       const byName = order(party, item);
       const made = await press(byName);
       const row = (await w.live(id('entity', ''))).find(
