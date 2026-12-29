@@ -24,6 +24,7 @@ import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provi
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import type { MergePair } from '../../packages/postgres-provider/src/record-merge.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { serviceSendsOwnerCommand } from './from-blank-debts.js';
 
@@ -55,21 +56,26 @@ async function ownerGateway(
   const pointer = await readVerifiedServing(pool, service);
   assert.ok(pointer);
   const serving = await loadServingRelease(pool, service, pointer.releaseId);
-  const { policy, operationGateway, operationMediation, queryGateway } =
-    composeServingGateways(
-      pool,
-      pool,
-      service,
-      serving,
-      new ObservabilityMetrics(),
-      {
-        approvalPool: f.review.approvals,
-        ...(queryPolicyNarrowing ? { queryPolicyNarrowing } : {}),
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-      },
-    );
+  const {
+    policy,
+    operationGateway,
+    operationMediation,
+    queryGateway,
+    recordMerges,
+  } = composeServingGateways(
+    pool,
+    pool,
+    service,
+    serving,
+    new ObservabilityMetrics(),
+    {
+      approvalPool: f.review.approvals,
+      ...(queryPolicyNarrowing ? { queryPolicyNarrowing } : {}),
+      capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+      providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+      writeInvariants: INVENTORY_WRITE_INVARIANTS,
+    },
+  );
   const entry = new AuthenticatedRequestRuntimeEntryAdapter(
     staffRequestEntry(pool, () => ({
       tenantId,
@@ -80,7 +86,25 @@ async function ownerGateway(
     new PostgresRequestRuntimeViewService(pool),
     policy,
   );
-  return { entry, operationMediation, operationGateway, queryGateway };
+  return {
+    entry,
+    operationMediation,
+    operationGateway,
+    queryGateway,
+    recordMerges,
+  };
+}
+
+/** MERGE-RECORDS-1: what the engine behind "Merge duplicate" reads before the
+ * yes, as this signed-in person. A store that is signed in to cannot place that
+ * button yet. */
+export async function mergeRead(
+  f: BrowserStaffFixture,
+  handle: string,
+  pair: MergePair,
+) {
+  const { entry, recordMerges } = await staffDocumentGateway(f, handle);
+  return entry.run({}, (view) => recordMerges.preview(view, pair));
 }
 // Exercise the activated release through the same staff entry and gateways as
 // the two TLS hosts. The test submits the review grant on behalf of the user.

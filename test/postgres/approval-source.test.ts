@@ -1,4 +1,4 @@
-// postgres-suite: postgres-751 (estimate 150 s)
+// postgres-suite: postgres-860 (estimate 575 s)
 /**
  * SOURCES-MORE-1 on PostgreSQL: what waits for a yes and what was decided, as
  * rows of a list that Customize makes over record types a company invented. For

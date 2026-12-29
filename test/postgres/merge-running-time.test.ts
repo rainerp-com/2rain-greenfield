@@ -36,6 +36,8 @@ import {
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { buttonStep } from '../helpers/as-saved.js';
+import { engineHttp, placedButton } from '../helpers/engine-press.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -176,6 +178,10 @@ function design(): readonly CustomizationPatch[] {
       prefix: 'HC',
       creditRole: CREDIT_INVOICE_LINES,
     }) as CustomizationPatch,
+  );
+  // BUTTON-ACTS-2: a person merges by the button of the duplicate's own page.
+  add(
+    buttonStep('party', 'mergeDuplicate').draft(authored) as CustomizationPatch,
   );
   return members;
 }
@@ -470,12 +476,14 @@ const inTheWay = async (one: string, other: string, entityId = PARTY) =>
       why: (s.why ?? []).map((w) => (w.day ? [w.kind, w.day] : [w.kind])),
     })),
   );
+/** What the button of the duplicate's page says before any yes. */
 const pageOf = async (duplicateId: string, keepId: string) => {
-  const url = new URL('/', app.baseUrl);
-  url.searchParams.set('merge', duplicateId);
-  url.searchParams.set('type', PARTY);
-  url.searchParams.set('keep', keepId);
-  return words(await (await fetch(url, manager)).text());
+  const { html } = await engineHttp(app.baseUrl, manager.headers).review(
+    `/?${new URLSearchParams({ surface: `${NS}surface.party_detail`, record: duplicateId }).toString()}`,
+    placedButton('mergeDuplicate', 'party', 'detail'),
+    { other: keepId, stays: 'other' },
+  );
+  return words(html);
 };
 
 test('a hire closed on day 20 of its first 28 days, with its unit out, is named with the day it is billed', async () => {
