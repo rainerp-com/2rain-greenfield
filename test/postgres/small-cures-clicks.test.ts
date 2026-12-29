@@ -210,11 +210,14 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         await o.choose('List', 'Kettle', 'Kettle and lid');
         await o.removeOnlyLine();
         await o.press('Save draft');
-        await o.press('Fill lines from custom work orders list');
+        // BUTTON-ACTS-2: a button of the record; its one link is filled in.
+        await o.press('Fill lines');
+        await o.press('Review');
         const review = await o.text();
         assert.match(review, /Iron kettle/u);
         assert.doesNotMatch(review, CODE);
-        await o.press('Confirm fill');
+        await o.press('Fill lines');
+        assert.match(await o.text(), /1 line was added\./u);
       });
       shop.mark('bill and fill');
 
