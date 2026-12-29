@@ -309,14 +309,18 @@ test(
         );
       });
 
-      await t.test('the bound of 1,000 keeps its meaning', async () => {
-        await more(BLAST, few, 998);
-        const add = () =>
-          w.made(BLAST, { name: 'One more', weight: '2' }, { quarry: small });
-        await add();
-        assert.equal((await shown(QUARRY, small)).Blasted, '1000');
-        await assert.rejects(add(), /holds at most 1000 lines/u);
-      });
+      await t.test(
+        'past 1,000 the next one is saved (TOTALS-FREE-1)',
+        async () => {
+          await more(BLAST, few, 998);
+          const add = () =>
+            w.made(BLAST, { name: 'One more', weight: '2' }, { quarry: small });
+          await add();
+          assert.equal((await shown(QUARRY, small)).Blasted, '1000');
+          await add();
+          assert.equal((await shown(QUARRY, small)).Blasted, '1001');
+        },
+      );
 
       await more(BLAST, blast, 9_951);
       await t.test('the record opens and says how many', async () => {
@@ -329,7 +333,7 @@ test(
         assert.equal(says['Short one'], TOO_LARGE);
         // A count of counts, and the largest of them.
         const over = await shown(DISTRICT, district);
-        assert.equal(over['Blasted in all'], '11001');
+        assert.equal(over['Blasted in all'], '11002');
         assert.equal(over.Busiest, '10001');
       });
 
@@ -350,10 +354,10 @@ test(
           TOO_LARGE,
         ]);
         assert.deepEqual(await cells('Small one', ...columns), [
-          '1000',
-          '2000',
-          '2000 kg',
-          '4000 kg',
+          '1001',
+          '2002',
+          '2002 kg',
+          '4004 kg',
           TOO_LARGE,
         ]);
       });

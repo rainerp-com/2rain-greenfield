@@ -21,7 +21,7 @@ import {
 } from '../helpers/totals-free-design.js';
 
 const PEOPLE = 20;
-const ROUNDS = 5;
+const ROUNDS = 15;
 const middle = (all: readonly number[]) =>
   Math.round([...all].sort((a, b) => a - b)[Math.floor(all.length / 2)]!);
 
@@ -38,7 +38,7 @@ const run = withHarbours(
     const warm = await w.made(HARBOUR, { name: 'Warm' });
     for (let k = 0; k < 30; k += 1)
       await w.made(BERTHING, { name: 'Warm', weight: '1' }, { harbour: warm });
-    const sizes = [10, 1_000, 10_000, 99_800, 10];
+    const sizes = [10, 1_000, 10_000, 99_600, 10, 1_000];
     for (const size of sizes) {
       const harbour = await w.made(HARBOUR, { name: `Of ${String(size)}` });
       const save = () =>
