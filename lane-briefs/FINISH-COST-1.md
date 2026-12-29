@@ -8,3 +8,8 @@ Two gaps that are left when the built-in orders go (record of BUILT-IN-OUT-1, "Q
 3. The words of the rollback sentence and of the refusals become true again (cost-source-words.ts).
 The change of 1 widens what an owner may read. It is built closed to nobody else, and the orchestrator asks the owner before it lands: say in the record, in one plain sentence, what the owner may do after it.
 End with CODE FINAL FINISH-COST-1.
+
+## Two rulings from the read of BUILT-IN-OUT-1 (29 December 13:25Z)
+- ONE meaning of "the owner" in 1: the one that BUILT-IN-OUT-1 already uses for its cure B4 (a person who holds every right to read of that company); do not add a second, narrower one.
+- After a rollback the design names no type either. There the rule is that of point 2: nobody sees a figure that they could not see the day before; the owner in that same meaning may go on typing and reading. Decide it on purpose in the function, with a test, not by the accident that the list is empty.
+- The refusal says the true reason until a source is live ("no record type brings goods in at a cost yet"), not "ask somebody with that right".
