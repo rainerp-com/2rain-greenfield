@@ -310,6 +310,7 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'records',
     'when',
     'above',
+    'by',
   ]),
   part('costs, every page', 'Changes', 'history/changes', 'table', [
     'when',

@@ -33,8 +33,10 @@ import {
   BUSINESS_CALENDAR,
   COMPANY,
   NS,
+  seededId,
   withAgentWorlds,
 } from '../agent/agent-world.js';
+import { NAMES, purchaseOrder } from '../agent/arrange.js';
 import { COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
@@ -67,8 +69,13 @@ function errands() {
         kind: 'declareLifecycle',
         entity: ERRAND,
         initial: 'Draft',
-        states: [{ label: 'Draft' }, { label: 'Agreed' }],
-        transitions: [{ label: 'Agree', from: 'Draft', to: 'Agreed' }],
+        states: [{ label: 'Draft' }, { label: 'Agreed' }, { label: 'Checked' }],
+        transitions: [
+          { label: 'Agree', from: 'Draft', to: 'Agreed' },
+          // These two name no amount and book nothing.
+          { label: 'Check', from: 'Draft', to: 'Checked' },
+          { label: 'Uncheck', from: 'Checked', to: 'Draft' },
+        ],
       },
       {
         kind: 'addLineTable',
@@ -132,24 +139,43 @@ function errands() {
         ],
       },
       {
+        kind: 'addLineTable',
+        entity: CLAIM,
+        label: 'Bits',
+        fields: [
+          { label: 'What', type: 'text' },
+          {
+            label: 'Worth',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+            required: true,
+          },
+        ],
+      },
+      {
         kind: 'addPostingRule',
         schemaVersion: 'v6',
         entity: CLAIM,
+        lineRelation: `${NS}:relation.${CLAIM_TYPE}_lines_parent`,
         postStep: `${NS}:transition.${CLAIM_TYPE}_settle`,
         reverseStep: `${NS}:transition.${CLAIM_TYPE}_take_back`,
         dateField: f(`${CLAIM_TYPE}_day`),
         currencyField: f(`${CLAIM_TYPE}_currency`),
+        // One amount of the record, one of each line, and what is left.
         legs: (
           [
-            ['spent', 'debit', 'expense'],
-            ['owed', 'credit', 'accrued_liability'],
+            ['spent', 'debit', 'expense', 'header', '_amount'],
+            ['bits', 'debit', 'prepaid_expense', 'line', '_lines_worth'],
+            ['owed', 'credit', 'accrued_liability', 'header', null],
           ] as const
-        ).map(([legId, side, role]) => ({
+        ).map(([legId, side, role, scope, field]) => ({
           legId,
           side,
           roleId: `northstar.ledger:role.${role}`,
-          scope: 'header',
-          amount: { kind: 'field', fieldId: f(`${CLAIM_TYPE}_amount`) },
+          scope,
+          amount: field
+            ? { kind: 'field', fieldId: f(`${CLAIM_TYPE}${field}`) }
+            : { kind: 'balance' },
         })),
       },
     ].map((patch) => {
@@ -167,12 +193,18 @@ function errands() {
   );
 }
 
+/** What the made-up model may look up beside an errand. */
+const LOOKS: Readonly<Record<string, string>> = {
+  line: `${TYPE}_lines`,
+  claim: CLAIM_TYPE,
+  order: 'purchase_order',
+};
 const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
 
 interface Job {
   /** Another chat that this one opens first, and waits for. */
   readonly open?: Job;
-  /** Of a line: "line" and its id; of a claim: "claim" and its id. */
+  /** Of another type than the errand: its short name and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
 }
@@ -223,7 +255,7 @@ const model: ModelAdapter = {
           ? look.map((which) => ({
               name: 'erp_query',
               input: {
-                queryId: `${NS}:query.${which.startsWith('claim ') ? CLAIM_TYPE : TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
+                queryId: `${NS}:query.${LOOKS[which.split(' ').at(-2) ?? ''] ?? TYPE}_get`,
                 arguments: { recordId: which.replace(/^\w+ /u, '') },
               },
             }))
@@ -611,6 +643,231 @@ test('a limit above an amount, on a type that a company made', async (t) => {
         },
       );
 
+      await t.test('what a posting rule books is known', async () => {
+        await limited({ ...MONEY, recordTypeIds: [CLAIM] }, async () => {
+          for (const [amount, bits, total] of [
+            ['12', ['1000', '1988'], null],
+            ['4000', ['500', '500'], null],
+            ['4000', ['500', '500.01'], '5,000.01'],
+          ] as const) {
+            const recordId = await claim(amount);
+            for (const [at, worth] of bits.entries())
+              await world.create(
+                `${CLAIM_TYPE}_lines`,
+                { line_number: String(at + 1), worth },
+                { parent: recordId },
+              );
+            const { asks, card, runId } = await ask({
+              look: [`claim ${recordId}`],
+              plans: [[step(recordId, 'settle')]],
+            });
+            assert.equal(asks, total !== null, JSON.stringify(card));
+            if (total === null) continue;
+            assert.equal(
+              (card?.reasons as string[])[1],
+              `${YES} This comes to ${total} CAD.`,
+            );
+            await answer(runId, false);
+          }
+        });
+      });
+
+      const check = (target: string, local = 'check') => ({
+        operationId: op(`${TYPE}_action_${local}`),
+        target,
+      });
+      /** Above 5,000.00 by its total, on one step that names no amount. */
+      const CHECKS = {
+        steps: [op(`${TYPE}_action_check`)],
+        goesBy: f(`${TYPE}_total`),
+      };
+
+      await t.test(
+        'a limit on a step goes by the amount that it names',
+        async () => {
+          await limited(CHECKS, async () => {
+            for (const [amount, over] of [
+              ['5000', false],
+              ['5000.01', true],
+            ] as const) {
+              const { recordId } = await errand(amount);
+              const { asks, card, runId } = await ask({
+                look: [recordId],
+                plans: [[check(recordId)]],
+              });
+              assert.equal(asks, over, JSON.stringify(card));
+              if (!over) continue;
+              assert.deepEqual(deeds, []);
+              assert.equal(
+                (card?.reasons as string[])[1],
+                `${YES} This comes to 5,000.01 CAD.`,
+              );
+              assert.match((await answer(runId, true)).answer, /; succeeded$/u);
+            }
+            // Another step of the same type is none of its business.
+            const { recordId } = await errand('9000');
+            const other = await ask({
+              look: [recordId],
+              plans: [[agree(recordId)]],
+            });
+            assert.equal(other.asks, false, other.answer);
+          });
+          // Without that amount nobody can tell, so it asks each time.
+          await limited({ steps: CHECKS.steps }, async () => {
+            const { recordId } = await errand('1');
+            const { asks } = await ask({
+              look: [recordId],
+              plans: [[check(recordId)]],
+            });
+            assert.equal(asks, true);
+          });
+        },
+      );
+
+      await t.test(
+        'that amount counts once for each record and step',
+        async () => {
+          await limited(CHECKS, async () => {
+            const a = (await errand('3000')).recordId;
+            const b = (await errand('2000.01')).recordId;
+            const twice = await ask({
+              look: [a],
+              plans: [[check(a)], [check(a, 'uncheck')], [check(a)]],
+            });
+            assert.equal(twice.asks, false, twice.answer);
+            const { asks, card, runId } = await ask(
+              { look: [b], plans: [[check(b)]] },
+              twice.runId,
+            );
+            assert.equal(asks, true, 'nobody was asked about 5,000.01');
+            assert.match(
+              (card?.reasons as string[])[1]!,
+              /With the 3,000\.00 CAD .* comes to 5,000\.01 CAD/u,
+            );
+            // More than the card showed is another thing.
+            await add(b, '4000', '2');
+            assert.match(
+              (await answer(runId, true)).answer,
+              /; not-run Your company now wants a person to say yes/u,
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'where that amount cannot be told before, it asks',
+        async () => {
+          await limited(CHECKS, async () => {
+            const { recordId, line } = await errand('200', '-100');
+            // The line that goes changes what the record comes to.
+            const { asks, card } = await ask({
+              look: [recordId, `line ${line}`],
+              plans: [[takeAway(line), check(recordId)]],
+            });
+            assert.equal(asks, true);
+            assert.match(
+              (card?.reasons as string[])[1]!,
+              /is not known before it is done/u,
+            );
+          });
+          // What a step writes itself is read from the step.
+          const amount = f(`${CLAIM_TYPE}_amount`);
+          await limited(
+            { recordTypeIds: [CLAIM], goesBy: amount },
+            async () => {
+              const recordId = await claim('1');
+              const change = (patch: Row) => ({
+                look: [`claim ${recordId}`],
+                plans: [
+                  [
+                    {
+                      operationId: op(`${CLAIM_TYPE}_update`),
+                      target: recordId,
+                      patch,
+                    },
+                  ],
+                ],
+              });
+              const more = await ask(change({ [amount]: '5000.01' }));
+              assert.equal(more.asks, true, 'the amount before was asked');
+              assert.equal(
+                (more.card?.reasons as string[])[1],
+                `${YES} This comes to 5,000.01 CAD.`,
+              );
+              const name = await ask(
+                change({ [f(`${CLAIM_TYPE}_name`)]: 'Another' }),
+              );
+              assert.equal(name.asks, false, name.answer);
+              const made = await ask({
+                plans: [
+                  [
+                    {
+                      operationId: op(`${CLAIM_TYPE}_create`),
+                      values: {
+                        [f(`${CLAIM_TYPE}_name`)]: 'Made up',
+                        [f(`${CLAIM_TYPE}_currency`)]: 'CAD',
+                        [f(`${CLAIM_TYPE}_day`)]: '2026-12-01',
+                        [amount]: '6000',
+                      },
+                    },
+                  ],
+                ],
+              });
+              assert.equal(made.asks, true, made.answer);
+              assert.match(
+                (made.card?.reasons as string[])[1]!,
+                /This comes to 6,000\.00 CAD/u,
+              );
+            },
+          );
+        },
+      );
+
+      await t.test(
+        '"ask me above 5,000", and the AI places a purchase order of 20,000',
+        async () => {
+          await limited(
+            {
+              recordTypeIds: [`${NS}:entity.purchase_order`],
+              steps: [op('purchase_order_release')],
+              goesBy: `${NS}:metric.order_total`,
+            },
+            async () => {
+              for (const [price, over] of [
+                ['12', false],
+                ['20000', true],
+              ] as const) {
+                const { recordId } = await purchaseOrder(
+                  world,
+                  seededId(NAMES.cascade),
+                  [{ item: seededId(NAMES.notebook), quantity: '1', price }],
+                  false,
+                );
+                const { asks, card, runId } = await ask({
+                  look: [`order ${recordId}`],
+                  plans: [
+                    [
+                      {
+                        operationId: op('purchase_order_release'),
+                        target: recordId,
+                      },
+                    ],
+                  ],
+                });
+                assert.equal(asks, over, JSON.stringify(card));
+                if (!over) continue;
+                assert.deepEqual(deeds, []);
+                assert.match(
+                  (card?.reasons as string[])[1]!,
+                  /This comes to 2\d,\d{3}\.\d\d CAD\.$/u,
+                );
+                await answer(runId, false);
+              }
+            },
+          );
+        },
+      );
+
       const agreeAll = (...records: readonly string[]) => ({
         look: records,
         plans: records.map((recordId) => [agree(recordId)]),
@@ -785,6 +1042,61 @@ test('a limit above an amount, on a type that a company made', async (t) => {
         },
       );
 
+      await t.test(
+        'an AI employee set to "changes: ask, money: run", or the other way round, is asked for a step that posts',
+        async () => {
+          const { aiEmployees } = runtime;
+          const roy = await aiEmployees.create(manager, 'Roy');
+          await aiEmployees.assignRole(
+            manager,
+            roy,
+            'local-demo-full-release',
+            null,
+          );
+          const employee = await aiEmployees.open(manager, roy, COMPANY);
+          const settles = async (asking: readonly string[]) => {
+            let asked = 0;
+            const session = new OperationsAgentSession({
+              runtime: { ...runtime, entry: employee.entry },
+              personHeaders: manager.headers,
+              companyId: COMPANY,
+              businessCalendar: BUSINESS_CALENDAR,
+              immediateEdits: firstPartyImmediateEdits(),
+              aiEmployee: {
+                confirmation: () =>
+                  Promise.resolve(
+                    new Proxy(
+                      {},
+                      {
+                        get: (_, kind) =>
+                          asking.includes(String(kind)) ? 'ask' : 'run',
+                      },
+                    ) as ConfirmationSettings,
+                  ),
+                approvedArgument: AI_APPROVED_BY_PERSON_ARGUMENT,
+              },
+              approve: () => {
+                asked += 1;
+                return Promise.resolve(false);
+              },
+            });
+            const recordId = await claim('12');
+            await session.call('erp_query', {
+              queryId: `${NS}:query.${CLAIM_TYPE}_get`,
+              arguments: { recordId },
+            });
+            const { content } = await session.call('erp_plan', {
+              intents: [step(recordId, 'settle')],
+            });
+            assert.ok('planId' in (content as Row), JSON.stringify(content));
+            return asked;
+          };
+          assert.equal(await settles(['createUpdate']), 1);
+          assert.equal(await settles(['moneyMoving']), 1);
+          assert.equal(await settles(['bulk', 'deleteRetire']), 0);
+        },
+      );
+
       await t.test('an AI employee adds up in its chat too', async () => {
         const { aiEmployees } = runtime;
         const rae = await aiEmployees.create(manager, 'Rae');
@@ -885,7 +1197,11 @@ test('a limit above an amount, on a type that a company made', async (t) => {
                     origin: new URL(app.baseUrl).origin,
                   },
                   body: JSON.stringify({
-                    text: asText(agreeAll(recordId)),
+                    // Only a change: their settings ask about money.
+                    text: asText({
+                      look: [recordId],
+                      plans: [[check(recordId)]],
+                    }),
                     page,
                     screen: null,
                     employee: rae,

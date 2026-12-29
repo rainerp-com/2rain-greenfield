@@ -58,6 +58,17 @@ test(
           page: async () =>
             (await fetch(new URL(page, w.app.baseUrl), { headers })).text(),
           open: (action: string, on?: string) => http.open(page, action, on),
+          edit: (typed: Readonly<Record<string, string>>) =>
+            http.post(page, {
+              stepButton: add,
+              stepStage: 'edit',
+              ...Object.fromEntries(
+                Object.entries(typed).map(([id, value]) => [
+                  `ask:${id}`,
+                  value,
+                ]),
+              ),
+            }),
           review: (typed: Readonly<Record<string, string>>) =>
             http.review(page, add, typed),
           yes: (html: string) => http.post(page, engineForm(html, 'review')),
@@ -103,7 +114,7 @@ test(
             assert.ok(form.html.includes(word), word);
           assert.match(
             visibleText(form.html),
-            /A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is “Adding and changing records”\./u,
+            /Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing a purchase order, can be “Adding and changing records”\. “Everything it does” covers every step\./u,
           );
           for (const [wrong, says] of [
             [{ above: '10', currency: '' }, /with its currency/u],
@@ -138,6 +149,68 @@ test(
         },
       );
 
+      await t.test(
+        'an owner names the step, and the amount it goes by',
+        async () => {
+          const RELEASE = `${NS}:operation.purchase_order_release`;
+          const TOTAL = `${NS}:metric.order_total`;
+          const about = { ...ORDERS, deeds: 'all' };
+          // Nothing to choose from before there is one kind of record.
+          const first = await owner.open(add);
+          assert.ok(first.html.includes('Update the choices below'));
+          assert.ok(!first.html.includes(RELEASE));
+          const choices = await owner.edit({ ...about });
+          assert.match(
+            choices.html,
+            new RegExp(`<option value="${RELEASE}">Place order</option>`, 'u'),
+          );
+          assert.match(
+            choices.html,
+            new RegExp(
+              `<option value="${TOTAL}">Total with taxes and charges</option>`,
+              'u',
+            ),
+          );
+          // What was filled in is still there.
+          assert.match(choices.html, /value="5000"/u);
+          const named = { ...about, 'steps.0.step': RELEASE, goesBy: TOTAL };
+          for (const [wrong, says] of [
+            [{ deeds: 'moneyMoving' }, /choose “Everything it does” under/u],
+            [{ records: `${NS}:entity.item` }, /Choose steps of the kind/u],
+            [{ records: 'all', 'steps.0.step': '' }, /Choose an amount of/u],
+            [{ above: '' }, /Say above which amount/u],
+          ] as const) {
+            const refused = await owner.review({ ...named, ...wrong });
+            assert.match(visibleText(refused.html), says);
+          }
+          const review = await owner.review(named);
+          assert.match(
+            visibleText(review.html),
+            /What\s*Place order\s*On\s*Purchase order.*By\s*Total with taxes and charges/su,
+          );
+          assert.match(
+            visibleText(review.html),
+            /counts once for each record and step/u,
+          );
+          const done = await owner.yes(review.html);
+          assert.ok(
+            visibleText(done.html).includes(
+              'Asks first before Place order on purchase orders, above 5,000.00 CAD by Total with taxes and charges. This holds now.',
+            ),
+            visibleText(done.html),
+          );
+          await owner.yes(review.html);
+          assert.equal((await kept()).length, 2);
+          assert.match(
+            visibleText(await owner.page()),
+            /Place order\s*Purchase order\s*Always\s*5,000\.00 CAD in one chat\s*Total with taxes and charges/u,
+          );
+          // The other tests go on with the first one alone.
+          const which = (await kept())[1]!.limit_id;
+          await owner.yes((await owner.open(lift, which)).html);
+        },
+      );
+
       await t.test('who is no owner sees it and cannot change it', async () => {
         const principal = await w.as('buyer', (view) =>
           Promise.resolve(
@@ -162,7 +235,7 @@ test(
           assert.ok(pressed.status >= 403, String(pressed.status));
           assert.ok(visibleText(pressed.html).includes(NOT_THEIRS));
         }
-        assert.deepEqual(await kept(), [{ limit_id: limit, lifted: false }]);
+        assert.deepEqual((await kept())[0], { limit_id: limit, lifted: false });
       });
 
       await t.test(
@@ -179,7 +252,10 @@ test(
           assert.match(visibleText(done.html), /It does not hold any more/u);
           const again = await owner.yes(review.html);
           assert.match(visibleText(again.html), /does not hold any more/u);
-          assert.deepEqual(await kept(), [{ limit_id: limit, lifted: true }]);
+          assert.deepEqual((await kept())[0], {
+            limit_id: limit,
+            lifted: true,
+          });
           assert.ok(visibleText(await owner.page()).includes(NO_LIMIT));
         },
       );
