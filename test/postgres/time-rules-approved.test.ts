@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 200 s)
+// postgres-suite: postgres-701 (estimate 200 s)
 /**
  * TIME-RULES-1 on PostgreSQL, through the pages: a reason that never stops the
  * work, and hours that are approved for a week. The clocks are Denver's; weeks
@@ -488,7 +488,8 @@ test('a list over clocked time tells the break, the answers and who approved, an
   // A list goes back some months from today, so this week is one to come.
   await w.clock('2031-06-02T12:30:00Z'); // 06:30
   await s.task(w.ben, FIRING, firing, 'clock_in');
-  await s.picture(w.ben, firing);
+  // Taken while that clock runs, or it does not end the time.
+  await s.picture(w.ben, firing, '2031-06-02T13:00:00Z');
   await w.clock('2031-06-02T18:30:00Z');
   await s.task(w.ben, FIRING, firing, 'clock_out', answers);
   const read = (list: string, who = w.ana, label = 'Everybody') =>
@@ -510,25 +511,27 @@ test('a list over clocked time tells the break, the answers and who approved, an
         ),
       };
     });
-  const said = 'What came out: Bowls · Glaze: Even · Kiln picture: added';
+  const said = 'Glaze: Even · Kiln picture: added · What came out: Bowls';
   // Six hours less the half one the rule takes off after five.
   assert.deepEqual((await read('time')).rows, [
-    ['5.50 h', '0.50 h', said, '', ''],
+    ['5.5 h', '0.5 h', said, '', ''],
   ]);
   const drop = await named(w, w.ana, [right(FIRING)]);
   await w.clock('2031-06-09T15:00:00Z');
   const approve = await s.button(w.ana, 'approveHours', FIRING, 'list', {
     period: '2031-06-02',
+    'people.0.person': w.ben.principal,
   });
   assert.equal((await approve.yes()).status, 200);
-  const told = ['5.50 h', '0.50 h', said, '', 'Ana Ruiz, 2031-06-09 09:00'];
+  const told = ['5.5 h', '0.5 h', said, '', 'Ana Ruiz, 2031-06-09 09:00'];
   assert.deepEqual((await read('time')).rows, [told]);
   assert.deepEqual((await read('time', w.ben, 'Mine')).rows, [told]);
-  // The record's own Time list says it in the same words.
+  // The record's own Time list says it in the same words, its hours to the cent.
   const page = (await s.page(w.ana, FIRING, firing)).text;
-  for (const one of told.filter(Boolean)) assert.ok(page.includes(one), one);
+  for (const one of ['5.50 h', '0.50 h', said, told[4]!])
+    assert.ok(page.includes(one), `${one} is not in ${page.slice(0, 3000)}`);
   assert.deepEqual((await read('time_by_day')).rows, [
-    ['5.50 h', '0.50 h', '', '', ''],
+    ['5.5 h', '0.5 h', '', '', ''],
   ]);
   await drop();
 });

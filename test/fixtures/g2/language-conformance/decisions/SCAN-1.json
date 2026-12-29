@@ -1,0 +1,20 @@
+{
+  "packet": "SCAN-1",
+  "rationale": {
+    "unobserved": "SCAN-1 adds recordCodes, the record types whose records can have codes to scan. No first-party package declares it, so the coverage packages do not observe it. recordCodeRefusal is its one check, called by Customize apply and the compiler; test/unit/declare-record-codes-customize.test.ts observes the block present, absent, changed and refused, and test/postgres/record-codes.test.ts what it does on PostgreSQL. A code on a paper (draw) and a label need recordCodes too: paperCodeRefusal is their one check, called by the compiler; test/unit/label-paper.test.ts observes them present, changed and refused, and test/postgres/label-paper-clicks.test.ts what is printed. The camera is a word of recordCodes, under the same check; the same unit test observes it on, off and kept, and test/postgres/scan-camera-clicks.test.ts what it opens. scan on a button says that a scan starts it: scanProblem and sameScanStart are its checks, called by the compiler and Customize; test/unit/step-buttons.test.ts observes it present, absent and refused, and test/postgres/scan-starts-clicks.test.ts what it starts. Its condition is the one condition language."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].draw",
+    "authoredLanguage:$.recordCodes.$presence",
+    "authoredLanguage:$.recordCodes[].camera",
+    "authoredLanguage:$.recordCodes[].camera.$presence",
+    "authoredLanguage:$.recordCodes[].makes",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.at[]",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.on",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.schemaVersion",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.when.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.when.currencies.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].scan.when.links.$presence"
+  ]
+}

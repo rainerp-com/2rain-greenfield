@@ -24,7 +24,9 @@ import {
   engineButtonReader,
   engineButtonsReader,
   OWN_RIGHT_ACTION_SURFACE_READER,
+  everyPageButtons,
   popupOptions,
+  sameScanStart,
   type PopupOption,
   type PopupRevision,
 } from '../../packages/canonical-model/src/popup-actions.js';
@@ -41,9 +43,13 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import { customizationTargets } from '../../packages/customization/src/targets.js';
-import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
+import {
+  engineButtonSentences,
+  scanStartSentences,
+} from '../../packages/customization/src/engine-button-words.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
@@ -53,6 +59,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   popupCommand,
+  PopupCommandSchema,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import { popupDeclarationProblem } from '../../packages/postgres-provider/src/popup-admission.js';
@@ -219,6 +226,15 @@ const DESIGNS = [
   remindersAuthored(),
   writtenOff(),
   flows(),
+  design([
+    ...firings,
+    {
+      kind: 'declareRecordCodes',
+      entity: `${N}entity.${KILN}`,
+      codes: 'addAndMake',
+      camera: 'on',
+    },
+  ]),
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -555,7 +571,13 @@ for (const entry of entries)
     const own =
       option.target.kind === 'engineAction' &&
       option.target.operationIds.length === 0;
-    if (entry.button.rightsByRow)
+    // One that only opens a window reads nothing here, so no right is named.
+    if (entry.button.window)
+      assert.match(
+        said,
+        /The button gives nobody a right\. Whoever may open a page it stands on sees it/u,
+      );
+    else if (entry.button.rightsByRow)
       assert.match(
         said,
         /The button gives nobody a right\. For each row it asks the right of what that row names/u,
@@ -1803,6 +1825,254 @@ test('a row is named by its source, and may stand for no record', async () => {
   assert.equal(await pressed(null), null);
 });
 
+test('what a scan starts is said on the button, reads in words and is one button only', () => {
+  const { authored, option } = placeOf(
+    entries.find(({ kind }) => kind === 'addCode')!,
+  );
+  const when = {
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'equal',
+    left: {
+      kind: 'field',
+      schemaVersion: 'v6',
+      fieldId: `${N}field.${KILN}_kiln`,
+      select: 'value',
+    },
+    right: {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: { kind: 'text', value: 'North' },
+    },
+  };
+  const scan = { on: 'record', at: ['anyPage'], when };
+  const make = (more: Row) =>
+    popupCommand([option], PopupCommandSchema.parse(command(option, more)));
+  const made = make({ scan });
+  const after = applied(authored, made);
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const said = scanStartSentences(defOf(after), revision).join(' ');
+  assert.match(said, /It starts when a record of this page is scanned/u);
+  assert.match(said, /only where/u);
+  assert.match(said, /still waits for one press/u);
+  assert.equal(sameScanStart([made, make({ scan })])?.[0], made);
+  // Another condition, or a tag alone, is another start.
+  for (const other of [
+    { on: 'record', at: ['link'], when },
+    { on: 'record', at: ['anyPage'] },
+  ])
+    assert.equal(sameScanStart([made, make({ scan: other })]), null);
+  // What it asks is no record: nothing scanned can answer it.
+  assert.throws(
+    () => make({ scan: { on: 'page', fills: option.fields[0]!.id } }),
+    /cannot be answered by a scan/u,
+  );
+  assert.ok(!('scan' in make({})));
+});
+
+test('a scan starts every act of a record page, and one that goes on at the sign-in only where there is one', async () => {
+  const ofRecord = entries.filter(({ button }) => button.on === 'record');
+  for (const kind of ['changeLink', 'markSent', 'dateLot', 'customerAccess'])
+    assert.ok(
+      ofRecord.some((entry) => entry.kind === kind),
+      kind,
+    );
+  for (const entry of ofRecord) {
+    const { authored, option } = placeOf(entry);
+    const made = popupCommand(
+      [option],
+      PopupCommandSchema.parse(
+        command(option, { scan: { on: 'record', at: ['anyPage'] } }),
+      ),
+    );
+    const { kind: _kind, ...revision } = made;
+    void _kind;
+    const after = applied(authored, made);
+    const started = (signIn: boolean, may = true) =>
+      startsOfRecord(
+        viewOf(after),
+        {
+          stepButtons: gatewayOf({
+            ...engineOf(entry),
+            may: () => Promise.resolve(may),
+            ...(entry.button.keys === 'derived' &&
+              !entry.button.inParts && { did: () => Promise.resolve(null) }),
+            ...(entry.button.company && {
+              companies: () => Promise.resolve([COMPANY]),
+            }),
+          }),
+          signIn,
+          read: () => Promise.resolve({ archived: false } as never),
+          tasks: () => Promise.resolve(new Set()),
+          holds: () => Promise.resolve(false),
+        },
+        { surfaceId: option.surface, popupActions: [{ revision }] },
+        COMPANY,
+        {
+          entityId: '',
+          recordId: RECORD,
+          href: `/?record=${RECORD}`,
+          label: 'It',
+        },
+        'anyPage',
+      );
+    const [one, ...more] = await started(true);
+    assert.deepEqual(more, [], entry.kind);
+    // An address that opens what the button opens: the press waits there.
+    assert.equal(
+      new URL(one!.href, 'http://x').searchParams.get('start'),
+      revision.actionId,
+      entry.kind,
+    );
+    assert.equal(
+      (await started(false)).length,
+      entry.button.onward ? 0 : 1,
+      entry.kind,
+    );
+    assert.deepEqual(await started(true, false), [], entry.kind);
+  }
+});
+
+test('a button of a window stands on a page, on a list or on every page, and once', () => {
+  const entry = buttonEntry('openCamera')!;
+  // The design as it was before its change brought the button.
+  const { authored: brought } = placeOf(entry);
+  const authored = {
+    ...brought,
+    surfaces: (brought.surfaces as Row[]).map(
+      ({ popupActions, ...surface }) => {
+        const rest = ((popupActions ?? []) as PopupRevision[]).filter(
+          ({ target }) =>
+            target.kind !== 'engineAction' || target.action !== entry.kind,
+        );
+        return { ...surface, ...(rest.length && { popupActions: rest }) };
+      },
+    ),
+  };
+  const optionOf = (design: Row, page: string) =>
+    allPopupOptions(defOf(design)).find(
+      ({ surface, engine }) => surface === page && engine?.kind === entry.kind,
+    )!;
+  const [detail, list] = [
+    `${N}surface.${KILN}_detail`,
+    `${N}surface.${KILN}_list`,
+  ];
+  /** The pages with their buttons, as a release holds them. */
+  const everywhere = (design: Row, camera = true) =>
+    everyPageButtons({
+      recordCodes: [{ entityId: 'any', camera }],
+      surfaces: (design.surfaces as Row[]).map((surface) => ({
+        ...surface,
+        popupActions: ((surface.popupActions ?? []) as PopupRevision[]).map(
+          (revision) => ({ revision }),
+        ),
+      })),
+    }).map(({ revision, address }) => [revision.label.text, address]);
+  const make = (design: Row, page: string, more: Row = {}) => {
+    const option = optionOf(design, page);
+    return popupCommand(
+      [option],
+      PopupCommandSchema.parse(command(option, more)),
+    ) as PopupRevision;
+  };
+  assert.equal(make(authored, detail).place, undefined);
+  assert.equal(make(authored, list).place, 'list');
+  const all = make(authored, detail, { everyPage: true, label: 'Read a tag' });
+  assert.equal(all.place, 'everyPage');
+  // Not put there it stands on its own page alone.
+  assert.deepEqual(everywhere(applied(authored, make(authored, list))), []);
+  const on = applied(authored, all);
+  assert.deepEqual(everywhere(on), [['Read a tag', '/scan-camera']]);
+  assert.deepEqual(everywhere(on, false), []);
+  // A second one, kept on another page, is the same window: it shows once.
+  // Customize says so and drafts none.
+  const second = make(on, list, { everyPage: true });
+  const twice = applied(on, second);
+  assert.equal(everywhere(twice).length, 1);
+  assert.match(
+    engineButtonsProblem(second as never, twice)!,
+    /“Read a tag” does the same and stands on every page already/u,
+  );
+  assert.equal(engineButtonsProblem(all as never, on), null);
+  // Moved to its page, or taken off, it leaves every page.
+  const moving = {
+    actionId: all.actionId,
+    predecessor: all.revisionId,
+  };
+  assert.deepEqual(everywhere(applied(on, make(on, detail, moving))), []);
+  assert.deepEqual(
+    everywhere(applied(on, make(on, detail, { ...moving, retire: true }))),
+    [],
+  );
+  // What acts on a record stands on no other page.
+  const { authored: other, option } = placeOf(buttonEntry('removeTime')!);
+  assert.throws(
+    () => popupCommand([option], command(option, { everyPage: true })),
+    /does not stand on every page/u,
+  );
+  const forged = CustomizationPatchSchema.parse({
+    ...popupCommand([option], command(option)),
+    place: 'everyPage',
+  });
+  assert.match(
+    engineButtonsProblem(forged, applied(other, forged))!,
+    /does not stand in that place/u,
+  );
+});
+
+test('the camera brings its button to every page once, and never again', () => {
+  const eye = CustomizationPatchSchema.parse({
+    kind: 'declareRecordCodes',
+    entity: `${N}entity.${KILN}`,
+    codes: 'add',
+    camera: 'on',
+  });
+  const brought = (design: Row, change = eye) =>
+    (
+      (
+        withEngineButtons(change, design, applied(design, change)) as {
+          buttons?: readonly PopupRevision[];
+        }
+      ).buttons ?? []
+    ).filter(
+      ({ target }) =>
+        target.kind === 'engineAction' && target.action === 'openCamera',
+    );
+  const [button, ...more] = brought(kilns);
+  assert.deepEqual(more, []);
+  assert.equal(button!.place, 'everyPage');
+  assert.equal(button!.surface, `${N}surface.${KILN}_detail`);
+  // Turned on for another type too, there is one still.
+  const on = applied(kilns, withEngineButtons(eye, kilns, applied(kilns, eye)));
+  const item = CustomizationPatchSchema.parse({
+    kind: 'declareRecordCodes',
+    entity: `${N}entity.item`,
+    codes: 'add',
+    camera: 'on',
+  });
+  assert.deepEqual(brought(on, item), []);
+  // Nor when it was moved to its own page, or taken off.
+  const { place: _place, ...stands } = button!;
+  void _place;
+  for (const changed of [
+    { ...stands, revisionId: randomUUID(), predecessor: button!.revisionId },
+    {
+      ...button!,
+      revisionId: randomUUID(),
+      predecessor: button!.revisionId,
+      status: 'retired',
+    },
+  ])
+    assert.deepEqual(
+      brought(
+        applied(on, { kind: 'addPopupActionRevision', ...changed }),
+        item,
+      ),
+      [],
+    );
+});
+
 test('a button stands where its act can, and nowhere else', () => {
   const { authored, option } = placeOf(buttonEntry('removeTime')!);
   const made = popupCommand([option], command(option));
@@ -1987,6 +2257,8 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.fromPlace': 'company-moves-step',
   'moveToCompany.toPlace': 'company-moves-step',
   'moveToCompany.goods.item': 'company-moves-step',
+  'countLine.what': 'scan-units-clicks',
+  'moveCode.to': 'record-codes',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

@@ -539,6 +539,27 @@ test('a role adds customers and suppliers for its own company', async (t) => {
           [...w.scope, south, north, partner.recordId],
         );
         await assert.rejects(partnerNow(), /rolePress\.usedElsewhere/u);
+        // A workflow of the other company asks a person to do something with
+        // it: its use as well. The run it belongs to is left out of this test.
+        const asked = party('C-306', 'Asked About');
+        await w.press(PRIYA, 'party_create', asked, { tick: north });
+        const askedNow = () =>
+          ask('party_update', { party_name: 'B' }, { record: asked.recordId });
+        await askedNow();
+        const writer = await w.pool.connect();
+        try {
+          await writer.query('BEGIN');
+          await writer.query('SET LOCAL session_replication_role = replica');
+          await writer.query(
+            `INSERT INTO platform.workflow_proposals (tenant_id,environment_id,run_id,cursor,proposal_id,workflow_id,company_id,act,record_type,record_id,plan,plan_digest,fence)
+               VALUES ($1,$2,gen_random_uuid(),0,gen_random_uuid(),'call-back',$3,'act','northstar.app:entity.party',$4,'{}',encode(sha256('{}'),'hex'),1)`,
+            [...w.scope, south, asked.recordId],
+          );
+          await writer.query('COMMIT');
+        } finally {
+          writer.release();
+        }
+        await assert.rejects(askedNow(), /rolePress\.usedElsewhere/u);
         await order(south, shared.recordId);
         await assert.rejects(
           ask('party_update', { party_name: 'B' }, { record: shared.recordId }),

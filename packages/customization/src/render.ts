@@ -4,6 +4,11 @@ import {
   unitWords,
   type LineLimit,
 } from '../../canonical-model/src/approval-lines.js';
+import {
+  isLabel,
+  isLabelSize,
+  labelSizeWords,
+} from '../../canonical-model/src/label-paper.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
@@ -211,7 +216,10 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
-import { engineButtonSentences } from './engine-button-words.js';
+import {
+  engineButtonSentences,
+  scanStartSentences,
+} from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
@@ -264,6 +272,7 @@ import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
+import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
@@ -1174,6 +1183,10 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),
   );
+  // SCAN-1: which types have codes.
+  lines.push(
+    ...recordCodesSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,
@@ -1888,7 +1901,7 @@ export function renderReleaseDiff(input: {
     const { format } = revision;
     lines.push(
       `Selects revision ${revision.revisionId} of “${revision.label}” (${revision.documentKind}) on ${entityLabel(to, revision.entityId)}.`,
-      `Prints on ${format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
+      `Prints on ${isLabelSize(format.pageSize) ? `labels of ${labelSizeWords(format.pageSize)}` : format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
       (revision.identityFieldId === null
         ? `Prints no document number. Reads through ${revision.headerQueryId}.`
         : `Prints “${fieldLabel(to, revision.identityFieldId)}” at the top as the document’s number. Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.`) +
@@ -1896,6 +1909,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (isLabel(revision))
+      lines.push(
+        'A label is made each time somebody prints it, by whoever may make or preview papers and may open the record. It is not kept with the record, sent or signed.',
+      );
     if (printsLinkedRecords(revision))
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
@@ -1994,6 +2011,10 @@ export function renderReleaseDiff(input: {
                 `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
               ]
             : []),
+        );
+      } else if (block.kind === 'code') {
+        lines.push(
+          `Shows the code of the record as ${block.draw === 'bars' ? 'bars' : 'a QR code'}: the newest one made here, else the newest one it came with. A record without a code gets no such paper.${block.draw === 'link' ? ' A phone that reads it opens your address with this code: a signed-in person sees the record, or the button you let such a scan start; anybody else sees the sign-in page and nothing of the record. Opening it changes nothing.' : ''}`,
         );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);
@@ -3214,6 +3235,8 @@ export function renderReleaseDiff(input: {
       lines.push(
         `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );
+      if (revision.status === 'active')
+        lines.push(...scanStartSentences(to as never, revision));
       if (revision.target.kind === 'engineAction') {
         if (revision.status === 'active')
           lines.push(...engineButtonSentences(to, revision));

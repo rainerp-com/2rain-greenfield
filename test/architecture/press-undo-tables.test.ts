@@ -72,6 +72,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
   personal_inbox: 'a notice to a person about something that is asked',
+  record_codes:
+    'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',
   record_template_creations:
     'the lines a template brought are lines of the record, which are asked',
   staff_authentication_audit: 'signing in, not a record',

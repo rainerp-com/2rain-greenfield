@@ -707,7 +707,8 @@ export const TECHNICIAN = {
 /**
  * An application holds 4 MiB of design, a change 100 members, and each change
  * is approved in one to two minutes here: what these days do not use is left
- * out, so that the company goes live in three changes.
+ * out, and the days that hire out have a company of their own, because one
+ * company with everything took 25 minutes to go live; so have those that build.
  */
 const NOT_NEEDED =
   /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
@@ -752,14 +753,27 @@ const keptLater: Step = {
       placeChanges: true,
     })[0],
 };
-export const COMPANY_STEPS: readonly Step[] = [
+/** The shop: jobs with their parts, hours and costs. */
+const SHOP_STEPS: readonly Step[] = [
   ...needed(STOCK_JOB_STEPS).flatMap(ownCosts),
   ordered,
   {
     name: 'Correct time',
     draft: () => ({ kind: 'declareTimeCorrections', entity: entity(JOB) }),
   },
-  // Small ones first, so that two changes of at most 100 members hold all.
+];
+const but = (steps: readonly Step[], ...names: readonly string[]) => {
+  for (const name of names)
+    assert.ok(
+      steps.some((step) => step.name === name),
+      name,
+    );
+  return steps.filter(({ name }) => !names.includes(name));
+};
+/** What the days that repair, sell and bill use: one change of at most 100
+ * members, and the one rule. */
+export const REPAIR_STEPS: readonly Step[] = [
+  ...but(SHOP_STEPS, ordered.name),
   ...estimates,
   onHold,
   customers,
@@ -769,9 +783,12 @@ export const COMPANY_STEPS: readonly Step[] = [
   lessTen,
   withTax,
   ...STEPS.slice(4, 5),
-  ...needed(LATER_STEPS.filter((step) => !FEE_STEPS.includes(step))),
-  keptLater,
-  ...needed(rest.filter((step) => step !== onHold)),
+  ...mixed,
+  saleRule,
+];
+/** What the days that build use, and the plan of the shop. */
+export const BUILDING_STEPS: readonly Step[] = [
+  ...but(SHOP_STEPS, costs.name, billsCosts.name, 'Bill time'),
   ...needed(CONTRACT_STEPS)
     .map(sectionBill)
     .map((step) =>
@@ -780,12 +797,17 @@ export const COMPANY_STEPS: readonly Step[] = [
   jobOfSection,
   ...ready,
   ...plan,
+  readBill,
+];
+/** What the days that hire out use: one change of at most 100 members. */
+export const HIRING_STEPS: readonly Step[] = [
+  ...SHOP_STEPS,
+  ...needed(LATER_STEPS.filter((step) => !FEE_STEPS.includes(step))),
+  keptLater,
+  ...needed(rest.filter((step) => step !== onHold)),
   ...agreed,
   ...breakdown,
   photos,
-  readBill,
-  ...mixed,
-  saleRule,
 ];
 /** Taken by the form of a role; not made live, because each would be a change
  * of its own, approved as long as the whole company. The test gives them. */

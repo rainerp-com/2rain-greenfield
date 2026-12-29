@@ -8,6 +8,8 @@ const data = workerData as {
   engine: string;
   pdfkit: string;
   input: DocumentPdfInput | null;
+  /** The width and height of a label, in points. */
+  sheet: readonly [number, number] | null;
   outputLimit: number;
 };
 
@@ -58,7 +60,7 @@ try {
       decode(bytes) { return decodeURIComponent(escape(Array.from(bytes, c => String.fromCharCode(c)).join(''))); }
     };
     ${pdfkit}
-    ${data.input === null ? noNetworkProbe : renderSource(data.input, data.outputLimit)}
+    ${data.input === null ? noNetworkProbe : renderSource(data.input, data.outputLimit, data.sheet)}
   `;
   const result = guest.evalCode(source, 'document-pdf.js', { type: 'global' });
   if (result.error) {
@@ -67,7 +69,7 @@ try {
   }
   try {
     const value = JSON.parse(guest.getString(result.value)) as unknown;
-    if (data.input === null) {
+    if (data.input === null || value === 'full') {
       parentPort!.postMessage(value);
     } else {
       if (
@@ -90,12 +92,16 @@ try {
   runtime.dispose();
 }
 
-function renderSource(input: DocumentPdfInput, outputLimit: number): string {
+function renderSource(
+  input: DocumentPdfInput,
+  outputLimit: number,
+  sheet: readonly [number, number] | null,
+): string {
   return `
     (() => {
       const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
       const pdf = new PDFDocument({
-        size: input.paper, margin: 46, bufferPages: true, autoFirstPage: false,
+        size: ${sheet ? JSON.stringify(sheet) : 'input.paper'}, margin: ${sheet ? '0' : '46'}, bufferPages: true, autoFirstPage: false,
         // Platform PDFs must pass the upload scan whatever their bytes are: compressed
         // streams can contain a banned name by chance, and a literal title would too.
         compress: false,
@@ -114,11 +120,96 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
       let y;
       let pages = 0;
       pdf.on('pageAdded', () => {
-        if (++pages > 20) throw new Error('PDF page limit');
+        if (++pages > ${sheet ? '50' : '20'}) throw new Error('PDF page limit');
       });
       function page() {
         pdf.addPage();
         y = 46;
+      }
+      // SCAN-1: a code. Its places are whole steps, and one step is drawn \`step\`
+      // points wide; under a quarter of a millimetre no scanner reads it.
+      const smallest = 0.7;
+      class Full extends Error {}
+      function code(block, left, top, step, tall) {
+        if (step < smallest) throw new Full();
+        pdf.save();
+        pdf.translate(left, top).scale(step, block.draw === 'qr' ? step : 1);
+        for (const [x, y, wide] of block.dark) pdf.rect(x, y, wide, block.draw === 'qr' ? 1 : tall);
+        pdf.fill('#000000');
+        pdf.restore();
+      }
+      // One label: the QR code on the left, the words beside it, bars below.
+      // The words are made smaller until they fit, never cut.
+      function label(blocks) {
+        pdf.addPage();
+        const edge = 5;
+        const wide = pdf.page.width - 2 * edge;
+        let high = pdf.page.height - 2 * edge;
+        const qr = blocks.find((block) => block.kind === 'code' && block.draw === 'qr');
+        const bars = blocks.find((block) => block.kind === 'code' && block.draw === 'bars');
+        const words = blocks.filter((block) => block.kind !== 'code');
+        const said = (qr || bars) ? 8 : 0;
+        if (bars) {
+          const tall = Math.min(72, Math.max(16, high * 0.32));
+          const step = Math.min(2, wide / bars.wide);
+          const top = edge + high - tall - said;
+          code(bars, edge + (wide - bars.wide * step) / 2, top, step, tall);
+          font(6, false, '#000000');
+          pdf.text(bars.text, edge, top + tall + 2, { width: wide, align: 'center', lineBreak: false });
+          high -= tall + said + 4;
+        }
+        let left = edge;
+        if (qr) {
+          const under = bars ? 0 : said;
+          const side = Math.min(high - under, words.length ? wide * 0.5 : wide);
+          code(qr, left, edge, side / qr.wide, 0);
+          if (under) {
+            font(6, false, '#000000');
+            if (pdf.widthOfString(qr.text) > side) font(4, false, '#000000');
+            if (pdf.widthOfString(qr.text) > wide) throw new Full();
+            pdf.text(qr.text, left, edge + side + 1, { lineBreak: false });
+          }
+          left += side + 2;
+        }
+        const room = edge + wide - left;
+        const heightAt = (size) => words.reduce((sum, block) => {
+          font(block.kind === 'heading' ? size + 1 : size, block.kind === 'heading', input.ink);
+          return sum + pdf.heightOfString(block.text, { width: room }) + 1;
+        }, 0);
+        const widest = (size) => Math.max(0, ...words.flatMap((block) => {
+          font(block.kind === 'heading' ? size + 1 : size, block.kind === 'heading', input.ink);
+          return block.text.split(/\\s+/).map((word) => pdf.widthOfString(word));
+        }));
+        let size = Math.min(14, Math.max(8, pdf.page.height / 9));
+        while (heightAt(size) > high || widest(size) > room) {
+          size -= 0.5;
+          if (size < 5) throw new Full();
+        }
+        let at = edge;
+        for (const block of words) {
+          const heavy = block.kind === 'heading';
+          font(heavy ? size + 1 : size, heavy, input.ink);
+          pdf.text(block.text, left, at, { width: room });
+          at += pdf.heightOfString(block.text, { width: room }) + 1;
+        }
+      }
+      const finish = () => {
+        pdf.end();
+        for (let count = 0; jobs.length; count++) {
+          if (count >= 8192) throw new Error('PDF job limit');
+          jobs.shift()();
+        }
+        if (!ended) throw new Error('PDF stream did not complete');
+        return JSON.stringify(chunks);
+      };
+      if (input.labels) {
+        try {
+          input.labels.forEach(label);
+        } catch (error) {
+          if (error instanceof Full) return JSON.stringify('full');
+          throw error;
+        }
+        return finish();
       }
       page();
       const width = pdf.page.width - 92;
@@ -216,6 +307,15 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
       }
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);
+        else if (block.kind === 'code') {
+          const step = Math.min(block.draw === 'qr' ? 2.4 : 1.4, (block.draw === 'qr' ? 130 : width) / block.wide);
+          const tall = block.draw === 'qr' ? block.wide * step : 40;
+          if (step < smallest) return JSON.stringify('full');
+          if (y + tall + 14 > bottom) page();
+          code(block, 46, y, step, tall);
+          y += tall + 2;
+          text(block.text, 8, false, '#000000');
+        }
         else if (block.kind === 'heading') text(block.text, 14, true, input.accent);
         else text(block.text, 11, false, input.ink);
       }
@@ -227,13 +327,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
             { width, align: 'right', lineBreak: false });
         }
       }
-      pdf.end();
-      for (let count = 0; jobs.length; count++) {
-        if (count >= 8192) throw new Error('PDF job limit');
-        jobs.shift()();
-      }
-      if (!ended) throw new Error('PDF stream did not complete');
-      return JSON.stringify(chunks);
+      return finish();
     })()
   `;
 }

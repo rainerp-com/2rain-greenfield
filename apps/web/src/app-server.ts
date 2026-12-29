@@ -96,7 +96,14 @@ import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
-import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
+import { SURFACE_CLIENT_CSP_HASH, withPageScript } from './surface-client.js';
+import {
+  CAMERA_HEADERS,
+  CAMERA_PATH,
+  cameraPage,
+  NO_CAMERA,
+} from './scan-camera.js';
+import { cameraReads } from '../../../packages/canonical-model/src/record-codes.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
@@ -387,6 +394,8 @@ export function createSurfaceRuntimeServer(
   const origins = options.mapDisplay;
   const frames = options.mapFrames ?? {};
   return createServer((request, response) => {
+    // SCAN-1: the camera is for the one page that scans (`scan-camera.ts`).
+    response.setHeader('permissions-policy', NO_CAMERA);
     if (origins && request.headers.host === origins.maps.host) {
       const name = /^\/basemap\/([a-z0-9-]{1,64})$/u.exec(
         request.url ?? '',
@@ -1504,6 +1513,22 @@ async function handleRequest(
     }))
   )
     return;
+  if (
+    url.pathname === CAMERA_PATH &&
+    request.method === 'GET' &&
+    gateways &&
+    (await entry
+      .run({ headers: request.headers }, (view) =>
+        Promise.resolve(cameraReads(view.projections.surface.payload)),
+      )
+      .catch(() => false))
+  ) {
+    for (const [name, value] of Object.entries(CAMERA_HEADERS))
+      response.setHeader(name, value);
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.end(cameraPage(SURFACE_STYLESHEET.href));
+    return;
+  }
   if (url.pathname !== '/') {
     writeHtml(
       response,
@@ -1550,6 +1575,7 @@ async function handleRequest(
   const fragmentRequest = request.headers[FRAGMENT_REQUEST_HEADER];
   const taskFragment = fragmentRequest === 'task';
   const mapRequest = fragmentRequest === 'map';
+  if (gateways) livePages.add(response);
   const fragment =
     request.method === 'POST' &&
     gateways !== undefined &&
@@ -3110,6 +3136,8 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** SCAN-1: the pages a signed-in person works on; the others run no script. */
+const livePages = new WeakSet<ServerResponse>();
 
 async function acceptsImportMultipart(
   request: IncomingMessage,
@@ -3331,6 +3359,8 @@ function writeHtml(
 ): void {
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
+  if (livePages.has(response))
+    result = { ...result, html: withPageScript(result.html) };
   response.statusCode = result.statusCode;
   const secure =
     (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===

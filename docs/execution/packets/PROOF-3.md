@@ -5,7 +5,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950
 Branch `packet/PROOF-3` from `packet/BATCH-274` 2d55460ef. Tests and records only: no product file, migration, reader, role, permission, account or tax rule. No question for the owner. Code review ACCEPT at `fed57069a`; joined in BATCH-275.
 
 ## What was run
-- **One company** that repairs, hires out and builds, from blank, by 59 drafts of Customize's own forms, saved, approved and made live in two changes and one rule (`proof3-company.ts`). Then its days, one after the other, by the presses of its pages: `proof3-long-run`.
+- **One company** that repairs, hires out and builds, from blank, by 59 drafts of Customize's own forms, saved, approved and made live in two changes and one rule (`proof3-company.ts`). Then its days, one after the other, by the presses of its pages: `proof3-long-run`. Since batch 286 three files, each with the company its own days need: `proof3-long-run`, `proof3-section-run`, `proof3-hire-run`.
 - **What a form refuses or lacks**, on small designs without a database: `proof3-refusals`.
 - **The rows batch 274 cures:** `proof3-cured`, and `proof2-make-plan` for the fixed day. `PROOF-2-list.md` is put right: HIRE S40, S43 and REPAIR S18 pass whole; S27 is wrong today; nine rows say more.
 
