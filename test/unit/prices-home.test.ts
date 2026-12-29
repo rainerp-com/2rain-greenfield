@@ -16,6 +16,7 @@ import {
   CustomizationPatchSchema,
   customPermissionBindings,
 } from '../../packages/customization/src/index.js';
+import { shippedApplication } from '../helpers/design-in-use.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -47,6 +48,38 @@ const query = (app: Row, name: string) =>
 test('PRICES-HOME-1: a priced line needs no order of the application’s own', () => {
   const app = applied(without);
   assert.equal((app.resolvedValues as unknown[]).length, 2);
+  // The customer of either is picked by the role of a customer: a party that
+  // is only a supplier is refused, and no customer's price is found for it.
+  // Read from the source of the application, where a fault would be made.
+  const made = applied(shippedApplication());
+  for (const local of ['trade_orders', 'parts_sheets']) {
+    const form = (made.surfaces as Row[]).find(
+      (one) => one.surfaceId === `${NS}surface.custom_${local}_form`,
+    )!.documentEditor as {
+      headerFields: { fieldId: string; reference?: { eligibility: unknown } }[];
+    };
+    const customer = form.headerFields.find(
+      ({ fieldId }) => fieldId === `${NS}field.custom_${local}_customer`,
+    );
+    assert.deepEqual(
+      customer?.reference?.eligibility,
+      {
+        queryId: `${NS}query.party_role_list`,
+        relationId: `${NS}relation.party_role_party`,
+        filters: [
+          {
+            fieldId: `${NS}field.party_role_kind`,
+            value: `${NS}option.customer`,
+          },
+          {
+            fieldId: `${NS}field.party_role_status`,
+            value: `${NS}option.active`,
+          },
+        ],
+      },
+      `the customer of ${local} is not picked by the role of a customer`,
+    );
+  }
   const compiled = compileRental(app as never, customPermissionBindings(app));
   assert.equal(
     compiled.status,
