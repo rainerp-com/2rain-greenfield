@@ -300,13 +300,12 @@ test('two people, 5 and 4 into what has room for 5: one of them', async () => {
     await zorb('X', 11, { heft: '5' }),
     await zorb('Y', 12, { heft: '4' }),
   ];
-  const [one, two] = await Promise.all(
-    [x, y].map(async (id) => {
-      const { places } = await offers(id);
-      return fit(id, places.find(({ label }) => label.startsWith('South'))!.id);
-    }),
-  );
-  const said = await Promise.all([one!.yes(), two!.yes()]);
+  const review = async (id: string) => {
+    const { places } = await offers(id);
+    return fit(id, places.find(({ label }) => label.startsWith('South'))!.id);
+  };
+  const [one, two] = [await review(x), await review(y)];
+  const said = await Promise.all([one.yes(), two.yes()]);
   assert.equal(
     said.filter((answer) => answer?.kind === 'done').length,
     1,
@@ -346,6 +345,38 @@ test('two people put one stop into two trips: it is in one', async () => {
   );
   const [inQ, inR] = [await orderOf(q.id), await orderOf(r.id)];
   assert.equal([...inQ, ...inR].filter((name) => name === 'V').length, 1);
+});
+
+test('two people into a trip that is empty and books nothing: one of them', async () => {
+  const bare = await w.make('Flims', {
+    name: 'Bare',
+    leaves: at('21:00'),
+    home_by: at('22:00'),
+    base: pinned(0),
+  });
+  // 24 minutes of driving and 20 there: a second one does not fit in the hour.
+  const [x, y] = [
+    await zorb('Bx', 20, { takes: 20 }),
+    await zorb('By', 20, { takes: 20 }),
+  ];
+  const both = await Promise.all(
+    [x, y].map(async (id) => {
+      const { places } = await offers(id);
+      return fit(id, places.find(({ label }) => label.startsWith('Bare'))!.id);
+    }),
+  );
+  const said = await Promise.all(both.map(({ yes }) => yes()));
+  assert.equal(
+    said.filter((answer) => answer?.kind === 'done').length,
+    1,
+    JSON.stringify(said),
+  );
+  assert.equal((await orderOf(bare)).length, 1);
+  assert.equal((await rowOf(bare)).holds, 'northstar.routes:holds.yes');
+  assert.deepEqual(await w.booked(bare), []);
+  for (const id of [x, y])
+    if (!(await orderOf(bare)).includes(id === x ? 'Bx' : 'By'))
+      await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', id);
 });
 
 test('what goes along is not free for longer: not offered, and nothing is told of whom', async () => {

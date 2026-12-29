@@ -96,19 +96,21 @@ export function placedAt(
   };
 }
 
-export function placeIn(
+/** One place after the other: whoever runs it lets others in between two. */
+export function* placing(
   plan: BoundPlacePlan,
   trip: PlanTripRow,
   given: readonly PlanStopRow[],
   work: PlanStopRow,
   clock: (second: number) => string,
-): PlanPlaced {
+): Generator<undefined, PlanPlaced> {
   const now = length(
     planTrip(plan, { ...trip, booked: undefined }, given, clock),
   );
   let best: PlanPlace | null = null;
   let why: readonly string[] | null = null;
   for (let at = 0; at <= given.length; at += 1) {
+    yield;
     const place = placedAt(plan, trip, given, work, at, clock);
     const then = length(place.planned);
     if (tripHolds(place.planned) === 'yes' && now !== null && then !== null) {
@@ -120,6 +122,13 @@ export function placeIn(
     if (!why || all.length < why.length) why = all;
   }
   return best ? { kind: 'fits', place: best } : { kind: 'not', why: why ?? [] };
+}
+export function placeIn(...of: Parameters<typeof placing>): PlanPlaced {
+  const steps = placing(...of);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
 }
 
 /** The least way more, in a straight line, over the places between two stops:

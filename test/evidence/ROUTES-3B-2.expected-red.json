@@ -3,37 +3,19 @@
   "packet": "ROUTES-3B-2",
   "entries": [
     {
-      "name": "pf-read-again-under-locks",
-      "claim": "Bookings: what a yes was given to is read again once the trip, its stops and the new one are held; anything else goes back whole. Without it a stop is put into a plan that somebody changed after it was read.",
+      "name": "pf-trip-held",
+      "claim": "Bookings: the trip is held while its plan is read and written, also where no booking changes and no stop is there yet. Without it two people each see room for one, and both are written.",
       "file": "packages/postgres-provider/src/place-plan-engines.ts",
-      "original": "          if (read && read.facts !== facts) throw new PlaceRefused('changed');\n",
-      "replacement": "",
+      "original": "AND r.${trips.id} = $2 FOR UPDATE NOWAIT`",
+      "replacement": "AND r.${trips.id} = $2`",
       "test": {
         "files": ["test/postgres/place-plan-fit.test.ts"],
-        "namePattern": "^(?:two people, 5 and 4 into what has room for 5: one of them)$"
+        "namePattern": "^two people into a trip that is empty and books nothing: one of them$"
       },
       "kills": [
         {
           "file": "test/postgres/place-plan-fit.test.ts",
-          "name": "two people, 5 and 4 into what has room for 5: one of them",
-          "expected": "facts|doesNotHold|done"
-        }
-      ]
-    },
-    {
-      "name": "pf-in-no-trip-yet",
-      "claim": "Bookings: the new stop is still in no trip when it is written. Two people may fit it into two trips with two vehicles, and then no diary is shared.",
-      "file": "packages/postgres-provider/src/place-plan-engines.ts",
-      "original": "              if (work && !added.get('')?.length)\n                throw new PlaceRefused('inTrip');\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/place-plan-fit.test.ts"],
-        "namePattern": "^(?:two people put one stop into two trips: it is in one)$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/place-plan-fit.test.ts",
-          "name": "two people put one stop into two trips: it is in one",
+          "name": "two people into a trip that is empty and books nothing: one of them",
           "expected": "done"
         }
       ]

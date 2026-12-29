@@ -10,7 +10,7 @@
  * they link to, held still; 3. everything is read anew and has to be what was
  * read; 4. the edits; 5. what stands then has to hold. Nobody waits.
  */
-import { setImmediate as others } from 'node:timers/promises';
+import { setImmediate as others, setTimeout } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalize } from '@north-star/canonical-model';
@@ -25,7 +25,7 @@ import {
 import {
   leastDetour,
   placedAt,
-  placeIn,
+  placing,
   workGaps,
   type PlanOrderEdit,
 } from '../../canonical-model/src/place-plan-fit.js';
@@ -108,6 +108,8 @@ import type {
 const OFFERED = 5;
 /** Of the best places, how many are tried with what is booked. */
 const TRIED = 8;
+/** How often a press is tried that meets a row somebody holds. */
+const TRIES = 4;
 /** The trips told of that it does not fit into. */
 const TOLD = 10;
 /** Stops looked at, over all trips and places, in one look: some half a second
@@ -143,6 +145,14 @@ class PlaceRefused extends Error {
     super(reason);
   }
 }
+/** A row was not free at that moment, and the whole transaction went back. */
+const heldBySomebody = (error: unknown): boolean => {
+  for (let e = error, depth = 0; e && depth < 5; depth += 1) {
+    if ((e as { code?: unknown }).code === '55P03') return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+};
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -334,8 +344,18 @@ export function placePlanEngines(
     return record.values;
   };
 
-  /** All of it, in a transaction that ends as `through` says. */
-  const doAll = (
+  /** All of it. Nobody waits for a row that somebody holds: then nothing of it
+   * was done, and it is tried again from the start, a few times. */
+  const doAll = async (...of: Parameters<typeof doOnce>): Promise<Done> => {
+    for (let tries = 1; ; tries += 1)
+      try {
+        return await doOnce(...of);
+      } catch (error) {
+        if (tries === TRIES || !heldBySomebody(error)) throw error;
+        await setTimeout(100 * tries + Math.random() * 150);
+      }
+  };
+  const doOnce = (
     view: RequestRuntimeView,
     doing: Doing,
     key: string,
@@ -608,11 +628,7 @@ export function placePlanEngines(
 
   /** What an act may say of its own fault; anything else is not swallowed. */
   const refusalOf = (error: unknown): StepRefused => {
-    // Somebody holds one of the rows: nobody waited, and nothing was done.
-    for (let e = error, depth = 0; e && depth < 5; depth += 1) {
-      if ((e as { code?: unknown }).code === '55P03') return refused('held');
-      e = (e as { cause?: unknown }).cause;
-    }
+    if (heldBySomebody(error)) return refused('held');
     if (uncertainFailure(error)) throw error;
     for (let e = error, depth = 0; e && depth < 5; depth += 1) {
       if (e instanceof PlaceRefused) return refused(e.reason, e.sentence);
@@ -1016,19 +1032,21 @@ export function placePlanEngines(
               `“${name}” does not hold as it stands: ${saidOf(stands).join(' ')}`,
             );
           else {
-            const found = placeIn(
+            const steps = placing(
               own,
               openTrip(view, own, row),
               row.stops,
               stop,
               clock,
             );
+            let next = steps.next();
+            // Whoever else waits for this process gets their turn.
+            for (; !next.done; next = steps.next()) await others();
+            const found = next.value;
             if (found.kind === 'fits')
               fits.push(foundAt(view, own, row, found.place, clock));
             else not.push(`“${name}”: ${found.why.join(' ')}`);
           }
-          // Whoever else waits for this process gets their turn.
-          await others();
         }
         fits.sort(
           (a, b) =>
