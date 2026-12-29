@@ -29,6 +29,7 @@ import {
 const HAULER = 'custom_crate_haulers';
 const SHIPMENT = 'custom_crate_shipments';
 const CRATES = `${SHIPMENT}_lines`;
+const BINS = 'custom_crate_bins';
 const TERMS =
   'Freight prepaid. Claims for damage are made in writing within five days.';
 const decimal = (label: string) => ({ label, type: 'decimal', scale: 2 });
@@ -86,6 +87,18 @@ const DESIGN: Json = {
         decimal('Unit weight'),
         { ...decimal('Weight'), required: true },
       ],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Crate bins',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Aisle', type: 'text' }],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(CRATES),
+      target: entity(BINS),
+      label: 'Bin',
     },
     {
       kind: 'addDerivedValue',
@@ -158,6 +171,14 @@ const PAPERS: readonly Paper[] = [
     whenEmpty: { 2: 'leaveOut', 3: 'stop' },
     columns: ['Goods', 'Quantity', 'Weight'],
     under: [`Gross weight, worked out ${get}`],
+  },
+  // Sorted by a field of the record each line links to, which is not printed.
+  {
+    name: 'Aisle walk',
+    heading: 'Aisle walk',
+    fields: [`Number ${get}`],
+    columns: ['Goods'],
+    sortBy: 'Bin · Aisle',
   },
 ];
 const LABEL = 'Crate label';
@@ -281,7 +302,8 @@ test(
         ['Brass hinges', 'C-09', '12', '0.5'],
         ['Oak boards', 'A-02', '4', '18.25'],
         ['Glue drums', 'B-14', '3', '26'],
-      ].entries())
+      ].entries()) {
+        const bin = await w.create(BINS, { aisle: ['2', '10', '1'][index]! });
         await w.create(
           CRATES,
           {
@@ -291,8 +313,9 @@ test(
             quantity: quantity!,
             unit_weight: weight!,
           },
-          { parent: shipment },
+          { parent: shipment, bin },
         );
+      }
       assert.equal(await w.shown(SHIPMENT, shipment, 'gross_weight'), '157.00');
 
       await w.app.runtime.entry.run(
@@ -366,6 +389,18 @@ test(
         assert.ok(
           text.indexOf('Oak boards') < text.indexOf('Glue drums') &&
             text.indexOf('Glue drums') < text.indexOf('Brass hinges'),
+          text,
+        );
+      });
+      await t.test('sorted by the aisle of each line’s bin', () => {
+        const text = made['Aisle walk']!;
+        const at = ['Glue drums', 'Brass hinges', 'Oak boards'].map((goods) =>
+          text.indexOf(goods),
+        );
+        assert.ok(at[0]! >= 0, text);
+        assert.deepEqual(
+          at,
+          [...at].sort((a, b) => a - b),
           text,
         );
       });

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "PAPERS-GAPS-1",
+  "entries": [
+    {
+      "name": "paper-sorted-by-unseen-field",
+      "claim": "Lines are not sorted by a field the maker of the paper may not see.",
+      "file": "packages/postgres-provider/src/document-template-sources.ts",
+      "original": "if (value === undefined)\n                throw new DocumentRequestError(",
+      "replacement": "if (value === 0)\n                throw new DocumentRequestError(",
+      "test": {
+        "files": ["test/unit/paper-gaps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gaps.test.ts",
+          "name": "lines are not sorted by what the maker may not see",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
