@@ -125,8 +125,8 @@
       "name": "door-1-no-yes-on-that-login",
       "claim": "That login writes and spends no confirmation and no approval, with any function's rights.",
       "file": "db/migrations/0403_program_door.sql",
-      "original": "  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;\n  RETURN NULL; END $$;",
-      "replacement": "  RETURN NULL; END $$;",
+      "original": "  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/program-door.test.ts"]
       },

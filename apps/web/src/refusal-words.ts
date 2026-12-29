@@ -1432,6 +1432,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'connection.activationNeedsProof':
     'A connection is switched on by an owner who confirms it with their passkey. Ask an owner.',
   'connection.companyUnknown': 'Choose an active company you may work in.',
+  'connection.ownerOnly':
+    'Only an owner of this company can do this. Ask one of them.',
+  'connection.principalFixed':
+    'The account of a connection never changes. Make a new connection.',
+  // DOOR-1: a company's own program. The program reads none of these; whoever
+  // sees one is a person who tried to put a program in a person's place.
+  'program.attribution':
+    'A program acts under its own name only, never in the name of a person.',
+  'program.needsAPerson':
+    'Only a person can confirm this or give a right. Sign in and do it there.',
+  'program.notAPerson': 'A program cannot stand here. Choose a person.',
+  'program.notCalling': 'The call of this program is over. Let it ask again.',
+  'program.otherCompany':
+    'A program works for the one company it is connected to. Choose that company.',
   'connection.notActive':
     'This connection is not switched on. Switch it on first.',
   'webhook.subscriptionLimit':
