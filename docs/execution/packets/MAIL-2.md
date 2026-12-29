@@ -147,6 +147,4 @@ Everything is closed: without a dialler nothing is dialled, and in the signed-in
 
 **Left:** where one check of files serves several customers and a file of one kills it three times, a message of another that is being checked in those very moments counts tries too, and could be written down as "could not be read"; it is still at the mail server.
 
-**Still running when this was written:** the controls “taken twice” and “a copy starts”, and part of the unit files; the commit CODE FINAL MAIL-2 AGAIN says how they ended.
-
-**Run after the cures:** `mailbox-reading` 17 of 17, `workflow-mail` 11 of 11, `mail-received-lists` 7 of 7 on PostgreSQL, the unit files of what was touched, both type checks, `regen-shared --check`, the schema snapshot made anew. `check-records.sh` could not run here (the clone holds no older history); CI runs it.
+**Run after the cures:** `mailbox-reading` 17 of 17, `workflow-mail` 11 of 11, `mail-received-lists` 7 of 7 on PostgreSQL, the unit files that reach what was touched (none red), the three controls, both type checks, `regen-shared --check`, the schema snapshot made anew. `check-records.sh` could not run here (the clone holds no older history); CI runs it.
