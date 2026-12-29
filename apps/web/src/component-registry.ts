@@ -37,7 +37,7 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
-  suggestedFrom,
+  PROPOSAL_SEEN,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
@@ -1022,8 +1022,10 @@ interface SurfaceValidationRefusal {
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
     /** LINK-START-1: what was ticked "leave empty". */
     readonly leftEmpty?: readonly string[];
-    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    /** LINK-START-1: what was chosen for the person, each with its sentence. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** CHOICE-MEMORY-1: those of them that were chosen before. */
+    readonly remembered?: readonly string[];
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -7892,6 +7894,22 @@ const takesMark = (takes: string | undefined, label: string) =>
     ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
     : '';
 
+/** The person has seen what is suggested, so that it is not asked again. */
+const seenMarks = (context: SurfaceComponentContext, id: string): string =>
+  [
+    SUGGESTION_SEEN,
+    ...(context.feedback &&
+    'validation' in context.feedback &&
+    context.feedback.validation.remembered?.includes(id)
+      ? [PROPOSAL_SEEN]
+      : []),
+  ]
+    .map(
+      (mark) =>
+        `<input type="hidden" name="${mark}${escapeHtml(id)}" value="yes">`,
+    )
+    .join('');
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -7932,11 +7950,9 @@ function renderRelationPicker(
   const startNote =
     suggested === undefined
       ? startsAsNote(context.view, picker.relationId)
-      : suggestedFrom(suggested);
+      : suggested;
   const seen =
-    suggested === undefined
-      ? ''
-      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
+    suggested === undefined ? '' : seenMarks(context, picker.relationId);
   const starts = startNote
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
@@ -8922,9 +8938,11 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
+      const proposed = record ? undefined : validation?.suggested?.[fieldId];
       const hint =
         [
-          fieldHint(declared) ??
+          proposed ??
+            fieldHint(declared) ??
             (fieldId === numberField ? unitNumberNote(label) : undefined) ??
             startsAsNote(context.view, fieldId),
           ruleNote(context.view, fieldId),
@@ -9034,7 +9052,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${proposed === undefined ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';

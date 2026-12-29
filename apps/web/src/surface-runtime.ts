@@ -38,6 +38,7 @@ import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting
 import {
   leftEmptyOf,
   SUGGESTED_FIRST,
+  proposalNote,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import {
@@ -172,7 +173,7 @@ import {
   ReviewedLinkedSteps,
 } from '../../../packages/canonical-model/src/linked-step.js';
 import type {
-  SuggestedLink,
+  SuggestedStart,
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -14743,6 +14744,7 @@ type FormFieldRefusal = {
   proposedRelations?: Readonly<Record<string, unknown>>;
   leftEmpty?: readonly string[];
   suggested?: Readonly<Record<string, string>>;
+  remembered?: readonly string[];
   suggestedOptions?: Readonly<Record<string, SurfaceRelationPickerOption>>;
   /** ROLE-SHARED-2: records of that name, and the company a tick was for. */
   sameName?: SameNameAsked;
@@ -14827,47 +14829,71 @@ async function suggestionsFor(
     : null;
   const left = leftEmptyShown(input).leftEmpty ?? [];
   const asked = (
-    await gateways.operationGateway.suggestLinks(
+    await gateways.operationGateway.suggestStarts(
       view,
       operation.operationId,
-      relations,
+      {
+        relations,
+        values: (input.values ?? {}) as Readonly<Record<string, unknown>>,
+      },
       typeof company === 'string' ? company : null,
     )
   ).filter(
-    ({ relationId }) =>
-      submission[`${SUGGESTION_SEEN}${relationId}`] !== 'yes' &&
-      !left.includes(relationId),
+    ({ fieldId, link }) =>
+      submission[`${SUGGESTION_SEEN}${fieldId}`] !== 'yes' &&
+      !left.includes(fieldId) &&
+      // CHOICE-MEMORY-1: only what this form asks can be shown on it.
+      (link || submission[`value:${fieldId}`] !== undefined),
   );
   // Only somebody the form can show already chosen is suggested.
-  const found: (SuggestedLink & { option: SurfaceRelationPickerOption })[] = [];
+  const found: (SuggestedStart & { option?: SurfaceRelationPickerOption })[] =
+    [];
   for (const one of asked) {
+    if (!one.link) {
+      found.push(one);
+      continue;
+    }
     const option = await linkedOption(
       view,
       gateways,
       selection.surfaces,
       binding,
       typeof company === 'string' ? company : null,
-      one.relationId,
-      one.recordId,
+      one.fieldId,
+      String(one.value),
     );
     if (option) found.push({ ...one, option });
   }
   if (!found.length) return null;
+  const refusal = formFieldRefusal([], input);
   return {
-    ...formFieldRefusal([], input),
+    ...refusal,
     suggestedOptions: Object.fromEntries(
-      found.map(({ relationId, option }) => [relationId, option]),
+      found.flatMap(({ fieldId, option }) =>
+        option ? [[fieldId, option]] : [],
+      ),
     ),
     message: SUGGESTED_FIRST,
+    proposedValues: {
+      ...refusal.proposedValues,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [] : [[fieldId, value]],
+        ),
+      ),
+    },
     proposedRelations: {
       ...relations,
       ...Object.fromEntries(
-        found.map(({ relationId, recordId }) => [relationId, recordId]),
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [[fieldId, value]] : [],
+        ),
       ),
     },
     suggested: Object.fromEntries(
-      found.map(({ relationId, from }) => [relationId, from]),
+      found.map((one) => [one.fieldId, proposalNote(one)]),
     ),
+    remembered: found.flatMap(({ fieldId, told }) => (told ? [fieldId] : [])),
   };
 }
 

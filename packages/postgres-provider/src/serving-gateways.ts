@@ -1824,11 +1824,25 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   }
 
   // LINK-START-1: read as the write would read it, never from a page snapshot.
-  override async suggestLinks(
-    ...args: Parameters<SemanticOperationGateway['suggestLinks']>
+  override async suggestStarts(
+    ...args: Parameters<SemanticOperationGateway['suggestStarts']>
   ) {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.suggestLinks(...args));
+    return withoutReadSnapshot(() => gateway.suggestStarts(...args));
+  }
+
+  override async proposeChoices(
+    ...args: Parameters<SemanticOperationGateway['proposeChoices']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  override async askChoicesTogether(
+    ...args: Parameters<SemanticOperationGateway['askChoicesTogether']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askChoicesTogether(...args));
   }
 
   override async previewLineFill(

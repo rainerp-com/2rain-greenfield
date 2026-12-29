@@ -578,7 +578,8 @@ export function createLinkChangeGateway(options: {
     );
     const rules = suggestedStarts(create?.inputContract).filter(
       // The first place that has a value counts: only where this link is it.
-      ({ places }) => places?.[0]?.relationId === ask.relationId,
+      ({ places, remembers }) =>
+        !remembers && places?.[0]?.relationId === ask.relationId,
     );
     if (!create || !rules.length || !ask.to) return [];
     const found = await operationGateway.suggestLinks(
