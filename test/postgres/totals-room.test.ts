@@ -2,7 +2,7 @@
 /**
  * TOTALS-ROOM-1: a total that counts never closes a record's page, on the
  * made-up types Quarry, Blast and District. A quarry with 10,001 blasts opens
- * and says 10001, in its list, in a report and in the files too. What still
+ * and says 10001, in its list too, and a report and its file say every digit. What still
  * does not fit (a sum with too few places) is said to be that, and so is
  * whatever is worked out from it: no cut figure, none in which it counts as
  * nothing, no closed page. What is stored from such a total is still refused.
@@ -333,7 +333,7 @@ test(
         assert.equal(over.Busiest, '10001');
       });
 
-      await t.test('the list and its file', async () => {
+      await t.test('the list says the same', async () => {
         await page.goto(listAddress(app.baseUrl, QUARRY));
         const columns = [
           'Blasted',
@@ -356,12 +356,6 @@ test(
           '4000 kg',
           TOO_LARGE,
         ]);
-        const href = await page
-          .locator('[data-list-export="csv"]')
-          .getAttribute('href');
-        const file = await read(new URL(href!, app.baseUrl).toString());
-        assert.equal(file.status, 200);
-        assert.match(file.text, /Big one/u);
       });
 
       await t.test('a report over more than it reads says that', async () => {

@@ -28114,7 +28114,20 @@ async function resolveTimeTotals(
     const over =
       plan.aggregandTotal !== undefined &&
       input.records.length > (plan.maximumLines ?? 0);
-    return [{ plan, time, input, over }];
+    // TOTALS-ROOM-1: over its bound none is read, and only that is decided.
+    const others =
+      over &&
+      input.companies.some(
+        (company) => company === null || company !== input.parent,
+      );
+    return [
+      {
+        plan,
+        time,
+        input: over ? { ...input, records: [], companies: [] } : input,
+        over: over && (others ? null : ('tooLarge' as const)),
+      },
+    ];
   });
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
@@ -28128,15 +28141,15 @@ async function resolveTimeTotals(
       // company, NOT counted: a roll-up with no records is still decided by
       // the permission, and the record never adds its own time, even when
       // its records are its own type (a phase under a phase; confirm 1).
-      // TOTALS-ROOM-1: over its bound none is read, and only that is decided.
-      const added = over ? [] : input.records;
       const records = plan.aggregandTotal
-        ? [...added, input.self!]
+        ? [...input.records, input.self!]
         : input.records;
       const companies = plan.aggregandTotal
-        ? [...(over ? [] : input.companies), input.parent ?? null]
+        ? [...input.companies, input.parent ?? null]
         : input.companies;
-      const counted = records.map((_, position) => position < added.length);
+      const counted = records.map(
+        (_, position) => position < input.records.length,
+      );
       const parameters = [
         time.releaseId,
         time.permissionId,
@@ -28177,8 +28190,8 @@ async function resolveTimeTotals(
         continue;
       }
       // More records than its bound: never the time of a part of them.
-      if (over) {
-        values.set(plan.fieldId, 'tooLarge');
+      if (over !== false) {
+        values.set(plan.fieldId, over);
         continue;
       }
       const counts = (plan.aggregandTotal ?? plan).operator === 'count';
