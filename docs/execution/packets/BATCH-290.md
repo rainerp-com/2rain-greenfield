@@ -37,6 +37,7 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 - **Excel:** asked again, a file stays of the kind first asked for; a company that is none gives no file and no error page; a report's column Company holds the name. One file was opened in LibreOffice: numbers, days, a leading 0 and `=1+1` as text are right.
 - **Printed lines by a partner's code** (PAPERS-GAPS-1 with PARTNER-CODES-1): one test, `partner-codes-issued`.
 - **The assistant's first call** passed its limit of 16,384 bytes with four new kinds. Seven kinds say their purpose in a shorter sentence; none lost a word of its rules.
+- **A cure of BUILT-IN-OUT-1:** with the built-in orders gone no form offers a currency, so the assistant refused every one. It takes the currencies that the platform knows now, and only one that the person named (`session.ts` as in `e9552dd16f`; `agent-currency`, on a made-up type).
 - **`days` reads as in Excel now** (FORMULAS-1): `days([End], [Start])`, the end first. A formula that stands keeps its meaning and is shown in the new order; nothing we ship was typed in the old one.
 - **What a set writes** (its parts, how many for one) stands on the one list of written fields, so a figure kept from somebody is followed there too.
 - **FIRST-STOCK-1:** its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0408 or 0409.
@@ -62,3 +63,4 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 - SETS-1: who may not read the parts sees the stock of those lines as withheld, also without a set. The first cost plan (0315) still counts a priced line by its own item, not by its parts; it is a comparison, nothing is posted from it.
 - A copied record does not take along links between lines of the same record.
 - FORMULAS-1's change for many records at once waits for BULK-1, which is not in this batch.
+- The platform's own list of currencies has CAD and USD. The assistant refuses EUR, though a contact can have it as its currency.
