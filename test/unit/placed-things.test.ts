@@ -9,6 +9,8 @@ import {
   engineParts,
   registerEnginePart,
 } from '../../packages/canonical-model/src/engine-parts.js';
+import { asWhole } from '../../packages/compiler/src/unplaced.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { unplacedThings } from '../../packages/canonical-model/src/placed-things.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { shippedApplication } from '../helpers/design-in-use.js';
@@ -87,4 +89,17 @@ test('the parts name acts that are there, and what they need of another', () => 
       registerEnginePart({ ...part, acts: ['flyKite'], takenOff: ['gone'] }),
     /whole sentences/u,
   );
+});
+
+test('a release that kept what its design did not place is refused', () => {
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const closed = new Set(['a.b:operation.kept']);
+  const of = (lifecycle: string) => ({
+    operations: [
+      { operationId: 'a.b:operation.kept', lifecycle },
+      { operationId: 'a.b:operation.other', lifecycle: 'active' },
+    ],
+  });
+  assert.equal(asWhole(family, of('active'), closed), null);
+  assert.deepEqual(asWhole(family, of('retired'), closed), of('active'));
 });

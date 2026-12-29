@@ -25,6 +25,7 @@ import {
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -139,8 +140,19 @@ export function companyActEngines(options: {
         }
       : null;
   };
-  /** By the person's own right, or by a tick of their role for that company. */
+  /** By the person's own right, or by a tick of their role for that company; and
+   * only who may open the company's record, as on its own page. */
   const wayIn = async (
+    view: RequestRuntimeView,
+    operation: Operation,
+    company: string,
+  ): Promise<'own' | 'tick' | null> => {
+    const way = await rightTo(view, operation, company);
+    return way && (await revisionOf(view, operation, company)) !== null
+      ? way
+      : null;
+  };
+  const rightTo = async (
     view: RequestRuntimeView,
     { operationId }: Operation,
     company: string,
@@ -178,7 +190,23 @@ export function companyActEngines(options: {
     );
     return seen.filter((_, at) => may[at] !== null);
   };
-  const revisionOf = async (
+  /** Asked once for all the buttons of one request. */
+  const revisions = new WeakMap<
+    RequestRuntimeView,
+    Map<string, Promise<number | null>>
+  >();
+  const revisionOf = (
+    view: RequestRuntimeView,
+    operation: Operation,
+    company: string,
+  ): Promise<number | null> => {
+    const known = revisions.get(view) ?? new Map<string, never>();
+    revisions.set(view, known);
+    const read = known.get(company) ?? readRevision(view, operation, company);
+    known.set(company, read);
+    return read;
+  };
+  const readRevision = async (
     view: RequestRuntimeView,
     operation: Operation,
     company: string,
@@ -187,21 +215,26 @@ export function companyActEngines(options: {
       view,
       operation.readBackQueryId,
     )?.legalEntityScope;
-    const read = await queryGateway.invoke(
-      view as Held,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: operation.readBackQueryId,
-        arguments: {
-          recordId: company,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company],
-          }),
-        },
-      } as never,
-    );
-    return read.records[0]?.revision ?? null;
+    try {
+      const read = await queryGateway.invoke(
+        view as Held,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: operation.readBackQueryId,
+          arguments: {
+            recordId: company,
+            ...(scope && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }),
+          },
+        } as never,
+      );
+      return read.records[0]?.revision ?? null;
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    }
   };
   /** The act as a review of its operation knows it: an input by its argument. */
   const asTask = (act: BooksAct, { operationId }: Operation) => ({

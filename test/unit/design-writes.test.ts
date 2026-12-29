@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BOOKS_ACTS } from '../../packages/canonical-model/src/books-acts.js';
 import {
   copiesFromFields,
   designWrites,
@@ -104,6 +105,9 @@ const STEP_EXEMPT: Exempt = {
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
+  // BOOKS-PARTS-1: every act on a company as a whole.
+  'the ledger’s own record, as a person types it; a review shows what it comes to':
+    BOOKS_ACTS.map(({ kind }) => kind).join(' '),
   'what is left to pay of an invoice goes onto its own credit note: what its customer was charged, never what it cost':
     'writeOff',
   'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
@@ -176,6 +180,7 @@ const SECTION_EXEMPT: Exempt = {
   'it shows, finds, prints or sends what is there':
     'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
+  'which pages and statements of an engine a company placed': 'placedThings',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
@@ -1043,7 +1048,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

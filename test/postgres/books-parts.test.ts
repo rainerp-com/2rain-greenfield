@@ -75,6 +75,43 @@ test(
           assert.doesNotMatch(refused.text, /ledger\.[a-zA-Z]/u);
         });
 
+        await t.test('a button gives nobody a right', async () => {
+          const PUT = 'northstar.app:permission.bookkeeping_account_put';
+          const BANK = 'northstar.app:permission.bookkeeping_bank_reconcile';
+          const page = () =>
+            w.visit(w.recordUrl(LOG, record), undefined, 'buyer');
+          const asked = {
+            company: COMPANY,
+            code: '6191',
+            kind: 'expense',
+            label: 'Ropes',
+            active: 'yes',
+          };
+          // Who may not open the company's own record has no act on it.
+          await g.holds('buyer', COMPANY);
+          const scoped = (await page()).text;
+          assert.match(scoped, /Quiet water/u);
+          assert.doesNotMatch(scoped, /New account/u);
+          await g.holds('buyer', null);
+          assert.match((await page()).text, /New account.*Read a statement/su);
+          const held = await g
+            .at(LOG, record, put.actionId, { actor: 'buyer' })
+            .review(asked);
+          assert.equal(held.status, 200, held.text.slice(0, 500));
+          await g.holds('buyer', null, [PUT, BANK]);
+          const without = (await page()).text;
+          assert.match(without, /Quiet water/u);
+          assert.doesNotMatch(without, /New account|Read a statement/u);
+          const at = g.at(LOG, record, put.actionId, { actor: 'buyer' });
+          for (const refused of [
+            await at.open(),
+            await at.review(asked),
+            await at.yes(held),
+          ])
+            assert.match(refused.text, /do not have the right/u);
+          assert.equal((await accounts('6191')).n, 0);
+        });
+
         await t.test('a bank statement is started from there', async () => {
           await f.write(COMPANY, day, [
             ['1010', 'D', 100_000],
