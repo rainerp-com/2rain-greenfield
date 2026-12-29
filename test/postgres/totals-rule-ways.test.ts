@@ -17,6 +17,7 @@ import {
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { changeKindBase } from '../helpers/change-kind-cases.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -168,10 +169,48 @@ const DESIGN = [
     states: [{ label: 'Draft' }, { label: 'Accepted' }],
     transitions: [{ label: 'Accept', from: 'Draft', to: 'Accepted' }],
   },
+  // Two that are both counted at a bank and at a quay, each limited at one.
+  type('Bank', [decimal('Room')]),
+  type('Quay', [decimal('Room')]),
+  ...['ferry', 'barge'].flatMap((one) => [
+    type(one === 'ferry' ? 'Ferry' : 'Barge', [decimal('Load', true)]),
+    link(one, 'bank', 'Bank'),
+    link(one, 'quay', 'Quay'),
+    total('bank', `By ${one}`, `${one}_bank`, `${one}_load`),
+    total('quay', `By ${one}`, `${one}_quay`, `${one}_load`),
+  ]),
+  limit('bank', 'by_ferry', 'room'),
+  limit('quay', 'by_barge', 'room'),
+  // An action that asks for the number its own rule reads.
+  type('Shift', [decimal('Allowed')]),
+  type('Task', [decimal('Hours', true)]),
+  link('task', 'shift', 'Shift'),
+  total('shift', 'Worked', 'task_shift', 'task_hours'),
+  {
+    kind: 'declareLifecycle',
+    entity: id('entity.custom_shift'),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Closed' }],
+    transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+  },
+  {
+    kind: 'extendLifecycle',
+    entity: id('entity.custom_shift'),
+    states: [{ label: 'Settled' }],
+    transitions: [
+      {
+        label: 'Settle',
+        from: 'Open',
+        to: 'Settled',
+        asks: [id('field.custom_shift_allowed')],
+      },
+    ],
+  },
 ];
 const NO_PAIRS = 'Two options on the lines do not go together.';
-/** The rule on "Accept", drafted as the form of Customize drafts it. */
-function pairsRule() {
+const WORKED = 'More was worked than is allowed.';
+/** A rule on an action, drafted as the form of Customize drafts it. */
+function atMostZero(of: string, on: string, total_: string, message: string) {
   const applied = applyCustomizationPatches(changeKindBase, DESIGN as never);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   const target = customizationTargets(
@@ -179,18 +218,36 @@ function pairsRule() {
       typeof customizationTargets
     >[0],
   ).validationTargets?.find(
-    ({ entityId }) => entityId === id('entity.custom_order'),
+    ({ entityId }) => entityId === id(`entity.custom_${of}`),
   );
   assert.ok(target);
-  const accept = target.actions?.find(({ label }) => label === 'Accept');
-  assert.ok(accept);
+  const action = target.actions?.find(({ label }) => label === on);
+  assert.ok(action);
   return literalValidationDraft(target, {
-    fieldId: id('field.custom_order_wrong_pairs'),
+    fieldId: id(`field.custom_${of}_${total_}`),
     check: 'maximum',
     limit: '0',
-    message: NO_PAIRS,
-    action: accept.operationIds[0],
+    message,
+    action: action.operationIds[0],
   });
+}
+const pairsRule = () => atMostZero('order', 'Accept', 'wrong_pairs', NO_PAIRS);
+/** The same with a field of the record in the place of the 0. */
+function workedRule() {
+  const drafted = atMostZero(
+    'shift',
+    'Settle',
+    'worked',
+    WORKED,
+  ) as unknown as {
+    rule: { predicate: { left: object; right: object } };
+  };
+  const { left } = drafted.rule.predicate;
+  drafted.rule.predicate.right = {
+    ...left,
+    fieldId: id('field.custom_shift_allowed'),
+  };
+  return drafted;
 }
 
 test(
@@ -199,12 +256,13 @@ test(
   (t) =>
     withEphemeralPostgres(
       'totals-rule-ways',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const url = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const runtime = await startRuntime(url, 'totals-rule-ways', {
           compiledApplication: installableRelease([
             ...DESIGN,
             pairsRule(),
+            workedRule(),
           ] as never),
           capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         });
@@ -426,6 +484,79 @@ test(
               }
               assert.equal(await shown('box', a, 'left_with'), '16.00');
               assert.equal(await shown('box', b, 'come_in'), '16.00');
+            },
+          );
+
+          await t.test(
+            'two types with limits at different records never wait in a circle',
+            async () => {
+              const [bank, quay] = [
+                await made('bank', { name: 'Bank', room: '1000' }),
+                await made('quay', { name: 'Quay', room: '1000' }),
+              ];
+              const circles = async () => {
+                // The numbers of a connection are handed over after a moment.
+                await new Promise((then) => setTimeout(then, 1_500));
+                const { rows } = await pool.query<{ found: string }>(
+                  'SELECT deadlocks::text AS found FROM pg_stat_database WHERE datname = current_database()',
+                );
+                return Number(rows[0]!.found);
+              };
+              const before = await circles();
+              const later = (ms: number) =>
+                new Promise((then) => setTimeout(then, ms));
+              const one = (local: string) =>
+                add(local, { name: 'A', load: '1' }, { bank, quay });
+              const stored = await pool.query<{ name: string }>(
+                `SELECT format('%I.%I', table_schema, table_name) AS name
+                   FROM information_schema.tables
+                  WHERE table_schema = 'north_star_module'
+                    AND table_name = $1`,
+                [physicalNameFor('table', id('entity.custom_bank'))],
+              );
+              for (let round = 0; round < 3; round += 1) {
+                // While somebody has the bank, a ferry waits for it, and then a
+                // barge comes: it must not take the quay and wait for the bank.
+                const other = await pool.connect();
+                try {
+                  await other.query('BEGIN');
+                  await other.query(
+                    `SELECT 1 FROM ${stored.rows[0]!.name} WHERE record_id = $1 FOR UPDATE`,
+                    [bank],
+                  );
+                  const ferry = one('ferry');
+                  await later(700);
+                  const barge = one('barge');
+                  await later(700);
+                  await other.query('COMMIT');
+                  assert.deepEqual(
+                    [(await ferry).said, (await barge).said],
+                    ['done', 'done'],
+                  );
+                } finally {
+                  other.release();
+                }
+              }
+              assert.equal(await circles(), before);
+              assert.equal(await shown('bank', bank, 'by_ferry'), '3.00');
+              assert.equal(await shown('quay', quay, 'by_barge'), '3.00');
+            },
+          );
+
+          await t.test(
+            'at the end a rule reads what the action itself wrote',
+            async () => {
+              const shift = await made('shift', { name: 'A', allowed: '5' });
+              await made('task', { name: 'A', hours: '3' }, { shift });
+              const settle = async (allowed: string) =>
+                tried('custom_shift_action_settle', {
+                  ...(await at('shift', shift)),
+                  arguments: { [id('field.custom_shift_allowed')]: allowed },
+                });
+              assert.equal(await settle('2'), WORKED);
+              assert.equal(await shown('shift', shift, 'allowed'), '5.00');
+              assert.equal(await settle('4'), 'done');
+              assert.equal(await shown('shift', shift, 'allowed'), '4.00');
             },
           );
 

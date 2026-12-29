@@ -123,6 +123,28 @@
           "expected": "done"
         }
       ]
+    },
+    {
+      "name": "totals-rule-notes-go-back",
+      "claim": "What an act noted goes back with its savepoint. PostgreSQL gives up the lock with it; an act that still notes the record as held writes without one, and two people at once take the last of it.",
+      "file": "packages/postgres-provider/src/taken-limits.ts",
+      "original": "    if (act) Object.assign(act, notesOf(noted!));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/totals-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that is tried again waits its turn, too",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that was passed over leaves no rule behind",
+          "expected": "A draw of this round is held"
+        }
+      ]
     }
   ]
 }

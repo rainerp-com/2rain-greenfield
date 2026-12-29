@@ -14,6 +14,8 @@ import * as customization from '../../packages/customization/src/index.js';
 import { takenLimitKind } from '../../packages/customization/src/change-kinds/index.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
 import { takenLimitRule } from '../../packages/customization/src/apply/declare-taken-limit.js';
+import { actionRuleSentence } from '../../packages/customization/src/render.js';
+import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { takenFigure } from '../../packages/postgres-provider/src/taken-limits.js';
 
 type Json = Record<string, unknown>;
@@ -115,9 +117,49 @@ test('a limit is set, changed and taken off, and the approver reads each', () =>
   });
   assert.match(
     customization.takenLimitSentences(set, gone).join(),
-    /may go above “Agreed” again/u,
+    /may go above “Agreed” again.*“Drawn” still adds up at most 100,000 records of each: that number stays\./u,
   );
   assert.deepEqual(customization.takenLimitSentences(set, set), []);
+});
+
+test('the card of a rule on an action says that a total is asked again', () => {
+  const design = normalizeApplicationPackage(
+    authored([
+      ...TYPES,
+      {
+        kind: 'declareLifecycle',
+        entity: POOL,
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Done' }],
+        transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+      },
+    ]),
+  ) as unknown as Json;
+  const target = customization
+    .customizationTargets(design as never)
+    .validationTargets?.find(({ entityId }) => entityId === POOL);
+  const action = target?.actions?.[0]?.operationIds[0];
+  assert.ok(target && action);
+  const card = (fieldId: string, check: string) => {
+    const { rule } = literalValidationDraft(target, {
+      fieldId: id(`field.custom_pool_${fieldId}`),
+      check,
+      limit: '1',
+      message: 'Not yet.',
+      action,
+    }) as unknown as { rule: Json };
+    return actionRuleSentence(design, rule) ?? '';
+  };
+  const again = /and again, .* when the action's own steps are done\./u;
+  assert.match(card('drawn', 'minimum'), again);
+  assert.match(
+    card('drawn', 'minimum'),
+    /at least so much of “Drawn” after those steps, too: if they use it up themselves, “Finish” can never be done\./u,
+  );
+  assert.match(card('drawn', 'maximum'), again);
+  assert.doesNotMatch(card('drawn', 'maximum'), /at least/u);
+  // A number of the record itself is asked before the action alone.
+  assert.doesNotMatch(card('spare', 'minimum'), /again|at least/u);
 });
 
 test('Customize refuses, in words, what would not hold', () => {

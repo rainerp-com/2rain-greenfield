@@ -45,6 +45,51 @@ function engineWrittenFields(design: unknown): ReadonlySet<string> {
   return found;
 }
 
+/** Which record types the totals of a type's records lead to: from the one
+ * that is counted to the one that shows the total. */
+function totalsLeadTo(
+  revision: Revision,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const relations = new Map<string, Revision['relations'][number]>(
+    revision.relations.map((one) => [one.relationId, one]),
+  );
+  const next = new Map<string, Set<string>>();
+  for (const { relationId } of revision.rollups ?? []) {
+    const relation = relationId && relations.get(relationId);
+    if (!relation) continue;
+    const from = relation.sourceEntity.targetId;
+    next.set(
+      from,
+      (next.get(from) ?? new Set()).add(relation.targetEntity.targetId),
+    );
+  }
+  return next;
+}
+
+const read = new WeakMap<
+  Revision,
+  {
+    readonly written: ReadonlySet<string>;
+    readonly engineWritten: ReadonlySet<string>;
+    readonly next: ReadonlyMap<string, ReadonlySet<string>>;
+  }
+>();
+/** What is the same for every limit of a design, read from it once: Customize
+ * asks about each total with each field of its type. */
+function readOnce(revision: Revision) {
+  let found = read.get(revision);
+  if (!found)
+    read.set(
+      revision,
+      (found = {
+        written: uncountableEntityIds(revision),
+        engineWritten: engineWrittenFields(revision),
+        next: totalsLeadTo(revision),
+      }),
+    );
+  return found;
+}
+
 /**
  * TOTALS-RULE-1: why a limit on what is taken would not be asked of every
  * writer, or could make two people wait for each other; null when it holds.
@@ -55,10 +100,9 @@ export function takenLimitProblem(
   guardable: ReadonlySet<string>,
 ): string | null {
   const { targetId } = binding.rule;
-  const written = uncountableEntityIds(revision);
+  const { engineWritten, next, written } = readOnce(revision);
   if (written.has(targetId))
     return 'The platform writes these records itself, so it could change what may be taken without asking the limit.';
-  const engineWritten = engineWrittenFields(revision);
   const sides = takenLimitSides(binding.rule);
   if (engineWritten.has(sides?.limit ?? ''))
     return 'The platform writes this number itself, so it could change what may be taken without asking the limit. Choose a number that people fill in.';
@@ -87,19 +131,6 @@ export function takenLimitProblem(
   }
   // One order of locks: a record that takes is locked before what it takes
   // from, so no chain of totals may lead from the second back to the first.
-  const relations = new Map<string, Revision['relations'][number]>(
-    revision.relations.map((one) => [one.relationId, one]),
-  );
-  const next = new Map<string, Set<string>>();
-  for (const { relationId } of revision.rollups ?? []) {
-    const relation = relationId && relations.get(relationId);
-    if (!relation) continue;
-    const from = relation.sourceEntity.targetId;
-    next.set(
-      from,
-      (next.get(from) ?? new Set()).add(relation.targetEntity.targetId),
-    );
-  }
   const reached = new Set<string>();
   const open = [targetId as string];
   for (let at = open.pop(); at !== undefined; at = open.pop())

@@ -134,7 +134,7 @@ export function takenLimitSentences(from: Row, to: Row): string[] {
       after.some(({ ruleId }) => ruleId === limit.ruleId)
         ? []
         : [
-            `“${takenLabel(from, limit.total)}” of ${label(from, limit.entity)} may go above “${takenLabel(from, limit.atMost)}” again: the limit “${limit.message}” is taken off.`,
+            `“${takenLabel(from, limit.total)}” of ${label(from, limit.entity)} may go above “${takenLabel(from, limit.atMost)}” again: the limit “${limit.message}” is taken off.${countedAtMost(to, limit.total) === '0' ? '' : ` “${takenLabel(from, limit.total)}” still adds up at most ${countedAtMost(to, limit.total)} records of each: that number stays.`}`,
           ],
     ),
   ];

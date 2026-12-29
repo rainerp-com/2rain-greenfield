@@ -11,7 +11,7 @@ import {
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { takenInOneAct } from './taken-limits.js';
+import { TAKEN_BUSY, takenInOneAct, takenSavepoint } from './taken-limits.js';
 
 import {
   bindWriterChildSession,
@@ -307,7 +307,7 @@ export async function withRecordWriterChildRequest<T>(
       context: trustedContextForRequestRuntimeView(viewForRow),
     };
     const client = parent.client;
-    await client.query('SAVEPOINT record_writer_request');
+    const back = await takenSavepoint(client, 'record_writer_request');
     try {
       await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(viewForRow));
@@ -318,7 +318,7 @@ export async function withRecordWriterChildRequest<T>(
       await client.query('RELEASE SAVEPOINT record_writer_request');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK TO SAVEPOINT record_writer_request');
+      await back();
       await client.query('RELEASE SAVEPOINT record_writer_request');
       throw error;
     } finally {
@@ -333,6 +333,26 @@ export async function withRecordWriterChildRequest<T>(
   } finally {
     delete parent.pending;
   }
+}
+
+/**
+ * TOTALS-RULE-1: a row of a file that meets somebody else on the record it takes
+ * from is no wrong row. What `write` wrote is undone and its locks are given
+ * back, so it is tried again after a moment, three times at most; the file's own
+ * time ends it sooner.
+ */
+export async function rowPastOthers<T>(write: () => Promise<T>): Promise<T> {
+  for (let tried = 0; ; tried += 1)
+    try {
+      return await write();
+    } catch (error) {
+      if (
+        tried === 3 ||
+        (error as { readonly code?: unknown } | null)?.code !== TAKEN_BUSY
+      )
+        throw error;
+      await new Promise((again) => setTimeout(again, 100 * 2 ** tried));
+    }
 }
 
 /**

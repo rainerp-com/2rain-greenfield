@@ -23,6 +23,7 @@ import type {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import { takenLimitSides } from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   MALFORMED_TAKEN_TOTAL,
@@ -86,17 +87,30 @@ export type TakenTeller = (
   source: { readonly recordId: string; readonly company: string | null },
 ) => Promise<string | null>;
 
-interface Act {
+/** What an act notes on its way. PostgreSQL forgets the locks and the writes
+ * since a savepoint when it goes back there; `takenSavepoint` forgets these. */
+interface Notes {
+  /** Asked again when all is written: a rule that read a total before. */
+  readonly later: ReadonlyMap<string, () => Promise<void>>;
+  readonly held: ReadonlySet<string>;
+  readonly last: string;
+  readonly asked: ReadonlyMap<string, Asked>;
+  /** What a part that may be passed over found first (`takenPart`). */
+  readonly part: ReadonlyMap<string, Asked> | null;
+}
+
+interface Act extends Notes {
   /** The release check writes made-up records, which no limit is for. */
   verifying: boolean;
   /** Of the person whose press it is; a list learns it with its first step. */
   tells: TakenTeller | null;
-  /** Asked again when all is written: a rule that read a total before. */
-  readonly later: Map<string, () => Promise<void>>;
-  readonly held: Set<string>;
+  later: Map<string, () => Promise<void>>;
+  held: Set<string>;
   last: string;
-  readonly asked: Map<string, Asked>;
+  asked: Map<string, Asked>;
+  part: Map<string, Asked> | null;
   storage: StorageTargetPayloadV1 | undefined;
+  readonly underModule: <R>(run: () => Promise<R>) => Promise<R>;
 }
 
 const acts = new WeakMap<PoolClient, Act>();
@@ -192,6 +206,37 @@ function countedLinks(
   );
 }
 
+const totalled = new WeakMap<
+  object,
+  ReadonlyMap<string, ReadonlySet<string>>
+>();
+/** The links by which records of this type are totalled, with a limit or not:
+ * a write locks those records too (`lockTotalledParents`), so they are locked
+ * with the ones a limit is about. Taken later, two types with limits on
+ * different links would each hold what the other waits for. */
+function totalledLinks(
+  { view }: Scoped,
+  entityId: string,
+): ReadonlySet<string> {
+  const payload = view.projections.operation.payload as object;
+  let known_ = totalled.get(payload);
+  if (!known_) {
+    const found = new Map<string, Set<string>>();
+    for (const {
+      effect,
+      inputContract,
+      lifecycle,
+    } of parsePinnedOperationCatalog(payload)) {
+      const of = 'entity' in effect ? effect.entity?.targetId : undefined;
+      if (lifecycle !== 'active' || !of) continue;
+      for (const { relationId } of inputContract?.totalledRelations ?? [])
+        found.set(of, (found.get(of) ?? new Set()).add(relationId));
+    }
+    totalled.set(payload, (known_ = found));
+  }
+  return known_.get(entityId) ?? new Set();
+}
+
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()`;
@@ -257,9 +302,11 @@ export function lockPlace(
 const keyOf = ({ entity, recordId, company }: Source) =>
   `${entity.entityId} ${recordId.toLowerCase()} ${company ?? ''}`;
 
-/** A press waits this long for a record somebody else holds, and no longer: a
- * few people on one record behind one slow press must not stop the others. */
-const WAIT = '4000ms';
+/** A press waits this long (ms) for a record somebody else holds, and no
+ * longer: a few people on one record behind one slow press must not stop the
+ * others. Where a statement has less time than that, as a row of a file does,
+ * the wait ends before it: the row is then tried again, and the file goes on. */
+const WAIT = 4_000;
 
 /** Holds the records that are taken from until the act is done, in order. */
 async function hold(
@@ -275,8 +322,11 @@ async function hold(
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   if (!wanted.length) return;
   const { rows } = await client.query<{ was: string }>(
-    `SELECT was, set_config('lock_timeout', $1, true)
-       FROM (SELECT current_setting('lock_timeout') AS was OFFSET 0) AS now`,
+    `SELECT was, set_config('lock_timeout',
+              least($1::int, CASE WHEN may > 0 THEN greatest(1, may * 9 / 10) END)::text, true)
+       FROM (SELECT current_setting('lock_timeout') AS was,
+                    (extract(epoch FROM current_setting('statement_timeout')::interval) * 1000)::int AS may
+             OFFSET 0) AS now`,
     [WAIT],
   );
   for (const [place, { entity, recordId, company }] of wanted) {
@@ -362,16 +412,16 @@ async function figuresOf(
 }
 
 /** Nobody is stopped who takes no more than before (the limit came later). */
-async function judge(
+async function refusalOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   { anchors, before, limit, side, source }: Asked,
-): Promise<void> {
+): Promise<ModuleRuntimeInterpreterError | null> {
   const now = await figuresOf(client, storage, limit, source);
   const room = now && roomOf(now);
-  if (!now || room === null || room >= 0n) return;
+  if (!now || room === null || room >= 0n) return null;
   const was = roomOf(before);
-  if (was !== null && room >= was) return;
+  if (was !== null && room >= was) return null;
   const act = actOf(client);
   const { rule } = limit.binding;
   let said = rule.message.trim();
@@ -403,12 +453,25 @@ async function judge(
         : `${was !== null && was > 0n ? `${figure(was)} is left` : 'Nothing is left'}: “${most}” is ${figure(now.limit!)} and “${total}” is ${figure(before.total)} already.`;
     said = `${said}${/[.!?]$/u.test(said) ? '' : '.'} ${title ? `${title}: ` : ''}${title && figures.startsWith('N') ? `n${figures.slice(1)}` : figures}`;
   }
-  throw new ModuleRuntimeInterpreterError(
+  return new ModuleRuntimeInterpreterError(
     'MODULE_VALIDATION_REFUSED',
     said,
     rule.ruleId,
     { fieldAnchors: JSON.stringify(anchors) },
   );
+}
+
+/** Each record that is taken from is asked, always in the same order. */
+async function firstRefusal(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  asked: ReadonlyMap<string, Asked>,
+): Promise<ModuleRuntimeInterpreterError | null> {
+  for (const [, one] of [...asked].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const refused = await refusalOf(client, storage, one);
+    if (refused) return refused;
+  }
+  return null;
 }
 
 /**
@@ -433,7 +496,9 @@ export async function takenInOneAct<T>(
     held: new Set(),
     last: '',
     asked: new Map(),
+    part: null,
     storage: undefined,
+    underModule,
   };
   const connection = connectionOf(client);
   acts.set(connection, act);
@@ -442,15 +507,72 @@ export async function takenInOneAct<T>(
     if (act.asked.size || act.later.size)
       await underModule(async () => {
         for (const [, ask] of act.later) await ask();
-        for (const [, one] of [...act.asked].sort(([a], [b]) =>
-          a < b ? -1 : 1,
-        ))
-          await judge(client, act.storage!, one);
+        const refused = await firstRefusal(client, act.storage!, act.asked);
+        if (refused) throw refused;
       });
     return done;
   } finally {
     acts.delete(connection);
   }
+}
+
+const copyOf = (asked: ReadonlyMap<string, Asked>) =>
+  new Map([...asked].map(([key, one]) => [key, { ...one }]));
+const notesOf = ({ asked, held, last, later, part }: Notes) => ({
+  later: new Map(later),
+  held: new Set(held),
+  last,
+  asked: copyOf(asked),
+  part: part && copyOf(part),
+});
+
+/**
+ * A savepoint that an act may go back to and go on from; what is returned goes
+ * back. The way back gives up the locks, the figures and the rules noted since,
+ * as it does the rows, so what is tried next locks and reads again. Every such
+ * place uses this (`test/architecture/act-savepoints.test.ts`). It is released
+ * as any other.
+ */
+export async function takenSavepoint(
+  client: PoolClient,
+  name: string,
+): Promise<() => Promise<void>> {
+  const act = actOf(client);
+  const noted = act && notesOf(act);
+  await client.query(`SAVEPOINT ${name}`);
+  return async () => {
+    await client.query(`ROLLBACK TO SAVEPOINT ${name}`);
+    // A copy each time: it may go back more than once.
+    if (act) Object.assign(act, notesOf(noted!));
+  };
+}
+
+/**
+ * The same for a part that may be passed over. `tooMuch`, asked before the part
+ * is kept, says whether the part takes more than there is, by what was there
+ * when it began: then it is taken back as for any other rule.
+ */
+export async function takenPart(
+  client: PoolClient,
+  name: string,
+): Promise<{
+  readonly back: () => Promise<void>;
+  readonly tooMuch: () => Promise<Error | null>;
+}> {
+  const act = actOf(client);
+  const back = await takenSavepoint(client, name);
+  const outer = act?.part ?? null;
+  if (act) act.part = new Map();
+  return {
+    back,
+    tooMuch: async () => {
+      const part = act?.part;
+      if (!part) return null;
+      act.part = outer;
+      if (!part.size) return null;
+      return act.underModule(() => firstRefusal(client, act.storage!, part));
+    },
+  };
 }
 
 /** A rule that read a total before the write is asked again when the whole act
@@ -504,6 +626,7 @@ export async function holdTakenFrom(
         one.sourceEntityId === entityId &&
         one.relationColumn.origin !== 'field' &&
         (one.ownership === 'parentScopedChild' ||
+          totalledLinks(scope, entityId).has(one.relationId) ||
           countedLinks(scope, entityId).some(
             ({ relation }) => relation.relationId === one.relationId,
           )),
@@ -547,20 +670,26 @@ export async function takenByRecords(
   const found: StepLockRecord[] = [];
   if (!limitsOf(scope.view).length) return found;
   for (const { entityId, recordId } of records) {
-    const links = countedLinks(scope, entityId);
     const entity = scope.storage.entities.find(
       (one) => one.entityId === entityId,
     );
-    if (!links.length || !entity) continue;
+    const counted = countedLinks(scope, entityId);
+    if (!counted.length || !entity) continue;
+    const links = scope.storage.relations.filter(
+      (one) =>
+        one.sourceEntityId === entityId &&
+        (totalledLinks(scope, entityId).has(one.relationId) ||
+          counted.some(({ relation }) => relation === one)),
+    );
     const row = await ownRow(
       client,
       entity,
       recordId,
       company ?? null,
-      links.map(({ relation }) => relation),
+      links,
       false,
     );
-    for (const { relation } of links) {
+    for (const relation of links) {
       const id = row?.links[relation.relationId];
       if (id) found.push({ entityId: relation.targetEntityId, recordId: id });
     }
@@ -682,18 +811,24 @@ export async function keepWithinTaken(
       side === 'takenFrom'
         ? limit.binding.rule.fieldAnchors
         : amounts.map((one) => one.aggregandFieldId ?? one.relationId);
-    const before = asked.get(key);
-    if (before) {
+    // The act's first figures stay the first; a part has its own beside them.
+    const missing = [asked, act?.part].filter((notes) => {
+      const before = notes?.get(key);
       // What a person changes on the record itself is what they are told of.
-      if (side === 'takenFrom') Object.assign(before, { side, anchors });
-      continue;
-    }
-    const figures = await figuresOf(client, scope.storage, limit, source);
+      if (before && side === 'takenFrom')
+        Object.assign(before, { side, anchors });
+      return notes && !before;
+    });
+    const figures =
+      missing.length > 0 &&
+      (await figuresOf(client, scope.storage, limit, source));
     if (figures)
-      asked.set(key, { limit, source, side, anchors, before: figures });
+      for (const notes of missing)
+        notes!.set(key, { limit, source, side, anchors, before: figures });
   }
   if (act) return none;
   return async () => {
-    for (const one of asked.values()) await judge(client, scope.storage, one);
+    const refused = await firstRefusal(client, scope.storage, asked);
+    if (refused) throw refused;
   };
 }

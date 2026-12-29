@@ -689,8 +689,41 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     entityId,
   );
 
+/** TOTALS-RULE-1: the totals a rule reads, and those it wants so much of. */
+function totalsOfRule(definition: Json, rule: Json) {
+  const labels = new Map(
+    ((definition.rollups ?? []) as readonly Json[]).map((one) => [
+      String(one.fieldId),
+      String(one.label),
+    ]),
+  );
+  const [read, atLeast] = [new Set<string>(), new Set<string>()];
+  const visit = (part: Json): void => {
+    for (const one of (part.terms ?? []) as readonly Json[]) visit(one);
+    if (part.term) visit(part.term as Json);
+    const operator = String(part.operator);
+    for (const [side, more] of [
+      ['operand', ''],
+      ['left', 'greaterThan'],
+      ['right', 'lessThan'],
+    ] as const) {
+      const label = labels.get(
+        String((part[side] as Json | undefined)?.fieldId ?? ''),
+      );
+      if (label === undefined) continue;
+      read.add(label);
+      if (more && operator.startsWith(more)) atLeast.add(label);
+    }
+  };
+  visit(rule.predicate as Json);
+  return { read, atLeast };
+}
+
 /** TOTALS-RULE-1: a rule of the company's own that is asked at an action. */
-function actionRuleSentence(definition: Json, rule: Json): string | null {
+export function actionRuleSentence(
+  definition: Json,
+  rule: Json,
+): string | null {
   const bound = rule.boundOperationIds as readonly string[] | undefined;
   const action = ruledActions(definition, String(rule.targetId)).find(
     ({ operationIds }) => bound?.some((id) => operationIds.includes(id)),
@@ -698,9 +731,17 @@ function actionRuleSentence(definition: Json, rule: Json): string | null {
   const type = (definition.entities as readonly Json[]).find(
     ({ entityId }) => entityId === rule.targetId,
   );
-  return action
-    ? `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved, and again when the action's own steps are done. Saving the record is not stopped.`
-    : null;
+  if (!action) return null;
+  const { atLeast, read } = totalsOfRule(definition, rule);
+  // Only a total can change by the steps, so only such a rule is asked again.
+  const again = read.size
+    ? `, and again, as everything then stands, when the action's own steps are done`
+    : '';
+  const usedUp = [...atLeast].map(
+    (total) =>
+      ` This rule wants at least so much of “${total}” after those steps, too: if they use it up themselves, “${action.label}” can never be done.`,
+  );
+  return `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved${again}.${usedUp.join('')} Saving the record is not stopped.`;
 }
 
 /** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the

@@ -4762,7 +4762,7 @@ function validationForm(
     ? `<optgroup label="Totals of this record">${totals}</optgroup>`
     : '';
   const askedAt = target.actions?.length
-    ? `<label>Asked <select name="askedAt"><option value="">When it is saved</option>${target.actions.map((one) => `<option value="${escapeHtml(one.operationIds[0]!)}">Before “${escapeHtml(one.label)}”</option>`).join('')}</select></label>${totals ? '<p class="hint">A total can be the field that is checked only before an action.</p>' : ''}`
+    ? `<label>Asked <select name="askedAt"><option value="">When it is saved</option>${target.actions.map((one) => `<option value="${escapeHtml(one.operationIds[0]!)}">Before “${escapeHtml(one.label)}”</option>`).join('')}</select></label>${totals ? '<p class="hint">A total can be the field that is checked only before an action. It is checked again after the action’s own steps: if they use up what a rule wants at least, the action can never be done.</p>' : ''}`
     : '';
   const checked = askedAt ? fields + totalGroup : fields;
   const literal = `<form class="panel" method="post" data-customize-form="checkValidationField">${subject}${askedAt}<label>Field <select name="fieldId" required>${checked}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;

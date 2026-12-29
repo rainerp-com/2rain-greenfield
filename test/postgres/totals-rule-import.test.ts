@@ -9,12 +9,14 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  hidden,
   said,
   shopRelease,
   takesFile,
   withShop,
 } from '../helpers/file-import-world.js';
 import { NS } from '../helpers/change-history-fixture.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 
 const POOL = `${NS}:entity.custom_pool`;
 const DRAW = `${NS}:entity.custom_draw`;
@@ -89,5 +91,42 @@ test('a row that takes too much is named, and the others are kept', async () => 
     assert.match(kept, /Added 4 records/u, kept);
     assert.match(kept, third);
     assert.equal((await w.live(DRAW)).length, 4);
+
+    // Somebody else has the pool for a moment: the rows wait, try again and go in.
+    const table = `north_star_module.${physicalNameFor('table', POOL)}`;
+    const behind = async <T>(run: () => Promise<T>): Promise<T> => {
+      const other = await w.f.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query(
+          `SELECT 1 FROM ${table} WHERE record_id = $1 FOR UPDATE`,
+          [recordId],
+        );
+        const running = run();
+        await new Promise((later) => setTimeout(later, 2_500));
+        await other.query('COMMIT');
+        return await running;
+      } finally {
+        other.release();
+      }
+    };
+    const more = ['Name,Quantity,Pool', 'Six,1,Pegs', 'Seven,1,Pegs'].join(
+      '\n',
+    );
+    const raised = await w.f.invoke('custom_pool_update', {
+      recordId,
+      expectedRevision: 1,
+      patch: { [`${NS}:field.custom_pool_quantity`]: '502' },
+    });
+    assert.equal(raised.outcome, 'succeeded');
+    const looked = await behind(() => w.press('custom_draw', 'check', more));
+    assert.match(said(looked.html), /2 of 2 rows are good/u, said(looked.html));
+    const token = hidden(looked.html, 'confirmToken');
+    assert.ok(token);
+    const went = await behind(() =>
+      w.press('custom_draw', 'confirm', more, { confirmToken: token }),
+    );
+    assert.match(said(went.html), /Added 2 records/u, said(went.html));
+    assert.equal((await w.live(DRAW)).length, 6);
   }, release());
 });

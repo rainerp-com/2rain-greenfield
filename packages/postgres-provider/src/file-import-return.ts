@@ -49,6 +49,7 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
   withRecordWriterChildRequest,
+  rowPastOthers,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -650,27 +651,29 @@ export function fileImportReturns(options: {
           expectedRevision: Number(standing.revision),
         };
         try {
-          const result = await withRecordWriterChildRequest(view, (child) =>
-            operations.invoke(
-              child,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: definition.operationId,
-                input: request,
-                confirmationGrant:
-                  definition.confirmation === 'humanRequired'
-                    ? mediation.issueOrdinaryGrant(
-                        child,
-                        definition.operationId,
-                        request,
-                      )
-                    : null,
-                idempotencyKey,
-              },
-              mediation.issueInvocation(
+          const result = await rowPastOthers(() =>
+            withRecordWriterChildRequest(view, (child) =>
+              operations.invoke(
                 child,
-                'UI',
-                t.owned ? input.company : null,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: definition.operationId,
+                  input: request,
+                  confirmationGrant:
+                    definition.confirmation === 'humanRequired'
+                      ? mediation.issueOrdinaryGrant(
+                          child,
+                          definition.operationId,
+                          request,
+                        )
+                      : null,
+                  idempotencyKey,
+                },
+                mediation.issueInvocation(
+                  child,
+                  'UI',
+                  t.owned ? input.company : null,
+                ),
               ),
             ),
           );

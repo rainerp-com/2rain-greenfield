@@ -85,17 +85,26 @@ const lifecycle = (of: string, to: string, action: string) => ({
   states: [{ label: 'Open' }, { label: to }],
   transitions: [{ label: action, from: 'Open', to }],
 });
-const holds = (of: string, by: string) => ({
+const steps = (of: string, by: string, operation: string, more = {}) => ({
   kind: 'addLinkedStep',
   entity: id(`entity.custom_${of}`),
   action: 'Finish',
   link: id(`relation.custom_${of}_${by}`),
-  operation: id('operation.custom_draw_action_hold'),
+  operation: id(`operation.custom_${operation}`),
+  ...more,
 });
+const holds = (of: string, by: string, more = {}) =>
+  steps(of, by, 'draw_action_hold', more);
+const goOn = { whenRefused: 'goOn' };
 const FRAME = id('relation.custom_draw_frame');
 
 const DESIGN = [
-  type('Frame', [decimal('Agreed'), decimal('Room'), decimal('Largest')]),
+  type('Frame', [
+    decimal('Agreed'),
+    decimal('Room'),
+    decimal('Largest'),
+    decimal('Width'),
+  ]),
   type('Site', []),
   link('site', 'frame', 'Frame'),
   type('Draw', [decimal('Quantity', true)]),
@@ -113,7 +122,7 @@ const DESIGN = [
     from: `${id('relation.custom_draw_site')} ${id('relation.custom_site_frame')}`,
   },
   // A pull gets its frame later, and a rule of its own reads that frame.
-  type('Pull', [decimal('Quantity', true)]),
+  type('Pull', [decimal('Quantity', true), decimal('Width')]),
   link('pull', 'frame', 'Frame'),
   total('frame', 'Pulled', 'pull_frame', 'pull_quantity'),
   limit('frame', 'pulled', 'room'),
@@ -153,6 +162,55 @@ const DESIGN = [
       },
     },
   },
+  // Its width starts from the frame, and a rule refuses a wide one.
+  {
+    kind: 'declareStartingValue',
+    entity: id('entity.custom_pull'),
+    fieldId: id('field.custom_pull_width'),
+    from: `${id('relation.custom_pull_frame')} ${id('field.custom_frame_width')}`,
+  },
+  {
+    kind: 'addValidation',
+    rule: {
+      kind: 'validationRule',
+      schemaVersion,
+      ruleId: id('rule.custom_pull_width'),
+      targetId: id('entity.custom_pull'),
+      boundOperationIds: [
+        id('operation.custom_pull_create'),
+        id('operation.custom_pull_update'),
+      ],
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion },
+      absence: { kind: 'validationThreeValued', schemaVersion },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'A pull is at most 100 wide.',
+      fieldAnchors: [id('field.custom_pull_width')],
+      predicate: {
+        schemaVersion,
+        kind: 'comparison',
+        operator: 'lessThanOrEqual',
+        left: {
+          schemaVersion,
+          kind: 'field',
+          fieldId: id('field.custom_pull_width'),
+          select: 'value',
+        },
+        right: {
+          schemaVersion,
+          kind: 'literal',
+          scalar: {
+            kind: 'decimal',
+            precision: 18,
+            scale: 2,
+            currency: null,
+            unit: null,
+            value: '100',
+          },
+        },
+      },
+    },
+  },
   {
     kind: 'declareLinkLater',
     entity: id('entity.custom_pull'),
@@ -186,10 +244,49 @@ const DESIGN = [
     showOn: ['page'],
   }),
   holds('round', 'first'),
+  // A lap is done only without a held draw, and when its paper is signed.
+  type('Paper', []),
+  lifecycle('paper', 'Signed', 'Sign'),
+  type('Lap', []),
+  link('lap', 'paper', 'Paper'),
+  link('draw', 'lap', 'Lap'),
+  lifecycle('lap', 'Done', 'Finish'),
+  {
+    kind: 'guardMove',
+    entity: id('entity.custom_lap'),
+    action: 'Finish',
+    requires: {
+      kind: 'linkedIn',
+      link: id('relation.custom_lap_paper'),
+      states: ['Signed'],
+    },
+  },
+  value('lap', {
+    kind: 'total',
+    label: 'Held draws',
+    relationId: id('relation.custom_draw_lap'),
+    operator: 'count',
+    stages: ['Held'],
+    showOn: ['page'],
+  }),
+  // "Finish" of a turn finishes the lap before, if it can, and holds a draw.
+  type('Turn', []),
+  link('turn', 'lap', 'Lap'),
+  link('turn', 'draw', 'Draw'),
+  lifecycle('turn', 'Done', 'Finish'),
+  steps('turn', 'lap', 'lap_action_finish', goOn),
+  holds('turn', 'draw'),
+  // "Finish" of a load holds the first draw, if it can, and the second.
+  type('Load', []),
+  link('load', 'draw', 'First'),
+  link('load', 'draw', 'Second'),
+  lifecycle('load', 'Done', 'Finish'),
+  holds('load', 'first', goOn),
+  holds('load', 'second'),
 ];
 const NONE_HELD = 'A draw of this round is held.';
-/** The rule on "Finish" of a round, drafted as the form of Customize drafts it. */
-function roundRule() {
+/** The rule on "Finish" of a round or a lap, drafted as Customize drafts it. */
+function noneHeld(local: string) {
   const applied = applyCustomizationPatches(changeKindBase, DESIGN as never);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   const target = customizationTargets(
@@ -197,13 +294,13 @@ function roundRule() {
       typeof customizationTargets
     >[0],
   ).validationTargets?.find(
-    ({ entityId }) => entityId === id('entity.custom_round'),
+    ({ entityId }) => entityId === id(`entity.custom_${local}`),
   );
   assert.ok(target);
   const finish = target.actions?.find(({ label }) => label === 'Finish');
   assert.ok(finish);
   return literalValidationDraft(target, {
-    fieldId: id('field.custom_round_held_draws'),
+    fieldId: id(`field.custom_${local}_held_draws`),
     check: 'maximum',
     limit: '0',
     message: NONE_HELD,
@@ -211,7 +308,11 @@ function roundRule() {
   });
 }
 
-const RELEASE = installableRelease([...DESIGN, roundRule()] as never);
+const RELEASE = installableRelease([
+  ...DESIGN,
+  noneHeld('round'),
+  noneHeld('lap'),
+] as never);
 
 test(
   'one press that writes several records is judged as one',
@@ -464,30 +565,103 @@ test(
             },
           );
 
-          await t.test('a link set later waits its turn', async () => {
-            const free = async () =>
-              made('pull', { name: 'Pull', quantity: '20' });
-            for (let round = 0; round < 10; round += 1) {
-              const of = await frame({ room: '500' });
-              await made(
-                'pull',
-                { name: 'Pull', quantity: '480' },
-                { frame: of },
-              );
-              const [a, b] = [await free(), await free()];
-              const both = await Promise.all([
-                lay('pull', 'frame', a, of),
-                lay('pull', 'frame', b, of),
-              ]);
-              assert.equal(
-                both.filter((said) => said.includes('Too much of the frame.'))
-                  .length,
-                1,
-                JSON.stringify(both),
-              );
-              assert.equal(await shown('frame', of, 'pulled'), '500.00');
-            }
-          });
+          await t.test(
+            'a step that was passed over leaves no rule behind',
+            async () => {
+              const turn = async (signed: boolean) => {
+                const paper = await made('paper', { name: 'Paper' });
+                if (signed)
+                  assert.equal(
+                    await tried(
+                      'custom_paper_action_sign',
+                      await at('paper', paper),
+                    ),
+                    'done',
+                  );
+                const lap = await made('lap', { name: 'Lap' }, { paper });
+                const of = await draw(await frame({}), '1', { lap });
+                const recordId = await made(
+                  'turn',
+                  { name: 'Turn' },
+                  { lap, draw: of },
+                );
+                return {
+                  lap,
+                  said: await (await finish('turn', recordId)).press(),
+                };
+              };
+              // Not signed: the lap stays open, and its rule is not asked.
+              const open = await turn(false);
+              assert.equal(open.said, 'done');
+              assert.equal(await shown('lap', open.lap, 'held_draws'), '1');
+              // One that is finished keeps its rule to the end of the press.
+              const done = await turn(true);
+              assert.match(done.said, /A draw of this round is held\./u);
+              assert.equal(await shown('lap', done.lap, 'held_draws'), '0');
+            },
+          );
+
+          await t.test(
+            'a step that may stay undone is passed over by a limit',
+            async () => {
+              const of = await frame({ agreed: '500' });
+              assert.equal(await hold(await draw(of, '480')), 'done');
+              const load = async (first: string, second: string) => {
+                const pair = {
+                  first: await draw(of, first),
+                  second: await draw(of, second),
+                };
+                const recordId = await made('load', { name: 'Load' }, pair);
+                return (await finish('load', recordId)).press();
+              };
+              assert.equal(await load('30', '15'), 'done');
+              assert.equal(await shown('frame', of, 'held'), '495.00');
+              // The second is not one of those: the whole press is refused.
+              assert.match(await load('30', '6'), /Too much of the frame\./u);
+              assert.equal(await load('3', '2'), 'done');
+              assert.equal(await shown('frame', of, 'held'), '500.00');
+            },
+          );
+
+          for (const [name, width] of [
+            ['a link set later waits its turn', undefined],
+            ['a link that is tried again waits its turn, too', '120'],
+          ] as const)
+            await t.test(name, async () => {
+              const free = async () =>
+                made('pull', { name: 'Pull', quantity: '20' });
+              for (let round = 0; round < 10; round += 1) {
+                const of = await frame({
+                  room: '500',
+                  ...(width && { width }),
+                });
+                await made(
+                  'pull',
+                  {
+                    name: 'Pull',
+                    quantity: '480',
+                    ...(width && { width: '90' }),
+                  },
+                  { frame: of },
+                );
+                const [a, b] = [await free(), await free()];
+                const both = await Promise.all([
+                  lay('pull', 'frame', a, of),
+                  lay('pull', 'frame', b, of),
+                ]);
+                assert.equal(
+                  both.filter((said) => said.includes('Too much of the frame.'))
+                    .length,
+                  1,
+                  JSON.stringify(both),
+                );
+                assert.equal(await shown('frame', of, 'pulled'), '500.00');
+                // The frame is wider than a pull may be: that value stays out.
+                if (width)
+                  for (const one of [a, b])
+                    assert.equal(await shown('pull', one, 'width'), null);
+              }
+            });
         } finally {
           await runtime.close();
         }

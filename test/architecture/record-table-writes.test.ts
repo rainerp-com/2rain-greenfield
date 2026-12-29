@@ -1,5 +1,6 @@
 /**
- * TOTALS-RULE-1: every statement that writes a record's table by its name. A
+ * TOTALS-RULE-1: every statement that writes a record's table by its name, in
+ * the program and in the functions of the database. A
  * limit on what records take (`taken-limits.ts`) is asked by the five writers
  * of the interpreter; any other statement passes it by, so it may only write
  * types or numbers a limit is refused on (`taken-limit-problem.ts`), or none
@@ -54,6 +55,66 @@ test('no other statement writes the table of a record', () => {
     found,
     Object.fromEntries(
       Object.entries(PASSES).map(([file, [writes]]) => [file, writes]),
+    ),
+  );
+});
+
+/** The same of the functions of the database, which TypeScript does not show. */
+const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
+  'north_star_internal.card_apply_capture': [
+    2,
+    'a card payment: the parts, amounts paid and stages of receipts and invoices, which are the open item engine’s own records',
+  ],
+  'north_star_internal.card_book': [1, ENGINE],
+  'north_star_internal.credit_limit_begin': [
+    1,
+    'a credit limit of 0 becomes empty: `takenLimitProblem` refuses a limit on that number',
+  ],
+  'north_star_internal.custody_project': [1, ENGINE],
+  'north_star_internal.provision_inventory_period_lock': [
+    1,
+    'the period lock of a company, a row of the stock engine',
+  ],
+  'north_star_internal.reserve_inventory_movement_effect': [
+    1,
+    'the companion of a stock movement, a row of the stock engine',
+  ],
+  'platform.card_prepare': [1, ENGINE],
+  'platform.card_recover': [1, ENGINE],
+  'platform.contact_decide': [
+    1,
+    'a customer answers and the stage moves: `keptByPeople` refuses a limit that counts by it',
+  ],
+  'platform.ledger_apply_document_post': [1, ENGINE],
+};
+
+test('no other function of the database writes the table of a record', () => {
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as {
+    routines: readonly {
+      readonly schema: string;
+      readonly name: string;
+      readonly definition: string | null;
+    }[];
+  };
+  assert.ok(routines.length > 2_000, 'the functions of the database are read');
+  const found: Record<string, number> = {};
+  for (const { definition, name, schema } of routines) {
+    // A table named in the text, or put in by `format` or by joining texts.
+    const writes =
+      definition?.match(
+        /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+(?:ONLY\s+)?(?:"?north_star_module"?\.|%|'\s*\|\|)/giu,
+      )?.length ?? 0;
+    const at = `${schema}.${name}`;
+    if (writes) found[at] = (found[at] ?? 0) + writes;
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(found).sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+    Object.fromEntries(
+      Object.entries(IN_DATABASE).map(([at, [writes]]) => [at, writes]),
     ),
   );
 });

@@ -77,6 +77,7 @@ import {
   type AttestedStock,
   type StepStock,
 } from './linked-step-stock.js';
+import { takenPart } from './taken-limits.js';
 import type { UnitStockRelease } from './unit-stock-transfer.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import { RECORD_STILL_HAS } from './record-finish.js';
@@ -2099,7 +2100,7 @@ export async function runLinkedMove(
     return stays(now.outcome === 'wrongState' ? now.outcome : 'needsApproval');
   // Before the hold: a refused step that takes B leaves none behind.
   const mayPass = step.whenRefused === 'goOn' && reviewed.expect === 'move';
-  if (mayPass) await client.query('SAVEPOINT linked_move_optional');
+  const part = mayPass ? await takenPart(client, 'linked_move_optional') : null;
   // In A's transaction and under B's row lock: A has B from here on, or no
   // longer. One that had it and keeps it has it by this move now, which says
   // the stage an exchanged one takes over. Before B moves, or A's own hold
@@ -2108,6 +2109,11 @@ export async function runLinkedMove(
   else if (now.does === 'keeps') await hold('took');
   // COMPANY-RULES-1: only with its own move, or where that is done already.
   if (now.does === 'asked' && !letsGoOfAll) await hold('letGo');
+  const passedOver = async (why: LinkedStepRefusal, message?: string) => {
+    await part!.back();
+    await client.query('RELEASE SAVEPOINT linked_move_optional');
+    return stays(why, message);
+  };
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
@@ -2122,6 +2128,9 @@ export async function runLinkedMove(
         b.company,
         step.stepId,
       );
+      // TOTALS-RULE-1: a limit passes it over as any other rule of B does.
+      const tooMuch = await part?.tooMuch();
+      if (tooMuch) return await passedOver('rule', tooMuch.message);
       // Released on both ways out: a row written later in the list must carry
       // the list's own transaction number, not this step's (0082, 0114).
       if (mayPass) await client.query('RELEASE SAVEPOINT linked_move_optional');
@@ -2133,16 +2142,13 @@ export async function runLinkedMove(
       const code = moduleCode(error);
       const reason = refusalForMoveCode(code);
       if (reason === null) throw error;
-      if (mayPass && passes(reason)) {
-        await client.query('ROLLBACK TO SAVEPOINT linked_move_optional');
-        await client.query('RELEASE SAVEPOINT linked_move_optional');
-        return stays(
+      if (mayPass && passes(reason))
+        return passedOver(
           reason,
           reason === 'rule' && error instanceof Error
             ? error.message
             : undefined,
         );
-      }
       throw refuse(
         reason,
         code,

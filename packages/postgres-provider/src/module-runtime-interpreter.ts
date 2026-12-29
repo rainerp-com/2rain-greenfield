@@ -560,6 +560,8 @@ import {
   lockPlace,
   takenByRecords,
   takenInOneAct,
+  takenSavepoint,
+  TAKEN_BUSY,
   type TakenTeller,
 } from './taken-limits.js';
 import { assertRecordStateMove } from './record-state-move.js';
@@ -9160,8 +9162,9 @@ async function fillingWhatMayChange<T>(
       made: false,
       filled: new Set(),
     });
+  const taken = await takenSavepoint(client, 'starting_values');
   const back = async () => {
-    await client.query('ROLLBACK TO SAVEPOINT starting_values');
+    await taken();
     forget();
   };
   /** Null: refused with what was filled in, and taken back. */
@@ -9183,7 +9186,9 @@ async function fillingWhatMayChange<T>(
         fill.refused ||
         !(fill.made || how.stay || how.says) ||
         !(error instanceof ModuleRuntimeInterpreterError) ||
-        code === 'MODULE_REVISION_CONFLICT'
+        code === 'MODULE_REVISION_CONFLICT' ||
+        // Somebody else has the record: no rule refused what was filled in.
+        code === TAKEN_BUSY
       )
         throw error;
       await back();
@@ -9192,7 +9197,6 @@ async function fillingWhatMayChange<T>(
   };
   const without = () =>
     accept({ allowed: false, made: false, filled: new Set() });
-  await client.query('SAVEPOINT starting_values');
   const filled = new Set<string>();
   let accepted = await tried({}, filled);
   if (!accepted && effect.kind === 'setRelationEffect') {
@@ -14702,6 +14706,7 @@ async function prepareMutationBody(
           verifying,
           authorizedValidationReads,
           authorizeAggregate,
+          true,
         ),
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
@@ -14921,14 +14926,29 @@ async function prepareMutationBody(
       undefined,
       true,
     );
-  // TOTALS-RULE-1: the steps of this very action may add what a total counts.
+  // TOTALS-RULE-1: the steps of this very action may add what a total counts,
+  // and the action itself writes fields: at the end the row is read again.
   const totalled = guards.filter(({ aggregates }) => aggregates?.length);
   if (totalled.length)
     askWhenAllIsWritten(
       client,
       `${request.definition.operationId} ${input.recordId}`,
-      () =>
-        requireFormulaValidation(
+      async () => {
+        const left = await loadRawRecord(
+          client,
+          entity,
+          input.recordId,
+          true,
+          [],
+          true,
+          input.editCompany,
+        );
+        if (!left)
+          throw failure(
+            'MODULE_RECORD_NOT_FOUND',
+            'module record was not found',
+          );
+        await requireFormulaValidation(
           client,
           request,
           storage,
@@ -14937,11 +14957,12 @@ async function prepareMutationBody(
           totalled,
           pinnedBusinessDate,
           authorizedValidationReads,
-          prior,
+          left,
           authorizeAggregate,
           undefined,
           true,
-        ),
+        );
+      },
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
@@ -15261,6 +15282,9 @@ async function requireFormulaValidation(
   // from this stored row, while every other operand stays the create's own.
   aggregateRecord?: RawRecord,
   transitionGuard = false,
+  // TOTALS-RULE-1: `prior` is a record this act made, as it stands at the end:
+  // a rule for new records is asked of all of it.
+  made = false,
 ): Promise<void> {
   // X3 A1: every binding decided on a move is TRUE-only, whatever an older
   // payload says (the compiler emits the policy; the runtime enforces it).
@@ -15401,7 +15425,7 @@ async function requireFormulaValidation(
     ...linked,
     // X3: a guard is decided on the stored row every time, never skipped as
     // "nothing watched changed".
-    ...(previousValues && !transitionGuard
+    ...(previousValues && !transitionGuard && !made
       ? { previousValues, updatedFieldIds: Object.keys(input.patch) }
       : {}),
     aggregateValues: await loadValidationAggregates(
@@ -15692,19 +15716,24 @@ async function requireCreatedTotalsValidation(
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
   authorizeAggregate: AggregateReadAuthorizer,
+  /** When all of the act is written: every value is read from the row, which a
+   * later step may have changed since. */
+  atEnd = false,
 ): Promise<void> {
   const bindings = validationBindingsFor(request, input).filter(
     (binding) => binding.aggregates?.length,
   );
   if (!bindings.length) return;
   const formula = request.view.projections.formulaRule;
+  const company = input.editCompany ?? writerCompany(entity, input);
   const record = await loadRawRecord(
     client,
     entity,
     input.recordId,
-    false,
+    atEnd,
     [],
     true,
+    company,
   );
   if (!record)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -15713,15 +15742,25 @@ async function requireCreatedTotalsValidation(
     request,
     storage,
     entity,
-    input,
+    atEnd
+      ? {
+          ...input,
+          ...(company && { editCompany: company }),
+          patch: {},
+          relations: {},
+          startedLinks: {},
+        }
+      : input,
     bindings,
     formula && verifying
       ? formulaVerificationBusinessDate(formula.payload)
       : null,
     authorizedValidationReads,
-    undefined,
+    atEnd ? record : undefined,
     authorizeAggregate,
     record,
+    false,
+    atEnd,
   );
 }
 
