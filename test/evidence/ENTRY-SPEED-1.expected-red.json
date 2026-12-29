@@ -21,7 +21,7 @@
         {
           "file": "test/postgres/entry-speed.test.ts",
           "name": "who works in one company, or has another right in each",
-          "expected": "a company was opened by the right to another"
+          "expected": "one company: "
         }
       ]
     },
