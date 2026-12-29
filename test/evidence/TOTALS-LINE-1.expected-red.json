@@ -43,7 +43,7 @@
       "claim": "Who may not read a total is told no figure, no name and no count by opening it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "    return { kind: 'withheld' };\n",
-      "replacement": "    return { kind: 'several', ownOnly: false };\n",
+      "replacement": "    return { kind: 'several', own: [] };\n",
       "test": {
         "files": ["test/postgres/totals-line.test.ts"],
         "namePattern": "TOTALS-LINE-1"

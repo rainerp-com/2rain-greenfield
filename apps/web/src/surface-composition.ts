@@ -28,10 +28,7 @@ import {
   type OpenedTotal,
 } from '../../../packages/runtime/src/total-records.js';
 import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
-import {
-  keptFromRoles,
-  ownRecordTypes,
-} from '../../../packages/runtime/src/role-reads.js';
+import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
@@ -11690,15 +11687,25 @@ export function totalLinks(
 ): (record: SemanticRecordDto, fieldId: string) => string | null {
   const page = totalPage(view, entityId);
   if (!page || !(page.get.rollups?.length ?? 0)) return () => null;
-  const cut = ownRecordTypes(view);
+  const formulas = new Set(
+    page.get.derivedTotals?.map((total) => total.fieldId),
+  );
   return (record, fieldId) => {
     if (!totalOpens(page.get, fieldId)) return null;
     const withheld = record.withheldFieldIds?.includes(fieldId) ?? false;
-    // A total over records of which a role sees only its own: the figure is
-    // not told, but the person's own part of it may be opened.
+    // A total over records of which this person sees only their own: the figure
+    // is not told, but their own part of it may be opened, where nothing else
+    // it is worked out from is kept from them.
+    const own = record.ownTotalFieldIds ?? [];
     const mine =
       withheld &&
-      totalsBehind(page.get, fieldId).some((one) => cut.has(one.lineEntityId));
+      own.length > 0 &&
+      [...totalsRead(page.get, [fieldId])].every(
+        (id) =>
+          formulas.has(id) ||
+          own.includes(id) ||
+          Object.hasOwn(record.values, id),
+      );
     return (withheld ? mine : typeof record.values[fieldId] === 'string')
       ? addressOf(page, record.recordId, company, { fieldId })
       : null;
@@ -11720,7 +11727,9 @@ export const totalLink = (
  * Totals of many records of one type, in one read under the person's own
  * rights, with where the named links of each lead. A right that is missing is
  * missing for all of them: `withheld`. Where one record's figure cannot be
- * worked out, the others still are.
+ * worked out, the others still are. A read states only so many links, so more
+ * of them are asked for in groups; a link whose group could not be read is
+ * absent from `relationLabels`, never named as leading nowhere.
  */
 export async function totalsOfRecords(
   view: RequestRuntimeView,
@@ -11736,7 +11745,11 @@ export async function totalsOfRecords(
   if (!page || !ids.length) return new Map();
   const { get } = page;
   const scope = get.legalEntityScope;
-  const read = async (asked: readonly string[]) => {
+  const read = async (
+    asked: readonly string[],
+    links: readonly string[],
+    totals: readonly string[],
+  ) => {
     const [recordId, ...besides] = asked;
     const result = await gateway.invoke(
       view as Parameters<SemanticQueryGateway['invoke']>[0],
@@ -11746,7 +11759,7 @@ export async function totalsOfRecords(
         arguments: {
           recordId: recordId!,
           includeArchived: false,
-          ...(relationIds.length && { relationTargets: [...relationIds] }),
+          ...(links.length && { relationTargets: [...links] }),
           ...(scope &&
             company && {
               [scope.operand.parameterId]:
@@ -11755,24 +11768,44 @@ export async function totalsOfRecords(
         },
       },
       {
-        onlyTotals: totalsRead(get, fieldIds),
+        onlyTotals: totalsRead(get, totals),
         ...(besides.length && { besides }),
       },
     );
     return result.records;
   };
   const found = new Map<string, SemanticRecordDto>();
-  const keep = (records: readonly SemanticRecordDto[]) => {
-    for (const record of records) found.set(record.recordId, record);
-  };
-  try {
-    keep(await read(ids));
-  } catch (refused) {
-    if (refused instanceof SemanticQueryPolicyDeniedError) return 'withheld';
-    for (const id of ids)
-      await read([id]).then(keep, () => {
-        // This one says that it could not be read; the others stand.
-      });
+  for (
+    let from = 0;
+    from === 0 || from < relationIds.length;
+    from += MAXIMUM_RELATION_TARGETS
+  ) {
+    const links = relationIds.slice(from, from + MAXIMUM_RELATION_TARGETS);
+    // The totals come with the first group; the next ones add their links.
+    const totals = from === 0 ? fieldIds : [];
+    const keep = (records: readonly SemanticRecordDto[]) => {
+      for (const record of records) {
+        const before = found.get(record.recordId);
+        if (from === 0) found.set(record.recordId, record);
+        else if (before)
+          found.set(record.recordId, {
+            ...before,
+            relationLabels: {
+              ...before.relationLabels,
+              ...record.relationLabels,
+            },
+          });
+      }
+    };
+    try {
+      keep(await read(ids, links, totals));
+    } catch (refused) {
+      if (refused instanceof SemanticQueryPolicyDeniedError) return 'withheld';
+      for (const id of ids)
+        await read([id], links, totals).then(keep, () => {
+          // This one says that it could not be read; the others stand.
+        });
+    }
   }
   return found;
 }
@@ -11814,6 +11847,29 @@ export function openedTotalOf(
 }
 export { RECORDS_PER_PAGE as TOTAL_RECORDS_PER_PAGE, isTotal };
 
+/** What an opened figure says to who sees only their own of the records behind
+ * it; of a figure over several types, which of its totals are theirs alone. */
+export function ownWords(
+  opened: Exclude<OpenedTotal, { readonly kind: 'withheld' }>,
+  behind: readonly { readonly fieldId: string; readonly name: string }[],
+): string {
+  if (opened.kind === 'records')
+    return opened.ownOnly
+      ? 'You see only your own records here. This figure and this list are worked out from those alone.'
+      : '';
+  const mine =
+    opened.kind === 'several'
+      ? behind.filter(({ fieldId }) => opened.own.includes(fieldId))
+      : opened.ownOnly
+        ? behind
+        : [];
+  if (!mine.length) return '';
+  if (mine.length === behind.length)
+    return 'You see only your own records here. This figure is worked out from those alone.';
+  const names = (all: typeof behind) => all.map(({ name }) => name).join(', ');
+  return `Worked out from your own records alone: ${names(mine)}. Worked out from everybody's: ${names(behind.filter((one) => !mine.includes(one)))}.`;
+}
+
 /** The figure and the records behind it, on a page of their own. */
 export function openedTotalHtml(
   view: RequestRuntimeView,
@@ -11849,11 +11905,15 @@ export function openedTotalHtml(
   // Neither a figure nor a count: both would tell what is kept.
   if (opened.kind === 'withheld')
     return section('<p role="status">Not shown to you.</p>');
-  const own = opened.ownOnly
-    ? '<p data-own-only>You see only your own records here. This figure and this list are worked out from those alone.</p>'
-    : '';
-  const said = `<p>${h(label)}: <strong data-opened-figure>${h(figure(fieldId))}</strong></p>${own}`;
   const behind = totalsBehind(page.get, fieldId);
+  const own = ownWords(
+    opened,
+    behind.map((one) => ({
+      fieldId: one.fieldId,
+      name: totalName(view, one.fieldId),
+    })),
+  );
+  const said = `<p>${h(label)}: <strong data-opened-figure>${h(figure(fieldId))}</strong></p>${own ? `<p data-own-only>${h(own)}</p>` : ''}`;
   const parts =
     behind.length === 1 && behind[0]!.fieldId === fieldId
       ? ''
@@ -11870,6 +11930,10 @@ export function openedTotalHtml(
   if (opened.kind === 'narrow')
     return section(
       `${said}${parts}<p role="status">There are more records behind this figure than can be listed here, or they are of several companies. Open the record in one company.</p>`,
+    );
+  if (opened.kind === 'unready')
+    return section(
+      `${said}${parts}<p role="status">The records behind this figure cannot be listed yet: the index they are found by is not ready. Try again later.</p>`,
     );
   const { records, recordCount, adds, readInstant } = opened;
   const cell = (name: string, html: string) =>

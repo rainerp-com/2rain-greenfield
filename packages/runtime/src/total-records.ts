@@ -32,12 +32,15 @@ export type OpenedTotal =
       readonly recordCount: number;
       readonly readInstant: string;
     }
-  /** It is worked out from totals that have no one list between them. */
-  | { readonly kind: 'several'; readonly ownOnly: boolean }
+  /** It is worked out from totals that have no one list between them. `own`:
+   * those of them worked out over the reader's own records alone. */
+  | { readonly kind: 'several'; readonly own: readonly string[] }
   /** A right is missing: no figure, no name and no count. */
   | { readonly kind: 'withheld' }
   /** More than can be listed, or several companies at once. */
-  | { readonly kind: 'narrow'; readonly ownOnly: boolean };
+  | { readonly kind: 'narrow'; readonly ownOnly: boolean }
+  /** The index the records are found by is not ready. */
+  | { readonly kind: 'unready'; readonly ownOnly: boolean };
 
 type Totals = Pick<RegisteredQueryDefinition, 'rollups' | 'derivedTotals'>;
 

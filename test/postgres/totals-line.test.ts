@@ -6,7 +6,8 @@
  * everybody's is not told to him, and what he opens is his own figure and his
  * own list. A total that adds up totals of such records stays closed to him,
  * and so does everything to who may not list the landings; another company's
- * landings are in no list.
+ * landings are in no list. A beacon links to a port by five links, more than
+ * one read states: a table of beacons has the totals of each of the five.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +16,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import { readApp } from '../helpers/labour-cost-fixture.js';
-import { publish, said } from '../helpers/prove-1-company.js';
+import { ownerAt, publish, said } from '../helpers/prove-1-company.js';
 import {
   entity,
   field,
@@ -31,6 +32,9 @@ import { releaseOf } from '../helpers/time-billing-fixture.js';
 const PORT = 'custom_ports';
 const BEACON = 'custom_beacons';
 const LANDING = 'custom_landings';
+const LAMP = `${BEACON}_lines`;
+const MOORING = 'custom_moorings';
+const MORE_PORTS = ['Second port', 'Third port', 'Fourth port', 'Fifth port'];
 
 const type = (label: string, more: readonly unknown[] = []) => ({
   kind: 'addRecordType',
@@ -63,7 +67,19 @@ const DESIGN = [
       type('Landings', [
         { label: 'Weight', type: 'decimal', scale: 2, required: true },
       ]),
+      type('Moorings'),
       link(BEACON, 'Port', PORT),
+      ...MORE_PORTS.map((label) => link(BEACON, label, PORT)),
+      link(MOORING, 'Beacon', BEACON),
+      {
+        kind: 'addLineTable',
+        entity: entity(BEACON),
+        label: 'Lamps',
+        fields: [
+          { label: 'Lamp', type: 'text', required: true },
+          { label: 'Watts', type: 'decimal', scale: 2, required: true },
+        ],
+      },
       link(LANDING, 'Beacon', BEACON),
       link(LANDING, 'Skipper', 'party'),
     ],
@@ -92,6 +108,30 @@ const DESIGN = [
         operator: 'sum',
         aggregandFieldId: WEIGHT,
         ...landings,
+      }),
+      total(BEACON, {
+        kind: 'total',
+        label: 'Moored',
+        operator: 'count',
+        relationId: relation(`${MOORING}_beacon`),
+      }),
+      total(BEACON, {
+        kind: 'total',
+        label: 'Power',
+        operator: 'sum',
+        relationId: relation(`${LAMP}_parent`),
+        aggregandFieldId: field(`${LAMP}_watts`),
+      }),
+      total(BEACON, {
+        kind: 'derivedTotal',
+        label: 'Traffic',
+        scale: 0,
+        expression: {
+          kind: 'arithmetic',
+          operator: 'add',
+          left: { kind: 'value', label: 'Landed' },
+          right: { kind: 'value', label: 'Moored' },
+        },
       }),
       total(BEACON, {
         kind: 'derivedTotal',
@@ -219,7 +259,11 @@ test(
       // Going live names the demo's own roles anew.
       await w.roleKey(w.ben, TECHNICIAN);
       const port = await w.made(PORT, { name: 'Westport' });
-      const beacon = await w.made(BEACON, { name: 'Red light' }, { port });
+      const beacon = await w.made(
+        BEACON,
+        { name: 'Red light' },
+        { port, fifth_port: port },
+      );
       const other = await w.made(BEACON, { name: 'Green light' }, { port });
       const land = (
         name: string,
@@ -231,7 +275,20 @@ test(
       await land('Bee', '12.5', w.ana.worker);
       await land('Cod', '10', w.ben.worker);
       await land('Dab', '2.25', w.ben.worker);
-      await land('Eel', '99', w.ben.worker, other);
+      const eel = await land('Eel', '99', w.ben.worker, other);
+      await w.made(MOORING, { name: 'North' }, { beacon });
+      for (const [k, watts] of ['40', '60.5'].entries())
+        await w.made(
+          LAMP,
+          { line_number: String(k + 1), lamp: `Lamp ${String(k + 1)}`, watts },
+          { parent: beacon },
+        );
+      // An archived landing of each person counts in no figure and no list.
+      for (const who of [w.ana.worker, w.ben.worker]) {
+        const gone = await land('Old one', '500', who);
+        const done = await w.act(w.ana, LANDING, 'archive', gone);
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      }
 
       await t.test(
         'the owner opens each figure on its own records',
@@ -243,6 +300,8 @@ test(
             ['Light ones', '2', ['Ann', 'Dab']],
             ['Tonnage', '28.75', ['Ann', 'Bee', 'Cod', 'Dab']],
             ['Heavy share', '50.00', ['Ann', 'Bee', 'Cod', 'Dab']],
+            // A total over the record's own lines opens those lines.
+            ['Power', '100.50', ['Lamp 1', 'Lamp 2']],
           ] as const) {
             await page.goto(at(BEACON, beacon));
             await press(label);
@@ -292,8 +351,16 @@ test(
             await page.locator('[data-own-only]').innerText(),
             /only your own records/u,
           );
-          assert.doesNotMatch(await said(page), /Ann|Bee|28\.75/u);
+          assert.doesNotMatch(await said(page), /Ann|Bee|28\.75|Old one/u);
         }
+        // Over two types, of which he is cut on one: it says which is his.
+        await page.goto(at(BEACON, beacon));
+        await press('Traffic');
+        assert.equal(await figure(), '3');
+        assert.equal(
+          await page.locator('[data-own-only]').innerText(),
+          "Worked out from your own records alone: Landed. Worked out from everybody's: Moored.",
+        );
       });
 
       await t.test('a total of such totals stays closed to him', async () => {
@@ -322,6 +389,10 @@ test(
               !id.includes(`permission.${LANDING}.`),
           });
           await as('buyer');
+          // Nothing to open is offered to who may not list the landings.
+          await page.goto(at(BEACON, beacon));
+          assert.match(await said(page), /not shown for your role/u);
+          assert.doesNotMatch(await said(page), /See your own/u);
           const { status, text } = await html(
             at(BEACON, beacon, { open: field(`${BEACON}_tonnage`) }),
           );
@@ -349,6 +420,125 @@ test(
         );
         assert.notEqual(answer.status, 200);
         assert.doesNotMatch(answer.text, /Red light|28\.75/u);
+      });
+
+      await t.test(
+        'a table with the totals of five links reads every one',
+        async () => {
+          const owner = await ownerAt(app.baseUrl);
+          try {
+            await owner.page.goto(`${app.baseUrl}/?customize`);
+            const choose = owner.page.locator('#customize-layout-page');
+            await choose.evaluate((element) => {
+              for (let up: Element | null = element; up; up = up.parentElement)
+                if (up instanceof HTMLDetailsElement) up.open = true;
+            });
+            await choose.selectOption(`${NS}:surface.${PORT}_detail/detail`);
+            await owner.page
+              .getByRole('button', { name: 'Choose page' })
+              .click();
+            await owner.page.waitForLoadState('load');
+            const offer = owner.page
+              .locator('[data-part-add] > details')
+              .filter({ hasText: 'names this one as its “Port”' });
+            await offer.locator('> summary').click();
+            await publish(
+              owner.page,
+              offer.getByRole('button', { name: 'Add to this page' }),
+            );
+          } finally {
+            await owner.browser.close();
+          }
+          await as('manager');
+          await page.goto(at(PORT, port));
+          const row = page
+            .locator('[data-record-part] tr[data-known-row]')
+            .filter({ hasText: 'Red light' });
+          const cells = async (name: string) =>
+            (await row.locator(`td[data-label="${name}"]`).allInnerTexts()).map(
+              (text) => text.trim(),
+            );
+          // The row's own total, and one behind the first and the fifth link.
+          assert.deepEqual(await cells('Tonnage'), ['28.75']);
+          assert.deepEqual(await cells('Port: Port tonnage'), ['127.75']);
+          assert.deepEqual(await cells('Fifth port: Port tonnage'), ['127.75']);
+          // Nothing is linked there, and that is what it says.
+          assert.deepEqual(await cells('Second port: Port tonnage'), ['—']);
+          assert.doesNotMatch(await said(page), /Could not be read/u);
+        },
+      );
+
+      await t.test('the second page, too many, and an index', async () => {
+        await as('manager');
+        const { rows } = await w.admin.query<{
+          name: string;
+          columns: string[];
+          index: string;
+        }>(
+          `SELECT t.relname AS name, i.indexrelid::regclass::text AS index,
+                  ARRAY(SELECT quote_ident(a.attname) FROM pg_attribute a
+                         WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+                           AND a.attgenerated = '' AND a.attidentity = '') AS columns
+             FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace
+             JOIN pg_index i ON i.indrelid = t.oid
+            WHERE n.nspname = 'north_star_module' AND t.relname LIKE '%landings%'
+              AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid
+                           AND a.attnum = ANY(i.indkey) AND a.attname LIKE '%beacon%')`,
+        );
+        assert.equal(rows.length, 1, JSON.stringify(rows));
+        const [{ name, columns, index }] = rows as [(typeof rows)[number]];
+        /** So many more landings of the other light, each like its first. */
+        const more = async (many: number) => {
+          const copied = await w.admin.query(
+            `INSERT INTO north_star_module."${name}" (${columns.join(', ')})
+             SELECT ${columns.map((one) => (one === 'record_id' ? 'gen_random_uuid()' : `one.${one}`)).join(', ')}
+               FROM (SELECT * FROM north_star_module."${name}" WHERE record_id = $1) one,
+                    generate_series(1, $2::int)`,
+            [eel, many],
+          );
+          assert.equal(copied.rowCount, many);
+        };
+        const landed = at(BEACON, other, { open: field(`${BEACON}_landed`) });
+        await more(29);
+        await page.goto(landed);
+        assert.equal(await figure(), '30');
+        const first = await page
+          .locator('[data-total-records] tbody tr')
+          .count();
+        await page.locator('a[rel="next"]').click();
+        await page.waitForLoadState('load');
+        assert.equal(await figure(), '30');
+        assert.equal(
+          first + (await page.locator('[data-total-records] tbody tr').count()),
+          30,
+        );
+        assert.equal(await page.locator('a[rel="next"]').count(), 0);
+
+        // An index that is not ready is said to be that, not too many records.
+        const ready = (is: boolean) =>
+          w.admin.query(
+            'UPDATE pg_catalog.pg_index SET indisvalid = $2 WHERE indexrelid = $1::regclass',
+            [index, is],
+          );
+        await ready(false);
+        try {
+          const { text } = await html(landed);
+          assert.match(text, /the index they are found by is not ready/u);
+          assert.doesNotMatch(text, /There are more records/u);
+        } finally {
+          await ready(true);
+        }
+
+        // At most 10,000 are listed; the figure still counts them all.
+        await more(9_970);
+        await page.goto(landed);
+        assert.equal(await figure(), '10000');
+        assert.equal(await page.locator('[data-total-records]').count(), 1);
+        await more(1);
+        await page.goto(landed);
+        assert.equal(await figure(), '10001');
+        assert.match(await said(page), /more records behind this figure/u);
+        assert.equal(await page.locator('[data-total-records]').count(), 0);
       });
     } finally {
       await close();

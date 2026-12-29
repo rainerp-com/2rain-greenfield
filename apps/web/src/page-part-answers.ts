@@ -248,6 +248,7 @@ async function totalCells(
     const named = new Map<string, string[]>();
     let targetId: string | undefined;
     for (const { recordId } of records) {
+      // Absent where the row, or this link of it, could not be read.
       const label =
         rows === 'withheld'
           ? undefined
@@ -263,7 +264,7 @@ async function totalCells(
           cells.get(recordId)![columnId] =
             rows === 'withheld' || label?.label
               ? CELL_NOT_SHOWN
-              : { text: '—' };
+              : { text: label ? '—' : 'Could not be read just now' };
     }
     if (!targetId) continue;
     const linked = await at.page.totalsOf(

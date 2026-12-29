@@ -380,6 +380,11 @@ export interface SemanticRecordDto {
    */
   readonly withheldFieldIds?: readonly string[];
   /**
+   * TOTALS-LINE-1: the withheld totals of which this person may open the part
+   * over their own records. Emitted only when there is one.
+   */
+  readonly ownTotalFieldIds?: readonly string[];
+  /**
    * SMALL-GAPS-271, CLOCKS-1: a figure of clocked time while a clock runs, by
    * its field. `values` holds what has ended, and that is all that anything
    * bills, pays, books, prints or decides; a page shows `with`
@@ -2739,6 +2744,7 @@ export class SemanticQueryGateway {
     const authorizedTotals = (
       get: RegisteredQueryDefinition,
       kept: OwnRecords,
+      only: ReadonlySet<string> | undefined,
     ) =>
       authorizeRollups(
         this.currentPolicy,
@@ -2754,28 +2760,28 @@ export class SemanticQueryGateway {
         legalEntityReadScope?.legalEntityIds,
         this.observePredicateReceipt,
         hidden,
-        openTotal
-          ? totalsRead(get, [openTotal.fieldId])
-          : executionContext.onlyTotals,
+        only,
         kept,
       );
+    const only =
+      openTotal && definition.queryType === 'get'
+        ? totalsRead(definition, [openTotal.fieldId])
+        : executionContext.onlyTotals;
     let rollups =
       definition.queryType === 'get'
-        ? await authorizedTotals(definition, own)
+        ? await authorizedTotals(definition, own, only)
         : undefined;
     let ownTotals: OwnRecords | undefined;
-    if (openTotal && rollups && own.size && definition.queryType === 'get') {
-      // Whoever sees only their own of the counted records is given the figure
+    if (rollups && own.size && definition.queryType === 'get') {
+      // Whoever sees only their own of the counted records may open the figure
       // and the list of those, said to be theirs: they may read each of them
       // already. Every other right is asked as for the whole total, and a total
       // that adds up totals of such records stays withheld.
       const kept = new Map<string, readonly OwnRecordsPlan[]>();
-      const whole = await authorizedTotals(definition, new Map());
       const outer = definition.sourceEntityId;
-      for (const total of totalsBehind(definition, openTotal.fieldId))
+      for (const total of definition.rollups ?? [])
         if (
-          rollups.withheld.includes(total.fieldId) &&
-          whole?.authorized.includes(total.fieldId) &&
+          (!only || only.has(total.fieldId)) &&
           opensRecords(total) &&
           readsOthersRecords(own, outer, total.lineEntityId) &&
           !(
@@ -2784,7 +2790,19 @@ export class SemanticQueryGateway {
           )
         )
           kept.set(total.fieldId, own.get(total.lineEntityId)!);
-      if (kept.size) {
+      const whole = kept.size
+        ? await authorizedTotals(definition, new Map(), new Set(kept.keys()))
+        : undefined;
+      for (const fieldId of [...kept.keys()])
+        if (!whole?.authorized.includes(fieldId)) kept.delete(fieldId);
+      // Read without being opened, the total stays withheld: it only says that
+      // there is a part this person may open.
+      if (kept.size && !openTotal)
+        rollups = Object.freeze({
+          ...rollups,
+          own: Object.freeze([...kept.keys()]),
+        });
+      else if (kept.size) {
         ownTotals = kept;
         rollups = Object.freeze({
           authorized: Object.freeze([...rollups.authorized, ...kept.keys()]),
@@ -4179,6 +4197,9 @@ function namesOnlyResult(
 export interface AuthorizedRollups {
   readonly authorized: readonly string[];
   readonly withheld: readonly string[];
+  /** TOTALS-LINE-1: of the withheld, those over records this person may list
+   * but sees only their own of. */
+  readonly own?: readonly string[];
 }
 
 /**

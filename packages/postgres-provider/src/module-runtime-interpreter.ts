@@ -27643,15 +27643,19 @@ async function openTotal(
     behind.some((one) => !opensRecords(one)) ||
     read.some((plan) => plan.lines.entityId !== lines.entityId)
   )
-    return { kind: 'several', ownOnly };
+    return {
+      kind: 'several',
+      own: read.flatMap((plan) => (plan.own?.length ? [plan.fieldId] : [])),
+    };
   const companies = readScope?.legalEntityIds ?? [];
   const index = lines.indexes.find(
     (one) =>
       one.indexKind === 'relation' &&
       one.columnNames.includes(read[0]!.parentColumn),
   );
-  if (!index || (lines.legalEntity && companies.length !== 1))
+  if (lines.legalEntity && companies.length !== 1)
     return { kind: 'narrow', ownOnly };
+  if (!index) return { kind: 'unready', ownOnly };
   const [only] = read.length === 1 ? read : [];
   const added =
     only?.aggregandColumn &&
@@ -27774,7 +27778,7 @@ async function openTotal(
         recordCount: answer.recordCount,
         readInstant: answer.horizon.readInstant,
       }
-    : { kind: 'narrow', ownOnly };
+    : { kind: answer.kind === 'unavailable' ? 'unready' : 'narrow', ownOnly };
 }
 
 /**
@@ -28444,6 +28448,7 @@ function withRollups(
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
+    ...(rollups.own ? { ownTotalFieldIds: rollups.own } : {}),
     ...runningOf(record, rollups.authorized, derivedTotals, withheld, values),
     ...(Object.keys(unread).length
       ? { unreadTotals: Object.freeze(unread) }
