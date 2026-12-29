@@ -570,9 +570,24 @@ export class AgentRunsOfPerson {
     return this.#in((journal) => journal.words(runId, after, most, leaveOut));
   }
 
-  /** Of a run that has ended, with its helpers. The number of parts erased. */
+  /**
+   * Of a run that has ended or rests, with its helpers. The number of parts
+   * erased. One that rests may go on: who still has its words in memory hears
+   * that they are gone.
+   */
   erase(runId: string): Promise<number> {
-    return this.#in((journal) => journal.erase(runId));
+    return this.#in(async (journal) => {
+      const erased = await journal.erase(runId);
+      const { now, ...run } = await journal.open(runId, { locked: true });
+      if (!runEnded(run.run.status))
+        await journal.add(run, [
+          {
+            event: { kind: 'named', at: now },
+            words: [{ what: 'erased', body: true }],
+          },
+        ]);
+      return erased;
+    });
   }
 
   taskLists(): Promise<readonly string[]> {

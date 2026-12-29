@@ -296,6 +296,27 @@ test('the runs of the AI in the database', async (t) => {
                 /agent\.notYours/u,
                 kind,
               );
+            // Nor label what it writes itself as the person's.
+            const labelled = (what: string) =>
+              raw(working, place, APPEND, [
+                runId,
+                null,
+                3,
+                JSON.stringify([
+                  {
+                    kind: 'spent',
+                    at: Date.now() - 5,
+                    data: { amount: 0, fence: 1 },
+                    contents: [
+                      { what: 'card', body: {} },
+                      { what, body: {} },
+                    ],
+                  },
+                ]),
+                HEAD,
+              ]);
+            for (const what of ['said', 'undo', 'erased'])
+              await assert.rejects(labelled(what), /agent\.notYours/u, what);
             const fresh = randomUUID();
             for (const leadId of [null, runId])
               await assert.rejects(
@@ -880,6 +901,41 @@ test('the runs of the AI in the database', async (t) => {
             // no longer shows what this one wrote to it; what happened stays.
             const open = await begin(mine);
             await assert.rejects(mine.erase(open), /agent\.stopFirst/u);
+            await finish((await by.claim())!, by);
+            // Between two words it rests: then it can be erased, and goes on.
+            // Not while a chat that it opened is at work.
+            const rests = await begin(mine, 'Rests');
+            let resting = (await by.claim())!;
+            const beside = randomUUID();
+            resting = await by.beginHelper(
+              resting,
+              { runId: beside, limit: 10, mayWrite: false },
+              words('Help'),
+            );
+            await by.add(resting, [
+              { event: { kind: 'read', count: 1 } },
+              { event: { kind: 'slept', until: 'word' } },
+              { event: { kind: 'released' } },
+            ]);
+            await assert.rejects(mine.erase(rests), /agent\.stopFirst/u);
+            await by.add((await by.claim())!, [
+              { event: { kind: 'ended', end: 'done' } },
+            ]);
+            await by.add((await by.claim())!, [
+              { event: { kind: 'slept', until: 'word' } },
+              { event: { kind: 'released' } },
+            ]);
+            assert.equal(await mine.erase(rests), 3);
+            assert.deepEqual(
+              (await mine.words(rests)).flatMap((w) =>
+                w.erased ? [] : [[w.what, w.body]],
+              ),
+              [['erased', true]],
+            );
+            assert.equal(await by.claim(), null, 'it wants a worker');
+            await mine.add(rests, [
+              { event: { kind: 'said' }, words: words('Go on') },
+            ]);
             await finish((await by.claim())!, by);
             const before = (await mine.open(a)).run;
             // Its title and its words; what it wrote to B, twice; the title
