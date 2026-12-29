@@ -6,6 +6,12 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
@@ -310,6 +316,15 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+// BANK-LINES-1 and BANK-MATCH-1: acts on a row of a list of the bank.
+DESIGNS.push(
+  applied(
+    kilns,
+    ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
+      (source) => readyList(source)(kilns as never),
+    ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -471,6 +486,8 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
+  several: 'gate',
+  file: '4f0c4a0e-6f0e-4b0e-9b0e-6f0e4b0e9b0e may.csv',
   record: RECORD,
   company: COMPANY,
 };

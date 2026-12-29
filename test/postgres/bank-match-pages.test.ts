@@ -128,7 +128,7 @@ test(
           );
           return `/?${new URLSearchParams({ surface, [scope]: COMPANY }).toString()}`;
         };
-        const at = {
+        const at: Readonly<Record<string, string>> = {
           [LINES]: await pathOf(LINES),
           [MATCHES]: await pathOf(MATCHES),
         };
