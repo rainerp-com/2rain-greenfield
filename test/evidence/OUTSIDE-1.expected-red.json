@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "any owner closes at once, and a yes that waits goes with it",
-          "expected": "\\+   'checking'"
+          "expected": "\\+   'archived'"
         }
       ]
     },
