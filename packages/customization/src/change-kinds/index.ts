@@ -147,8 +147,8 @@ export const CHANGE_KINDS = Object.freeze([
   costLinesKind,
   ownCompanyBillsKind,
   resultMarkKind,
-  farDatesKind,
   menuCountKind,
+  farDatesKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

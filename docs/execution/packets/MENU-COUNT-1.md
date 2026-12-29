@@ -1,56 +1,75 @@
 # MENU-COUNT-1: a menu entry shows how many rows a view holds
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
 Branch `packet/MENU-COUNT-1` from `packet/BATCH-288` 238ff6f816. Critical by content: rights, company separation.
 
-**Grants: none. Migration, table, right, login: none.** (Nothing is stored; the count runs as the person.)
-**RULE ZERO. Which blocks make this, and can a company build the same without us?** The menu entry gets one
-setting, the counted thing is a saved view the company has or makes. No code names a list, page or type.
+**Grants: none. Migration, table, right, login, package: none.** Nothing is stored; each count runs as the person.
+**RULE ZERO. Which blocks make this, and can a company build the same without us?** The menu entry gets one setting;
+what is counted is a list or saved view the company has or makes. No code names a list, page or type. The tests stand
+on types a company made (jobs, rounds, machines).
 
-## What exists
-- A first page shows "Number of records: list, view" as a card (`shownPart`, `surface-runtime.ts`): the person's own
-  rights, company, own-records roles, no view that a hidden field narrows. It is the one way to count a view; this
-  packet calls it and adds no second one.
-- The menu has numbers in two places a company cannot set: the start page's queues and the list that calls for a
-  person. The entries of the menu itself (`navigationLink`) have none. No change kind touches an entry of the menu.
+## What a company gets
+Customize, "Show how many in the menu", for every entry of the menu, its own and the ready ones: which list or saved
+view is counted, and whether 0 is shown. The menu then says "Machines 3". Changed and taken off the same way, by hand
+and by the assistant (one input for both). Up to 12 entries.
 
-## The change kind: `declareMenuCount`
-- `entry` (a page the menu leads to: a list, a view page, a worklist, the start page), `counts` (a list, or one of its
-  views, by the same words a first page uses; empty takes the number off), `zero` (show 0).
-- Stored as one optional key `menuCounts`, one row for each entry; a design without it keeps its bytes. New reader rung.
-- In Customize: "Show how many in the menu", one choice for each entry, its own views first. By hand and by the
-  assistant the same input. Closed in the real sign-in: it stands on "waits for a review of its own" and in both lists.
-- The approver reads: which entry, which view, zero or not, that each person sees the number of what they may open
-  themselves, and that it gives nobody a right.
+## How it works
+- **One new change kind, `declareMenuCount`**, one optional key `menuCounts`; a design without it keeps its bytes.
+  Reader 293 and shards 859 and 860 are provisional. No kind that exists touches an entry of the menu, so none could be widened.
+- **The count is the one of a first page** (`shownPart`): the person's rights, company, own records, no view that a
+  field hidden from them narrows. No second way to count was made.
+- **After the page:** the page is drawn without a number; its script asks `/?menuCounts` once for all entries. A number
+  that is not theirs to see, that failed or took over 2 seconds is not in the answer, and nothing says which it was.
+  The page says only "this menu asks", and only where this person's menu has a counted entry.
+- **Kept for 20 seconds** (note, point 1): the next page brings the numbers with it and asks none. Kept for one person,
+  sign-in, company, design and state of the rights; any other finds nothing. Whatever the person presses, in any
+  window, takes it away. What the assistant's panel reads by itself on each page is no press.
+- **Fresh:** after a press answered in place, each minute while the page is in view, at once on coming back to it. A
+  refresh without an answer takes the old number away. Asking by the clock does not keep a sign-in open: only a press
+  counts as activity there, and that rule is untouched.
+- **The numbers wait, not the save** (note, point 2): the whole program counts one menu at a time, one number after the
+  other, at most 6 seconds for one menu; before each it lets a running press go first. A menu waits up to 60 seconds.
+- "99+" above 99, the full number on hover and for a screen reader; "12+" with the reason where the list itself says that
+  not all is shown.
 
-## The read
-- `GET /?menuCounts` (with the company the menu stands in) answers all entries at once as JSON:
-  `{ "<entry>": { count, shown, title } }`. One that may not be seen, failed or took too long is simply not in the
-  answer; the two cannot be told apart.
-- The page says nothing about which entry has a number. It carries one mark, "this menu asks", and only when an entry
-  this person has in their menu is counted.
-- The entry must be in the person's own menu, and the counted list theirs to open; else nothing is counted.
-- The company is the one the menu's links carry; without one, the one the list itself would open in.
-- Three counts at a time, 2 seconds for each (`withinTime`: the statement ends with it). Two entries with one view
-  ask once.
-- "99+" above 99, the full number on hover and for a screen reader. A list that says "not all is shown to you" says
-  so here too ("12+", the reason on hover).
+## Refused, and said
+- Refused: a view, a list or an entry taken away while a number leans on it ("The menu shows beside “Rounds” how many
+  are in “Jobs”, in a way that would no longer be there. Take that number off, or count something else, first.").
+- Said to the approver: what is counted; a counted view that keeps other rows now; a role that no longer sees the number,
+  whichever change took it (right gone, or a field hidden that the view goes by). Rows an engine gives have rights of
+  their own that the design does not name, so for those lists no role is named.
 
-## Fresh
-- After the page is drawn; after a press answered in place; every 60 seconds while the page is in view; at once when
-  it comes back into view. Nothing runs in the background. A refresh that brings no number takes the old one away.
+## Measured (sandbox, 4 cores, server and callers on the same machine, 6 connections as in the real sign-in)
+Ten entries, ten different counts, over two lists of 200,000 records:
+| | ms, median (longest) |
+|---|---|
+| the page itself | 62 to 81 (95) |
+| ten numbers, one person, after the page | 2,250 to 3,100 (3,250) |
+| the same ten over two records | 627 (696) |
+| a save alone | 55 to 62 (103) |
+| a save beside 20 people asking at once | 64 (93) |
+| their numbers | 34,400 (59,300), all of them there |
 
-## Refused, in words
-- An entry or a view that is not listed; the same as now; taking off what is not there.
-- A view, a list or an entry taken away while a number leans on it: "The menu shows beside “Repairs” how many are in
-  “Jobs, Urgent”, which would no longer be there. Take that number off first."
-- Not refused, said to the approver: the counted view is changed (the number changes with it); a role loses the right
-  to the counted list (its people no longer see the number).
+With two menus at a time a save took 75 (140) against 49, so it is one. **What that costs:** 20 people who open the
+menu in the same second over such lists wait up to a minute, and somebody else's change is then told later than a minute.
+Over small lists 20 people wait some 12 seconds at most (20 times 0.6, reckoned, not measured).
 
-## Undo, two at once, once-only
-Take it off, or roll the release back: no record is touched. Two changes of one entry: the later draft is on another
-release and is refused as every change is. Reads only, so nothing can happen twice.
+## Tests
+- PostgreSQL: `menu-count` 7 (rights, own records, a hidden field, another company, nothing counted from page to page,
+  zero, a table that is gone and one that is held, one connection), `menu-count-clicks` 4 (Chromium: set, changed and
+  taken off in Customize; the minute, the background, no answer; the own press).
+- Unit: `declare-menu-count-customize` 8, `menu-count-memory` 4.
+- **Controls** (`MENU-COUNT-1.expected-red.json`), two: `menu-count-older-right-shown`, `menu-count-other-company-shown`.
 
-## Left out
-Sums, colours by a limit, the entries under the account button, a sound or a message. A number for a folded group.
+## Limits
+- What is kept is kept in the program that serves the page. Were there several, a press in one would leave a number up to
+  20 seconds old in another.
+- The entries under the account button are no entries of the menu, and have no number. In a folded group the number
+  is seen once it is opened.
+- A list whose first view leaves rows out can be counted by its views only, as on a first page.
+
+## Test it yourself
+1. Customize, "Show how many in the menu", an entry of yours, choose one of your views, Draft change, Approve, Activate.
+2. Open any page: the number comes a moment later. Make a record that belongs to the view: it is one more.
+3. Take the right to that list from a role and sign in with it: no number. Remove the view in Customize: refused, with the reason.
