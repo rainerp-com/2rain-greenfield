@@ -55,11 +55,13 @@ test(
           const [pump] = y.units as [string];
           const { page, editForm, choose } = w.pageOf(pump);
           const shown = await page();
-          assert.match(shown, /Change Available at/u);
-          assert.match(shown, /moves no stock/u);
+          assert.match(shown, />Change a link<\/button>/u);
           // The edit form leads there, and no longer says that it is fixed.
           const edit = await editForm();
-          assert.match(edit, /Change Available at<\/a>/u);
+          assert.match(
+            edit,
+            /Available at<\/strong> is not changed here: that is a button/u,
+          );
           assert.doesNotMatch(
             edit,
             /Available at<\/strong> is chosen when this record is created/u,
@@ -75,14 +77,16 @@ test(
           const [done, , asked] = await choose(y.second);
           // Each test made a “Main” and a “Second”: their codes tell them apart.
           const place = (name: string, id: string) =>
-            `${name} · L-${id.slice(0, 8)}`;
-          assert.ok(
-            asked.includes(
-              `From ${place('Main', y.main)} to ${place('Second', y.second)}. No stock moves`,
-            ),
+            `<td><a [^>]*>${name} \\(L-${id.slice(0, 8)}\\)</a>`;
+          assert.match(
             asked,
+            new RegExp(
+              `<th scope="row">Available at</th>${place('Main', y.main)}</td>${place('Second', y.second)}`,
+              'u',
+            ),
           );
-          assert.equal(done, 303);
+          assert.match(asked, /No stock moves/u);
+          assert.equal(done, 200);
           assert.equal(await keptAtOf(pump), y.second);
         },
       );

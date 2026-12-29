@@ -1,3 +1,5 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
+import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
@@ -58,7 +60,6 @@ import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type DocumentEmailArguments,
-  type DocumentPaperEmailArguments,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
@@ -148,12 +149,7 @@ import {
 } from './still-to-come.js';
 import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
-import {
-  recordedBy,
-  renderSendingFilter,
-  withSentColumn,
-  type ListSending,
-} from './document-send.js';
+import { recordedBy } from '../../../packages/runtime/src/document-send-words.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -164,18 +160,7 @@ import {
   type OpenAccountsAnswer,
   type OpenItemStatement,
 } from '../../../packages/canonical-model/src/open-item-history.js';
-import {
-  mergeDay,
-  mergeEffects,
-  mergeReason,
-  RECORD_MERGE_GUARDS,
-  RECORD_MERGE_REFUSALS,
-  recordMergeHref,
-  type MergeSide,
-  type RecordMergeAnswer,
-  type RecordMergeAsk,
-  type RecordMergeStanding,
-} from './record-merge.js';
+import { mergeDay, type RecordMergeStanding } from './record-merge.js';
 import {
   calledByNumber,
   labelOrName,
@@ -249,6 +234,7 @@ import {
   distinctStaffReferences,
   STAFF_CREDIT_ROLES,
   CREDIT_INVOICE_LINES,
+  CREDIT_WRITTEN_OFF,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
@@ -328,11 +314,7 @@ import {
 } from './surface-composition.js';
 /** LINE-HOST-1: the record's form says it too, through this registry. */
 export { lineRemovalWords } from './surface-composition.js';
-import {
-  isRecordLine,
-  lineRemovalWords,
-  type LineRecord,
-} from './surface-composition.js';
+import { lineRemovalWords, type LineRecord } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
@@ -365,6 +347,7 @@ import {
   DAY_MISSING,
   dayRefusal,
 } from '../../../packages/runtime/src/report-period.js';
+import { changeableLinks } from '../../../packages/canonical-model/src/link-set.js';
 import {
   pageLook,
   foldedButtons,
@@ -374,7 +357,6 @@ import {
   type PageLook,
   type RowButton,
 } from './page-look.js';
-import { placeChangeOf } from './place-change.js';
 import {
   amountText as voidAmountText,
   byWhom,
@@ -450,8 +432,11 @@ import {
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
   type CompiledNavigationEntry,
+  type TickedForm,
   type RecordEdit,
 } from './surface-contract.js';
+import { SAME_NAME_SEEN, type SameNameAsked } from './same-name.js';
+import { absentNamed, ASKED_COMPANY, PRESS_COMPANY } from './tick-press.js';
 import type {
   CompiledFieldOption,
   CompiledSurfaceDefinition,
@@ -474,6 +459,7 @@ import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   LINE_LIMITS_DO_NOT_SEE,
+  WRITE_OFF_WORDS,
   ONE_ACCOUNT_FOR_ALL,
   ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
@@ -551,6 +537,8 @@ export interface SurfaceRelationPicker {
   readonly options: readonly SurfaceRelationPickerOption[];
   readonly relationId: string;
   readonly required: boolean;
+  /** SCAN-1: the record type it takes. */
+  readonly takes?: string;
   /** READ-SCOPE-1: chosen when the form opens; the person may change it. */
   readonly startsAs?: string;
 }
@@ -571,6 +559,8 @@ export type SurfaceRelationPickerState =
 export type SurfaceFormReferenceChoices =
   | {
       readonly options: readonly SurfaceRelationPickerOption[];
+      /** SCAN-1: the record type it takes. */
+      readonly takes?: string;
       readonly status: 'ready';
     }
   | { readonly status: 'unavailable' };
@@ -655,7 +645,6 @@ export interface DeclaredListRenderData {
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
-  readonly sending?: ListSending;
   readonly state: DeclaredListState;
   /** Where the staff sign-in is served. */
   readonly staffOrigin?: string;
@@ -952,6 +941,8 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
+      /** SOURCES-MORE-1: the buttons beside each row, by the row. */
+      readonly beside?: ReadonlyMap<string, (described: string) => string>;
       /** TICK-ACT-1: the buttons for ticked rows this person may press here,
        * and the rows of this page they may press them on. */
       readonly ticks?: {
@@ -973,7 +964,6 @@ export type SurfaceDataRenderState =
       readonly documentsUploads?: boolean;
       /** SCREENS-UPGRADE-1: dates a timeline bar was moved to, not saved. */
       readonly proposedDates?: ProposedDates;
-      readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
@@ -1037,6 +1027,10 @@ interface SurfaceValidationRefusal {
     readonly leftEmpty?: readonly string[];
     /** LINK-START-1: links chosen for the person, each with where it is from. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** ROLE-SHARED-2: a record that is called the same, to be read first. */
+    readonly sameName?: SameNameAsked;
+    /** ROLE-SHARED-2: the company that was chosen for it. */
+    readonly pressCompany?: string;
     /** The records that are suggested, where the list does not offer them. */
     readonly suggestedOptions?: Readonly<
       Record<string, SurfaceRelationPickerOption>
@@ -1850,16 +1844,11 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
     };
-    const sent = withSentColumn(
+    const totalled = withListTotals(
       context.surface.list,
       engine.length
         ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
         : data.records,
-      data.declaredList.sending,
-    );
-    const totalled = withListTotals(
-      sent.list,
-      sent.records,
       data.declaredList.totals,
     );
     return slotPanel(
@@ -1877,6 +1866,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           coverage: data.result.listCoverage,
           ...(data.drawing && { drawing: data.drawing }),
           detailHref,
+          ...(context.data?.status === 'READY' && context.data.beside
+            ? { beside: context.data.beside }
+            : {}),
           ...(engine.length && {
             engine: {
               numbers: engineNumbers(engine),
@@ -1993,9 +1985,6 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                     data.ticks?.rows,
                   )
               : null,
-          ...(data.declaredList.sending
-            ? { sending: data.declaredList.sending }
-            : {}),
           state: data.declaredList.state,
           ...(data.declaredList.edit && {
             typing: {
@@ -2633,13 +2622,13 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
         : '';
     return slotPanel(
       context,
-      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${proposedDatesNote(context)}${feedbackHtml(context.feedback)}`,
+      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${proposedDatesNote(context)}${feedbackHtml(context.feedback, context.surface.tickPress)}`,
       'title-status-slot',
     );
   }
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
+    `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback, context.surface.tickPress)}`,
     'title-status-slot',
   );
 }
@@ -4736,7 +4725,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
             (payingSupplier
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-              : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : creditAccount)}</strong> and credits receivables.</p>`) +
+            (receipt?.creditRole === CREDIT_WRITTEN_OFF
+              ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
+              : '') +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
             (invoiceTarget.choosesAccount
               ? `<p>${escapeHtml(invoiceTarget.lineCreditClosed ? ONE_ACCOUNT_LOWERED : ONE_ACCOUNT_FOR_ALL)}</p>`
@@ -5545,6 +5537,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</select></label>' +
           uncreditable +
           `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>` +
+          (creditable.some((one) => one.direction !== 'payable')
+            ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
+            : '') +
           creditable
             .filter((choice) => choice.choosesAccount)
             .map(
@@ -5867,7 +5862,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                         invoiceTarget?.lineCreditClosed
                         ? `<p role="alert">${escapeHtml(invoiceTarget.lineCreditClosed)}</p>`
                         : receipt.creditRole !== undefined
-                          ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                          ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue, Discounts given or Written off for a customer) and choose two distinct, unused record names.</p>'
                           : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                       : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
@@ -6053,7 +6048,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
-      admission.status === 'admitted'
+      admission.status === 'admitted' && !context.surface.tickPress?.stop
         ? renderFormActions(context, record, admission.operation.operationId)
         : '',
       'command-bar-slot',
@@ -6130,12 +6125,9 @@ function renderCommandBar(context: SurfaceComponentContext): string {
           .map(({ actionId, html }) => offer(actionId, html))
           .join('')
       : '';
-  const popups =
-    context.data?.status === 'READY'
-      ? (added
-          ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${added}</div></details>`
-          : '') + (context.data.contactCommands ?? '')
-      : '';
+  const popups = added
+    ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${added}</div></details>`
+    : '';
   if (progressiveActions) {
     const secondary: string[] = [];
     const overflow = [popups, create, customize];
@@ -6157,10 +6149,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       if (button) destination.push(button);
     }
     overflow.push(
-      record
-        ? offer('archive', renderLifecycleForm(context, record)) +
-            mergeLink(context, record)
-        : '',
+      record ? offer('archive', renderLifecycleForm(context, record)) : '',
       menu,
       look?.menu ?? '',
     );
@@ -6337,7 +6326,7 @@ function renderKeyFacts(context: SurfaceComponentContext): string {
       : '';
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
-    : feedbackHtml(context.feedback);
+    : feedbackHtml(context.feedback, context.surface.tickPress);
   const compatibilityActions =
     record && !hasSurfaceSlot(context, 'commandBar')
       ? renderLifecycleOverflow(context, record)
@@ -7462,7 +7451,10 @@ function renderKnownEntry(
             )
             .join('');
   const ways = waysOf(answer.ways);
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+  const lookFor = answer.look
+    ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
+    : '';
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
@@ -7552,6 +7544,40 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
       ? renderRecordInquirySection(data.inquirySection) +
         (data.documentsSection ?? '')
       : '';
+}
+
+/** "For which company?": written out where there is one, chosen where there are
+ * several, and nothing chosen before the person does. */
+function pressCompanyPart({ companies }: TickedForm, chosen = ''): string {
+  const [only, ...more] = companies;
+  if (!only) return '';
+  if (!more.length)
+    return `<p class="form-field form-field--wide" data-press-company>${escapeHtml(`For ${only.label}`)}<input type="hidden" name="${PRESS_COMPANY}" value="${escapeHtml(only.companyId)}"></p>`;
+  return `<div class="form-field form-field--wide" data-press-company><label><span>${ASKED_COMPANY}<span class="form-field__required" aria-hidden="true"></span></span><select name="${PRESS_COMPANY}" required><option value="">Choose</option>${companies
+    .map(
+      ({ companyId, label }) =>
+        `<option value="${escapeHtml(companyId)}"${companyId === chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('')}</select></label></div>`;
+}
+
+/** What the form shows of it, above its fields. */
+function sameNamePart(
+  { answer, seen }: SameNameAsked,
+  hrefOf: (recordId: string) => string | null,
+): string {
+  const found =
+    answer.status === 'found'
+      ? `<ul>${answer.records
+          .map(({ recordId, label }) => {
+            const href = hrefOf(recordId);
+            return `<li>${href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
+          })
+          .join(
+            '',
+          )}</ul>${answer.more ? '<p class="muted">There are more of them.</p>' : ''}`
+      : '';
+  return `<div class="form-field form-field--wide" data-same-name="${answer.status}">${found}<input type="hidden" name="${SAME_NAME_SEEN}" value="${escapeHtml(seen)}"></div>`;
 }
 
 function renderSections(context: SurfaceComponentContext): string {
@@ -7684,11 +7710,31 @@ function renderSections(context: SurfaceComponentContext): string {
     return slotPanel(context, admission.freeze, 'sections-slot');
   }
   const { operation, relationContent } = admission;
+  const { tickPress } = context.surface;
+  if (tickPress?.stop)
+    return slotPanel(
+      context,
+      `<section class="panel" role="note" data-tick-stop><p>${escapeHtml(tickPress.stop)}</p></section>`,
+      'sections-slot',
+    );
+  const pressCompany = tickPress
+    ? pressCompanyPart(
+        tickPress,
+        context.feedback && 'validation' in context.feedback
+          ? context.feedback.validation.pressCompany
+          : undefined,
+      )
+    : '';
+  const sameName =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.sameName
+      : undefined;
+  const home = sameName && relatedSurface(context, 'record');
   const recordId = record?.recordId ?? randomUUID();
   const posted = record ? postedEdit(context) : undefined;
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
-    : feedbackHtml(context.feedback);
+    : feedbackHtml(context.feedback, context.surface.tickPress);
   const fields = renderFormFields(context, operation, record);
   const moved =
     context.data?.status === 'READY' ? context.data.proposedDates : undefined;
@@ -7700,7 +7746,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null)) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -7800,7 +7846,10 @@ function renderRelationContent(
   if (record) {
     return {
       controls: '',
-      freeze: renderRelationFreeze(context, authority.relationInputs),
+      // A link this person's tick leaves out is not named here either.
+      freeze: context.surface.tickPress
+        ? ''
+        : renderRelationFreeze(context, authority.relationInputs),
       refusal: '',
     };
   }
@@ -7830,6 +7879,12 @@ function renderRelationContent(
     refusal: '',
   };
 }
+
+/** SCAN-1: what a scan can fill, and what that box is called. */
+const takesMark = (takes: string | undefined, label: string) =>
+  takes
+    ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
+    : '';
 
 function renderRelationPicker(
   context: SurfaceComponentContext,
@@ -7877,14 +7932,15 @@ function renderRelationPicker(
       ? ''
       : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
   const starts = startNote
-    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${leaveEmptyBox(
-        context.view,
-        picker.relationId,
-        label,
-        { checked: wasLeftEmpty(context, picker.relationId) },
-      )}${seen}`
+    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
+        context.surface.tickPress
+          ? ''
+          : leaveEmptyBox(context.view, picker.relationId, label, {
+              checked: wasLeftEmpty(context, picker.relationId),
+            })
+      }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -7920,18 +7976,27 @@ function renderRelationFreeze(
   context: SurfaceComponentContext,
   relations: readonly CompiledSurfaceRelationInput[],
 ): string {
-  // MOVE-IN-BOOKS-1: where a booked record is kept is changed on its own page.
-  const change = placeChangeOf(context.view, surfaceEntityId(context));
-  const label = (id: string) =>
-    escapeHtml(fieldLabel(id, surfaceEntityId(context)));
-  const fixed = relations.filter(
-    ({ relationId }) => relationId !== change?.relationId,
+  // MOVE-IN-BOOKS-1, LINK-SET-LATER: what may change on a saved record changes
+  // by a button of its own on the record's page.
+  const entityId = surfaceEntityId(context);
+  const changes = new Set(
+    changeableLinks(context.view.projections.operation.payload).flatMap(
+      (one) => (one.entityId === entityId ? [one.relationId] : []),
+    ),
   );
+  const label = (id: string) => escapeHtml(fieldLabel(id, entityId));
+  const fixed = relations.filter(({ relationId }) => !changes.has(relationId));
   const page = relatedSurface(context, 'record');
   const record = recordFrom(context.data);
   const later =
-    change && page && record
-      ? `<p data-place-change-link><strong>${label(change.relationId)}</strong> is changed on the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Change ${label(change.relationId)}</a></p>`
+    page && record
+      ? relations
+          .filter(({ relationId }) => changes.has(relationId))
+          .map(
+            ({ relationId }) =>
+              `<p data-link-change-note><strong>${label(relationId)}</strong> is not changed here: that is a button of the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Open the record</a></p>`,
+          )
+          .join('')
       : '';
   return fixed.length
     ? `${later}<aside class="relation-freeze" data-relation-freeze role="note"><h3>Locked after creation</h3><ul>${fixed.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${label(relation.relationId)}</strong> is chosen when this record is created and cannot be changed later.</li>`).join('')}</ul></aside>`
@@ -8211,27 +8276,7 @@ function renderLifecycleOverflow(
   const lifecycleForm = look?.offer('archive', own) ?? own;
   const moved = look?.menu ?? '';
   return lifecycleForm || extra || moved
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${moved}${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
-    : '';
-}
-
-/** MERGE-RECORDS-1: beside Archive, for a record type a person can edit. */
-function mergeLink(
-  context: SurfaceComponentContext,
-  record: SemanticRecordDto,
-): string {
-  // LINE-HOST-1: a line is not merged; its record is.
-  return !record.archived &&
-    // SMALL-CURES-1: one of the two is archived by it.
-    operationForIntent(context, 'archive') !== undefined &&
-    !isRecordLine(context.view, record.entityId) &&
-    surfaceSupportsRuntimeIntent(
-      context.view,
-      context.surface,
-      context.surfaces ?? [],
-      'archive',
-    )
-    ? `<a class="secondary-action" data-merge-duplicate href="${escapeHtml(recordMergeHref({ entityId: record.entityId, duplicateId: record.recordId }))}">Merge duplicate</a>`
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${moved}${lifecycleForm}${extra}</div></details>`
     : '';
 }
 
@@ -8354,9 +8399,10 @@ export function moveRefusalHtml({ refusal }: SurfaceMoveRefusal): string {
 
 function feedbackHtml(
   feedback: SurfaceOperationFeedback | null | undefined,
+  tickPress?: TickedForm,
 ): string {
   if (feedback && 'validation' in feedback) {
-    return `<section class="operation-feedback" role="alert" id="${validationMessageId}" data-form-validation-refusal>${escapeHtml(feedback.validation.message)}</section>`;
+    return `<section class="operation-feedback" role="alert" id="${validationMessageId}" data-form-validation-refusal>${escapeHtml(feedback.validation.message + absentNamed(tickPress, feedback.validation.fieldIds))}</section>`;
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
@@ -8932,6 +8978,7 @@ function renderFormFields(
               value,
               describedBy,
               refused,
+              takesMark(choices.takes, label),
             )
           : renderFormControl(field, inputField, fieldId, index, shown, {
               // Required means not blank (UX-FORM-QUIET); a record that never
@@ -8981,7 +9028,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9072,6 +9119,7 @@ function renderFormReferenceControl(
   value: unknown,
   describedBy = '',
   refused = false,
+  mark = '',
 ): RenderedFormControl {
   const current = typeof value === 'string' ? value : '';
   const offered =
@@ -9085,7 +9133,7 @@ function renderFormReferenceControl(
         ]
       : options;
   return {
-    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
+    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${mark}${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
       .map(
         (option) =>
           `<option value="${escapeHtml(option.recordId)}"${option.recordId === current ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
@@ -9738,8 +9786,6 @@ export interface DeclaredListRenderInput {
   /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
   readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
-  /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
-  readonly sending?: ListSending;
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
@@ -9762,6 +9808,8 @@ export interface DeclaredListRenderInput {
   readonly presentation?: CompiledPresentation;
   readonly coverage: SharedListCoverage;
   readonly detailHref: (record: SemanticRecordDto) => string | null;
+  /** The company's buttons beside a row, named with the row they act on. */
+  readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
@@ -10369,10 +10417,6 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
-  const sendingFilter = renderSendingFilter(
-    input.sending,
-    (change) => `/?${declaredListParameters(state, base, change).toString()}`,
-  );
   // BILL-CONTROL-1: a list that is kept to some records says so.
   const onlyThese = state.only?.length
     ? `<span class="muted" role="status" data-only-these>${
@@ -10424,9 +10468,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
-    undeclaredPins ||
-    sendingFilter
-      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+    undeclaredPins
+      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut =
@@ -10445,8 +10488,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const unread = coverage.unread?.length
     ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
+  const untold = coverage.untold
+    ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
+    : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
+    : '';
+  const reaches = coverage.reaches
+    ? `<p class="muted" data-list-reaches>${escapeHtml(reachWords(coverage.reaches))}. Customize, this list, says how far back it goes.</p>`
     : '';
   // CODE-SCREEN-1: a drawing stands for all rows of the view, not for a page.
   const drawn = input.drawing && 'html' in input.drawing ? input.drawing : null;
@@ -10457,7 +10506,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
-  const controlBar = `${workedOut}${explains}${partly}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10539,6 +10588,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   };
   const rowActions =
+    input.beside !== undefined ||
     !!input.rowButtons ||
     ((list.rowActions ?? []).length > 0 &&
       input.records.some((record) => rowAction(record) !== null));
@@ -10546,6 +10596,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
     if (!rowActions) return '';
+    if (input.beside)
+      return `<td data-column-label="Actions" data-cell-role="actions">${input.beside.get(record.recordId)?.(title) ?? '<span class="muted">—</span>'}</td>`;
     const chosen = rowAction(record);
     const action = chosen?.action;
     const href = chosen?.href;
@@ -10723,7 +10775,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
+    narrowed || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =
@@ -10812,6 +10864,12 @@ export function renderDocumentSection(
       const preview = new URLSearchParams(path.slice(path.indexOf('?') + 1));
       preview.set('mode', 'template-preview');
       preview.set('template', templateId);
+      if (isLabel(template)) {
+        preview.set('mode', 'labels');
+        return [
+          `<p data-document-label="${escapeHtml(templateId)}"><a href="/documents?${escapeHtml(preview.toString())}" target="_blank" rel="noopener">Print label: ${escapeHtml(template.label)}</a></p>`,
+        ];
+      }
       return [
         `<form data-document-generate="${escapeHtml(templateId)}"><span>${escapeHtml(template.label)}</span>
       <a href="/documents?${escapeHtml(preview.toString())}" target="_blank" rel="noopener">Preview template</a>
@@ -11813,104 +11871,6 @@ export function mergedNoticeHtml(
   return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at, standing.zone ?? null))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
 }
 
-const mergeSideHtml = (
-  side: MergeSide,
-  link: (entityId: string, recordId: string) => string | null,
-  entityId: string,
-) => {
-  const href = link(entityId, side.recordId);
-  return href
-    ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-    : escapeHtml(side.label);
-};
-
-/** MERGE-RECORDS-1: choose the record that stays, preview, confirm, done. */
-export function recordMergeBody(
-  ask: RecordMergeAsk,
-  standing: RecordMergeStanding | null,
-  answer: RecordMergeAnswer | null,
-  found: readonly {
-    readonly recordId: string;
-    readonly name: string;
-    readonly detail: string;
-  }[],
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Merge duplicate';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(recordMergeHref(ask))}">Choose another record</a></p>`;
-  if (answer?.kind === 'refused')
-    return page(
-      `<p role="alert" data-merge-refused="${escapeHtml(answer.reason)}">${escapeHtml(RECORD_MERGE_REFUSALS[answer.reason] ?? RECORD_MERGE_REFUSALS.unavailable!)}</p>${answer.reason === 'changed' ? `<p><a href="${escapeHtml(recordMergeHref(ask))}">Preview again</a></p>` : again}`,
-    );
-  if (answer?.kind === 'merged')
-    return page(
-      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.${answer.stockMoved ? ' Its stock moved with it.' : ''}</p>`,
-    );
-  if (answer?.kind === 'preview') {
-    const { duplicate, keep } = answer;
-    const sides = `<dl class="record-fields"><div><dt>Goes away</dt><dd>${mergeSideHtml(duplicate, link, ask.entityId)}</dd></div><div><dt>Stays</dt><dd>${mergeSideHtml(keep, link, ask.entityId)}</dd></div></dl>`;
-    const other = `<p><a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId: keep.recordId, keepId: duplicate.recordId }))}">Keep ${escapeHtml(duplicate.label)} instead</a></p>`;
-    if (!answer.confirmation) {
-      const groups = answer.blockers
-        .map((group) => {
-          const more = group.count - group.shown.length;
-          const names = group.shown.map(
-            (one) =>
-              mergeSideHtml(one, link, group.entityId) +
-              (one.why?.length ? ` (${escapeHtml(mergeReason(one.why))})` : ''),
-          );
-          if (more > 0)
-            names.push(
-              `${String(more)} more${group.shown.length < Math.min(5, group.count) ? ' (some you cannot open)' : ''}`,
-            );
-          return `<li data-merge-blocker="${escapeHtml(group.entityId)}"><strong>${escapeHtml(group.typeLabel)}</strong>: ${names.join(', ')}</li>`;
-        })
-        .join('');
-      const guards = answer.guards
-        .map(
-          (guard) =>
-            `<li data-merge-guard="${escapeHtml(guard)}">${escapeHtml(RECORD_MERGE_GUARDS[guard] ?? 'Something else still uses it.')}</li>`,
-        )
-        .join('');
-      return page(
-        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet: something on these is not finished, or not billed, paid or returned yet. Finish them first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
-      );
-    }
-    return page(
-      `${sides}<h2>What happens</h2><ul data-merge-effects>${mergeEffects(
-        answer,
-      )
-        .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-        .join(
-          '',
-        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}">${answer.confirmation.stockToken ? `<input type="hidden" name="mergeStockToken" value="${escapeHtml(answer.confirmation.stockToken)}">` : ''}<input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
-    );
-  }
-  if (!standing)
-    return page(
-      `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
-    );
-  const from = standing.from.length
-    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at, standing.zone ?? null))}</li>`).join('')}</ul>`
-    : '';
-  const self = mergeSideHtml(standing.record, link, ask.entityId);
-  if (!standing.mayMerge)
-    return page(
-      `<p>${self}</p><p role="alert" data-merge-refused="${standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed'}">${escapeHtml(RECORD_MERGE_REFUSALS[standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed']!)}</p>${from}`,
-    );
-  const results = found.length
-    ? `<ul data-merge-choices>${found.map((one) => `<li><a href="${escapeHtml(recordMergeHref({ ...ask, keepId: one.recordId }))}">${escapeHtml(one.name)}</a>${one.detail ? ` <span>${escapeHtml(one.detail)}</span>` : ''}</li>`).join('')}</ul>`
-    : `<p>No other record matches.</p>`;
-  return page(
-    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
-  );
-}
-
 /** LINES-FOLLOW-1: the question of a line lowered below what was taken for it.
  * Every control belongs to the draft's own form, so one yes sends both. */
 export function linePutBackForm(
@@ -11947,36 +11907,6 @@ export function linePutBackForm(
   )}</strong></p><p>${escapeHtml(
     `Not saved yet. Line ${ask.lineNumber} · ${ask.item}: ${ask.out}${unit} were taken from stock, and the line then ${ask.removed ? 'is removed' : `asks for ${ask.asks}${unit}`}. What goes back is in stock again at the cost it left at.`,
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
-}
-
-/** Probable duplicates: names or codes equal but for how they are written. */
-function mergeAlikeHtml(
-  ask: RecordMergeAsk,
-  groups: RecordMergeStanding['alike'],
-): string {
-  if (!groups.length) return '';
-  const own = groups.find((group) =>
-    group.some((one) => one.recordId === ask.duplicateId),
-  );
-  const others = groups.filter((group) => group !== own);
-  const pick = (duplicateId: string, keep: MergeSide) =>
-    `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
-  return [
-    own
-      ? `<h2>Almost the same name or code</h2><ul data-merge-alike>${own
-          .filter((one) => one.recordId !== ask.duplicateId)
-          .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
-          .join('')}</ul>`
-      : '',
-    others.length
-      ? `<h2>Other probable duplicates</h2><p>Their names or codes differ only by capitals, spaces, punctuation or a word such as Inc. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
-          .map(
-            (group) =>
-              `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,
-          )
-          .join('')}</ul>`
-      : '',
-  ].join('');
 }
 
 /** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
@@ -12978,7 +12908,9 @@ export function renderEmailPanel(input: {
         ? '<p>Only somebody who may issue this document can send it.</p>'
         : waiting
           ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
-          : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, ...(input.statement && { statement: input.statement.id }) })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
+          : !input.statement
+            ? ''
+            : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, statement: input.statement.id })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
   const sign = unsigned
     ? '<p data-email-signature><strong>Your yes is recorded, and nothing has gone yet.</strong> Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.</p>'
     : '';
@@ -13001,19 +12933,17 @@ export function renderEmailForm(input: {
   readonly customer: string;
   /** What is known, or missing, about the customer's own address. */
   readonly address: string;
-  /** ROLE-SEND-1: by the tick of a role no address is typed. */
-  readonly byRole: boolean;
   readonly notices: readonly string[];
 }): string {
   const { draft } = input;
-  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}${input.byRole ? emailHidden({ to: draft.to }) : ''}<div class="form-fields">${input.byRole ? '' : `<label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label>`}<label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
+  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}<div class="form-fields"><label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label><label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
 }
 
 /** The email exactly as it will go, and the yes. */
 export function renderEmailReview(input: {
   readonly statement: string | null;
   readonly draft: EmailDraft;
-  readonly said: DocumentEmailArguments | DocumentPaperEmailArguments;
+  readonly said: DocumentEmailArguments;
   readonly path: string;
   readonly fileHref: string;
   readonly fileName: string;
@@ -13024,13 +12954,8 @@ export function renderEmailReview(input: {
   const { draft, said } = input;
   const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
   void _reminder;
-  // ROLE-SEND-1: '' says that the role sees the address.
-  const rest =
-    'customerRevision' in others
-      ? { ...others, customerRevision: others.customerRevision ?? '' }
-      : others;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

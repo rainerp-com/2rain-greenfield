@@ -13,6 +13,7 @@ import { bookingSet } from './booking-set.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
+import { clockAsksKind } from './declare-clock-asks.js';
 import { clockStartKind } from './declare-clock-start.js';
 import { dueTermsKind } from './declare-due-terms.js';
 import { followerKind } from './declare-follower.js';
@@ -25,6 +26,7 @@ import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { fileImportKind } from './declare-file-import.js';
+import { recordCodesKind } from './declare-record-codes.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
 import { madePlanKind } from './declare-made-plan.js';
@@ -54,6 +56,7 @@ export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { farDatesKind } from './declare-far-dates.js';
 export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
+export { clockAsksKind } from './declare-clock-asks.js';
 export { clockStartKind } from './declare-clock-start.js';
 export { dueTermsKind } from './declare-due-terms.js';
 export { followerKind } from './declare-follower.js';
@@ -66,6 +69,7 @@ export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { fileImportKind } from './declare-file-import.js';
+export { recordCodesKind } from './declare-record-codes.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
 export { madePlanKind } from './declare-made-plan.js';
@@ -111,6 +115,7 @@ export const CHANGE_KINDS = Object.freeze([
   stockCostsKind,
   changeHistoryKind,
   fileImportKind,
+  recordCodesKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,
@@ -134,6 +139,7 @@ export const CHANGE_KINDS = Object.freeze([
   followerKind,
   linkLaterKind,
   clockStartKind,
+  clockAsksKind,
   ownCompanyBillsKind,
   resultMarkKind,
   farDatesKind,

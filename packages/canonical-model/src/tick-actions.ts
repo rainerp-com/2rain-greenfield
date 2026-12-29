@@ -77,6 +77,14 @@ export interface TickAction {
   readonly target: TickedRowsTarget;
 }
 
+/** SCAN-1: whether a button over ticked rows names an act of an engine by the
+ * act's own name, and no operation. Such a button gives nobody a right: that is
+ * asked where a row is done, as behind the engine's button on a record. */
+export const isNamedAct = (operationId: string): boolean =>
+  Object.values(STEP_CATALOG).some(
+    ({ ticked }) => ticked?.named === operationId,
+  );
+
 /** Two buttons of one list are the same when a person reads them as the same. */
 export const tickButtonKey = (button: string): string =>
   button.trim().replaceAll(/\s+/gu, ' ').toLocaleLowerCase('en');
@@ -385,7 +393,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ...[...buttonOffers(def).values()].flat().flatMap(({ entry, offer }) =>
       entry.ticked?.by === 'row' &&
       entry.family === 'engine' &&
-      entry.button.on === 'record'
+      // Of a source: on its rows, whatever records they stand for.
+      (entry.button.on === 'record' || offer.sourceId !== undefined)
         ? [
             {
               kind: entry.kind,
@@ -410,8 +419,15 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ),
   ];
   for (const { kind, ticked, offer, label, version, all } of acts) {
-    const [operationId] = offer.operationIds;
-    if (offer.entityId === undefined || operationId === undefined) continue;
+    const on = offer.entityId ?? offer.sourceId;
+    // An act that rests on no operation is named by itself.
+    const operationId =
+      ticked.named ??
+      offer.operationIds[0] ??
+      (offer.sourceId === undefined
+        ? undefined
+        : `${on.split(':')[0]!}:act.${kind.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}`);
+    if (operationId === undefined) continue;
     const ownAsks = all.flatMap((ask): TickOwnAsk[] =>
       ask.type === 'lines'
         ? []
@@ -419,13 +435,18 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     );
     if (ownAsks.length < all.length) continue;
     const contractVersion = layoutDigest({
-      entry: { kind, by: ticked.by, together: ticked.together },
+      entry: {
+        kind,
+        by: ticked.by,
+        together: ticked.together,
+        ...(ticked.opens && { opens: ticked.opens }),
+      },
       version,
-      entityId: offer.entityId,
+      entityId: on,
       operationIds: offer.operationIds,
       asks: ownAsks.map(({ ask }) => [ask.id, ask.type, ask.required]),
     });
-    of(offer.entityId).entries.push({
+    of(on).entries.push({
       operationId,
       kind,
       ticked,
@@ -441,7 +462,7 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       same: kind,
       on: [
         {
-          entityId: offer.entityId,
+          entityId: on,
           operationId,
           contractVersion,
           operationIds: offer.operationIds,
@@ -475,6 +496,8 @@ export interface TickList {
   readonly label: string;
   /** The record types its rows stand for: one, or what a source declares. */
   readonly entityIds: readonly string[];
+  /** The source whose rows they are, where an engine gives them. */
+  readonly sourceId?: string;
   readonly slotId: string;
   readonly surface: Json;
 }
@@ -519,6 +542,7 @@ export function tickLists(def: unknown): ReadonlyMap<string, TickList> {
               {
                 label: String(surface.label),
                 entityIds,
+                ...(hasSource(list) && { sourceId: list.source.sourceId }),
                 slotId: String(slot.slotId),
                 surface,
               },
@@ -533,11 +557,31 @@ export function tickLists(def: unknown): ReadonlyMap<string, TickList> {
  * What can be ticked under a list. Where its rows are of several record types,
  * the same action of each is one entry, which runs each row's own operation; a
  * row of a type without it has no box. What is typed belongs to one type, so
- * there only an action that asks for nothing is offered.
+ * there only an action that asks for nothing is offered. An act on a row of the
+ * list's own source is there for every row.
  */
 export function tickedTypeOf(
   types: ReadonlyMap<string, TickedType>,
-  { entityIds }: Pick<TickList, 'entityIds'>,
+  { entityIds, sourceId }: Pick<TickList, 'entityIds' | 'sourceId'>,
+): TickedType | undefined {
+  const ofRecords = tickedRecords(types, entityIds);
+  const ofRows = (sourceId ? types.get(sourceId) : undefined)?.entries.map(
+    (entry): OfferedEntry => ({
+      ...entry,
+      on: entityIds.map((entityId) => ({ ...entry.on[0]!, entityId })),
+    }),
+  );
+  return ofRows?.length
+    ? {
+        entries: [...ofRows, ...(ofRecords?.entries ?? [])],
+        fields: ofRecords?.fields ?? [],
+        figures: ofRecords?.figures ?? [],
+      }
+    : ofRecords;
+}
+function tickedRecords(
+  types: ReadonlyMap<string, TickedType>,
+  entityIds: readonly string[],
 ): TickedType | undefined {
   if (entityIds.length === 1) return types.get(entityIds[0]!);
   const found = new Map<string, OfferedEntry>();
@@ -642,6 +686,8 @@ export interface CompiledTickAction {
   /** Rows of one press. */
   readonly most: number;
   readonly kind: StepKind;
+  /** It only opens this, and asks for no yes. */
+  readonly opens?: TickedRows['opens'];
   /** What it really does, beside the company's own word for it. */
   readonly does: string;
   readonly says: string;
@@ -699,6 +745,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         })),
         most: Math.min(entry.ticked.most ?? MOST_TICKED, MOST_TICKED),
         kind: entry.kind,
+        ...(entry.ticked.opens && { opens: entry.ticked.opens }),
         does: entry.name,
         says: entry.ticked.says,
         effects: entry.effects,

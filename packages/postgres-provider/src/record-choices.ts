@@ -12,6 +12,7 @@ import {
   readRecordLabels,
   recordLabel,
   recordLabelFields,
+  UNOPENABLE_RECORD,
 } from './record-labels.js';
 
 interface ListQuery {
@@ -105,10 +106,11 @@ export async function recordChoices(
       view,
       entityId,
       lost,
-      '',
+      company ?? '',
       true,
     ))
-      found.set(id, label);
+      // One of another company, or one they may not open, is no choice.
+      if (label !== UNOPENABLE_RECORD) found.set(id, label);
   return [...found]
     .map(([id, label]) => ({ id, label }))
     .sort((a, b) => a.label.localeCompare(b.label, 'en'));

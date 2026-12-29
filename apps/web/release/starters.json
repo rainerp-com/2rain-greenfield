@@ -857,6 +857,80 @@
         ]
       },
       {
+        "id": "approvals-list",
+        "kind": "parts",
+        "name": "What waits for an approval",
+        "about": "Adds the list “Approvals” with its buttons “Approve” and “Send back”: whoever may say yes to a change of an order finds it there, and answers one or several at once, with a reason. Everybody sees only what they may open.",
+        "needs": ["approve-changes"],
+        "parts": [
+          {
+            "form": "readyList",
+            "source": "northstar.approvals:source.waiting"
+          }
+        ]
+      },
+      {
+        "id": "sent-papers",
+        "kind": "parts",
+        "name": "Which papers you sent",
+        "about": "Adds the list “Issued papers”: every one of Customer invoices that was issued, whether it was sent, on which day and how, as people recorded it. Its first view shows those that were not sent.",
+        "needs": ["sales-orders"],
+        "parts": [
+          {
+            "form": "readyList",
+            "source": "northstar.papers:source.issued"
+          }
+        ]
+      },
+      {
+        "id": "this-week",
+        "kind": "parts",
+        "name": "What came in and went out this week",
+        "about": "Two numbers on Today, each opening its list: Customer invoices and Supplier bills with a document date of today or the last 7 days.",
+        "needs": ["sales-orders", "supplier-bills"],
+        "parts": [
+          {
+            "form": "card",
+            "on": {
+              "step": "sales-orders",
+              "second": true
+            },
+            "label": "This week: Customer invoices",
+            "since": {
+              "field": "Document date",
+              "days": 7
+            },
+            "columns": [
+              "Name",
+              "Number",
+              "Document date",
+              "Total",
+              "Balance",
+              "Status"
+            ]
+          },
+          {
+            "form": "card",
+            "on": {
+              "step": "supplier-bills"
+            },
+            "label": "This week: Supplier bills",
+            "since": {
+              "field": "Document date",
+              "days": 7
+            },
+            "columns": [
+              "Name",
+              "Number",
+              "Document date",
+              "Total",
+              "Balance",
+              "Status"
+            ]
+          }
+        ]
+      },
+      {
         "id": "today",
         "kind": "parts",
         "name": "Your lists on Today",

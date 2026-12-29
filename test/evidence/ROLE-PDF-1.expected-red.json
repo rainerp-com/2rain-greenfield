@@ -114,7 +114,7 @@
       "name": "role-papers-never-in-part",
       "file": "packages/postgres-provider/src/document-attachments.ts",
       "claim": "By the tick nobody is offered a paper in part: what the person may not see refuses it.",
-      "original": "    if (byTick && leftOut.length)\n      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);\n",
+      "original": "    if ((byTick || how === 'label') && leftOut.length)\n      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/role-papers.test.ts"],

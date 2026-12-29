@@ -10,6 +10,7 @@ import {
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
+import { isMovementEntity } from './item-costs.js';
 import { active, rows, target } from './record-fact.js';
 
 export const STOCK_PROVIDER = 'northstar.stock';
@@ -19,6 +20,8 @@ export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
 export const STOCK_LOTS_SOURCE = `${S}lots_now`;
 export const STOCK_FREE_SOURCE = `${S}free_now`;
 export const STOCK_TO_TAKE_SOURCE = `${S}to_take`;
+/** SCAN-1: what came in with a lot or serial number, one number a row. */
+export const STOCK_CAME_IN_SOURCE = `${S}came_in`;
 /** Asked beside the days: the records without one stand there too. */
 export const UNDATED_TOO = `${STOCK_PROVIDER}:ask.undated`;
 const NS = `${STOCK_PROVIDER}:column.`;
@@ -49,6 +52,8 @@ export const STOCK_COLUMNS = {
   gets: `${NS}gets`,
   short: `${NS}short`,
   which: `${NS}which`,
+  movement: `${NS}movement`,
+  arrived: `${NS}arrived`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -91,11 +96,10 @@ export function stockSources(
   definition: unknown,
 ): readonly EngineSourceDeclaration[] {
   const movement = rows(definition, 'entities').find(
-    (e) =>
-      active(e) && String(e.entityId).endsWith(':entity.inventory_movement'),
+    (e) => active(e) && isMovementEntity(String(e.entityId)),
   );
   if (!movement) return [];
-  const ns = String(movement.entityId).split(':')[0]!;
+  const [ns, named] = String(movement.entityId).split(':') as [string, string];
   const listOf = (family: string, readModel = false) => {
     const found = rows(definition, 'queries').find(
       (q) =>
@@ -109,7 +113,7 @@ export function stockSources(
     );
     return found ? [String(found.queryId)] : [];
   };
-  const movements = listOf('inventory_movement');
+  const movements = listOf(named.replace('entity.', ''));
   const items = listOf('item');
   const places = listOf('location');
   if (!movements.length || !items.length || !places.length) return [];
@@ -228,6 +232,58 @@ export function stockSources(
       together: { columnId: C.slip },
       takesBack: { columnId: C.takesBack },
       order: [{ columnId: C.day, direction: 'ascending' }],
+    },
+    {
+      ...shared,
+      sourceId: STOCK_CAME_IN_SOURCE,
+      label: 'What came in, by lot or number',
+      row: 'so many of one lot or serial number that came to a place. What has no number is not in it',
+      columns: [
+        {
+          columnId: C.movement,
+          label: 'Movement',
+          value: {
+            kind: 'record',
+            typeIds: [String(movement.entityId)],
+            title: { columnId: C.arrived },
+          },
+          // It is called by its item.
+          rests: wholeLists(items),
+        },
+        {
+          columnId: C.arrived,
+          label: 'What came in',
+          value: { kind: 'text' },
+          rests: wholeLists(items),
+        },
+        { columnId: C.day, label: 'Day', value: { kind: 'date' } },
+        { columnId: C.slip, label: 'Stock slip', value: { kind: 'text' } },
+        ...item,
+        { columnId: C.number, label: number.label, value: number.value },
+        unit,
+        quantity(C.quantity, 'Quantity'),
+        { columnId: C.forWhat, label: 'What for', value: choice(MOVED_FOR) },
+      ],
+      standsFor: { columnId: C.movement },
+      speaksOf: 'now',
+      order: [{ columnId: C.day, direction: 'descending' }],
+      ready: [
+        {
+          label: 'What came in',
+          views: [
+            {
+              label: 'All',
+              columns: [C.arrived, C.day, C.quantity, C.unit, C.place, C.slip],
+              sort: [{ column: C.day, direction: 'descending' }],
+            },
+          ],
+          // Each only where the design has it: codes for the items, and a label.
+          buttons: [
+            { label: 'Make their codes', does: 'makeCode', together: 'each' },
+            { label: 'Print labels', does: 'openLabels', together: 'each' },
+          ],
+        },
+      ],
     },
     {
       ...shared,

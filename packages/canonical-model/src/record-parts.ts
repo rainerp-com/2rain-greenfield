@@ -167,7 +167,17 @@ export interface RecordPartAnswer {
   /** Said whatever columns are shown: what is left out, what is not told. */
   readonly say: readonly string[];
   readonly ways?: readonly PartWay[];
+  /** There is more than is shown, and it can be looked for: a box that opens
+   * this page again with `name` in its address, beside what stands there. */
+  readonly look?: {
+    readonly name: string;
+    readonly label: string;
+    readonly value: string;
+    readonly beside: readonly (readonly [name: string, value: string])[];
+  };
 }
+/** The name of that box for one source: each part looks for itself. */
+export const partLook = (source: string) => `look:${source}`;
 
 export const PART_STATE_WORDS = {
   withheld: 'Not shown to you.',

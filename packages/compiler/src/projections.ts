@@ -28,6 +28,10 @@ import {
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
 import {
+  bindRecordCodes,
+  declaresRecordCodes,
+} from '../../canonical-model/src/record-codes.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -82,6 +86,10 @@ import {
   LINKED_NAME_SURFACE_READER,
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  PAPER_CODE_SURFACE_READER,
+  printsCodes,
+} from '../../canonical-model/src/label-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -134,6 +142,12 @@ import {
   DOCGEN_PRICED_SURFACE_READER,
 } from '../../canonical-model/src/priced-supply.js';
 import {
+  compiledClockAsks,
+  withClockAsks,
+} from '../../canonical-model/src/clock-asks.js';
+import {
+  CLOCK_BREAK_SURFACE_READER,
+  readsClockBreak,
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
@@ -159,8 +173,10 @@ import {
 } from '../../canonical-model/src/notice-source.js';
 import {
   hasSource,
+  SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
+  surfacesReachBack,
   surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
@@ -328,8 +344,9 @@ import {
 } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
-  ENGINE_ACTION_SURFACE_READER,
-  hasEngineButton,
+  engineButtonsReader,
+  hasScanStart,
+  SCAN_START_SURFACE_READER,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -392,6 +409,8 @@ import {
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+  asksSameName,
   holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -1170,6 +1189,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(printsLinkedNames)
                 ? LINKED_NAME_SURFACE_READER
                 : 0,
+              // SCAN-1: nor a code on a paper, nor a label.
+              documents.templates?.revisions.some(printsCodes)
+                ? PAPER_CODE_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1473,6 +1496,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       fileImports: bindFileImports(verificationPackageRevision),
+    };
+  }
+  // SCAN-1: the types whose records can have codes.
+  if (declaresRecordCodes(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordCodes: bindRecordCodes(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -2258,7 +2291,7 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: operation.timeClock }
+          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2530,7 +2563,9 @@ function surfaceManifestPayload(
   const compositions = new Map(
     original.surfaces.map((surface) => [
       surface.surfaceId,
-      'composition' in surface ? surface.composition : undefined,
+      'composition' in surface
+        ? withClockAsks(original, surface.composition)
+        : undefined,
     ]),
   );
   const relationIds = new Set<string>(
@@ -2731,7 +2766,9 @@ function surfaceManifestPayload(
       ? POPUP_READER
       : 0,
     // BUTTON-ACTS-1: a button that starts an engine's action.
-    hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
+    engineButtonsReader(original.surfaces),
+    // SCAN-1: a button that a scan starts.
+    hasScanStart(original.surfaces) ? SCAN_START_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),
@@ -2774,6 +2811,10 @@ function surfaceManifestPayload(
     // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
     [...compositions.values()].some((value) => readsTimeClock(value))
       ? TIME_CLOCK_SURFACE_READER
+      : 0,
+    // TIME-RULES-1: a Task that asks whether the viewer is on a break.
+    [...compositions.values()].some((value) => readsClockBreak(value))
+      ? CLOCK_BREAK_SURFACE_READER
       : 0,
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))
@@ -2837,6 +2878,7 @@ function surfaceManifestPayload(
       : 0,
     // FIND-AND-NOTICE-1: an older reader refuses the view's key.
     surfacesTell(original.surfaces) ? NOTICE_SURFACE_READER : 0,
+    surfacesReachBack(original.surfaces) ? SOURCE_DAYS_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -2848,6 +2890,7 @@ function surfaceManifestPayload(
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -3815,6 +3858,7 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // assistant asks for a Today figure of them exactly as the page does,
         // and lists none of them.
         ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(list.source?.days ? { sourceDays: list.source.days } : {}),
         ...(hasSource(list) || list.views.some(hasCondition)
           ? {
               compared: list.views

@@ -4,8 +4,13 @@
  * types the test makes up; every step here is an ordinary change.
  */
 import assert from 'node:assert/strict';
+import {
+  READY_LIST_PARTS,
+  staffMakesLists,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import test from 'node:test';
 
+import { typeLabel } from '../../packages/postgres-provider/src/pick-list-read.js';
 import { engineRelationSql } from '../../packages/postgres-provider/src/engine-relation-sql.js';
 import { knownForAll } from '../../packages/canonical-model/src/source-list.js';
 import {
@@ -572,6 +577,45 @@ test('a colour goes by a value of the engine, on its own list and beside records
     () => presentationMember(targets(), rule(LIST, OUT.left)),
     /Money still|listed|value/u,
   );
+});
+
+test('a record type is called by its own list, never by a list over an engine that stands before it', () => {
+  const query = 'example:query.custom_note_list';
+  const list = (label: string, source?: object) => ({
+    label,
+    surfaceRole: 'list',
+    lifecycle: 'active',
+    dataSourceQueryId: query,
+    list: { columns: [], ...(source && { source }) },
+  });
+  const view = {
+    projections: {
+      surface: {
+        payload: {
+          surfaces: [
+            list('Issued papers', { sourceId: 'example:source.issued' }),
+            list('Fee notes'),
+          ],
+        },
+      },
+    },
+  };
+  assert.equal(
+    typeLabel(view as never, 'example:entity.custom_note'),
+    'Fee notes',
+  );
+});
+
+test('the real sign-in leads to no list while one part of it is closed', () => {
+  assert.equal(staffMakesLists(), false);
+  assert.equal(staffMakesLists({ forGood: {}, untilOwnReview: {} }), true);
+  for (const [kind, parts] of Object.entries(READY_LIST_PARTS))
+    for (const part of parts)
+      assert.equal(
+        staffMakesLists({ forGood: {}, untilOwnReview: { [kind]: [part] } }),
+        false,
+        `${kind} ${part}`,
+      );
 });
 
 test('a step of an engine may not take the name of a step of the list', () => {

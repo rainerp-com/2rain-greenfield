@@ -45,6 +45,11 @@ export const WORKFLOW_STANDS = {
   suspended: `${P}:stands.suspended`,
   failed: `${P}:stands.failed`,
 } as const;
+/** SOURCES-MORE-1: what waits for this person and is no row of the list. */
+export const WORKFLOW_ELSEWHERE = {
+  one: 'more thing a workflow asks waits for you outside this list, such as in another company',
+  many: 'more things that workflows ask wait for you outside this list, such as in another company',
+} as const;
 /** The most rows one read goes over; more is a refusal in words. */
 export const WORKFLOW_ROWS_LIMIT = 500;
 
@@ -256,10 +261,39 @@ registerEngineSourceProvider({
               row: 'One act that a workflow of your own has prepared and that waits for a person.',
               columns: workflowColumns(WORKFLOW_OPEN_SOURCE, typeIds(acted)),
               parts: acted,
+              elsewhere: WORKFLOW_ELSEWHERE,
               order: [
                 {
                   columnId: WORKFLOW_COLUMN.since,
                   direction: 'ascending' as const,
+                },
+              ],
+              // BATCH-286: answered beside the row, as on the record's page.
+              ready: [
+                {
+                  label: 'Proposed by a workflow',
+                  views: [
+                    {
+                      label: 'Waiting for an answer',
+                      columns: [
+                        WORKFLOW_COLUMN.title,
+                        WORKFLOW_COLUMN.act,
+                        WORKFLOW_COLUMN.says,
+                        WORKFLOW_COLUMN.workflow,
+                        WORKFLOW_COLUMN.since,
+                      ],
+                      sort: [
+                        {
+                          column: WORKFLOW_COLUMN.since,
+                          direction: 'ascending' as const,
+                        },
+                      ],
+                    },
+                  ],
+                  buttons: [
+                    { label: 'Say yes', does: 'sayYes' },
+                    { label: 'Say no', does: 'sayNo' },
+                  ],
                 },
               ],
             },
@@ -293,9 +327,9 @@ registerEngineSourceProvider({
 });
 
 /**
- * The record types of a workflow whose pages do not show yet what it asks of a
- * person, or show it without a button to say yes. A list of what is proposed
- * leads to those pages: it has no yes of its own beside its rows.
+ * The record types of a workflow of which nobody can answer yet what it asks:
+ * neither on their own pages, shown there with a button to say yes, nor beside
+ * the rows of a list of what is proposed, which tells of all of them.
  */
 export function unshownFlowTypes(
   revision: unknown,
@@ -308,7 +342,23 @@ export function unshownFlowTypes(
   const surfaces = rowsOf(revision, 'surfaces').filter(
     ({ lifecycle }) => lifecycle !== 'retired',
   );
-  if (!acted.length) return [];
+  const says = (page: Row) =>
+    rowsOf(page, 'popupActions').some(
+      ({ status, target: does }) =>
+        status === 'active' &&
+        (does as { readonly action?: string }).action === 'sayYes',
+    );
+  if (
+    !acted.length ||
+    surfaces.some(
+      (page) =>
+        (
+          page.list as
+            { readonly source?: { readonly sourceId?: string } } | undefined
+        )?.source?.sourceId === WORKFLOW_OPEN_SOURCE && says(page),
+    )
+  )
+    return [];
   const typeOf = new Map(
     rowsOf(revision, 'queries').map((one) => [
       one.queryId,
@@ -325,11 +375,7 @@ export function unshownFlowTypes(
           ({ source }) => source === WORKFLOW_OPEN_SOURCE,
         ),
       );
-      const answers = rowsOf(page, 'popupActions').some(
-        ({ status, target: does }) =>
-          status === 'active' &&
-          (does as { readonly action?: string }).action === 'sayYes',
-      );
+      const answers = says(page);
       const type = typeOf.get(target(page.dataSource));
       return tells && answers && type ? [type] : [];
     }),

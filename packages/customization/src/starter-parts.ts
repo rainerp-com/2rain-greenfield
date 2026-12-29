@@ -45,6 +45,7 @@ import {
 } from './record-additions.js';
 import { sourceListTargets } from './source-list-targets.js';
 import { oncePerRelease } from './release-authored.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
 import type { StarterLive, StarterNames } from './starter.js';
 import { documentOffers } from './targets.js';
 
@@ -139,12 +140,15 @@ type StarterForm =
       readonly leftOf: string;
       readonly leftLabel: string;
     }
-  /** "Save a list view" of one stage, and its number on Today. */
+  /** "Save a list view" of one stage, or of the last days, and its number on
+   * Today. */
   | {
       readonly form: 'card';
       readonly on: StarterTypeRef;
       readonly label: string;
-      readonly stage: string;
+      readonly stage?: string;
+      /** A day of the record that is today or this many days back, at most. */
+      readonly since?: { readonly field: string; readonly days: number };
       /** Headings of the list, in order. */
       readonly columns: readonly string[];
     }
@@ -293,6 +297,31 @@ function changeThere(design: Design, change: Row): boolean {
 }
 
 /** The two changes of a card on Today that are not there yet. */
+/** "Is today or within the last … days", as the form of a view says it. */
+function lastDays(fieldId: string, days: number): Condition {
+  const schemaVersion = 'v6';
+  const day = (add: number) =>
+    ({ kind: 'today', schemaVersion, of: 'day', add }) as const;
+  const compared = (
+    operator: 'greaterThanOrEqual' | 'lessThanOrEqual',
+    add: number,
+  ): Condition => ({
+    kind: 'comparison',
+    schemaVersion,
+    operator,
+    left: { kind: 'field', schemaVersion, fieldId, select: 'value' },
+    right: day(add),
+  });
+  return {
+    kind: 'all',
+    schemaVersion,
+    terms: [
+      compared('greaterThanOrEqual', -days),
+      compared('lessThanOrEqual', 0),
+    ],
+  };
+}
+
 function cardChanges(
   design: Design,
   place: StarterPlace,
@@ -308,6 +337,12 @@ function cardChanges(
     rows(list, 'columns').find((one) => same(one.label, heading)),
   );
   if (columns.some((one) => !one)) return null;
+  const since =
+    part.since &&
+    lastDays(
+      nameOf(place, { ...part.on, ref: 'field', name: part.since.field }),
+      part.since.days,
+    );
   const view = rows(list, 'views').some((one) => same(one.label, part.label));
   const shown = rows(design, 'surfaces').some((one) =>
     rows(one.launcher, 'metrics').some((card) => same(card.label, part.label)),
@@ -322,16 +357,19 @@ function cardChanges(
             label: part.label,
             columns: columns.map((one) => one!.columnId),
             sort: [],
-            filters: [
-              {
-                field: status,
-                value: nameOf(place, {
-                  ...part.on,
-                  ref: 'stage',
-                  name: part.stage,
-                }),
-              },
-            ],
+            filters: part.stage
+              ? [
+                  {
+                    field: status,
+                    value: nameOf(place, {
+                      ...part.on,
+                      ref: 'stage',
+                      name: part.stage,
+                    }),
+                  },
+                ]
+              : [],
+            ...(since && { conditions: since }),
           },
         ]),
     ...(shown

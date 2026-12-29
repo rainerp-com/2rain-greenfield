@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import { placeButtons } from '../helpers/as-saved.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import { engineForm, placedButton } from '../helpers/engine-press.js';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
 import type {
   MergePair,
@@ -43,13 +46,22 @@ let closed: Promise<void> = Promise.resolve();
 before(
   async () => {
     await new Promise<void>((ready, failed) => {
-      closed = withOrderEntryFixture(async (fixture) => {
-        f = fixture;
-        ready();
-        await new Promise<void>((done) => {
-          release = done;
-        });
-      });
+      closed = withOrderEntryFixture(
+        async (fixture) => {
+          f = fixture;
+          ready();
+          await new Promise<void>((done) => {
+            release = done;
+          });
+        },
+        undefined,
+        undefined,
+        undefined,
+        installableRelease(
+          [],
+          placeButtons(['item', 'mergeDuplicate'], ['party', 'mergeDuplicate']),
+        ),
+      );
       closed.catch(failed);
     });
   },
@@ -135,10 +147,25 @@ const page = async (search: string, form?: Record<string, string>) => {
     text: visibleText(html).replace(/\s+/gu, ' '),
   };
 };
-const mergeUrl = (pair: MergePair) =>
-  `/?merge=${pair.duplicateId}&type=${encodeURIComponent(pair.entityId)}&keep=${pair.keepId}`;
-const field = (html: string, name: string) =>
-  new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(html)![1]!;
+const typeOf = (entityId: string) => entityId.split(':entity.')[1]!;
+const recordUrl = (entityId: string, recordId: string) =>
+  `/?surface=${encodeURIComponent(`${ns}:surface.${typeOf(entityId)}_detail`)}&record=${recordId}`;
+/** The button of the duplicate's own page: opened, or filled in. */
+const press = (
+  entityId: string,
+  recordId: string,
+  form: Record<string, string> = {},
+) =>
+  page(recordUrl(entityId, recordId), {
+    stepButton: placedButton('mergeDuplicate', typeOf(entityId), 'detail'),
+    ...form,
+  });
+const review = (pair: MergePair) =>
+  press(pair.entityId, pair.duplicateId, {
+    stepStage: 'review',
+    'ask:other': pair.keepId,
+    'ask:stays': 'other',
+  });
 const found = async (surface: string, q: string) =>
   [
     ...(
@@ -153,35 +180,41 @@ test('a person merges a duplicate on the page and the old code leads to the one 
   const keepId = await newItem('MR-10', 'Seal kit');
   const pair = { entityId: ITEM, duplicateId, keepId };
 
-  const record = await page(
-    `/?surface=${encodeURIComponent(`${ns}:surface.item_detail`)}&record=${duplicateId}`,
-  );
-  assert.match(record.html, /data-merge-duplicate/u);
-  const choose = await page(
-    `/?merge=${duplicateId}&type=${encodeURIComponent(ITEM)}&find=MR-10`,
-  );
+  const record = await page(recordUrl(ITEM, duplicateId));
+  assert.match(record.html, />Merge duplicate<\/button>/u);
+  const choose = await press(ITEM, duplicateId, {
+    stepStage: 'edit',
+    'find:other': 'MR-10',
+  });
   assert.equal(choose.status, 200, choose.text);
-  assert.match(choose.html, new RegExp(`keep=${keepId}`, 'u'));
-  assert.doesNotMatch(choose.html, new RegExp(`keep=${duplicateId}`, 'u'));
+  assert.match(choose.html, new RegExp(`<option value="${keepId}"`, 'u'));
+  assert.doesNotMatch(
+    choose.html,
+    new RegExp(`<option value="${duplicateId}"`, 'u'),
+  );
 
-  const seen = await page(mergeUrl(pair));
+  const seen = await review(pair);
   assert.equal(seen.status, 200, seen.text);
   assert.match(seen.text, /Searching for its old name or code finds/u);
-  const form = {
-    mergeToken: field(seen.html, 'mergeToken'),
-    mergeDigest: field(seen.html, 'mergeDigest'),
-    mergeKey: field(seen.html, 'mergeKey'),
-  };
+  // Both, field by field.
+  assert.match(
+    seen.text,
+    /Goes away ?Stays.*Item name ?Seal kit old ?Seal kit/u,
+  );
+  const form = engineForm(seen.html, 'review');
   assert.equal(await archived('item', duplicateId), false);
-  const done = await page(mergeUrl(pair), form);
+  const done = await page(recordUrl(ITEM, duplicateId), form);
   assert.equal(done.status, 200, done.text);
   assert.match(done.text, /was merged into/u);
   assert.equal(await archived('item', duplicateId), true);
 
   // The same press again, and a fresh one, say the same and write nothing.
   const after = await revision('item', duplicateId);
-  assert.match((await page(mergeUrl(pair), form)).text, /was merged into/u);
-  assert.match((await page(mergeUrl(pair))).text, /was merged into/u);
+  assert.match(
+    (await page(recordUrl(ITEM, duplicateId), form)).text,
+    /done already by this very form.*was merged into/u,
+  );
+  assert.match((await review(pair)).text, /already merged into another/u);
   assert.equal(await revision('item', duplicateId), after);
 
   // A search for either old word finds the record that stayed, once.
@@ -206,7 +239,7 @@ test('a person merges a duplicate on the page and the old code leads to the one 
   assert.match(old.html, new RegExp(`data-merged-into="${keepId}"`, 'u'));
   assert.match(old.text, /Merged into Seal kit/u);
   assert.match(
-    (await page(`/?merge=${keepId}&type=${encodeURIComponent(ITEM)}`)).text,
+    (await press(ITEM, keepId)).text,
     /Merged into this record\s*Seal kit old/u,
   );
 });
@@ -241,9 +274,10 @@ test('an open order that names the duplicate refuses the merge by name', async (
     ]),
     [[`${ns}:entity.sales_order`, 1, [order.recordId]]],
   );
-  const shown = await page(mergeUrl(pair));
+  const shown = await review(pair);
   assert.match(shown.text, /cannot be merged yet/u);
-  assert.doesNotMatch(shown.html, /name="mergeToken"/u);
+  assert.match(shown.text, /What stands in the way ?Sales orders?: /u);
+  assert.doesNotMatch(shown.html, /data-step-review/u);
 
   // Finished, it is history: the merge goes through and the order keeps the
   // customer it named, unchanged to the byte.
@@ -466,12 +500,16 @@ test('codes that differ only by capitals, spaces or punctuation are listed as pr
   assert.ok(!groups.flat().includes(other), 'another code was listed');
   assert.ok(!groups.flat().includes(gone), 'an archived record was listed');
 
-  const url = `/?merge=${one}&type=${encodeURIComponent(ITEM)}`;
-  const choose = await page(url);
-  assert.match(choose.text, /Almost the same name or code/u);
+  const choose = await press(ITEM, one);
   assert.match(choose.text, /Other probable duplicates/u);
-  const alike = /<ul data-merge-alike>(.*?)<\/ul>/su.exec(choose.html)![1]!;
-  assert.match(alike, new RegExp(`merge=${one}[^"]*keep=${two}`, 'u'));
+  // The one that is almost the same is offered first, and says why.
+  assert.match(
+    choose.html,
+    new RegExp(
+      `<option value="">Choose</option><option value="${two}">[^<]*almost the same name or code</option>`,
+      'u',
+    ),
+  );
   // Nothing is merged or written by looking; the pair opens the same preview.
   const pair = { entityId: ITEM, duplicateId: one, keepId: two };
   assert.equal((await merge(pair)).kind, 'merged');

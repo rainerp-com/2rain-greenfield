@@ -89,10 +89,12 @@ function pagesOf(
             matchMode: 'substring',
             sort: [],
             relationLabels: [],
-            viewerFilters: mine.map(({ field, value }) => ({
-              fieldId: field,
-              operand: value,
-            })),
+            ...(mine.length && {
+              viewerFilters: mine.map(({ field, value }) => ({
+                fieldId: field,
+                operand: value,
+              })),
+            }),
             ...(fixed.length && {
               fieldFilters: fixed.map(({ field, value }) => ({
                 fieldId: field,

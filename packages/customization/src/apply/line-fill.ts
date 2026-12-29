@@ -10,6 +10,7 @@
  * the binder (`canonical-model/src/line-fill.ts`) stays the authority for
  * the rest (frozen states, priced lines, readers).
  */
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   LINE_FILL_SENTENCES,
   deriveLineFillIds,
@@ -201,5 +202,6 @@ export function declareLineFill(
       ? { amounts: patch.amounts.map(({ from, to }) => ({ from, to })) }
       : {}),
   });
+  copyEngineButtons(authored, patch.buttons);
   return null;
 }

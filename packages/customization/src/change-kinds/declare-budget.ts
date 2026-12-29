@@ -130,7 +130,7 @@ export const budgetKind = defineChangeKind({
       ];
     },
     guidance:
-      'Use declareBudget when the owner wants to compare what was posted with a budget ("show the budget beside the income statement", "are we over budget"). A row is one account code, one month and one amount. When no listed type fits, first add a record type with a text field, a date field and a money field with a fixed currency, all three required, and name it here in the same change set. The income statement then shows Budget and Difference for whole months, for people who may read both. It has no budget by department, quarter or record, warns nobody and stops nothing. Its list also gets a page to paste rows into, “Paste rows”, which declareFileImport changes or takes off. remove "yes" takes the budget off and keeps the rows. Publishing adds no permissions and posts nothing.',
+      'Use declareBudget when the owner wants to compare what was posted with a budget ("are we over budget"). A row is one account code, one month and one amount. When no listed type fits, first add a record type with a text field, a date field and a money field with a fixed currency, all three required, and name it here in the same change set. The income statement then shows Budget and Difference for whole months, for people who may read both. It has no budget by department, quarter or record, warns nobody and stops nothing. Its list also gets a page to paste rows into, “Paste rows”, which declareFileImport changes or takes off. remove "yes" takes the budget off and keeps the rows. Publishing adds no permissions and posts nothing.',
     examples: [
       {
         kind: 'declareBudget',

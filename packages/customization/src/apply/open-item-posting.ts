@@ -13,6 +13,8 @@ import {
   creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
+  writtenOffRoles,
+  WRITE_OFF_WITHOUT_TAX,
   postingPin,
   postingRuleId,
   targetPostingShape,
@@ -292,6 +294,9 @@ export function declareOpenItemPosting(
     return reject(
       'Money paid before a bill, or paid back, needs one entered amount, its own link to the supplier and one posted payment used on it as it is issued. Money paid before the bill stands on one asset account you name; money paid back comes in on cash.',
     );
+  // BOOKS-GAPS-1: what is never paid is a cost, and alone too: a credit that
+  // may be either would be judged as neither.
+  const writtenOff = writtenOffRoles(shape).includes(defaultRoleId);
   const roles = goods
     ? [PRICE_DIFFERENCE_ROLE]
     : patch.supplierMoney !== undefined
@@ -300,7 +305,16 @@ export function declareOpenItemPosting(
         ? [HELD_MONEY_ROLE]
         : creditUse
           ? [...postingRoles(shape), CASH]
-          : postingRoles(shape);
+          : writtenOff
+            ? writtenOffRoles(shape)
+            : postingRoles(shape);
+  if (
+    writtenOff &&
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (tax) => tax.entityId === entity,
+    )
+  )
+    return reject(WRITE_OFF_WITHOUT_TAX);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

@@ -23,6 +23,7 @@ import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   DRAFT_CUSTOMIZATION_TOOL,
   matchesCustomerCreditRefund,
+  withoutEngineButtons,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
@@ -172,7 +173,10 @@ test('a saved guided AI refund is refused by the signed-in staff review route, a
         ) as unknown as Record<string, unknown>;
         // The saved proposal is exactly a refund staff review would replay.
         assert.ok(
-          matchesCustomerCreditRefund(parent, JSON.parse(saved.payload)),
+          matchesCustomerCreditRefund(
+            parent,
+            withoutEngineButtons(JSON.parse(saved.payload)),
+          ),
           'the guided refund would not pass the staff review replay',
         );
 

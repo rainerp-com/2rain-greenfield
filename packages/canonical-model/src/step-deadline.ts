@@ -48,6 +48,9 @@ export const declaresStepDeadlines = (def: unknown): boolean =>
 export function companyListOf(
   def: unknown,
   entityId: string,
+  /** Lines too, and the types we brought: neither says that it belongs to a
+   * company, but its own list is asked for exactly one. */
+  every = false,
 ): string | undefined {
   const entity = rows(def, 'entities').find((e) => e.entityId === entityId);
   const line = rows(def, 'relations').some(
@@ -56,7 +59,14 @@ export function companyListOf(
       r.ownership === 'parentScopedChild' &&
       ref(r.sourceEntity) === entityId,
   );
-  if (!active(entity) || entity.companyOwnership !== 'entityOwned' || line)
+  if (
+    !active(entity) ||
+    (every
+      ? !['entityOwned', undefined].includes(
+          entity.companyOwnership as string | undefined,
+        )
+      : entity.companyOwnership !== 'entityOwned' || line)
+  )
     return undefined;
   const lists = rows(def, 'queries').filter(
     (q) =>
@@ -68,12 +78,15 @@ export function companyListOf(
       (q.legalEntityScope as Row | undefined)?.cardinality === 'exactlyOne',
   );
   const own = entityId.replace(':entity.', ':query.') + '_list';
-  const found = lists.find((q) => q.queryId === own) ?? lists[0];
+  // Another list of a type that does not say so may be of something else.
+  const found =
+    lists.find((q) => q.queryId === own) ??
+    (entity.companyOwnership === undefined ? undefined : lists[0]);
   return found && String(found.queryId);
 }
 
 /** The title of the type's own list, then the text it is known by. */
-function titlesOf(
+export function titlesOf(
   def: unknown,
   entityId: string,
   listQueryId: string,

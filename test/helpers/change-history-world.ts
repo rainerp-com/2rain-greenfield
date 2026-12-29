@@ -94,6 +94,7 @@ async function worldOf(f: Fixture) {
       };
     });
   return {
+    as,
     principals,
     read,
     /** The five cells of every row, without the time. */

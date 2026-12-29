@@ -3,6 +3,7 @@ import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   atZeroSentence,
@@ -116,6 +117,8 @@ import {
   storageElements,
   type customizationTargets,
   engineButtonsProblem,
+  applyCustomizationPatches,
+  bringsEngineButtons,
   withEngineButtons,
   withoutEngineButtons,
   fileImportDraftProblem,
@@ -3473,7 +3476,9 @@ export class PostgresCustomizationService {
                 target.kind === 'engineAction' ? [] : [target.operationId],
               ),
               ...lists.flatMap((o) =>
-                o.type.entries.map((entry) => entry.operationId),
+                o.type.entries.flatMap(({ operationId }) =>
+                  isNamedAct(operationId) ? [] : [operationId],
+                ),
               ),
             ]),
           ])
@@ -3488,10 +3493,12 @@ export class PostgresCustomizationService {
           target.kind === 'engineAction' || permitted.has(target.operationId),
       ),
       // TICK-ACT-1: a button there now can be changed or taken off by anybody
-      // who may change the application.
+      // who may change the application. An act of an engine that has a name of
+      // its own is no operation: as above, its right is asked at the press.
       tickedButtons: lists.flatMap((o) => {
-        const entries = o.type.entries.filter((entry) =>
-          permitted.has(entry.operationId),
+        const entries = o.type.entries.filter(
+          ({ operationId }) =>
+            isNamedAct(operationId) || permitted.has(operationId),
         );
         return entries.length || o.existing.length
           ? [{ ...o, type: { ...o.type, entries } }]
@@ -3906,7 +3913,23 @@ export class PostgresCustomizationService {
         admitted.change,
       );
       if (drawing.status !== 'drafted') return drawing;
-      const provisional = recordedChange(drawing.change, design);
+      // BUTTON-ACTS-2: the buttons the change brings go in before the one
+      // compile, read off the design it makes; the compiled design is asked
+      // the same below, and only another answer is compiled again.
+      const authored = canonicalAuthoredProjection(design);
+      const made = bringsEngineButtons(drawing.change)
+        ? applyCustomizationPatches(
+            authored as unknown as Record<string, unknown>,
+            [recordedChange(drawing.change, design)],
+            undefined,
+            true,
+          )
+        : null;
+      const change =
+        made?.status === 'applied'
+          ? withEngineButtons(drawing.change, authored, made.authored)
+          : drawing.change;
+      const provisional = recordedChange(change, design);
       // PUBLISH-SET-1: a set too large to record is refused before compiling.
       const tooLarge = oversizedChange(provisional);
       if (tooLarge) return tooLarge;
@@ -3923,7 +3946,7 @@ export class PostgresCustomizationService {
       return {
         status: 'prepared' as const,
         workflowReview: admitted.workflowReview,
-        change: drawing.change,
+        change,
         provisional,
         step,
         candidate,
@@ -4009,7 +4032,7 @@ export class PostgresCustomizationService {
       ),
       prepared.normalized,
     );
-    if (written !== prepared.change) {
+    if (JSON.stringify(written) !== JSON.stringify(prepared.change)) {
       prepared = await prepareOnce(written);
       if (prepared.status !== 'prepared') return prepared;
     }
@@ -4571,7 +4594,8 @@ export class PostgresCustomizationService {
       member.kind === 'addPopupActionRevision' &&
       member.target.kind !== 'workflowStart' &&
       !(member.target.kind === 'tickedRows' && member.status === 'retired') &&
-      member.target.kind !== 'engineAction'
+      member.target.kind !== 'engineAction' &&
+      !isNamedAct(member.target.operationId)
         ? [member.target.operationId]
         : [],
     );
@@ -5658,20 +5682,28 @@ export class PostgresCustomizationService {
       // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
       // every other change set keeps the linked-document replay. Their
       // members carry server-assigned IDs, so the replay is their check.
+      // BUTTON-ACTS-2: a form knows nothing of the buttons its change brings.
+      // It is compared without them, and they are the ones written here, or no
+      // form wrote this change.
+      const form = withoutEngineButtons(stored);
       const readyForm =
         stored.kind === 'changeSet' &&
         // PAIRS-FIX-1: its stages of Take are no form's member; the database
         // admits the pair by its own shape, once `approvalStock` is open.
+        form.kind === 'changeSet' &&
         (approvalWithStock ||
           // BATCH-268: what the database refuses in such a set is refused here.
           (stored.patches.every(readyFormMember) &&
-            (matchesCustomerCreditRefund(authored, stored) ||
+            canonicalize(
+              withEngineButtons(form, parentDefinition, candidateDefinition),
+            ) === canonicalize(stored) &&
+            (matchesCustomerCreditRefund(authored, form) ||
               // RENTAL-FORMS-1: the booked record and price rule forms.
-              matchesBookedRecord(authored, stored) ||
-              matchesPriceRule(authored, stored) ||
+              matchesBookedRecord(authored, form) ||
+              matchesPriceRule(authored, form) ||
               // BUILDER-EXISTING-1: boxes added to a type that already exists.
-              savedRecordAdditions(authored, stored) !== undefined ||
-              matchesLinkedDocument(authored, stored))));
+              savedRecordAdditions(authored, form) !== undefined ||
+              matchesLinkedDocument(authored, form))));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this

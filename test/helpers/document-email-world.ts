@@ -25,6 +25,8 @@ import {
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { placeEvery } from './as-saved.js';
+import { emailBody, emailForm, emailSent } from './email-forms.js';
 import {
   creditEmail,
   emailTypes,
@@ -84,12 +86,15 @@ export async function openEmailWorld(input: {
   const options = {
     compiledApplication:
       input.application ??
-      openItemApplication({
-        customize: [
-          ...emailTypes(),
-          ...(input.emails ?? [noteEmail(), creditEmail(), quoteEmail()]),
-        ],
-      }),
+      openItemApplication(
+        {
+          customize: [
+            ...emailTypes(),
+            ...(input.emails ?? [noteEmail(), creditEmail(), quoteEmail()]),
+          ],
+        },
+        placeEvery('emailPaper'),
+      ),
     databaseUrl,
     tenantSlug: input.slug,
     port: 0,
@@ -222,37 +227,14 @@ export async function openEmailWorld(input: {
         'sec-fetch-site': 'same-origin',
       },
       redirect: 'manual',
-      ...(form ? { method: 'POST', body: new URLSearchParams(form) } : {}),
+      ...(form
+        ? { method: 'POST', body: new URLSearchParams(emailBody(form)) }
+        : {}),
     });
-    return { status: response.status, html: await response.text() };
+    const answer = { status: response.status, html: await response.text() };
+    return { ...answer, sent: emailSent(answer) };
   };
-  const plain = (value: string) =>
-    value
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&amp;', '&');
-  /** The fields of the first form with this action, as a browser posts them. */
-  const formOf = (html: string, action: string): Record<string, string> => {
-    const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gu)]
-      .map(([whole]) => whole)
-      .find((whole) => whole.includes(`name="emailAction" value="${action}"`));
-    assert.ok(form, `no form offers ${action}: ${html.slice(0, 3000)}`);
-    return Object.fromEntries([
-      ...[...form.matchAll(/<input\b[^>]*>/gu)].flatMap(([input]) => {
-        const name = /\bname="([^"]*)"/u.exec(input)?.[1];
-        return name
-          ? [[name, plain(/\bvalue="([^"]*)"/u.exec(input)?.[1] ?? '')]]
-          : [];
-      }),
-      ...[
-        ...form.matchAll(
-          /<textarea name="([^"]*)"[^>]*>\n?([\s\S]*?)<\/textarea>/gu,
-        ),
-      ].map(([, name, value]) => [name!, plain(value!)]),
-    ]) as Record<string, string>;
-  };
+  const formOf = emailForm;
   /** Press "Send by email": the page with the address, words and PDF. */
   const prepare = async (at: string) =>
     page(at, formOf((await page(at)).html, 'prepare'));

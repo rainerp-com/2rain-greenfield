@@ -12,6 +12,7 @@ import type { Page } from '@playwright/test';
 import {
   confirmCustomerAccess,
   customerSigner,
+  goToCustomerAccess,
   launchCustomerBrowser,
 } from './customer-signer.js';
 import {
@@ -606,10 +607,10 @@ export async function approved(
   await theo.visit(address);
   await theo.press('Approve');
   await theo.press('Ask for approval');
+  // SOURCES-MORE-1: what waits is one link; the yes is given on the record.
   await o.home();
-  await o.account('Record approvals');
-  await o.fill('Reason', 'Price and days are fine');
-  await o.press('Approve');
+  await o.openWaiting();
+  await o.approveWaiting('Price and days are fine');
   assert.match(await o.text(), /Decision recorded\./u);
   await theo.visit(address);
   await move(theo, 'Approve');
@@ -637,10 +638,12 @@ export async function contracted(
   await theo.generate();
   // TODAY MISSING: a customer who never signed here is let in by the owner; no
   // box of a role gives that (ROLE-SEND-1, question 1).
+  // BUTTON-ACTS-2: one button for all of it, which offers each their own acts.
   await theo.reload();
-  assert.ok(!(await theo.offers('Enroll contact')));
+  await theo.press('Customer access');
+  assert.doesNotMatch(await theo.text(), /Enroll contact/u);
   await o.visit(address);
-  await o.press('Enroll contact');
+  await goToCustomerAccess(o, 'Enroll contact');
   const access = await confirmCustomerAccess(page, 'Attended enrollment link');
   await o.home();
   const browser = await launchCustomerBrowser(f.signing);
@@ -648,7 +651,10 @@ export async function contracted(
   const customer = await customerSigner(browser, f.signing);
   await customer.enroll(access.link);
   await theo.visit(address);
-  await theo.press('Send for signature · Hire contract.pdf');
+  assert.match(
+    await goToCustomerAccess(theo, 'Ask to sign'),
+    /Send for signature · Hire contract\.pdf/u,
+  );
   const invited = await confirmCustomerAccess(desk, 'Customer invitation');
   await customer.open(invited.link, 'Send for signature');
   await customer.read();

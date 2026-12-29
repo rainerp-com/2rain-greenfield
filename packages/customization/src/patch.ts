@@ -1,4 +1,6 @@
 import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
+import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
 import {
@@ -57,6 +59,7 @@ import { BookingSetPatch } from './booking-set.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
+import { ClockAsksPatch } from './change-kinds/declare-clock-asks.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -69,6 +72,7 @@ import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { FileImportPatch } from './change-kinds/declare-file-import.js';
+import { RecordCodesPatch } from './change-kinds/declare-record-codes.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
 import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
@@ -647,6 +651,8 @@ const EngineWrittenSchema = z.strictObject({
     )
     .max(16)
     .optional(),
+  /** How many days back a new list goes, where nobody said. */
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   /** The most rows a page may have, where a figure costs a read for each. */
   page: z.int().min(1).max(100).optional(),
   /** The column that holds the currency of a compared amount. */
@@ -736,6 +742,9 @@ const saveListView = z.strictObject({
   // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
   // this view as its first. `listLabel` names it, and later renames it.
   listLabel: label.optional(),
+  // How many days back the rows of such a list go, where its source grows for
+  // good; said with the list's name, for it is of the list and not of a view.
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   // A saved view that is changed: everything said here takes its place.
   view: canonicalId.optional(),
   // It is taken off instead; with its last view a source's list goes too.
@@ -1056,6 +1065,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StockCostsPatch,
   ChangeHistoryPatch,
   FileImportPatch,
+  RecordCodesPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
@@ -1076,6 +1086,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DueTermsPatch,
   FollowerPatch,
   ClockStartPatch,
+  ClockAsksPatch,
   OwnCompanyBillsPatch,
   ResultMarkPatch,
   FarDatesPatch,
@@ -1121,6 +1132,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CustomerLinkDefinitionSchema.extend({
     kind: z.literal('declareCustomerLink'),
     schemaVersion: z.literal('northstar.customer-link/v1'),
+    /** Written when the change is drafted, never by its author: the buttons it
+     * brings (BUTTON-ACTS-1). None stored, none written. */
+    buttons: z.array(BroughtButtonSchema).max(24).optional(),
   }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),

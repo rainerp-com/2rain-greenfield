@@ -35,6 +35,7 @@ import {
   renderReleaseDiff,
   restingWorkflows,
 } from '../../packages/customization/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/targets.js';
 import { actWords } from '../../packages/customization/src/workflow-start-words.js';
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -599,6 +600,17 @@ test('whoever approves reads on which pages nobody can answer yet, until they sh
   ]);
   const yes = { sayYes: 'Do it' };
   assert.deepEqual(unshown(page('zibbet', yes)), [entity('outing')]);
+  // The ready list has its yes and its no beside the rows, and tells of all of
+  // them; without its buttons it answers nothing.
+  const ready = customizationTargets(
+    flowRelease([saved]).authored as never,
+  ).lists.find(({ surfaceId }) => surfaceId === WORKFLOW_OPEN_SOURCE)!.ofSource!
+    .ready![0]!.patches as readonly { readonly kind: string }[];
+  assert.deepEqual(unshown(ready), []);
+  assert.deepEqual(
+    unshown(ready.filter(({ kind }) => kind === 'saveListView')),
+    [entity('outing'), entity('zibbet')],
+  );
   // A part of a page over it is read as a list of it is; a workflow is told of
   // it neither way, for what it tells depends on who looks.
   const shows = await flowView(

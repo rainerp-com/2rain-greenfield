@@ -80,7 +80,15 @@ const same = (a: Authored, b: Authored, but: readonly string[] = []) => {
     if (!but.includes(key)) assert.deepEqual(a[key], b[key], key);
 };
 const minimum = (app: Authored) => {
-  const authored = { ...app, package: company.base.package };
+  // The button that corrects the hours asks for a reader of its own; what is
+  // asked here is the one of the Task beside it.
+  const surfaces = (app.surfaces as Record<string, unknown>[]).map(
+    ({ popupActions, ...rest }) => {
+      void popupActions;
+      return rest;
+    },
+  );
+  const authored = { ...app, surfaces, package: company.base.package };
   const release = nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     authored as never,

@@ -4816,6 +4816,19 @@
       "versions": []
     }
   },
+  "declareClockAsks": {
+    "change": {
+      "kind": "declareClockAsks",
+      "entity": "northstar.app:entity.custom_work_day",
+      "breakAfter": "5.00",
+      "breakOff": "0.50"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareFarDates": {
     "change": {
       "kind": "declareFarDates",
@@ -4836,6 +4849,18 @@
       "corners": "round",
       "rows": "compact",
       "mode": "dark"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareRecordCodes": {
+    "change": {
+      "kind": "declareRecordCodes",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "codes": "addAndMake"
     },
     "writes": {
       "ids": [],

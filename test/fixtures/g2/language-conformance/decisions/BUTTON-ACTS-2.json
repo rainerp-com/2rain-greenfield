@@ -1,0 +1,10 @@
+{
+  "packet": "BUTTON-ACTS-2",
+  "rationale": {
+    "unobserved": "A button of an engine's act (popupActions) may say that the engine asks the whole right itself (`needs`), and may then rest on no operation of the design. step-buttons (unit) drafts, compiles and refuses it; change-link-button, lot-buttons and own-buttons-clicks (PostgreSQL) press it, also by a forged answer. The shipped application has no such button."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].popupActions[].target.needs",
+    "authoredLanguage:$.surfaces[].popupActions[].target.needs.$presence"
+  ]
+}

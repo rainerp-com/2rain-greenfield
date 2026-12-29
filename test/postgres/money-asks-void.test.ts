@@ -417,12 +417,13 @@ test('a void asks', { timeout: 900_000 }, (t) =>
               .locator('button')
               .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') });
             const button = main.locator(named);
+            // Behind one menu and no second one: BUTTON-ACTS-2 put "Custom
+            // actions" ("Mark as sent") inside "More", beside this button.
             if (!(await button.isVisible()))
               await main
                 .locator('details')
                 .filter({ has: named })
-                .locator('summary')
-                .last()
+                .locator('> summary')
                 .click();
             await Promise.all([page.waitForLoadState('load'), button.click()]);
           };

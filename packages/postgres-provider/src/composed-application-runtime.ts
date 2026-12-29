@@ -24,6 +24,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -75,6 +76,7 @@ import {
   canonicalize,
   canonicalizeAndHash,
   parseNormalizedApplicationPackageJson,
+  type SharedPressList,
 } from '@north-star/canonical-model';
 
 type ParsedApplicationOperations = ReturnType<
@@ -294,6 +296,10 @@ export type ComposedApplicationRuntimeOptions = (
    * closed); `'none'` only when the deployment configures no narrowing.
    */
   readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
+  /** ROLE-SHARED-2: what a role's tick may write of records every company
+   * shares. A test names a type of its own with it, in the database as well;
+   * production never passes it and has the contacts' list, and nothing else. */
+  readonly sharedPressList?: SharedPressList;
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */
@@ -364,6 +370,8 @@ export interface ComposedApplicationRuntime {
   readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
+  readonly recordCodes: RecordCodesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
@@ -707,6 +715,7 @@ export async function createComposedApplicationRuntime(
       heldRoles,
       ownResult,
       recordChanges,
+      recordCodes,
       fileImports,
       pressTold,
       recordMerges,
@@ -781,6 +790,7 @@ export async function createComposedApplicationRuntime(
       heldRoles,
       ownResult,
       recordChanges,
+      recordCodes,
       fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,

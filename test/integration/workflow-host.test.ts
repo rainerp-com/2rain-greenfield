@@ -193,6 +193,15 @@ test('generated SDK type-checks against pinned catalogs, then verifies mocked ca
     verifyWorkflowReplay(workflow, []),
     /requires a fixture/,
   );
+  // A run that is followed step by step and takes too long says that, and
+  // never that the workflow did something else this time.
+  await assert.rejects(
+    verifyWorkflowReplay(workflow, [fixture], {
+      executable: raw('for (;;) {}').executable,
+      methods: [],
+    }),
+    WorkflowCpuLimit,
+  );
 });
 
 test('dispatch refuses ungranted targets and malformed pinned inputs even without lint', async () => {
