@@ -18,7 +18,7 @@ import {
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
 import {
-  postsGoodsReceipts,
+  givesOldStart,
   workflowTriggerDrafterLines,
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { workflowAuthoringRules } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -179,7 +179,7 @@ test('BUILT-IN-OUT-1: a workflow cannot start on a goods receipt the application
     /^Nothing here starts it/u,
   );
   // The assistant is not told of it either, in the events or in the rules.
-  assert.equal(postsGoodsReceipts(shipped), false);
+  assert.equal(givesOldStart(shipped), false);
   const told = [
     ...workflowTriggerDrafterLines([]),
     ...workflowAuthoringRules(),

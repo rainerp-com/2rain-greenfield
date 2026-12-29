@@ -71,10 +71,8 @@ export function workflowBodySignature(declarations: string): string {
  * The rules this compiler and its lint enforce, stated to the AI drafter
  * (AI-BUILD-1 slice 2), generated from the same signature and ban list.
  */
-export function workflowAuthoringRules(
-  goodsReceipts = false,
-): readonly string[] {
-  const signature = goodsReceipts
+export function workflowAuthoringRules(oldStart = false): readonly string[] {
+  const signature = oldStart
     ? `\`${WORKFLOW_BODY_SIGNATURE} { ... }\` (for any trigger other than goodsReceiptPosted the event parameter is a TriggerEvent)`
     : `\`${GENERAL_BODY_SIGNATURE} { ... }\``;
   return [

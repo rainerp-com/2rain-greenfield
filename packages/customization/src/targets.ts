@@ -746,7 +746,7 @@ export interface CustomizationTargets {
    */
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
-  readonly workflowGoodsReceipts?: boolean;
+  readonly workflowOldStart?: boolean;
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;

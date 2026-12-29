@@ -305,19 +305,19 @@ export interface WorkflowEngineFactTarget {
  * releases recorded before BUILT-IN-OUT-1 have that button; elsewhere a
  * workflow on the event would be accepted and never start.
  */
-export function postsGoodsReceipts(definition: unknown): boolean {
+export function givesOldStart(definition: unknown): boolean {
   const { operations } = definition as {
     operations?: readonly {
       readonly lifecycle?: unknown;
       readonly effect?: { readonly capability?: { targetId?: unknown } };
-      readonly readBack?: { readonly targetId?: unknown };
+      readonly permission?: { readonly targetId?: unknown };
     }[];
   };
   return (operations ?? []).some(
-    ({ lifecycle, effect, readBack }) =>
+    ({ lifecycle, effect, permission }) =>
       lifecycle !== 'retired' &&
       String(effect?.capability?.targetId).endsWith(':capability.receiving') &&
-      String(readBack?.targetId).endsWith(':query.goods_receipt_get'),
+      String(permission?.targetId).endsWith('_post'),
   );
 }
 
@@ -328,12 +328,12 @@ export function workflowTriggerDrafterLines(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
-  goodsReceipts = false,
+  oldStart = false,
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
   return [
-    ...(goodsReceipts
+    ...(oldStart
       ? [
           `trigger "goodsReceiptPosted": runs once for each posted goods receipt; fixture event {type:"goodsReceiptPosted", ${fields('goodsReceiptPosted')}} (UUIDs).`,
         ]

@@ -19,7 +19,7 @@ import {
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
-import { ownStockDesign } from '../helpers/own-stock-world.js';
+import { ownStockDesign } from '../helpers/own-stock-design.js';
 import { withGoodsBack } from '../helpers/part-for-record-designs.js';
 
 test('what is free is a source of the application as it ships', () => {

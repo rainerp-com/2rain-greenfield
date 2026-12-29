@@ -6,19 +6,12 @@
  */
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { booksChain } from './monthly-books-designs.js';
-import assert from 'node:assert/strict';
-import {
-  ARRIVAL,
-  entity,
-  JOB,
-  withoutOrderingFor,
-  type Json,
-} from './part-for-record-designs.js';
+import { ARRIVAL, entity, JOB, type Json } from './part-for-record-designs.js';
 import {
   partForRecordService,
   type PartForRecordWorld,
 } from './part-for-record-world.js';
+export { ownStockDesign } from './own-stock-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import {
   seatStaffAccount,
@@ -27,13 +20,6 @@ import {
 import type { Pool } from 'pg';
 
 const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
-
-/** That company's design with `more` of its own changes. */
-export function ownStockDesign(more: readonly Json[] = []): Json {
-  const applied = booksChain(more, withoutOrderingFor());
-  assert.ok(applied.status === 'applied', JSON.stringify(applied));
-  return applied.authored as Json;
-}
 
 /** What a person of that company does with its goods. */
 export function ownStockSteps(w: PartForRecordWorld) {

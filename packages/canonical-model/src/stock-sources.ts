@@ -52,36 +52,31 @@ export const STOCK_COLUMNS = {
 } as const;
 const C = STOCK_COLUMNS;
 
-/** What a movement was for. */
-export const MOVED_FOR = {
-  receipt: 'Received',
-  shipment: 'Taken or shipped',
-  adjustment: 'Adjusted',
-  transfer: 'Moved to another place',
-  count: 'Counted',
-  correction: 'Corrected',
-  re_baseline: 'Set again',
-  supplier_return: 'Sent back to the supplier',
-  brought_back: 'Brought back into stock',
-  taken_in_again: 'Taken in again from the supplier',
-} as const;
-/** Which of those a posting role says. A company's own documents post under
- * roles of their own: goods that come in and go out are the same two answers. */
-export const MOVED_BY_ROLE: Readonly<Record<string, keyof typeof MOVED_FOR>> = {
-  receipt: 'receipt',
-  receive: 'receipt',
-  shipment: 'shipment',
-  issue: 'shipment',
-  adjustment: 'adjustment',
-  transfer: 'transfer',
-  count: 'count',
-  correction: 'correction',
-  re_baseline: 're_baseline',
-  supplier_return: 'supplier_return',
-  send_back: 'supplier_return',
-  return: 'brought_back',
-  take_back: 'taken_in_again',
-};
+/** What a movement was for: by the last word of its posting role, what a person
+ * reads, and the role under which a company's own documents do the same. */
+const MOVES = {
+  receipt: ['Received', 'receive'],
+  shipment: ['Taken or shipped', 'issue'],
+  adjustment: ['Adjusted'],
+  transfer: ['Moved to another place'],
+  count: ['Counted'],
+  correction: ['Corrected'],
+  re_baseline: ['Set again'],
+  supplier_return: ['Sent back to the supplier', 'send_back'],
+  return: ['Brought back into stock'],
+  take_back: ['Taken in again from the supplier'],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+const moved = Object.entries(MOVES);
+export const MOVED_FOR: Readonly<Record<string, string>> = Object.fromEntries(
+  moved.map(([why, [label]]) => [why, label]),
+);
+/** Which of those a posting role says. */
+export const MOVED_BY_ROLE: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    moved.flatMap(([why, [, own]]) =>
+      [why, ...(own ? [own] : [])].map((role) => [role, why] as const),
+    ),
+  );
 export const TAKES = {
   goods: 'Goods from stock',
   unit: 'A booked unit',
@@ -105,6 +100,46 @@ const quantity = (
   value: { kind: 'quantity', unit: { columnId: C.unit } },
   adds: true,
 });
+
+/** The record type that holds goods for somebody. */
+export const heldTypes = (definition: unknown): readonly string[] =>
+  rows(definition, 'entities').flatMap(({ entityId }) =>
+    String(entityId).endsWith(':entity.reservation') ? [String(entityId)] : [],
+  );
+
+/**
+ * The plain reads of what a company's own arrivals link to: the item, the place
+ * and what the goods were bought on. The database tells the cost an arrival came
+ * in at only to who may read those too, so an amount rests on them.
+ */
+function costedBy(definition: unknown): readonly string[] {
+  const links = new Set(
+    rows(definition, 'operations').flatMap((operation) => {
+      const block = operation.documentPosting as
+        { effect?: unknown; costing?: unknown; roles?: object } | undefined;
+      return active(operation) &&
+        block?.effect === 'receive' &&
+        block.costing === 'actual'
+        ? Object.values(block.roles ?? {})
+        : [];
+    }),
+  );
+  const types = new Set(
+    rows(definition, 'relations')
+      .filter((link) => active(link) && links.has(link.relationId))
+      .map((link) => target(link.targetEntity)),
+  );
+  return rows(definition, 'queries')
+    .filter(
+      (q) =>
+        active(q) &&
+        q.queryType === 'get' &&
+        q.readModel === undefined &&
+        types.has(target(q.sourceEntity)),
+    )
+    .map((q) => String(q.queryId))
+    .sort();
+}
 
 export function stockSources(
   definition: unknown,
@@ -140,14 +175,16 @@ export function stockSources(
   const worthRests = {
     ...wholeLists(worth),
     fieldIds: cost ? [String(cost.fieldId)] : [],
+    readQueryIds: costedBy(definition),
   };
   // Any list of what is held gives the right to it, whichever module has it.
+  const held = heldTypes(definition);
   const holds = rows(definition, 'queries')
     .filter(
       (q) =>
         active(q) &&
         q.queryType === 'list' &&
-        target(q.sourceEntity) === `${ns}:entity.reservation`,
+        held.includes(target(q.sourceEntity)),
     )
     .map((q) => String(q.queryId))
     .sort()

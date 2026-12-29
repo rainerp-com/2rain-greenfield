@@ -16,7 +16,7 @@ import type {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool, PoolClient } from 'pg';
 
-import { RECEIPT_POSTED_EVENT } from './retired-order-bindings.js';
+import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
 import {
   CanonicalIdSchema,
   ConditionOnRecordTriggerSchema,

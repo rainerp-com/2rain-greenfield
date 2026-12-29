@@ -12,7 +12,7 @@ import {
   isDrawing,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
-import { postsGoodsReceipts } from '../../../canonical-model/src/workflow-trigger-events.js';
+import { givesOldStart } from '../../../canonical-model/src/workflow-trigger-events.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { declareList } from './editor.js';
 import {
@@ -32,7 +32,7 @@ export function workflowNeverStarts(
   authored: Json,
   members: readonly SingleCustomizationPatch[],
 ): Outcome | null {
-  return !postsGoodsReceipts(authored) &&
+  return !givesOldStart(authored) &&
     members.some(
       (member) =>
         member.kind === 'saveWorkflow' &&

@@ -55,7 +55,7 @@ import {
   type InventoryTransferLineV1,
   type InventoryTransferPostingCommandV1,
 } from '../../packages/postgres-provider/src/inventory-posting-service.js';
-import { COMMERCIAL_CAPABILITY_ID } from '../../packages/postgres-provider/src/retired-order-bindings.js';
+import { COMMERCIAL_CAPABILITY_ID } from '../../packages/domain/src/retired-order-bindings.js';
 import { commercialReadModel } from '../../packages/postgres-provider/src/commercial-read-model.js';
 import { currentPolicyVersionOf } from '../../packages/postgres-provider/src/current-policy.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
