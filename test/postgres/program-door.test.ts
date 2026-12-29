@@ -895,6 +895,39 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           rows.map((row) => row.name),
           Object.keys(listed),
         );
+        // What migration 0403 exchanged in functions that stood, each of them found.
+        const exchanged: Readonly<Record<string, readonly string[]>> = {
+          'north_star_internal.is_not_a_person(': [
+            'ai_employee_issue',
+            'ai_require_owner',
+            'ledger_apply_stock_setup',
+            'ledger_stock_setup_read',
+            'open_item_receipt_cost',
+            'role_press_held',
+            'staff_approver_choices',
+            'staff_holds_customize_author',
+            'staff_require_decision_authority',
+            'staff_reviewer_authority',
+            'staff_reviewer_target',
+            'staff_sole_owner',
+          ],
+          'platform.is_program(': ['ai_refuse_policy_write', 'billing_publish'],
+          "'north_star_program'": [
+            'advance_semantic_aggregate_generation',
+            'inventory_business_period',
+          ],
+        };
+        for (const [asks, names] of Object.entries(exchanged)) {
+          const found = await pool.query<{ name: string }>(
+            `SELECT p.proname AS name FROM pg_proc p WHERE p.proname=ANY($1) AND strpos(p.prosrc,$2)>0
+                AND p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) ORDER BY 1`,
+            [names, asks],
+          );
+          assert.deepEqual(
+            found.rows.map((row) => row.name),
+            names,
+          );
+        }
       },
     );
 

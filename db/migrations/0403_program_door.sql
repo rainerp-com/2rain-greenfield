@@ -82,25 +82,24 @@ CREATE TRIGGER program_stands_in_its_company BEFORE INSERT OR UPDATE ON platform
 -- Who asked only "is it an AI employee" took everybody else for a person. These are a
 -- person's to do, so they ask the one question. The rest, each with its reason, is
 -- listed in test/postgres/program-door.test.ts.
-DO $$ DECLARE x record; routine regprocedure; body text; BEGIN
-  FOR x IN SELECT * FROM (VALUES
-    ('north_star_internal', 'staff_require_decision_authority'), ('north_star_internal', 'ai_require_owner'),
-    ('platform', 'ai_employee_issue'), ('platform', 'open_item_receipt_cost'),
-    ('platform', 'ledger_apply_stock_setup'), ('platform', 'ledger_stock_setup_read'),
-    ('north_star_internal', 'staff_reviewer_authority'), ('north_star_internal', 'staff_reviewer_target'),
-    ('north_star_internal', 'staff_holds_customize_author'), ('north_star_internal', 'staff_approver_choices'),
-    ('north_star_internal', 'staff_sole_owner'), ('north_star_internal', 'role_press_held')) AS v(place, named) LOOP
-    SELECT p.oid INTO STRICT routine FROM pg_catalog.pg_proc p
-      WHERE p.pronamespace = x.place::regnamespace AND p.proname = x.named
-        AND strpos(p.prosrc, 'platform.is_ai_employee(') > 0;
-    body := pg_catalog.pg_get_functiondef(routine);
-    IF length(body) - length(replace(body, 'platform.is_ai_employee(', '')) <> length('platform.is_ai_employee(')
-      THEN RAISE EXCEPTION 'program door: % asks otherwise than expected', routine; END IF;
-    EXECUTE replace(body, 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('); END LOOP; END $$;
--- A price is a person's to enter (0291), and nobody but a person writes rights. An AI
--- employee, and work of ours that names nobody, stay as they were in both.
-DO $$ DECLARE x record; routine regprocedure; body text; BEGIN
-  FOR x IN SELECT * FROM (VALUES
+-- Each is taken as it stands and one question in it is exchanged; that all of them were
+-- found is held by the same test, against the installed database.
+DO $$ DECLARE x record; BEGIN
+  FOR x IN SELECT p.oid, v.original, v.replacement FROM (VALUES
+    ('north_star_internal', 'staff_require_decision_authority', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'ai_require_owner', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('platform', 'ai_employee_issue', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('platform', 'open_item_receipt_cost', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('platform', 'ledger_apply_stock_setup', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('platform', 'ledger_stock_setup_read', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'staff_reviewer_authority', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'staff_reviewer_target', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'staff_holds_customize_author', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'staff_approver_choices', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'staff_sole_owner', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    ('north_star_internal', 'role_press_held', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
+    -- A price is a person's to enter (0291), and nobody but a person writes rights. An AI
+    -- employee, and work of ours that names nobody, stay as they were in both.
     ('platform', 'billing_publish', 'platform.is_standing_robot(t, actor)',
       '(platform.is_standing_robot(t, actor) OR platform.is_program(t, actor))'),
     ('north_star_internal', 'ai_refuse_policy_write', 'THEN RAISE EXCEPTION ''ai_employee.ownPolicy''; END IF;',
@@ -110,14 +109,9 @@ DO $$ DECLARE x record; routine regprocedure; body text; BEGIN
     -- Two checks of scope that name the logins they hold to their own scope.
     ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),
     ('north_star_internal', 'advance_semantic_aggregate_generation', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'',')
-  ) AS v(place, named, original, replacement) LOOP
-    SELECT p.oid INTO STRICT routine FROM pg_catalog.pg_proc p
-      WHERE p.pronamespace = x.place::regnamespace AND p.proname = x.named
-        AND strpos(p.prosrc, split_part(x.original, chr(10), 1)) > 0;
-    body := pg_catalog.pg_get_functiondef(routine);
-    IF length(body) - length(replace(body, x.original, '')) <> length(x.original)
-      THEN RAISE EXCEPTION 'program door: % asks otherwise than expected', routine; END IF;
-    EXECUTE replace(body, x.original, x.replacement); END LOOP; END $$;
+  ) AS v(place, named, original, replacement)
+    JOIN pg_catalog.pg_proc p ON p.pronamespace = v.place::regnamespace AND p.proname = v.named AND strpos(p.prosrc, v.original) > 0 LOOP
+    EXECUTE replace(pg_catalog.pg_get_functiondef(x.oid), x.original, x.replacement); END LOOP; END $$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Keys, calls and refusals. No login holds a right on these tables.
