@@ -1,6 +1,6 @@
 # SETS-1 — One line that stands for a set: its parts leave the stock, and how many whole sets there are
 
-Status: CODE FINAL
+Status: CODE FINAL (again, after the code read; the seventh control was run last, red with all four of its tests)
 CI tier: pull request
 Branch `packet/SETS-1` from `packet/BATCH-286`, merged again at 5402467863 (its later cures are not in it), with `packet/PROVE-1` merged. Code read: REVISE at 31d6024801 (B1, S1 to S3, three small ones), all cured; not read again yet. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
 
