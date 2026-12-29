@@ -18,6 +18,17 @@ export const unreadWords = (
 ): string =>
   `${searched ? 'Not everything was searched' : 'Not everything is shown'}: ${parts.join(', ')} could not be read just now. Try again.`;
 export { NAME_NOT_SHOWN } from '../../../packages/canonical-model/src/role-reads.js';
+/** Both, of the rows a source gave: the file and a drawing say them alike. */
+export const missingWords = (
+  {
+    more,
+    unread,
+  }: { readonly more?: boolean; readonly unread?: readonly string[] },
+  searched?: boolean,
+): readonly string[] => [
+  ...(more ? [BEST_FOUND] : []),
+  ...(unread?.length ? [unreadWords(unread, searched)] : []),
+];
 export { NOT_ALL_SHOWN } from '../../../packages/canonical-model/src/engine-sources.js';
 
 /** SMALL-GAPS-271: how a linked record type that may not be read whole stands

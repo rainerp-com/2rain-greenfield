@@ -1212,10 +1212,11 @@ export function declaredListCsv(
     readonly workedOut?: WorkedOutMark | undefined;
   } = {},
 ): string {
-  // CODE-READ-1: said in the heading, as a withheld name is.
-  const said = workedOut ? [csvCell(workedOutWords(workedOut))] : [];
   // BILL-CONTROL-1: a view that is a file says how it writes a day.
   const file = list.views.find((view) => view.viewId === viewId)?.file;
+  // CODE-READ-1: said in the heading, as a withheld name is. Another program
+  // knows no such column; the page says it beside the download.
+  const said = workedOut && !file ? [csvCell(workedOutWords(workedOut))] : [];
   // Another program reads a number and a day as they are; only a text that
   // begins like a formula keeps its quote, and the page names its row.
   const cell = (value: string | null) =>

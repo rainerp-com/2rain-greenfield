@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
+import { BEST_FOUND, missingWords } from '../../apps/web/src/withheld-names.js';
 import {
   engineCatalogue,
   engineSourceIndex,
@@ -314,6 +315,15 @@ test('a segment that may not be read is in no pattern', () => {
     assert.doesNotMatch(JSON.stringify(values), /BB|CC/u);
   }
   assert.equal(plainTextSql([], 'kestrel', 'nearly', []), 'false');
+});
+
+test('a drawing and the file of a search say alike that it is a part', () => {
+  assert.deepEqual(missingWords({}), []);
+  assert.deepEqual(missingWords({ unread: [] }, true), []);
+  assert.deepEqual(missingWords({ more: true, unread: ['Parts'] }, true), [
+    BEST_FOUND,
+    'Not everything was searched: Parts could not be read just now. Try again.',
+  ]);
 });
 
 test('exactly is the whole of one text, in a key and in a plain text', () => {
