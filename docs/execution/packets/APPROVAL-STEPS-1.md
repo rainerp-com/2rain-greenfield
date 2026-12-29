@@ -42,14 +42,16 @@ To decide one request the server read every record that waited for that person, 
 
 ## Limits, and the small points of the read
 - An amount below zero counts as it is written, not by its size; the form says it.
-- Purchase and sales orders are closed and reopened without a named action, so that alone withdraws no yes. No test holds it, because it lets nothing new through: the yes only counts again for the record exactly as it was shown, under the same design.
+- Purchase and sales orders are closed and reopened without a named action, so that alone withdraws no yes. No test holds it, because it lets nothing new through: the yes only counts again while everything it covers is as it was shown, under the same design.
 - The release review does not name a step nobody holds; the form does, before the draft is saved. The record says it for each request.
 - After the action nothing is held on a linked record itself.
 - No steps on the approval of edits, no named stand-in, no asking again by itself.
 - **Next slice:** the line limit as the first step of the new form, so a supplier's bill can have both.
 
 ## Not checked
-@@NOTCHECKED@@
+- The whole suites: the full run of CI does that. Here green: both type projects, lint, architecture, the unit, compiler and integration files that touch approvals, conditions, drafts or reviews, and 27 PostgreSQL files around approvals (steps, amounts, lines, named approver, lists, notices, linked steps, bills, purchases, lines that move, undo, by hand in Customize). Four architecture tests need a real Docker and were not seen green here. Six older controls whose text moved into 0404 in other words were run and turn red; the others that moved word for word were not run again.
+- No live model wrote a draft; the assistant's proof is scripted. No measurement on a production machine.
+- `packet/BATCH-286` is merged up to 59997560e1.
 
 ## Reads
 Design: REVISE at 3e4d2b25c1, seven musts, all built as ruled; the small points above or built. Code: not read yet.
