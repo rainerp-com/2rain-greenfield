@@ -69,6 +69,7 @@ An eleventh connection is refused, so the pages keep theirs.
 - Controls run red and restored: the 18 of 1c, and `door-1b-owner-turns-on` and `door-1b-refusals-told-to`, whose text moved.
 - Architecture: green but for what needs a real Docker: `dependency-boundaries` 3 and `repository-hygiene` 1. `test-lock-observability` does not end here.
 - Types, eslint, prettier, `regen-shared --check`, schema check, `check-expected-red`: green.
+- **After the read:** C1 and C2 each with a test and a control that was red without the cure (`door-1c-new-field-is-not-given`, `door-1c-new-field-needs-the-passkey`, `door-1c-hidden-leaves-the-yes`, `door-1c-for-that-login-alone`); run again: `program-app-rights`, `program-app-fields`, `program-door`, `program-apps`, the units on what a role does not see.
 - **Found by these tests and cured:** the end of the keys could be held up (section 5); the name of another list was not told as missing (section 3); two refusals had no words.
 - **Not tried:** a real go-live with a confidential field (the compiler refuses the class); more than 20 apps or a design of several hundred lists on the page for the programmer.
 - **At the join with MAIL-1:** both widen `connection_staff_terms`, and this also `connection_consume` and `connection_choices`; both stay, and 0404 runs last.
