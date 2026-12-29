@@ -37,6 +37,6 @@ and so do `outsidePageProblem` and `outsidePartChoices`. **Proof:** `outside-pag
 
 ## Numbers
 Migrations `0404_outside_door`, `0405_outside_visitor`, provisional. **Places that name one:** the two files; `test/evidence/OUTSIDE-1.expected-red.json` and `OUTSIDE-1-VISITOR.expected-red.json`; the records of the door, the visitor and this one.
-`renumber-migrations.mjs --base <main>` changes all of them. Surface reader 300, above every other (294 is the next). Shards 853 to 861. CLASSIFIED 2,692, tables 384.
+`renumber-migrations.mjs --base <main>` changes all of them. Surface reader 300, above every other (294 is the next). Shards: ours 855 to 863; three files over a budget moved by `pack-postgres-shards.mjs` (708, 736, 864). CLASSIFIED 2,692, tables 384.
 The schema picture and that of a fresh installation were made again: the same as what the merge gave. Lock rights: 286, PAGES-1, PRICE and COST-FOLLOW-1 bring no login and no lock that needs a line.
 
