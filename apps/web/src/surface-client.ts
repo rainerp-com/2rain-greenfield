@@ -2352,11 +2352,14 @@ export const SURFACE_CLIENT_SCRIPT =
   if (form) setTimeout(() => form.requestSubmit(), 400);
 })();` + SCAN_CLIENT_SCRIPT;
 
-/** SCAN-1: a whole page that has no script yet has the one script, so that a
- * scanner sends no form and presses no yes on it either. */
+/** SCAN-1: a whole page with a form that has no script yet has the one script,
+ * so that a scanner sends no form and presses no yes on it either. A printed
+ * paper, or a page that only says something, has nothing to send. */
 export const withPageScript = (html: string): string => {
   const end = html.lastIndexOf('</body>');
-  return end < 0 || html.includes(SCAN_CLIENT_SCRIPT)
+  return end < 0 ||
+    !/<form[\s>]/u.test(html) ||
+    html.includes(SCAN_CLIENT_SCRIPT)
     ? html
     : `${html.slice(0, end)}<script>${SURFACE_CLIENT_SCRIPT}</script>${html.slice(end)}`;
 };

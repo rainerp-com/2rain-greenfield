@@ -71,7 +71,9 @@ import {
   customerCreditRefundPreview,
   refundReferenceTargets,
   heldReferenceTargets,
+  withoutEngineButtons,
   withoutReturning,
+  type CustomizationPatch,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -169,6 +171,15 @@ async function staffPageDefinition(
   return pinned.rows.length === 1 ? pinned.rows[0]!.desired_state : null;
 }
 
+/** A saved change as the form that wrote it knows it: with neither the names
+ * that came back nor the buttons it brought, which a form knows nothing of. */
+export const savedForm = (payload: Buffer): unknown =>
+  withoutEngineButtons(
+    withoutReturning(
+      JSON.parse(payload.toString('utf8')),
+    ) as CustomizationPatch,
+  );
+
 // Both panels open inside one page snapshot. Read the author's recent designs
 // once. A digest match allows inspection only. Each panel independently
 // reconstructs its own change and checks the live reads before showing terms.
@@ -214,9 +225,7 @@ export async function savedStaffChanges(
         )
           continue;
         try {
-          changes.push(
-            withoutReturning(JSON.parse(row.payload.toString('utf8'))),
-          );
+          changes.push(savedForm(row.payload));
         } catch {
           continue;
         }

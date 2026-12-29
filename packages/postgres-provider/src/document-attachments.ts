@@ -269,7 +269,29 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return this.scanner?.label ?? null;
   }
 
-  async contactAccess(
+  /** Once for one page: its own section and a button of it ask the same. */
+  readonly #access = new WeakMap<
+    RequestRuntimeView,
+    Map<string, Promise<ContactRecordAccess>>
+  >();
+
+  contactAccess(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<ContactRecordAccess> {
+    const kept = this.#access.get(view) ?? new Map();
+    this.#access.set(view, kept);
+    const key = JSON.stringify([
+      target.surfaceId,
+      target.recordId,
+      target.companyId,
+    ]);
+    const read = kept.get(key) ?? this.#readAccess(view, target);
+    kept.set(key, read);
+    return read;
+  }
+
+  async #readAccess(
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess> {

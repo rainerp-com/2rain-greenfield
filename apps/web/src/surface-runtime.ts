@@ -2801,7 +2801,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         !selection.selected.report &&
         !selection.selected.openItemAccount,
       rightsAsked(view, selection, binding, legalEntitySelection),
-      tickMayOpenForm(view, selection, binding),
+      () => tickMayOpenForm(view, selection, binding),
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -5730,8 +5730,9 @@ export async function offeredSurfaceOperations(
    * right to; `lines`: what its form writes beside the record itself. Absent
    * where the record's company is not known: the press answers there. */
   asked?: { readonly lines: readonly string[] },
-  /** ROLE-SHARED-2: a role's tick may open the form of this type. */
-  formByTick = false,
+  /** ROLE-SHARED-2: whether a role's tick may open the form of this type; asked
+   * only for who has no right of their own to it. */
+  formByTick: () => boolean = () => false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   // Payment applications require the balance picker and a signed review.
   operations = operations.filter((operation) => !operation.paymentApplication);
@@ -5777,8 +5778,9 @@ export async function offeredSurfaceOperations(
         // ROLE-SHARED-2: "New" on the list and "Edit" on the record's page, for
         // whom a tick opens the form. Whether this one record is theirs to
         // correct is said when the form opens, never here.
-        return formByTick &&
-          (operation.intent === 'create' || operation.intent === 'update') &&
+        return (operation.intent === 'create' ||
+          operation.intent === 'update') &&
+          formByTick() &&
           (await gateway.previewTickPress?.(view, operation.operationId, null))
             ?.companyIds.length
           ? operation
@@ -9539,7 +9541,7 @@ async function submitSurfaceRuntimeIntentInContext(
     pageCompanies,
     false,
     rightsAsked(view, selection, binding, pageCompanies),
-    tickMayOpenForm(view, selection, binding),
+    () => tickMayOpenForm(view, selection, binding),
   );
   if (Object.hasOwn(submission, 'paymentAction')) {
     if (!sameOrigin || fragment)
