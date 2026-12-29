@@ -717,7 +717,11 @@ test('reports, lists, exports and search run under roles that cannot read a pay 
         AND has_function_privilege(oid,'platform.labour_rates_for_record(uuid,text,uuid)','EXECUTE')
       ORDER BY 1`,
   );
-  assert.deepEqual(may, [{ role: 'north_star_runtime' }]);
+  // DOOR-1: the first is a member of the second; it switches role for a report too.
+  assert.deepEqual(may, [
+    { role: 'north_star_program' },
+    { role: 'north_star_runtime' },
+  ]);
   assert.match(
     await outcome(
       w.asRuntime('manager', async (client) => {
