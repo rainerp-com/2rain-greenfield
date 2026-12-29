@@ -30,6 +30,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { readCivilDate } from '../../runtime/src/civil-date.js';
+import { valueWords } from '../../runtime/src/value-words.js';
 import { hasAddress } from './address-storage.js';
 import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
@@ -81,6 +82,12 @@ interface FieldSource extends DocumentFieldAuthority {
   /** PAPERS-GAPS-1: left empty, its place on the paper is empty. */
   readonly mayBeEmpty?: true;
 }
+
+/** PAPERS-GAPS-1: what the record's page says for a choice, stage or yes/no. */
+export type PaperWords = (
+  fieldId: string,
+  value: unknown,
+) => string | undefined;
 
 export interface DocumentQuerySource {
   readonly queryId: string;
@@ -422,6 +429,23 @@ export async function readDocumentTemplateSources(
     (definition() as PaperDefinition).fields.find(
       (field) => String(field.fieldId) === fieldId,
     )?.fieldType;
+  const wordsOf: PaperWords = (fieldId, value) =>
+    valueWords(view, fieldId, value, () => {
+      const own = typeOf(fieldId);
+      if (own) return own;
+      const states = (definition() as PaperDefinition).stateMachines.find(
+        ({ stateField }) => String(stateField.fieldId) === fieldId,
+      )?.states;
+      return (
+        states && {
+          kind: 'enumFieldType',
+          options: states.map(({ stateId, label }) => ({
+            optionId: String(stateId),
+            label,
+          })),
+        }
+      );
+    });
   const withLotDays: LotDayWriter = async (rows, entityId, fieldIds) => {
     const found = await lotDays(
       entityId,
@@ -456,6 +480,7 @@ export async function readDocumentTemplateSources(
         signal,
         definition: definition() as PaperDefinition,
         asIssued,
+        wordsOf,
       })
     : undefined;
   const linkedNames = names?.sources ?? [];
@@ -468,6 +493,7 @@ export async function readDocumentTemplateSources(
       names,
       codeOf,
       typeOf,
+      wordsOf,
     );
     return {
       ...output,
@@ -490,6 +516,7 @@ export async function readDocumentTemplateSources(
     used,
     withLotDays,
     names,
+    wordsOf,
   });
   const output = await materializeDocumentTemplate(
     template,
@@ -503,6 +530,7 @@ export async function readDocumentTemplateSources(
     names,
     codeOf,
     typeOf,
+    wordsOf,
   );
   await linked.recordsBehindFigures();
   return {
@@ -538,6 +566,7 @@ export function lotDayText(
     { values: { day } },
     { fieldId: 'day', classification: 'internal', fieldKind: 'dateFieldType' },
     template,
+    () => undefined,
   );
   return template.format.locale === 'fr-CA'
     ? `${lot} (bon jusqu’au ${said})`
@@ -567,6 +596,7 @@ export async function materializeDocumentTemplate<
   codeOf: () => Promise<PrintedCode | null> = () => Promise.resolve(null),
   /** PAPERS-GAPS-1: asked only of what the lines are sorted by. */
   typeOf: (fieldId: string) => SortedType | undefined = () => undefined,
+  wordsOf: PaperWords = () => undefined,
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
@@ -602,7 +632,12 @@ export async function materializeDocumentTemplate<
       if (block.empty === 'leaveOut' && state === 'empty') continue;
       const value = isLinkedPlace(block)
         ? headerNames!(index)
-        : formatField(record, header.fields.get(block.fieldId)!, template);
+        : formatField(
+            record,
+            header.fields.get(block.fieldId)!,
+            template,
+            wordsOf,
+          );
       blocks.push({
         kind: 'text',
         text: safeDocumentPdfText(block.label + ': ' + value),
@@ -684,7 +719,12 @@ export async function materializeDocumentTemplate<
             isLinkedPlace(column)
               ? said!(idOf(row), column)
               : safeDocumentPdfText(
-                  formatField(row, table.fields.get(column.fieldId)!, template),
+                  formatField(
+                    row,
+                    table.fields.get(column.fieldId)!,
+                    template,
+                    wordsOf,
+                  ),
                 ),
           ),
         ),
@@ -730,12 +770,19 @@ export function formatField(
   record: Pick<SemanticRecordDto, 'values'>,
   field: FieldSource,
   template: DocumentTemplateRevision,
+  wordsOf: PaperWords,
 ): string {
   const value = record.values[field.fieldId];
   if (value === null && field.absentText) return field.absentText;
   if (value === null && field.mayBeEmpty) return '';
   const { locale, currency, numberGrouping, dateStyle, timeZone } =
     template.format;
+  // A yes/no is written below, in the language of the paper.
+  const said =
+    field.fieldKind === 'booleanFieldType'
+      ? undefined
+      : wordsOf(field.fieldId, value);
+  if (said !== undefined) return said;
   switch (field.fieldKind) {
     case 'booleanFieldType':
       if (typeof value !== 'boolean') throw unavailableBinding();
@@ -804,7 +851,9 @@ export function formatField(
         ? addressPaperText(value, locale)
         : String(value);
     default:
-      if (typeof value !== 'string') throw unavailableBinding();
+      // A choice was said in words above; its ID is never printed.
+      if (typeof value !== 'string' || field.fieldKind === 'enumFieldType')
+        throw unavailableBinding();
       return value;
   }
 }

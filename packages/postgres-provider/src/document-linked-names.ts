@@ -46,6 +46,7 @@ import {
   safeDocumentPdfText,
   unavailableBinding,
   type DocumentFieldAuthority,
+  type PaperWords,
   type DocumentSourceContext,
 } from './document-template-sources.js';
 import type { LeftOutPart } from './document-linked-sources.js';
@@ -422,6 +423,7 @@ export function linkedNamesReader({
   signal,
   definition,
   asIssued,
+  wordsOf,
 }: {
   readonly view: RequestRuntimeView;
   readonly target: DocumentTarget;
@@ -431,13 +433,11 @@ export function linkedNamesReader({
   readonly signal: AbortSignal;
   readonly definition: PaperDefinition;
   readonly asIssued: () => Promise<AsIssued | null>;
+  readonly wordsOf: PaperWords;
 }) {
   const reads = linkedRecordReads(view, target, gateway, signal);
   const leftOut: LeftOutPart[] = [];
   const sources: LinkedNameSource[] = [];
-  const fieldsById = new Map(
-    definition.fields.map((field) => [String(field.fieldId), field]),
-  );
   let moment: Promise<AsIssued | null> | undefined;
   const then = () => (moment ??= asIssued());
 
@@ -464,18 +464,12 @@ export function linkedNamesReader({
   ) => {
     if (value === undefined) throw unavailableBinding();
     if (value === null || value === '') return EMPTY;
-    const type = fieldsById.get(fieldId)?.fieldType;
-    if (type?.kind === 'enumFieldType')
-      return printable(
-        type.options.find(({ optionId }) => optionId === value)?.label ??
-          'a choice this app no longer has',
-        where,
-      );
     return printable(
       formatField(
         { values: { [fieldId]: value as string } },
         { ...authority, fieldId },
         template,
+        wordsOf,
       ),
       where,
     );

@@ -74,6 +74,7 @@ import {
   unavailableBinding,
   type DocumentQuerySource,
   type DocumentSourceContext,
+  type PaperWords,
 } from './document-template-sources.js';
 
 export type LinkedPaperBlock = Extract<
@@ -271,6 +272,7 @@ export function linkedPaperReader({
   used,
   withLotDays,
   names,
+  wordsOf,
 }: {
   readonly view: RequestRuntimeView;
   readonly target: DocumentTarget;
@@ -285,6 +287,7 @@ export function linkedPaperReader({
   readonly withLotDays: LotDayWriter;
   /** PAPER-NAMES-1: the columns that are a field of a further record. */
   readonly names?: LinkedNames | undefined;
+  readonly wordsOf: PaperWords;
 }) {
   const paper = template.format.currency;
   const leftOut: LeftOutPart[] = [];
@@ -474,12 +477,6 @@ export function linkedPaperReader({
     const value = row.values[field.fieldId];
     if (value === undefined) throw unavailableBinding();
     if (value === null) return EMPTY;
-    const type = fieldsById.get(field.fieldId)?.fieldType;
-    if (type?.kind === 'enumFieldType')
-      return safeDocumentPdfText(
-        type.options.find(({ optionId }) => optionId === value)?.label ??
-          String(value),
-      );
     const text =
       typeof value === 'string' &&
       /^-?\d+\.\d{3,}$/u.test(value) &&
@@ -493,6 +490,7 @@ export function linkedPaperReader({
           ? { ...field, fieldKind: 'moneyFieldType', currencyCode: paper }
           : field,
         template,
+        wordsOf,
       ),
     );
   };
@@ -554,9 +552,9 @@ export function linkedPaperReader({
   ) => {
     const value = row.values[stages.fieldId];
     if (value === undefined) throw unavailableBinding();
-    return safeDocumentPdfText(
-      stages.states.find(({ stateId }) => stateId === value)?.label ?? EMPTY,
-    );
+    return value === null
+      ? EMPTY
+      : safeDocumentPdfText(wordsOf(stages.fieldId, value) ?? EMPTY);
   };
   const stageHeading = template.format.locale === 'fr-CA' ? 'Étape' : 'Stage';
   /** One printed row; every amount in it is in the paper's currency. */
@@ -836,6 +834,7 @@ export function linkedPaperReader({
             : { fieldKind: 'moneyFieldType', currencyCode: paper }),
         },
         template,
+        wordsOf,
       );
     }
     return [
