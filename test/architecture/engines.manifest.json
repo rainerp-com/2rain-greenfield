@@ -109,7 +109,7 @@
         "db/migrations/0054_workflow_retry_authority.sql",
         "db/migrations/0067_workflow_start_limits.sql",
         "db/migrations/0394_workflow_proposals.sql",
-        "db/migrations/0403_workflow_clock.sql",
+        "db/migrations/0404_workflow_clock.sql",
         "packages/canonical-model/src/clock-source.ts",
         "packages/canonical-model/src/clock-start.ts",
         "packages/canonical-model/src/run-ends.ts",

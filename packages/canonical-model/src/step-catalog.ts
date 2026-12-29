@@ -48,6 +48,10 @@ import {
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
+import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
+import { isLabel } from './label-paper.js';
+import { numberedParts } from './numbered-parts.js';
+import { recordGetOf } from './record-fact.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -108,7 +112,15 @@ export type StepEngineKind =
   | 'startNow'
   | 'holdClock'
   | 'giveWorkflow'
-  | 'answerFailed';
+  | 'answerFailed'
+  | 'addCode'
+  | 'makeCode'
+  | 'takeOffCode'
+  | 'moveCode'
+  | 'openLabels'
+  | 'goTo'
+  | 'countLine'
+  | 'openCamera';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -147,6 +159,13 @@ export interface TickedRows {
   /** What it really does, whatever words a company gives its button: read by who
    * approves the button and by who presses it. */
   readonly says: string;
+  /** What a button names it by, where the operation it rests on is that of
+   * another act as well. */
+  readonly named?: string;
+  /** SCAN-1: it only opens a paper of the ticked rows and writes nothing, so it
+   * asks for no yes: it says how many there are and which rows are left out,
+   * and why. An act that writes anything never says this. */
+  readonly opens?: 'paper';
 }
 
 export interface StepCatalogEntry {
@@ -267,9 +286,11 @@ export interface StepRow {
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
  * list, or one row of a source an engine declares (`engine-sources.ts`), by the
- * source's ID. Never the name of an engine.
+ * source's ID. Never the name of an engine. `page`: on nothing of the page, so
+ * it stands on that of a record and of a list alike.
  */
-export type StepOn = 'record' | 'line' | 'list' | { readonly row: string };
+export type StepOn =
+  'record' | 'line' | 'list' | 'page' | { readonly row: string };
 
 export type StepAskType =
   /** One of what the engine offers. */
@@ -296,6 +317,10 @@ export interface StepAsk {
   /** `now`: it starts with what the thing has. */
   readonly starts: 'now' | 'empty';
   readonly maximumLength?: number;
+  /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
+  readonly takes?: 'code';
+  /** SCAN-1: a scanned record may answer it, where a company says so. */
+  readonly scanned?: true;
   /** What it offers depends on the answer to this one, asked before it. */
   readonly after?: string;
 }
@@ -406,9 +431,23 @@ export interface StepButton {
   /** It can stand on the page of any record type. A company puts it where it
    * wants it; no page is short of it, so Customize does not propose it. */
   readonly anywhere?: true;
+  /** It also stands on the page of a record that was removed or merged away, to
+   * put right what still hangs on it. Any other act is not offered there. */
+  readonly onRemoved?: true;
   /** It writes nothing: it rests on a query, whose right its engine asks at the
    * offer, at the review and at the yes. */
   readonly readsOnly?: true;
+  /** SCAN-1: all it does is open a page, which writes nothing by itself, so
+   * there is nothing to say yes to. An act that writes never says this. */
+  readonly opens?: true;
+  /** SCAN-1: what it opens is a window of its own beside the page, at this
+   * address, in the browser of whoever presses it. It reads and writes nothing
+   * here, so whoever sees the page may press it, and it may stand on every page.
+   * `there`: whether the release has that window now. */
+  readonly window?: {
+    readonly address: string;
+    readonly there: (surfacePayload: unknown) => boolean;
+  };
 }
 
 const CHANGED = [
@@ -703,6 +742,186 @@ const makesMoves = ({ part, operation }: DesignIndex) => {
     }
   );
 };
+/** SCAN-1: the types whose records have codes, with the edit whose right it
+ * takes to change them. */
+const codedTypes =
+  (
+    makes = false,
+    /** Also a record that names one batch or unit of such a record. */
+    ofParts = false,
+  ) =>
+  ({ part, operationsOf }: DesignIndex): readonly StepOffer[] => {
+    const coded = part('recordCodes');
+    const numbered = ofParts && coded.length ? numberedParts(part) : [];
+    return coded.flatMap((one) => {
+      const entityId = String(one.entityId);
+      const [edit] = operationsOf(entityId, 'updateRecordEffect')
+        .map(({ operationId }) => String(operationId))
+        .sort();
+      return edit && (!makes || one.makes === true)
+        ? [
+            entityId,
+            ...numbered.flatMap((own) =>
+              own.ofEntityId === entityId ? [own.entityId] : [],
+            ),
+          ].map((on) => ({ entityId: on, operationIds: [edit] }))
+        : [];
+    });
+  };
+/** The types with a label in use, and the ones whose records name a batch or a
+ * unit of theirs. It rests on their own read. */
+const labelledTypes = (def: unknown): readonly StepOffer[] => {
+  const all = def as Readonly<Record<string, readonly Row[] | undefined>>;
+  const part = (key: string) => all[key] ?? [];
+  const live = new Set(
+    part('documentTemplatePointers').map((one) => String(one.activeRevisionId)),
+  );
+  const labelled = new Set(
+    part('documentTemplateRevisions').flatMap((one) =>
+      live.has(String(one.revisionId)) &&
+      isLabel(one as unknown as Parameters<typeof isLabel>[0])
+        ? [String(one.entityId)]
+        : [],
+    ),
+  );
+  if (!labelled.size) return [];
+  return [
+    ...labelled,
+    ...numberedParts(part).flatMap(({ entityId, ofEntityId }) =>
+      labelled.has(ofEntityId) ? [entityId] : [],
+    ),
+  ].flatMap((entityId) => {
+    const read = recordGetOf(def, entityId);
+    return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+  });
+};
+/** SCAN-1: whether a list can be looked through for the records that link to
+ * one: it is a list of records, with a view a company or we saved. */
+const listsRecords = (surface: Row): boolean => {
+  const list = surface.list as Row | undefined;
+  return (
+    surface.lifecycle !== 'retired' &&
+    surface.surfaceRole === 'list' &&
+    list !== undefined &&
+    list.source === undefined &&
+    Array.isArray(list.views) &&
+    list.views.length > 0
+  );
+};
+const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const queries = new Map(
+    part('queries').map((one) => [String(one.queryId), one]),
+  );
+  const listed = new Set(
+    part('surfaces').flatMap((surface) =>
+      listsRecords(surface)
+        ? [idOf(queries.get(idOf(surface.dataSource))?.sourceEntity)]
+        : [],
+    ),
+  );
+  const reads = new Map(
+    part('queries').flatMap((one) =>
+      one.queryType === 'get' && one.lifecycle !== 'retired' && !one.readModel
+        ? [[idOf(one.sourceEntity), String(one.queryId)] as const]
+        : [],
+    ),
+  );
+  return part('relations').flatMap((one) => {
+    const entityId = idOf(one.targetEntity);
+    const read = reads.get(entityId);
+    return one.lifecycle !== 'retired' &&
+      one.cardinality === 'manyToOne' &&
+      listed.has(idOf(one.sourceEntity)) &&
+      read
+      ? [{ entityId, operationIds: [read] }]
+      : [];
+  });
+};
+/** The types whose saved records are filled in with lines, on a form of theirs,
+ * where a line links to another record. */
+const countedLines = ({ part, operationsOf }: DesignIndex) => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const relations = new Map(
+    part('relations').map((one) => [String(one.relationId), one]),
+  );
+  return part('surfaces').flatMap((surface): StepOffer[] => {
+    const editor = surface.documentEditor as Row | undefined;
+    const parent = relations.get(String(editor?.parentRelationId));
+    if (surface.lifecycle === 'retired' || !editor || !parent) return [];
+    const [add] = operationsOf(
+      idOf(parent.sourceEntity),
+      'createRecordEffect',
+    ).map(({ operationId }) => String(operationId));
+    const links = [
+      ...((editor.lineFields ?? []) as readonly Row[]),
+      ...((editor.lineRelations ?? []) as readonly Row[]),
+    ].some((one) => (one.reference as Row | undefined)?.getQueryId);
+    return add && links
+      ? [{ entityId: idOf(parent.targetEntity), operationIds: [add] }]
+      : [];
+  });
+};
+/** SCAN-1: every type and every source of rows that has a page, once the camera
+ * may read codes. The query it names is that of the type the camera is for. */
+const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const idOf = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? '');
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  const operationIds = [String(read.queryId)];
+  const typeOf = new Map(
+    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+  );
+  return part('surfaces').flatMap((surface): StepOffer[] => {
+    if (
+      surface.lifecycle === 'retired' ||
+      !['record', 'list'].includes(String(surface.surfaceRole))
+    )
+      return [];
+    const entityId = typeOf.get(idOf(surface.dataSource));
+    const sourceId = (surface.list as Row | undefined)?.sourceId;
+    return entityId
+      ? [{ entityId, operationIds }]
+      : typeof sourceId === 'string'
+        ? [{ sourceId, operationIds }]
+        : [];
+  });
+};
+const CODE_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'That record is not here, or you cannot open it.',
+  noPart:
+    'This names no batch and no unit by its number, so there is nothing a code could go on. Nothing was changed.',
+  notAllowed: 'You do not have the right to change the codes of this record.',
+  gone: 'This code is not on this record any more. Nothing was changed.',
+  removed:
+    'That record was removed, so it takes no code. Restore it first, or choose another one. Nothing was changed.',
+} as const;
+const CODE_IN_USE = {
+  taken:
+    'This code is already in use here, on another record. Take it off there first. Nothing was changed.',
+  numberOf:
+    'This is already the number of another record here, so a scan would have to ask which. Nothing was changed.',
+} as const;
+const CODE_COMPARED = {
+  before:
+    'The code, its record and the right are asked again under the lock of the code. Whether it is the number of another record is looked for just before that.',
+} as const;
+const CODE_OF_PART =
+  'Where the record names one batch or unit of a thing, the code is that of the batch or the unit.';
+const A_PERSON_READS_IT =
+  'a person reads the code from the thing in front of them';
 const MOVE_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
@@ -2572,6 +2791,270 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'Each ticked request is sent back by itself, with the reason you give. Nothing on the records changes.',
     },
   },
+  // SCAN-1: the codes of a record.
+  addCode: engine('addCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.add_code',
+      says: `The code you scan or type beside each row goes on it. ${CODE_OF_PART}`,
+    },
+    onRow: {
+      label: 'Put its code on it',
+      asks: [
+        {
+          id: 'code',
+          label: 'Code',
+          type: 'text',
+          takes: 'code',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Add a code',
+      does: 'It puts a barcode, a QR code or a tag that a thing came with on this record. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+      asks: [
+        {
+          id: 'code',
+          label: 'Code (scan it, or type it)',
+          type: 'text',
+          takes: 'code',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+      offered: { byDesign: codedTypes(false, true) },
+      reads: [
+        'which code goes on which record',
+        'the record it was on before, where the person may open that one',
+      ],
+      refusals: {
+        ...CODE_REFUSALS,
+        ...CODE_IN_USE,
+        tooShort: 'A code has at least 3 letters or digits.',
+        tooLong: 'A code has at most 120 letters or digits.',
+      },
+      again: 'A second press finds the code there already and changes nothing.',
+      undo: { entry: 'takeOffCode' },
+      compared: CODE_COMPARED,
+      keys: 'derived',
+    },
+  }),
+  makeCode: engine('makeCode', ['record', 'value'], {
+    notAStep: 'its code is for a label a person puts on the thing',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.make_code',
+      says: `Each row gets a new code of its own. ${CODE_OF_PART}`,
+    },
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make a code',
+      does: 'It makes a new code for this record, for a thing that came without one. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+      asks: [],
+      offered: { byDesign: codedTypes(true, true) },
+      reads: ['which record gets a code, and how many it has'],
+      refusals: {
+        ...CODE_REFUSALS,
+        notMadeHere: 'Codes are not made here for these records.',
+        has: 'This batch or unit has a code already. Print its label.',
+      },
+      again:
+        'The same form makes one code, however often it is sent. Another press of the button makes another code.',
+      undo: { entry: 'takeOffCode' },
+      compared: {
+        before:
+          'The record and the right are asked again when the code is made. How many codes it has is only told.',
+      },
+      keys: 'derived',
+    },
+  }),
+  takeOffCode: engine('takeOffCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: LIVE_CODES_SOURCE },
+      onRemoved: true,
+      label: 'Take off',
+      does: 'It takes one code off its record. Scanning the code then finds nothing, and it can go on another record. That it was here stays readable.',
+      asks: [],
+      offered: { byDesign: codedTypes() },
+      reads: ['which code goes off which record'],
+      refusals: CODE_REFUSALS,
+      again: 'A second press finds the code off already and changes nothing.',
+      undo: { entry: 'addCode' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  moveCode: engine('moveCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: LIVE_CODES_SOURCE },
+      onRemoved: true,
+      label: 'Move to another record',
+      does: 'It takes one code off this record and puts it on another one, both at once or neither. Scanning the code then finds the other record.',
+      asks: [
+        {
+          id: 'to',
+          label: 'To',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+      offered: { byDesign: codedTypes() },
+      reads: ['which code goes from which record to which one'],
+      refusals: {
+        ...CODE_REFUSALS,
+        ...CODE_IN_USE,
+        notTo:
+          'That record cannot have codes, or you may not open it or change its codes. Nothing was changed.',
+        same: 'The code is on that record already. Nothing was changed.',
+        ofPart:
+          'This code names a batch or a unit of its record, so it cannot go to another one. Take it off and put it on again there.',
+      },
+      again:
+        'A second press finds the code on the other record and changes nothing.',
+      undo: { entry: 'moveCode' },
+      compared: CODE_COMPARED,
+      keys: 'derived',
+    },
+  }),
+  // SCAN-1: an act that only opens a paper.
+  openLabels: {
+    ...engine('openLabels', ['record'], {
+      notAStep: 'its answer is a paper, for the person who asks for it',
+      button:
+        'It opens the labels of several records together: put it over the ticked rows of a list. The page of one record has its labels under Files.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      named: 'northstar.codes:act.open_labels',
+      opens: 'paper',
+      label: 'Print labels',
+      says: 'It opens one paper with a label for each ticked row. A row that names a batch or a unit of a thing gets the label of that batch or unit. Nothing is changed, kept or sent, so it asks for no yes.',
+      offered: labelledTypes,
+    },
+  },
+  // SCAN-1: from one record on to another, and one more on a line.
+  goTo: engine('goTo', ['record'], {
+    notAStep: 'it opens a page, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Go to a linked record',
+      does: 'It looks through one saved view of a list for the record that links to this one, and opens it. Where there are several, it asks which; where there is none, it says so. Nothing is changed.',
+      asks: [
+        {
+          id: 'where',
+          label: 'Look in',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'which',
+          label: 'Which one',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'where',
+        },
+      ],
+      anywhere: true,
+      readsOnly: true,
+      opens: true,
+      offered: { byDesign: linkedLists },
+      reads: ['the records of that view that link to this one'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        none: 'No record of that view links to this one, or none you can open.',
+        tooMany:
+          'Many records of that view link to this one. Open the list and choose there.',
+      },
+      again: 'A second press looks again.',
+      undo: 'There is nothing to undo.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
+  countLine: engine('countLine', ['record'], {
+    notAStep: 'a person reads the lines before they are saved',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Count one on the lines',
+      does: 'It opens this record to be filled in, with one more on the line that has what was scanned or chosen, or a new line with 1. Nothing is saved until the person presses Save there. What stands for one unit by its number is not counted twice. It takes nothing out of stock.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+          scanned: true,
+        },
+        {
+          id: 'where',
+          label: 'Which box of the line',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'what',
+        },
+      ],
+      anywhere: true,
+      opens: true,
+      offered: { byDesign: countedLines },
+      reads: ['what the lines of this record can have'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        noPlace: 'The lines of this record have no place for that.',
+      },
+      again:
+        'A second press counts one more, and that too is saved only there.',
+      undo: 'Nothing was saved. Leave the form, or press Undo there.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
+  // SCAN-1: the window that reads codes with the camera of a phone.
+  openCamera: engine('openCamera', ['record'], {
+    notAStep: 'it opens a window, for the person who asks for it',
+    button: {
+      version: 1,
+      on: 'page',
+      label: 'Scan with the camera',
+      does: 'It opens a small window that reads codes with the camera of the phone. Each code it reads does on the page what a scanner does there. The pictures stay on the phone. Nothing is changed by opening it.',
+      asks: [],
+      anywhere: true,
+      readsOnly: true,
+      opens: true,
+      window: { address: '/scan-camera', there: cameraReads },
+      offered: { byDesign: cameraPages },
+      reads: ['nothing: it opens at once'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'The camera reads no codes here.',
+      },
+      again: 'A second press opens it again.',
+      undo: 'There is nothing to undo.',
+      compared: { before: 'Nothing is written, so nothing is compared.' },
+      keys: 'form',
+    },
+  }),
   // LEDGER-FILE-1: an act that answers with a file.
   ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
@@ -2859,6 +3342,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
             'You cannot write this off. You need the rights to make, issue and use such a credit note, and the right to post journals here. Nothing was written off.',
           refused: 'The books refused it. Nothing was posted.',
           notOpen: 'Nothing is left to pay of this invoice.',
+          needsApproval:
+            'Your company asks for an approval before a credit note like this is issued, so one press cannot do it. Nothing was written off. Make the credit note on its own page, ask for its approval there, issue it once it is approved, and use it on this invoice.',
           taxed:
             'There is sales tax on this invoice. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here. Nothing was written off.',
           account:
@@ -2933,9 +3418,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
+  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked' | 'onRow'> & {
     readonly notAStep: string;
-    readonly button: StepButton;
+    readonly button: StepButton | string;
   },
 ): StepCatalogEntry {
   return {

@@ -16,6 +16,8 @@ import {
   type CompanyQueryOffer,
   type CompanyQuerySourceOffer,
 } from '../../canonical-model/src/company-query.js';
+import { isLabel } from '../../canonical-model/src/label-paper.js';
+import { recordCodesOf } from '../../canonical-model/src/record-codes.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -63,6 +65,7 @@ import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js'
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import { catalogDefinition } from './catalog-definition.js';
@@ -370,6 +373,8 @@ export interface DocumentTemplateTarget {
     DocumentTemplateTable & { readonly lines: readonly DocumentTemplateTable[] }
   >;
   readonly templates: readonly DocumentTemplateRevision[];
+  /** SCAN-1: its records can have codes, so a paper may print them. */
+  readonly codes?: true;
   readonly linkedPublications?: readonly {
     revisionId: string;
     definitionId: string;
@@ -614,6 +619,7 @@ export interface CustomizationTargets {
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly fileImportOffers?: readonly FileImportOffer[];
+  readonly recordCodesOffers?: readonly RecordCodesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -1256,6 +1262,7 @@ export function documentOffers(
       })),
     );
   };
+  const coded = new Set(recordCodesOf(definition).map((one) => one.entityId));
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -1344,6 +1351,7 @@ export function documentOffers(
               tables,
               ...(linked.length && { linked }),
               templates,
+              ...(coded.has(entityId) && { codes: true as const }),
               ...(linkedPublications.length ? { linkedPublications } : {}),
             },
           ];
@@ -1370,10 +1378,12 @@ export function documentOffers(
       );
       if (!recipients.length) return [];
       return target.templates
-        .filter((t) =>
-          recordQueries.some(
-            (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
-          ),
+        .filter(
+          (t) =>
+            !isLabel(t) &&
+            recordQueries.some(
+              (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
+            ),
         )
         .map((t) => ({
           entityId: target.entityId,

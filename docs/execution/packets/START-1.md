@@ -2,7 +2,7 @@
 
 Status: BUILDING (design read: REVISE at 6adb50f58; rights read: REVISE at 569d63557, its eight corrections are in; part A is being finished)
 CI tier: pull request
-Branch `packet/START-1` from `packet/BATCH-286` d13877511. Critical: rights, company separation, once only. Migration 0403 here (0440 at the join), reader 291 (both provisional).
+Branch `packet/START-1` from `packet/BATCH-286` d13877511. Critical: rights, company separation, once only. Migration 0404 (provisional), reader 292 (provisional).
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The workflow (`saveWorkflow`, one more way to begin), lists over the engines' sources with buttons on their rows (`engine-sources.ts`, `step-catalog.ts`), the views that tell somebody (`notice-source.ts`), and the platform's own drawing (`picture.ts`). Yes, on types it made itself. No page, no second scheduler, no change kind.
 
@@ -70,7 +70,8 @@ No page, no change kind, no second scheduler, no package.
 
 ## Done when
 `test/postgres/workflow-clock.test.ts`: two workers and a restart, one run; whose rights, five ways of losing them; who may set, pause and end; killed after a write, and failed at step 3 of 5, nothing twice; an end to trying; put away; the picture for who approves, in Customize and on a run; a new version. `test/postgres/workflow-clock-each.test.ts`: once for each record, 130 records, "Start now" beside the clock; told once, to whom, and with more than 500 rows; a second company sees and gets nothing. Types Tally, Errand and Round, made up. Without a database: `workflow-clock`, `workflow-picture`, `calendar-recurrence` under `test/unit`.
-Controls: `test/evidence/START-1.expected-red.json`, nine; 27 of older packets now name 0403, which holds the text they guard.
+Two pins of `company-rule-pins.json` (the words and the schema of the change kinds) are taken anew: the only difference is the new way to start in `saveWorkflow`.
+Controls: `test/evidence/START-1.expected-red.json`, nine; 27 of older packets now name 0404, which holds the text they guard.
 
 ## Limits, said where a person meets them or here
 - Several chosen weekdays (Mon, Wed, Fri) are known to the rule and not offered by the form. Not several times a day. Closed days are not known; the form says so.

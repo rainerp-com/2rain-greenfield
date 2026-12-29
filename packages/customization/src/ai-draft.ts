@@ -1354,6 +1354,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               JSON.stringify({
                 option: popupOptionId(o),
                 page: o.page,
+                ...(o.everyPage && { everyPage: true }),
                 ...(o.engine
                   ? { act: o.engine.kind }
                   : { operation: o.label, inputs: buttonInputs(o) }),
@@ -4076,6 +4077,7 @@ export function documentTemplatePromptLines(
         (table) =>
           `  Linked records ${table.relationId} (${table.queryId})${table.stages ? `, stages ${table.stages.map(({ label }) => JSON.stringify(label)).join(' ')}` : ''}${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
       ),
+      ...(target.codes ? ['  Its code to scan can be printed.'] : []),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
           (link) => link.revisionId === revision.revisionId,
@@ -4090,7 +4092,9 @@ export function documentTemplatePromptLines(
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
                     ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
-                    : `${block.kind} ${JSON.stringify(block.text)}`,
+                    : block.kind === 'code'
+                      ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
+                      : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;

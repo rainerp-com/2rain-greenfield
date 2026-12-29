@@ -10,12 +10,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type DemoActor } from '../agent/agent-world.js';
 import { outcome } from './billing-drafts-world.js';
-import {
-  COMPANY_STEPS,
-  STATION,
-  type OFFICE,
-  type TECHNICIAN,
-} from './proof3-company.js';
+import { STATION, type OFFICE, type TECHNICIAN } from './proof3-company.js';
 import {
   N,
   entity,
@@ -27,6 +22,7 @@ import {
   type ProofWorld,
 } from './proof-world.js';
 import type { CompanyWorld } from './proof2-repair-world.js';
+import type { Step } from './three-in-one-setup.js';
 
 const as = (actor: DemoActor) => ({
   headers: { cookie: `northstar-demo-actor=${actor}` },
@@ -242,5 +238,6 @@ export type Company = ReturnType<typeof companyOver>;
 
 export const withCompany = (
   slug: string,
+  steps: readonly Step[],
   run: (company: Company) => Promise<void>,
-) => withProofWorld(slug, COMPANY_STEPS, (w) => run(companyOver(w)));
+) => withProofWorld(slug, steps, (w) => run(companyOver(w)));

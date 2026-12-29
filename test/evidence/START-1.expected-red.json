@@ -56,7 +56,7 @@
     {
       "name": "start1-account-busy-is-no-lost-right",
       "claim": "An account that is being changed is not waited for, and the step is tried again (fault 4): taken for a lost right, the run would stand still.",
-      "file": "db/migrations/0403_workflow_clock.sql",
+      "file": "db/migrations/0404_workflow_clock.sql",
       "original": "      RAISE EXCEPTION 'the account of the clock''s person is being changed' USING ERRCODE='PZ003'; END IF;\n",
       "replacement": "      RETURN false; END IF;\n",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "start1-set-by-whom",
       "claim": "A clock that starts something is set only by who may stop a run in that company or whose workflow it is, whatever wrote the row.",
-      "file": "db/migrations/0403_workflow_clock.sql",
+      "file": "db/migrations/0404_workflow_clock.sql",
       "original": "     OR NOT north_star_internal.workflow_clock_may(NEW.tenant_id, NEW.environment_id, NEW.owner_principal_id, NEW.company_id, NEW.payload #>> '{starts,id}')\n",
       "replacement": "",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "start1-in-that-company",
       "claim": "Who may stop runs in another company sees no clock of this one.",
-      "file": "db/migrations/0403_workflow_clock.sql",
+      "file": "db/migrations/0404_workflow_clock.sql",
       "original": "   WHERE north_star_internal.schedule_member(company) AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND (north_star_internal.workflow_person_may_stop(me.t,me.person) OR me.person IN",
       "replacement": "   WHERE NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND (north_star_internal.workflow_person_may_stop(me.t,me.person) OR me.person IN",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "start1-asked-again-at-each-start",
       "claim": "Whose clock it is, is asked again at each start: the clock of somebody who left starts nothing.",
-      "file": "db/migrations/0403_workflow_clock.sql",
+      "file": "db/migrations/0404_workflow_clock.sql",
       "original": "    RAISE EXCEPTION 'schedule.holderGone'; END IF;\n",
       "replacement": "    NULL; END IF;\n",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "start1-put-away-by-whom",
       "claim": "A failed run is put away by who may stop a run or whose it is.",
-      "file": "db/migrations/0403_workflow_clock.sql",
+      "file": "db/migrations/0404_workflow_clock.sql",
       "original": " AND north_star_internal.workflow_run_owner(i)=person)) THEN RETURN false; END IF;\n",
       "replacement": ")) THEN RETURN false; END IF;\n",
       "test": {

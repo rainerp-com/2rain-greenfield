@@ -10,6 +10,7 @@ import {
 import {
   allPopupOptions,
   hasRoomForButton,
+  sameScanStart,
   stepOptions,
   type PopupOption,
   type PopupRevision,
@@ -63,6 +64,7 @@ const fixedUuid = (of: unknown): string => {
 const plainButton = (
   option: PopupOption,
   label: string,
+  everyPage = false,
 ): PopupRevision & {
   target: Extract<PopupRevision['target'], { kind: 'engineAction' }>;
 } => {
@@ -74,7 +76,9 @@ const plainButton = (
     schemaVersion: 'v6',
     surface: option.surface,
     slot: option.slot,
-    ...(option.place && option.place !== 'record' && { place: option.place }),
+    ...(everyPage
+      ? { place: 'everyPage' as const }
+      : option.place && option.place !== 'record' && { place: option.place }),
     actionId: `${namespace!}:action.custom_${action.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}_${local!}`,
     revisionId: fixedUuid([option.surface, action]),
     predecessor: null,
@@ -133,13 +137,28 @@ export function withEngineButtons(
         ),
       ),
     );
+    // One on every page is brought once: a company that has it, moved it or took
+    // it off does not get it back with another type.
+    const everywhere = new Set(
+      (live as LayoutDefinition).surfaces.flatMap((surface) =>
+        ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
+          ({ target }) =>
+            target.kind === 'engineAction' ? [target.action] : [],
+        ),
+      ),
+    );
     const buttons = brought.flatMap(({ entityId, acts }) =>
       pagesOf(candidate, entityId).flatMap(({ surface, options }) => {
         const mine: PopupRevision[] = [];
-        for (const { action, label } of acts) {
+        for (const { action, label, everyPage } of acts) {
+          if (
+            everyPage &&
+            (surface.surfaceRole !== 'record' || everywhere.has(action))
+          )
+            continue;
           const option = options.find(({ engine }) => engine?.kind === action);
           if (!option || option.idle) continue;
-          const button = plainButton(option, label ?? option.label);
+          const button = plainButton(option, label ?? option.label, everyPage);
           if (
             before.has(`${option.surface} ${action}`) ||
             written.has(button.actionId) ||
@@ -161,6 +180,7 @@ export function withEngineButtons(
             )
           )
             continue;
+          if (everyPage) everywhere.add(action);
           written.add(button.actionId);
           mine.push(button);
         }
@@ -235,6 +255,49 @@ export function engineButtonsProblem(
     options ??= allPopupOptions(definition);
     const problem = engineButtonProblem(options, revision);
     if (problem) return problem;
+  }
+  return scanStartsProblem(members, definition);
+}
+/** SCAN-1: a scan starts one button, and every page has an act once. Asked of
+ * what this change touches. */
+function scanStartsProblem(
+  members: readonly SingleCustomizationPatch[],
+  { surfaces }: LayoutDefinition,
+): string | null {
+  const touched = new Set(
+    members.flatMap((member) =>
+      member.kind === 'addPopupActionRevision' && member.scan
+        ? [member.surface]
+        : [],
+    ),
+  );
+  const all = surfaces.flatMap(
+    (surface) => (surface.popupActions ?? []) as PopupRevision[],
+  );
+  for (const member of members) {
+    if (member.kind !== 'addPopupActionRevision') continue;
+    const other =
+      member.status === 'active' &&
+      member.place === 'everyPage' &&
+      all.find(
+        ({ actionId, status, place, target }) =>
+          actionId !== member.actionId &&
+          status === 'active' &&
+          place === 'everyPage' &&
+          target.kind === 'engineAction' &&
+          member.target.kind === 'engineAction' &&
+          target.action === member.target.action,
+      );
+    if (other)
+      return `“${other.label.text}” does the same and stands on every page already, so a second one would not show. Change that button, or let this one stand somewhere else.`;
+  }
+  for (const surface of surfaces) {
+    if (!touched.has(String(surface.surfaceId))) continue;
+    const twice = sameScanStart(
+      (surface.popupActions ?? []) as PopupRevision[],
+    );
+    if (twice)
+      return `A scan would start both “${twice[0].label.text}” and “${twice[1].label.text}”. Let it start one of them, or give each another condition.`;
   }
   return null;
 }

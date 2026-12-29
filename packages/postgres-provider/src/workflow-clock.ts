@@ -5,7 +5,7 @@
  * names at the moment it is due, so a changed design is started as it stands then.
  *
  * Once: the instance names the clock and its day, and the database takes one for
- * each (0403). A worker that died after the start finds it there and says that it
+ * each (0404). A worker that died after the start finds it there and says that it
  * was started. Whose clock it is, and whether they still belong to the company,
  * the database reads itself.
  */
@@ -40,7 +40,7 @@ interface Standing {
   readonly pointer: WorkflowPointer;
   readonly watermark: Watermark;
   readonly each: ClockEach | undefined;
-  /** "Once for a record": the trigger that stands, as `once_of` has it (0403). */
+  /** "Once for a record": the trigger that stands, as `once_of` has it (0404). */
   readonly once: string | null;
   /** The pins a run of it would have, for what is asked before there is one. */
   readonly pin: Omit<WorkflowRunPin, 'legal_entity_id'>;

@@ -30,12 +30,15 @@ const hidden = (name: string, value: string) =>
 /** The button, wherever it stands; `rowId` is the row it stands beside. */
 export function stepButton(
   url: string,
-  { actionId, label, count }: StepButtonShown,
+  { actionId, label, count, window }: StepButtonShown,
   beside: {
     readonly rowId?: string;
     readonly described?: string | null | undefined;
   } = {},
 ): string {
+  // The page's own script opens it, so that what it reads comes back here.
+  if (window)
+    return `<a class="secondary-action" href="${h(window)}" target="_blank" data-opens-window data-action-id="${h(actionId)}">${h(label)}</a>`;
   return `<form method="post" class="step-button" action="${h(url)}">${hidden('stepButton', actionId)}${beside.rowId ? hidden('stepRow', beside.rowId) : ''}<button class="secondary-action" data-action-id="${h(actionId)}"${beside.described ? ` aria-label="${h(`${label}: ${beside.described}`)}"` : ''}>${h(label)}${count === undefined ? '' : ` (${String(count)})`}</button></form>`;
 }
 
@@ -182,7 +185,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
       return plain(
         '',
-        ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : '',
+        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
       );
     }
   }
@@ -283,6 +286,8 @@ export function stepPage(
             : '<p role="alert">This app has no sign-in of its own here, so there is nowhere to go on.</p>'
         }${form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`)}`,
       );
+    case 'opens':
+      return whole(`<p>${said(answer.record)}</p>`);
     case 'nothing':
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
