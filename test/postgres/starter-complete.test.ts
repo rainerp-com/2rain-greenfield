@@ -37,12 +37,34 @@ test('a blank company takes the first four rounds of the starter', async (t) => 
       `from opening the starter to the fourth round live: ${String(Math.round((Date.now() - opened) / 1000))} s; ${JSON.stringify(rounds)}`,
     );
     assert.deepEqual(
-      rounds.map((round) => round.steps.length),
-      [1, 2, 3, 12],
+      rounds.map((round) => [...round.steps]),
+      [
+        ['purchase-orders'],
+        ['goods-receipts', 'buying-list'],
+        ['supplier-bills', 'sales-orders', 'goods-back'],
+        [
+          'supplier-payments',
+          'customer-payments',
+          'hold-stock',
+          'list-price',
+          'approve-changes',
+          'over-limit',
+          'billed-and-open',
+          'customer-returns',
+          'credit-notes',
+          'supplier-credits',
+          'papers',
+          // SOURCES-MORE-1: "Issued papers", in place of the old filter, and
+          // two numbers in place of "Recent documents" and "Due this week".
+          'sent-papers',
+          'this-week',
+          'today',
+        ],
+      ],
     );
     const steps = Object.values(await shownSteps(page));
-    assert.equal(steps.length, 21);
-    assert.equal(steps.filter((state) => state === 'live').length, 18);
+    assert.equal(steps.length, 24);
+    assert.equal(steps.filter((state) => state === 'live').length, 20);
     // Every step was read in words before the one approval that carried it.
     for (const said of [
       /holds what is there for its lines, the oldest first/u,
