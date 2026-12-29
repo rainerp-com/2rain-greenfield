@@ -1,6 +1,6 @@
 # BUILT-IN-OUT-1-TESTS — The tests of BUILT-IN-OUT-1 prove their claims on a company's own records
 
-Status: IN PROGRESS
+Status: BUILT (gates green in lane; one red, `role-sends-prices`, is a question about the program, for the first lane)
 CI tier: pull request
 Branch `packet/BUILT-IN-OUT-1-TESTS`, from `packet/BUILT-IN-OUT-1` at `b6aa9cb5d2`. Cures the read `claude/review-BUILT-IN-OUT-1-tests`. Tests, evidence and lists only; nothing of the program.
 
