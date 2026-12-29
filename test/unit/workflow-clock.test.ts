@@ -78,7 +78,7 @@ test('the assistant is told which saved views a clock may look with, and to make
     { recordTypeId: ERRAND, viewId: ERRAND_VIEW, label: 'Not reported' },
   ]);
   const said = (more: typeof views) =>
-    workflowTriggerDrafterLines([], [], [], [], [], more).join('\n');
+    workflowTriggerDrafterLines([], [], [], [], [], false, more).join('\n');
   assert.ok(
     said(views).includes(
       `${ERRAND_VIEW} ("Not reported", recordTypeId ${ERRAND})`,
