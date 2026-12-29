@@ -8,6 +8,7 @@ import {
   type StepCatalogEntry,
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { CHAT_TOOLS } from '../../packages/operations-agent/src/run-chats.js';
+import { sumSentence } from '../../packages/operations-agent/src/limit-words.js';
 import { OPERATIONS_AGENT_TOOLS } from '../../packages/operations-agent/src/tools.js';
 import { CONFIRMATION_CLASSES } from '../../packages/operations-agent/src/risk.js';
 import {
@@ -209,6 +210,53 @@ test('a sum: what is not known, or in another currency, asks; each size counts',
   assert.equal(
     says([done(cad(400_001n), { cleared: () => true })], undefined, never),
     'never',
+  );
+});
+
+test('the card says what is known of the amount, and what is not', () => {
+  const above = [limit({ above: { currency: 'CAD', amount: 500_000n } })];
+  const wants =
+    'Your company wants to be asked above 5,000.00 CAD in one chat. ';
+  const card = (
+    now: readonly AiDeed['amount'][],
+    before: readonly AiDeed['amount'][] = [],
+  ) => {
+    const answer = aiMay(
+      above,
+      now.map((amount) => deed({ amount })),
+      before.map((amount) => ({
+        kinds: [],
+        recordTypeIds: [],
+        amount,
+        cleared: () => false,
+      })),
+    );
+    assert.ok(answer.may === 'ask');
+    const said = sumSentence(answer.sums![0]!);
+    assert.ok(said.startsWith(wants), said);
+    return said.slice(wants.length);
+  };
+  const cad = (amount: bigint) => ({ currency: 'CAD', amount });
+  const usd = (amount: bigint) => ({ currency: 'USD', amount });
+  // In another currency: known, and it stands there.
+  assert.equal(
+    card([usd(800_000n)]),
+    'This is 8,000.00 USD, which cannot be compared with that.',
+  );
+  assert.equal(
+    card([cad(-100n), usd(800_000n), cad(200n)], [null]),
+    'This is 3.00 CAD and 8,000.00 USD, which cannot be compared with that.',
+  );
+  // An earlier one without an amount: this one is known.
+  for (const earlier of [null, usd(1n)])
+    assert.equal(
+      card([cad(120_000n)], [earlier]),
+      'How much was done before is not known in CAD; this one is 1,200.00 CAD.',
+    );
+  // Only then: nobody knows this one.
+  assert.equal(
+    card([null, cad(1n)]),
+    'How much this comes to is not known before it is done. Your yes covers it, whatever it is.',
   );
 });
 

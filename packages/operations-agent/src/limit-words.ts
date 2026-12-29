@@ -82,10 +82,16 @@ export const limitWords = (
 });
 
 /** On the card, for each limit with an amount: what the yes then answers. */
-export function sumSentence({ above, before, total }: LimitSum): string {
+export function sumSentence({ above, before, total, now }: LimitSum): string {
   const wants = `Your company wants to be asked above ${amountWords(above)} in one chat.`;
-  if (!total)
+  if (!now)
     return `${wants} How much this comes to is not known before it is done. Your yes covers it, whatever it is.`;
+  const what = now.map(amountWords).join(' and ');
+  if (now.some(({ currency }) => currency !== above.currency))
+    return `${wants} This is ${what}, which cannot be compared with that.`;
+  // What was done before had no amount, or one in another currency.
+  if (!total)
+    return `${wants} How much was done before is not known in ${above.currency}; this one is ${what}.`;
   return before === null || before.amount === 0n
     ? `${wants} This comes to ${amountWords(total)}.`
     : `${wants} With the ${amountWords(before)} that this chat and those it opened did since your last yes to this, it comes to ${amountWords(total)}.`;

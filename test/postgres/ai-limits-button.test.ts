@@ -101,6 +101,10 @@ test(
             '>Purchase order<',
           ])
             assert.ok(form.html.includes(word), word);
+          assert.match(
+            visibleText(form.html),
+            /A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is “Adding and changing records”\./u,
+          );
           for (const [wrong, says] of [
             [{ above: '10', currency: '' }, /with its currency/u],
             [{ deeds: 'signForBusiness' }, /Choose what the limit is about/u],

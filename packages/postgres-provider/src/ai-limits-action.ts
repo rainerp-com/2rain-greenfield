@@ -163,6 +163,7 @@ export function aiLimitEngines(limitsOf: LimitsOf): readonly StepEngine[] {
             },
             hints: [
               'Without a limit the AI does whatever the person it works for may do.',
+              'A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is “Adding and changing records”.',
               'Where it cannot be told how much something moves, a limit with an amount holds as well.',
               NOT_ADDED,
             ],

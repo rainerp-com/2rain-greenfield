@@ -89,6 +89,8 @@ export interface LimitSum {
   readonly before: Amount | null;
   /** The same with what is about to be done. */
   readonly total: Amount | null;
+  /** What is about to be done by itself, by currency; `null`: not known. */
+  readonly now: readonly Amount[] | null;
 }
 
 export type AiMay =
@@ -129,7 +131,12 @@ export function aiMay(
     const total = added(above.currency, [...earlier, ...about]);
     return total && total.amount <= above.amount
       ? []
-      : [{ limit, sum: [{ limitId, above, before, total }] }];
+      : [
+          {
+            limit,
+            sum: [{ limitId, above, before, total, now: byCurrency(about) }],
+          },
+        ];
   });
   const never = hit.filter(({ limit }) => limit.how !== 'ask');
   const strongest = never.length > 0 ? never : hit;
@@ -155,17 +162,32 @@ function added(
   return { currency, amount: sum };
 }
 
+function byCurrency(
+  parts: readonly Pick<AiDeed, 'amount'>[],
+): readonly Amount[] | null {
+  if (parts.some(({ amount }) => amount === null)) return null;
+  return [...new Set(parts.map(({ amount }) => amount!.currency))].map(
+    (currency) =>
+      added(
+        currency,
+        parts.filter(({ amount }) => amount!.currency === currency),
+      )!,
+  );
+}
+
 /** A deed as whoever plans it knows it. */
 export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
   readonly kind: ConfirmationClass;
+  /** What it is besides, as the design declares it: a move that books. */
+  readonly also?: readonly ConfirmationClass[];
 };
 
-/** Its own kind, and "many at once" where it is one of many. */
+/** Its own kinds, and "many at once" where it is one of many. */
 export const kindsOf = (
-  { kind }: Pick<PlannedFacts, 'kind'>,
+  { kind, also = [] }: Pick<PlannedFacts, 'kind' | 'also'>,
   size: number,
 ): readonly ConfirmationClass[] => [
-  kind,
+  ...new Set([kind, ...also]),
   ...planConfirmationClasses(
     Array.from({ length: size }, () => 'read' as const),
   ).filter((one) => one === 'bulk'),
