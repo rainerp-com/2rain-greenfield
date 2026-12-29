@@ -703,20 +703,22 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             assert.match(error.message, how);
             return true;
           });
+        // One of its own, whatever these leave behind.
+        const one = await world.connect(companyA, reader);
         for (const company of [null, companyB])
           await assert.rejects(
-            world.member(planner.principal, reader, company),
+            world.member(one.principal, reader, company),
             /program\.otherCompany/u,
           );
         await refused(
           `UPDATE platform.current_policy_memberships SET legal_entity_id=NULL WHERE principal_id=$1`,
-          [planner.principal],
+          [one.principal],
           /program\.otherCompany/u,
         );
         await refused(
           `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
              VALUES($1,$2,$3,$4,'Nobody','attended','active')`,
-          [tenant, environment, planner.principal, randomBytes(32)],
+          [tenant, environment, one.principal, randomBytes(32)],
           /program\.notAPerson/u,
         );
         await refused(
