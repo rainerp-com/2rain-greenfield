@@ -114,7 +114,7 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 **Red, and not of this lane:** `test/unit/merge-points-at.test.ts`, the tables of AI-BASE-1 have no answer there yet; the same on its branch alone.
 **Not run:** the whole unit, architecture and PostgreSQL suites, `look.composed-application`. No scripted model drafted such a part from a sentence: the member it would write is tested. No screen reader. No control was added: nothing here writes money, stock or a right.
 
-## 15. The cures of the read (REVISE at a3f85ee63)
+## 15. The cures of the read (REVISE at a3f85ee63), to read as a3f85ee63..8c69f4f071
 | Point | Now | Seen by |
 |---|---|---|
 | B1 | A talk is asked for its last 200 (`last` in `engine-source-list.ts`), "Show older" gives those before; the page sends the ID of the last row it has. What a person may not see all of, and what a company's program worked out, is said in the words of the other blocks | `live-parts.test.ts`: 201 and 230 calls, one added while the page is open, older ones by the keyboard, her own word once; `work-log-talk.test.ts`: 230 entries of a real log, the 228th is there |
