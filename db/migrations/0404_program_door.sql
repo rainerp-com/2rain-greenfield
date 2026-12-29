@@ -219,11 +219,10 @@ CREATE TABLE platform.connection_program_rights (
   role_version uuid NOT NULL, role_key text NOT NULL, label text NOT NULL,
   -- Pairs of a permission and what it is on, as the role had them.
   grants jsonb NOT NULL CHECK (jsonb_typeof(grants) = 'array'),
-  -- Fields of a confidential class that the yes names, and those the company hid from this
-  -- role: both as they stood. What is new in either waits for the next yes.
-  named_fields jsonb NOT NULL DEFAULT '[]', hidden_fields jsonb NOT NULL DEFAULT '[]',
-  -- Prices the company shows this role though what they are made of is hidden from it.
-  shown_fields jsonb NOT NULL DEFAULT '[]',
+  -- What the yes says of the fields, at the moment it is given: `told` (any other field
+  -- waits for the next yes, also a new one), of these `named` those of a confidential class,
+  -- `hidden` those the company hides from this role, `shown` prices it shows it all the same.
+  fields jsonb NOT NULL CHECK (fields ?& ARRAY['told', 'named', 'hidden', 'shown']),
   chosen_by uuid NOT NULL, chosen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   proof_id uuid REFERENCES platform.staff_decision_receipts(proof_id), signed_at timestamptz,
   PRIMARY KEY (connection_id, choice_id),
@@ -363,22 +362,45 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
        WHERE (a.tenant_id, a.environment_id) = (t, e) AND d->>'entityId' = pair->>1 LIMIT 1) n ON true
    WHERE pair->>0 = replace(pair->>1, ':entity.', ':permission.') || '_read'
 $$;
--- The fields of what it reads that are of a confidential class, or hidden from this role
--- by the company, in the design as it runs now.
-CREATE FUNCTION north_star_internal.program_fields_closed(t uuid, e uuid, key text, pairs jsonb) RETURNS TABLE (field text, label text, confidential boolean, hidden boolean)
+-- The fields of what it reads, in the design as it runs now: which are of a confidential
+-- class, which the company hides from this role.
+CREATE FUNCTION north_star_internal.program_fields(t uuid, e uuid, key text, pairs jsonb) RETURNS TABLE (field text, label text, read_right text, confidential boolean, hidden boolean)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH design AS (SELECT platform.document_app(t, e, a.release_id) AS d FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e)),
     hidden AS (SELECT DISTINCT h FROM design, LATERAL jsonb_array_elements(coalesce(d->'roleReads', '[]')) r, LATERAL jsonb_array_elements_text(coalesce(r->'hiddenFieldIds', '[]')) h
       WHERE r->>'roleKey' = key)
-  SELECT f->>'fieldId', f->>'label', f->>'classification' IN ('confidential', 'restricted'), f->>'fieldId' IN (SELECT h FROM hidden) FROM design, LATERAL jsonb_array_elements(d->'fields') f
-   WHERE f->>'lifecycle' IS DISTINCT FROM 'retired' AND pairs @> jsonb_build_array(jsonb_build_array(replace(f #>> '{entity,targetId}', ':entity.', ':permission.') || '_read', f #>> '{entity,targetId}'))
-     AND (f->>'classification' IN ('confidential', 'restricted') OR f->>'fieldId' IN (SELECT h FROM hidden))
+  SELECT f->>'fieldId', f->>'label', one.read_right, f->>'classification' IN ('confidential', 'restricted'), f->>'fieldId' IN (SELECT h FROM hidden)
+    FROM design, LATERAL jsonb_array_elements(d->'fields') f, LATERAL (SELECT replace(f #>> '{entity,targetId}', ':entity.', ':permission.') || '_read' AS read_right) one
+   WHERE f->>'lifecycle' IS DISTINCT FROM 'retired' AND pairs @> jsonb_build_array(jsonb_build_array(one.read_right, f #>> '{entity,targetId}'))
 $$;
-CREATE FUNCTION north_star_internal.program_fields_shown(t uuid, e uuid, key text) RETURNS jsonb
+CREATE FUNCTION north_star_internal.program_fields_now(t uuid, e uuid, key text, pairs jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(jsonb_agg(DISTINCT f), '[]') FROM platform.active_release_pointers a, LATERAL jsonb_array_elements(coalesce(platform.document_app(t, e, a.release_id)->'roleReads', '[]')) r,
-    LATERAL jsonb_array_elements(coalesce(r->'shownFieldIds', '[]')) f WHERE (a.tenant_id, a.environment_id) = (t, e) AND r->>'roleKey' = key
+  SELECT jsonb_build_object('told', coalesce(jsonb_agg(f.field ORDER BY f.field) FILTER (WHERE NOT f.hidden), '[]'),
+      'named', coalesce(jsonb_agg(f.field ORDER BY f.field) FILTER (WHERE f.confidential AND NOT f.hidden), '[]'),
+      'hidden', coalesce(jsonb_agg(f.field ORDER BY f.field) FILTER (WHERE f.hidden), '[]'),
+      'shown', (SELECT coalesce(jsonb_agg(DISTINCT p ORDER BY p), '[]') FROM platform.active_release_pointers a, LATERAL jsonb_array_elements(coalesce(platform.document_app(t, e, a.release_id)->'roleReads', '[]')) r,
+        LATERAL jsonb_array_elements(coalesce(r->'shownFieldIds', '[]')) p WHERE (a.tenant_id, a.environment_id) = (t, e) AND r->>'roleKey' = key))
+    FROM north_star_internal.program_fields(t, e, key, pairs) f
 $$;
+-- What was signed last for an app, whole.
+CREATE FUNCTION north_star_internal.program_last_yes(connection uuid) RETURNS platform.connection_program_rights
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT y FROM platform.connection_program_rights y WHERE y.connection_id = connection AND y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1
+$$;
+-- A field that a design hides from the role of an app leaves the yes at that go-live:
+-- shown again, it waits for the next one.
+CREATE FUNCTION north_star_internal.program_fields_kept() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  UPDATE platform.connection_program_rights q SET fields = q.fields || jsonb_build_object(
+      'told', (SELECT coalesce(jsonb_agg(f ORDER BY f), '[]') FROM jsonb_array_elements_text(q.fields->'told') f WHERE NOT one.hidden ? f),
+      'hidden', (SELECT coalesce(jsonb_agg(DISTINCT f ORDER BY f), '[]') FROM jsonb_array_elements_text(q.fields->'hidden' || one.hidden) f))
+    FROM (SELECT y.choice_id, y.connection_id, north_star_internal.program_fields_now(NEW.tenant_id, NEW.environment_id, y.role_key, y.grants)->'hidden' AS hidden
+        FROM platform.connection_programs x JOIN platform.connections c USING (connection_id) CROSS JOIN LATERAL north_star_internal.program_last_yes(x.connection_id) y
+       WHERE (x.tenant_id, x.environment_id) = (NEW.tenant_id, NEW.environment_id) AND c.status <> 'revoked' AND y.choice_id IS NOT NULL) one
+   WHERE (q.connection_id, q.choice_id) = (one.connection_id, one.choice_id) AND NOT q.fields->'hidden' @> one.hidden;
+  RETURN NULL; END $$;
+CREATE TRIGGER program_fields_kept AFTER UPDATE OF release_id ON platform.active_release_pointers
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_fields_kept();
 -- The app holds this role from now on, and no other of the company's.
 CREATE FUNCTION north_star_internal.program_hold(proof platform.staff_decision_proofs, c platform.connections, y platform.connection_program_rights) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
@@ -396,16 +418,13 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   SELECT * INTO role FROM north_star_internal.staff_role_catalog(c.tenant_id, c.environment_id) r WHERE r.version = chosen;
   IF role.version IS NULL OR NOT role.grants @> '[["northstar.programs:permission.app_role"]]' THEN
     RAISE EXCEPTION 'connection.roleNotForApps' USING ERRCODE = '42704'; END IF;
-  SELECT * INTO last FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NOT NULL ORDER BY x.signed_at DESC, x.choice_id LIMIT 1;
+  last := north_star_internal.program_last_yes(c.connection_id);
   DELETE FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NULL;
-  INSERT INTO platform.connection_program_rights AS x (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, named_fields, hidden_fields, shown_fields, chosen_by)
-    SELECT c.tenant_id, c.environment_id, c.company_id, c.connection_id, role.version, role.role_key, role.label, role.grants,
-        coalesce(jsonb_agg(f.field ORDER BY f.field) FILTER (WHERE f.confidential), '[]'), coalesce(jsonb_agg(f.field ORDER BY f.field) FILTER (WHERE f.hidden), '[]'),
-        north_star_internal.program_fields_shown(c.tenant_id, c.environment_id, role.role_key), p
-      FROM (SELECT) one LEFT JOIN LATERAL north_star_internal.program_fields_closed(c.tenant_id, c.environment_id, role.role_key, role.grants) f ON true
-    RETURNING * INTO y;
-  IF c.status = 'draft' OR last.choice_id IS NULL OR NOT last.grants @> y.grants OR NOT last.named_fields @> y.named_fields OR NOT y.hidden_fields @> last.hidden_fields
-     OR NOT last.shown_fields @> y.shown_fields THEN
+  INSERT INTO platform.connection_program_rights (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, fields, chosen_by)
+    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, role.version, role.role_key, role.label, role.grants,
+        north_star_internal.program_fields_now(c.tenant_id, c.environment_id, role.role_key, role.grants), p) RETURNING * INTO y;
+  IF c.status = 'draft' OR last.choice_id IS NULL OR NOT last.grants @> y.grants OR NOT last.fields->'told' @> (y.fields->'told') OR NOT last.fields->'named' @> (y.fields->'named')
+     OR NOT y.fields->'hidden' @> (last.fields->'hidden') OR NOT last.fields->'shown' @> (y.fields->'shown') THEN
     RETURN 'needsPasskey'; END IF;
   UPDATE platform.connection_program_rights x SET proof_id = last.proof_id, signed_at = clock_timestamp() WHERE (x.connection_id, x.choice_id) = (y.connection_id, y.choice_id);
   SELECT * INTO STRICT proof FROM platform.staff_decision_proofs x WHERE x.proof_id = last.proof_id;
@@ -425,7 +444,7 @@ $$;
 CREATE FUNCTION north_star_internal.connection_staff_terms(t uuid, e uuid, p uuid, c uuid, kind text, answer text, target uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE facts jsonb := north_star_internal.connection_staff_terms_any(t, e, p, c, kind, answer, target); x platform.connection_programs; k platform.connections;
-  y platform.connection_program_rights; before jsonb; BEGIN
+  y platform.connection_program_rights; before platform.connection_program_rights; now_fields jsonb; BEGIN
   SELECT * INTO x FROM platform.connection_programs q WHERE (q.tenant_id, q.environment_id, q.company_id, q.connection_id) = (t, e, c, target);
   IF x.connection_id IS NULL THEN RETURN facts; END IF;
   SELECT * INTO k FROM platform.connections q WHERE q.connection_id = target FOR UPDATE;
@@ -436,14 +455,22 @@ DECLARE facts jsonb := north_star_internal.connection_staff_terms_any(t, e, p, c
     IF y.choice_id IS NULL OR k.status NOT IN ('active', 'paused') OR NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'demo') THEN RETURN NULL; END IF;
     facts := jsonb_build_object('connection', target, 'revision', k.revision, 'mode', 'demo', 'label', 'Let the app ' || x.name || ' read what is named here');
   ELSE facts := (facts - 'connector' - 'contractVersion' - 'account') || jsonb_build_object('label', 'Connect the app ' || x.name); END IF;
-  before := north_star_internal.program_signed(t, k.service_principal);
+  before := north_star_internal.program_last_yes(target);
+  -- As they are at this moment, not when the role was chosen: a design may have gone live between.
+  IF y.choice_id IS NOT NULL THEN now_fields := north_star_internal.program_fields_now(t, e, y.role_key, y.grants); END IF;
   RETURN facts || jsonb_strip_nulls(jsonb_build_object('app', x.name, 'madeBy', x.made_by, 'dataGoesTo', x.data_goes, 'role', y.label, 'choice', y.choice_id,
     'itMayRead', CASE WHEN y.choice_id IS NULL THEN 'Nothing. Lists that you choose for it later need a yes of their own.' ELSE north_star_internal.program_reads_told(t, e, y.grants) END,
-    'untilNowItReads', CASE WHEN before <> '[]' THEN north_star_internal.program_reads_told(t, e, before) END,
-    'confidentialFieldsWithIt', (SELECT string_agg(f.label, ', ' ORDER BY f.label) FROM north_star_internal.program_fields_closed(t, e, y.role_key, y.grants) f WHERE f.confidential AND NOT f.hidden),
-    'remember', 'Whoever has its key reads all of this until you end the key. Of a type that all your companies share it reads every field, also those you added. '
+    'untilNowItReads', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_reads_told(t, e, before.grants) END,
+    'itReadsNoMore', (SELECT CASE WHEN count(*) > 0 THEN north_star_internal.program_reads_told(t, e, jsonb_agg(gone)) END
+      FROM jsonb_array_elements(before.grants) gone WHERE y.choice_id IS NOT NULL AND NOT y.grants @> jsonb_build_array(gone) AND gone->>0 LIKE '%\_read'),
+    -- Of the lists it reads already.
+    'newFieldsWithIt', (SELECT string_agg(f.label, ', ' ORDER BY f.label) FROM north_star_internal.program_fields(t, e, y.role_key, y.grants) f
+      WHERE now_fields->'told' ? f.field AND NOT before.fields->'told' ? f.field AND before.grants::text LIKE '%"' || f.read_right || '"%'),
+    'confidentialFieldsWithIt', (SELECT string_agg(f.label, ', ' ORDER BY f.label) FROM north_star_internal.program_fields(t, e, y.role_key, y.grants) f WHERE f.confidential AND NOT f.hidden),
+    'remember', 'Whoever has its key reads all of this until you end the key. Of a type that all your companies share it reads every field, also those you added, as they are today. '
+      || 'A field that comes later, or that is hidden from it today, waits for a new yes. '
       || 'What it read leaves no trace: you see when its key was last used and which calls were refused. 2rain does not look after this app.'))
-    || CASE WHEN y.choice_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('digestOfRights', encode(sha256(convert_to(jsonb_build_array(y.grants, y.named_fields, y.hidden_fields, y.shown_fields)::text, 'UTF8')), 'hex')) END; END $$;
+    || CASE WHEN y.choice_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('digestOfRights', encode(sha256(convert_to(jsonb_build_array(y.grants, now_fields)::text, 'UTF8')), 'hex')) END; END $$;
 CREATE FUNCTION north_star_internal.connection_consume(proof platform.staff_decision_proofs, facts jsonb) RETURNS text
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE k platform.connections; y platform.connection_program_rights; did text := 'complete'; BEGIN
@@ -451,8 +478,12 @@ DECLARE k platform.connections; y platform.connection_program_rights; did text :
     = (proof.tenant_id, proof.environment_id, proof.company_id, proof.target_ids[1]) FOR UPDATE;
   IF k.status = 'draft' OR k.connection_id IS NULL OR NOT EXISTS (SELECT FROM platform.connection_programs q WHERE q.connection_id = k.connection_id) THEN
     did := north_star_internal.connection_consume_any(proof, facts); END IF;
-  UPDATE platform.connection_program_rights q SET proof_id = proof.proof_id, signed_at = clock_timestamp()
+  UPDATE platform.connection_program_rights q SET proof_id = proof.proof_id, signed_at = clock_timestamp(),
+      fields = north_star_internal.program_fields_now(q.tenant_id, q.environment_id, q.role_key, q.grants)
     WHERE q.connection_id = k.connection_id AND q.proof_id IS NULL RETURNING * INTO y;
+  -- Kept is what the page said, to the field.
+  IF y.choice_id IS NOT NULL AND facts #>> '{targets,0,digestOfRights}' IS DISTINCT FROM encode(sha256(convert_to(jsonb_build_array(y.grants, y.fields)::text, 'UTF8')), 'hex') THEN
+    RAISE EXCEPTION 'connection.changed' USING ERRCODE = '40001'; END IF;
   IF y.choice_id IS NOT NULL THEN PERFORM north_star_internal.program_hold(proof, k, y); END IF;
   RETURN did; END $$;
 -- The two lists. Who may see them is asked here, for the rows and for the acts alike:
@@ -490,17 +521,17 @@ $$;
 -- What the page for a programmer is made of: per app what is signed and held, and the
 -- design as it runs. For the owner alone.
 CREATE FUNCTION north_star_internal.program_kit_apps(company uuid)
-RETURNS TABLE (connection_id uuid, name text, pairs jsonb, named jsonb, hidden jsonb, shown jsonb)
+RETURNS TABLE (connection_id uuid, name text, role_key text, pairs jsonb, fields jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT c.connection_id, x.name, (SELECT coalesce(jsonb_agg(DISTINCT pair), '[]') FROM platform.current_policy_memberships m
+  SELECT c.connection_id, x.name, y.role_key, (SELECT coalesce(jsonb_agg(DISTINCT pair), '[]') FROM platform.current_policy_memberships m
         JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id), LATERAL (SELECT jsonb_build_array(g.permission_id, g.resource_id) AS pair) one
        WHERE (m.tenant_id, m.environment_id, m.principal_id) = (c.tenant_id, c.environment_id, c.service_principal) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
-         AND y.grants @> jsonb_build_array(pair)), y.named_fields, y.hidden_fields, y.shown_fields
+         AND y.grants @> jsonb_build_array(pair)), y.fields
     FROM north_star_internal.program_app_rights(company) may
     JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
     JOIN platform.connection_programs x USING (connection_id)
-    CROSS JOIN LATERAL (SELECT * FROM platform.connection_program_rights r WHERE r.connection_id = c.connection_id AND r.proof_id IS NOT NULL ORDER BY r.signed_at DESC, r.choice_id LIMIT 1) y
-   WHERE may.owner AND c.status IN ('active', 'paused')
+    CROSS JOIN LATERAL north_star_internal.program_last_yes(c.connection_id) y
+   WHERE may.owner AND y.choice_id IS NOT NULL AND c.status IN ('active', 'paused')
 $$;
 CREATE FUNCTION north_star_internal.program_kit_design(company uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -788,13 +819,12 @@ DECLARE c platform.connections; BEGIN
 CREATE FUNCTION north_star_internal.program_signed_now() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   RETURN (SELECT north_star_internal.program_signed(s.tenant_id, s.principal_id) FROM north_star_internal.program_scope() s); END $$;
--- And the fields: which of a confidential class the yes named, which were hidden then.
-CREATE FUNCTION platform.program_fields_signed() RETURNS TABLE (named jsonb, hidden jsonb, shown jsonb)
+-- And what it says of the fields.
+CREATE FUNCTION platform.program_fields_signed() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  RETURN QUERY SELECT y.named_fields, y.hidden_fields, y.shown_fields FROM north_star_internal.program_scope() s
-    JOIN platform.connections c ON (c.tenant_id, c.service_principal) = (s.tenant_id, s.principal_id)
-    JOIN platform.connection_program_rights y USING (connection_id) WHERE y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.program_scope() FROM PUBLIC;
+  RETURN (SELECT (north_star_internal.program_last_yes(c.connection_id)).fields FROM north_star_internal.program_scope() s
+    JOIN platform.connections c ON (c.tenant_id, c.service_principal) = (s.tenant_id, s.principal_id)); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.program_scope(), north_star_internal.program_signed_now(), platform.program_fields_signed() FROM PUBLIC;
 GRANT USAGE ON SCHEMA north_star_internal, north_star_module TO north_star_program;
 GRANT EXECUTE ON FUNCTION north_star_internal.program_scope(), north_star_internal.program_signed_now(), platform.program_fields_signed(), platform.read_tenant_release_artifacts(uuid),
   platform.trust_json_contains_exposed_classified_value(jsonb) TO north_star_program;

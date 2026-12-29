@@ -194,8 +194,9 @@ async function open(
   const sign = () =>
     signs
       ? pool.query(
-          `INSERT INTO platform.connection_program_rights(tenant_id,environment_id,company_id,connection_id,role_version,role_key,label,grants,chosen_by,proof_id,signed_at)
+          `INSERT INTO platform.connection_program_rights(tenant_id,environment_id,company_id,connection_id,role_version,role_key,label,grants,fields,chosen_by,proof_id,signed_at)
            SELECT c.tenant_id,c.environment_id,c.company_id,c.connection_id,gen_random_uuid(),'planted','Planted',jsonb_agg(jsonb_build_array(g.permission_id,g.resource_id)),
+                  north_star_internal.program_fields_now(c.tenant_id,c.environment_id,'planted',jsonb_agg(jsonb_build_array(g.permission_id,g.resource_id))),
                   c.created_by,c.enabled_by,clock_timestamp()
              FROM platform.connections c JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id,m.principal_id)=(c.tenant_id,c.environment_id,c.service_principal)
              JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id)

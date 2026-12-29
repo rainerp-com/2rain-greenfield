@@ -599,6 +599,16 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee='north_star_program'::regrole)`,
         );
         assert.deepEqual(more, []);
+        // And the front, which faces the internet, in whatever way: its own two.
+        const { rows: front } = await pool.query<{ name: string }>(
+          `SELECT DISTINCT p.proname AS name FROM pg_proc p
+            WHERE p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_door',p.oid,'EXECUTE')
+              AND (p.prosecdef OR p.proname LIKE 'program\\_%' OR p.proname LIKE 'connection\\_%') ORDER BY 1`,
+        );
+        assert.deepEqual(
+          front.map(({ name }) => name),
+          ['connection_call_open', 'connection_call_refused'],
+        );
         // Rules add up, so each table it reads has exactly one that counts for it, one
         // for everybody included, and that one asks for the live call. The table of
         // rights asks by the memberships, which ask it.

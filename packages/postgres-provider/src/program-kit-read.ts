@@ -5,6 +5,7 @@
  * for one type.
  */
 import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
+import { roleSees } from '../../canonical-model/src/role-reads.js';
 import { programSharedReadPermissionId } from '../../canonical-model/src/program-rights.js';
 import {
   PROGRAM_REFUSALS,
@@ -37,9 +38,11 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
     'The design is just being changed, or it is too busy. Try again in a moment.',
 };
 
-interface AppSigned extends FieldsSigned {
+interface AppSigned {
   readonly connection_id: string;
   readonly name: string;
+  readonly role_key: string;
+  readonly fields: FieldsSigned;
   readonly pairs: readonly (readonly [string, string])[];
 }
 interface Kit extends Design {
@@ -69,7 +72,7 @@ export const refusalsRelation = (): EngineRelation => ({
 export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
   const company = at.companies[0]!.company;
   const { rows: apps } = await at.client.query<AppSigned>(
-    'SELECT connection_id::text, name, pairs, named, hidden, shown FROM north_star_internal.program_kit_apps($1)',
+    'SELECT connection_id::text, name, role_key, pairs, fields FROM north_star_internal.program_kit_apps($1)',
     [company],
   );
   if (!apps.length) return { kind: 'rows', rows: [] };
@@ -97,6 +100,8 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
     kind: 'rows',
     rows: apps.flatMap((app) => {
       const may = new Set(app.pairs.map((pair) => pair.join(' ')));
+      // What the design hides from its role today, the door withholds today.
+      const { hidden } = roleSees(design, app.role_key);
       return queries.flatMap(({ queryId, permissionId, selections }) => {
         const list = listOf(at.view, queryId);
         const title = titles.get(queryId);
@@ -110,7 +115,10 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
           )
         )
           return [];
-        const closed = fieldsClosed(design, app, list.entityId);
+        const closed = new Set([
+          ...fieldsClosed(design, app.fields, list.entityId),
+          ...hidden,
+        ]);
         return [
           {
             rowId: `${app.connection_id}:${queryId}`,

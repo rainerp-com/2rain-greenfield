@@ -13,7 +13,9 @@ export interface Design {
     readonly entity: { readonly targetId: string };
   }[];
 }
+/** What the last yes says of the fields: any that it did not tell waits. */
 export interface FieldsSigned {
+  readonly told: readonly string[];
   readonly named: readonly string[];
   readonly hidden: readonly string[];
   readonly shown: readonly string[];
@@ -25,19 +27,21 @@ export function fieldsClosed(
   signed: FieldsSigned,
   entityId: string,
 ): ReadonlySet<string> {
+  const told = new Set(signed.told);
   const named = new Set(signed.named);
-  const unnamed = design.fields.filter(
+  const waits = design.fields.filter(
     ({ fieldId, classification }) =>
-      (classification === 'confidential' || classification === 'restricted') &&
-      !named.has(fieldId),
+      !told.has(fieldId) ||
+      ((classification === 'confidential' || classification === 'restricted') &&
+        !named.has(fieldId)),
   );
   return new Set([
-    ...unnamed.map(({ fieldId }) => fieldId),
+    ...waits.map(({ fieldId }) => fieldId),
     ...hiddenWith(
       design,
       [
         ...signed.hidden,
-        ...unnamed.flatMap(({ fieldId, entity }) =>
+        ...waits.flatMap(({ fieldId, entity }) =>
           entity.targetId === entityId ? [fieldId] : [],
         ),
       ],

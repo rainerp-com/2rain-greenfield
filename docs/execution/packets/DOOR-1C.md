@@ -1,6 +1,6 @@
 # DOOR-1C: a role for an app, a yes that names what it reads, reports, the page for its programmer
 
-Status: CODE FINAL (closed; nothing opens). Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
+Status: CODE FINAL (closed; nothing opens; the read at a5a043975, REVISE, is cured: C1 in section 2, C2 in the table). Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
 CI tier: pull request
 
 ## For the owner: every new right of 1c (the older ones: DOOR-1B, same place)
@@ -11,7 +11,7 @@ Nothing is open. No login is new, no login gets a table, no person and no role y
 | ticks `app` and `appShared` of a role | a role you make in Customize | "This role is for an app, not for a person", and "The app reads the whole of lists that all your companies share". Only the owner can make or change such a role. No person can hold it. |
 | `program_app_role_put` | the pages | Only the owner chooses which role an app reads by. More than you signed waits for your passkey. |
 | `program_app_roles`, `program_kit_apps`, `program_kit_design` | the reading half of the pages | The roles to choose from, and the page for the programmer. For the owner alone. |
-| `program_signed_now`, `program_fields_signed` | the part that answers | What the last yes says of the app that is calling now. Without a call: nothing. |
+| `program_signed_now`, `program_fields_signed` | the part that answers | What the last yes says of the app that is calling now. Without a call: nothing. No other login can run them. |
 | `lock_timeout` 2 s, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 15 s | the login of the part that answers | It waits briefly, and nobody waits long for it. |
 | table `connection_program_rights` | nobody directly | Each choice you made for an app, and which yes signed it. |
 | `connection_key_end`, `connection_key_end_all`: bodies changed | the pages, as before | The end of the keys can no longer be held up. |
@@ -26,9 +26,12 @@ The role is made by the general role block, with two more ticks. The choice is o
 
 ## 2. The yes names the rights, and only they count (condition of the read)
 - The owner presses "What it may read" on an app and chooses a role. That gives nothing. The page of the passkey names the lists, what it read until now, and each field of a confidential class.
-- Kept is what was signed: pairs of a right and a type, the fields of a confidential class that were named, and the fields that were hidden. **A right of an app counts only when its role holds it AND the last yes names it.** The database asks it twice: in the rule by which the answering part sees rights at all, and in the rule of every table.
-- Tried one by one, with real go-lives (`program-app-rights.test.ts`): a yes that said "Nothing"; a role put in by hand past every page; a wider version of the role; turned off and on again; another role; back to a role that an older yes named; a field that was hidden and is shown now. None gives anything without a new yes. A narrower role and a narrower version hold at once.
-- **A new field** of a type that was signed is told, as the page of the yes says. One of the class confidential or restricted waits. No design can have one today, because the compiler refuses the class; so this is tried on the function and on a planted class, not with a go-live.
+- Kept is what was signed: pairs of a right and a type, and **the fields that were told**, as they are at the moment of the yes; if a design goes live between reading and signing, the page has to be read again. **A right of an app counts only when its role holds it AND the last yes names it.** The database asks it twice: in the rule by which the answering part sees rights at all, and in the rule of every table.
+- Tried one by one, with real go-lives (`program-app-rights.test.ts`): a yes that said "Nothing"; a role put in by hand past every page; a wider version of the role; turned off and on again; another role; back to a role that an older yes named. None gives anything without a new yes. A narrower role and a narrower version hold at once.
+- **Every other field waits for a new yes** (`program-app-fields.test.ts`): one that was hidden at the yes, one that is added later, one that is hidden after the yes and shown again. The page of the next yes names the new ones, and what the app reads no more. Until then the door and the page for the programmer say that it is not given.
+- A field of the class confidential or restricted is named beside. No design can have one today, because the compiler refuses the class; so this is tried on the function and on a planted class, not with a go-live.
+- A role for an app cannot be held to "only records that name this person": an app has none.
+- An older, wider yes stays the last yes when only the version of the role gets narrower. Widening the role back gives the lists that yes named, and no field beyond it.
 - The answer leaves out a field that waits, with everything that would tell it (a price made of a hidden cost), and names it as not given.
 
 ## 3. Reports (condition of the read)
@@ -53,7 +56,7 @@ An eleventh connection is refused, so the pages keep theirs.
 - **The three limits hold an honest part that hangs.** A login can lift its own limits, for itself and for good, so they do not hold a hostile one. PostgreSQL has no way to forbid that.
 - **Turning off could be held up for ever.** A write of an app holds its connection, and the end waited for it. Now ending the keys waits 2 seconds and then goes ahead, and with the keys all reading ends, also inside the call that is held. Turning off gives up after 5 seconds and says: end its keys.
 - **It cannot lock a table** against reading or writing (refused by its rights). A transaction it keeps open holds up a change of the design that needs that table.
-- **It can take PostgreSQL's named locks** (`pg_advisory_lock`), which every login may, and many of our writes wait on one. A hostile part that knows the name of a lock can stop those writes until it is stopped. It can also fill temporary space. This stays open: the cure is to take these functions from everybody and give them to our own logins by name, which touches every login. **For the reader: do that before the door faces the internet, or not?**
+- **It can take PostgreSQL's named locks** (`pg_advisory_lock`), which every login may, and many of our writes wait on one. A hostile part that knows the name of a lock can stop those writes until it is stopped. It can also fill temporary space. The cure is a packet of its own, **DOOR-LOCKS-1, before the door faces the internet** (ruled 29 December): take the lock functions from everybody and give them to our own logins by name, with a test over all logins; take temporary tables from this login and set its `temp_file_limit`, which a login cannot lift itself. Until then: it could hold up the pages until it is stopped.
 - **To stop it at once:** `ALTER ROLE north_star_program NOLOGIN` and end its sessions. No page uses that login.
 
 ## 6. Known, and left
@@ -61,9 +64,9 @@ An eleventh connection is refused, so the pages keep theirs.
 - A field that started from a hidden value under a rule of an older design is told once its own hiding is lifted and signed.
 
 ## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
-- On PostgreSQL: `program-app-rights` 9 steps (new, ten real go-lives), `program-apps` 10, `program-door` 24, `role-choices` 12, `role-choices-role` 1, `connection-core` 58, `standing-authority` 15, `source-lists` 12, `migrations` 10, `application-grants` 4, `module-storage-older-tables` 2, `current-policy` 2, `staff-open-kinds` 1: all pass.
-- Units: `program-fields-closed` 2 (new), `role-choices`, `role-shared`, `step-buttons`, `company-rule`, `line-host` and the others that name what changed: pass. The assistant is told of two more lists, two more columns and one more act; the pin of its words moved by exactly that, compared line by line.
-- Controls run red and restored: the 15 of 1c, and `door-1b-owner-turns-on` and `door-1b-refusals-told-to`, whose text moved.
+- On PostgreSQL: `program-app-rights` 7 steps and `program-app-fields` 5 (new, with 6 and 8 real go-lives), `program-apps` 10, `program-door` 24, `role-choices` 12, `role-choices-role` 1, `connection-core` 58, `standing-authority` 15, `source-lists` 12, `migrations` 10, `application-grants` 4, `module-storage-older-tables` 2, `current-policy` 2, `staff-open-kinds` 1: all pass.
+- Units: `program-fields-closed` 4 (new), `role-choices`, `role-shared`, `step-buttons`, `company-rule`, `line-host` and the others that name what changed: pass. The assistant is told of two more lists, two more columns and one more act; the pin of its words moved by exactly that, compared line by line.
+- Controls run red and restored: the 18 of 1c, and `door-1b-owner-turns-on` and `door-1b-refusals-told-to`, whose text moved.
 - Architecture: green but for what needs a real Docker: `dependency-boundaries` 3 and `repository-hygiene` 1. `test-lock-observability` does not end here.
 - Types, eslint, prettier, `regen-shared --check`, schema check, `check-expected-red`: green.
 - **Found by these tests and cured:** the end of the keys could be held up (section 5); the name of another list was not told as missing (section 3); two refusals had no words.

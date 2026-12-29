@@ -690,36 +690,19 @@
       ]
     },
     {
-      "name": "door-1c-unhidden-needs-the-passkey",
-      "claim": "A field that was hidden at the yes waits for the next one.",
-      "file": "db/migrations/0404_program_door.sql",
-      "original": " OR NOT y.hidden_fields @> last.hidden_fields\n",
-      "replacement": "\n",
-      "test": {
-        "files": ["test/postgres/program-app-rights.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/program-app-rights.test.ts",
-          "name": "a field that is shown to its role later waits for a yes",
-          "expected": "Expected values to be strictly"
-        }
-      ]
-    },
-    {
       "name": "door-1c-unhidden-is-not-given",
-      "claim": "And the answer leaves it out until then.",
+      "claim": "What tells a field that was hidden at the yes is not given either.",
       "file": "packages/postgres-provider/src/program-lists.ts",
       "original": "        ...signed.hidden,\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/program-app-rights.test.ts"]
+        "files": ["test/unit/program-fields-closed.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/program-app-rights.test.ts",
-          "name": "a field that is shown to its role later waits for a yes",
-          "expected": "without a yes"
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "Expected values to be strictly"
         }
       ]
     },
@@ -727,8 +710,8 @@
       "name": "door-1c-confidential-is-not-given",
       "claim": "A confidential field that no yes named is not given.",
       "file": "packages/postgres-provider/src/program-lists.ts",
-      "original": "      !named.has(fieldId),",
-      "replacement": "      false,",
+      "original": "        !named.has(fieldId)),",
+      "replacement": "        false),",
       "test": {
         "files": ["test/unit/program-fields-closed.test.ts"]
       },
@@ -851,8 +834,8 @@
       "name": "door-1c-kit-for-the-owner",
       "claim": "What an app may ask is told to the owner alone.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "   WHERE may.owner AND c.status IN ('active', 'paused')\n",
-      "replacement": "   WHERE c.status IN ('active', 'paused')\n",
+      "original": "   WHERE may.owner AND y.choice_id IS NOT NULL AND c.status IN ('active', 'paused')\n",
+      "replacement": "   WHERE y.choice_id IS NOT NULL AND c.status IN ('active', 'paused')\n",
       "test": {
         "files": ["test/postgres/program-apps.test.ts"]
       },
@@ -861,6 +844,74 @@
           "file": "test/postgres/program-apps.test.ts",
           "name": "the page for its programmer says of every list what the door does",
           "expected": "Cannot read properties of null"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-new-field-is-not-given",
+      "claim": "A field that the last yes did not tell is not given.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "      !told.has(fieldId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "any field that the yes did not tell waits, also an ordinary new one",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-new-field-needs-the-passkey",
+      "claim": "A role with a field more than was told waits for the passkey.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " OR NOT last.fields->'told' @> (y.fields->'told')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-fields.test.ts",
+          "name": "a field that comes later waits",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-hidden-leaves-the-yes",
+      "claim": "A field that is hidden after the yes waits when it is shown again.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " AND NOT q.fields->'hidden' @> one.hidden;",
+      "replacement": " AND false;",
+      "test": {
+        "files": ["test/postgres/program-app-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-fields.test.ts",
+          "name": "hidden after the yes and shown again, it waits as well",
+          "expected": "rate, "
+        }
+      ]
+    },
+    {
+      "name": "door-1c-for-that-login-alone",
+      "claim": "What the yes says is asked by the answering login alone.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "REVOKE ALL ON FUNCTION north_star_internal.program_scope(), north_star_internal.program_signed_now(), platform.program_fields_signed() FROM PUBLIC;",
+      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.program_scope() FROM PUBLIC;",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the logins hold exactly what the list for the owner says",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

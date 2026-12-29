@@ -357,10 +357,10 @@ function closedFieldsOf(
       trustedContextForRequestRuntimeView(view),
       async (client) =>
         (
-          await client.query<FieldsSigned>(
-            'SELECT named, hidden, shown FROM platform.program_fields_signed()',
+          await client.query<{ signed: FieldsSigned | null }>(
+            'SELECT platform.program_fields_signed() AS signed',
           )
-        ).rows[0],
+        ).rows[0]?.signed,
     );
     if (!signed) throw new Refused('notHere', 'notAllowed');
     return fieldsClosed(design, signed, entityId);
