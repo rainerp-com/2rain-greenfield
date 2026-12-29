@@ -5,6 +5,7 @@
  * which has no place to show what a document books. The cents are this file's
  * own arithmetic.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
