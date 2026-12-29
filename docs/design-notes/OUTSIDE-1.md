@@ -304,3 +304,16 @@ is right for staff and wrong for strangers; and one can look as one of the first
 broken connection could keep the one place for pictures; and that of two files one was chosen by chance. All
 three are closed. Before outsiders see pictures: small copies, several places and a limit for each visitor,
 for today one slow reader holds the place for up to 30 seconds and the others then see gaps.
+
+## 11. Taking the shared page parts (read at `packet/PAGES-1` b5ff9de8b9; done at the join, once it is accepted)
+The kinds `words`, `records` and `page` there have the same fields, limits, trimming and spelling as ours, so no stored page and no digest changes.
+1. `outside-page-schema.ts` takes `outsidePartSchema(id)` and `partsStandOnce`; its own union, `OutsidePagePart`, `OUTSIDE_LAYOUTS` and
+   `MAX_OUTSIDE_WORDS` go. The limits stay ours: 32 pages, 16 parts, 8 texts, 4,000 characters.
+2. `outsidePartKey` becomes `pagePartKey` in `outside-page.ts` and in `outside-door.ts` (two places: what is signed).
+3. `applyOutsidePage` uses `partsOfPageForm` and `pageFormWords`; its four sentences are the same there. The form uses `pageFormFields` and `pageTextChoices`.
+4. `outsidePageProblem` and `outsidePartChoices` stay ours: only they know which view is for whom.
+5. The control `texts` was added on both sides: it stands once, theirs, for it also knows `shown`.
+**Proof:** a test writes the three kinds by hand and compares stored bytes and digests with those from before the move, so it does not use the shared file
+as its own measure; a page for outside refuses `card`, `list`, `report`, `create` and `late`; a page of staff refuses `records`; a button of either leads
+only to a page of its own side. Then the tests of the page, the door and the preview.
+A trial merge (written nowhere) has 21 conflicts, most of them in lists of kinds, readers, exports and tests: keep both sides, then derive the generated files again.
