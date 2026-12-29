@@ -1,0 +1,14 @@
+# COST-FOLLOW-1: a hidden cost stays hidden wherever the design copies it
+
+Branch packet/COST-FOLLOW-1 from main 5d5a975ddf. Critical (who sees a cost), small. No new right, role, grant, migration or change kind. It joins batch 287.
+
+THE FAULT, confirmed by reading (not run). `packages/runtime/src/agreed-prices.ts` works out which fields tell an item's cost or an agreed price. Its `copiesOf` follows a button that makes a record (`documentGenerations`), a step that opens one (`opensOf`) and a fill (`filledOf`). It does NOT follow a step that ADDS A LINE (`linked-step.ts` `addLine.values`, kind `bookedField` and whatever else reads a field). So: a step adds a charge line with an amount taken from a field that starts from the item's cost, or from the customer's agreed rate, and a person without the right to costs or price lists reads that amount.
+
+WHAT TO BUILD
+1. First the proof: a made-up record type of a company, a role without costs and without price lists, one step that adds a line with an amount from a field that starts from the cost, and one from a customer's agreed rate; the amount and every total over it is shown today. PostgreSQL, through the page as that person, and through a list, a report, search, a download, a notice's text and a printed paper wherever they show the field.
+2. The cure, GENERAL: one list, in canonical-model, of EVERY way a design writes into a field from another field or a fixed value: made records, opened records, fills, added lines (values and relations), steps that set a field, page buttons that set or mark, bill buttons, linked records that update another, a moved or split line, a bundle's or a kit's lines, a code's or an import's writes where the design names them. `agreed-prices.ts` asks that list and nothing of its own. Before writing it, read `packages/canonical-model/src/outside-costs.ts` on branch packet/OUTSIDE-1-DOOR (`copiesOf`, `fillsOf`): the same question is being answered there. Give the list a shape both can use and say in the record how that one moves onto it at the join; do not change that branch.
+3. A test that cannot forget: it walks the step catalog and the change kinds, and is red when one that writes a value into a field is neither on the list nor named as exempt with a reason.
+4. What an invoice or a built-in order shows stays as it is (the rule stands in the comment above `copiesOf`): whoever reads an invoice reads its prices.
+5. A step whose person may not read the source: what is written stays right, and the person reads the field as withheld, with the words of today. No refusal that was not there.
+RULE ZERO: name no record type, document or page in the engine. One control (expected-red) for the added line. Measure `pnpm` speed tests that touch reading (page budget) once: the list is worked out once for each release, as today.
+Then CODE FINAL COST-FOLLOW-1; one independent read follows.
