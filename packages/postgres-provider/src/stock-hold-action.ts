@@ -513,6 +513,15 @@ export function stockHoldEngines({
             problem,
           };
         }
+        // What was sent has to be a record this person could have been offered.
+        const [type, chosen] = place ? [placeType, place] : [itemType, item!];
+        if (
+          !UUID.test(chosen) ||
+          !(await recordChoices(queryGateway, view, type, [], [chosen])).some(
+            ({ id }) => id === chosen,
+          )
+        )
+          return { kind: 'refused', reason: 'changed' };
         if (place) return holding(view, company, { place }, answers);
         const goods = [{ itemId: item!, number }];
         const storage = await storageOf(pool, view);

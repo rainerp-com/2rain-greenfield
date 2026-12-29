@@ -38,7 +38,7 @@ import { readSourceView, readyList } from './source-lists.js';
  * numbered goods and are for customers. No code names one of them. Its two
  * lists and its buttons are what Customize drafts.
  */
-const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
+export const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
 export const TRACE_LIST = `${N}surface.custom_follow_a_number_list`;
 export const HOLDS_LIST = `${N}surface.custom_held_stock_list`;
 

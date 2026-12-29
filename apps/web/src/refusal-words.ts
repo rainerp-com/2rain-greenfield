@@ -114,6 +114,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     stockCost: 'reviewChanged',
     stockDifference: 'changed',
     stockFinish: 'reviewChanged',
+    stockHold: 'changed',
     stockLot: 'changed',
     supplierCredit: 'taxLinesDiffer',
     template:
@@ -148,6 +149,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
+    stockHold: 'denied',
     stockLot: 'denied',
     tax: 'unavailable',
     taskJournal: 'refused',
@@ -273,6 +275,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
     supplierCredit: 'postingRequired',
+    stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
     template: 'parentNotCreated requiresReadCommitted seedNotCreated',
     timeClock: 'evidenceMismatch historyImmutable requiresReadCommitted',
@@ -1677,6 +1680,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Take all of this finish out again, not a part of it.',
   'stockFinish.usedFor':
     'Say how many the cost so far was for: at least what you finish now, and at most what is still to finish. Leave it empty for all of them.',
+  'stockHold.busy':
+    'Stock is being booked right now. Nothing was held or released. Press again.',
+  'stockHold.held':
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
+  'stockHold.notOpen':
+    'Holding stock is not open for this company. Ask whoever looks after the application.',
+  'stockHold.reasonRequired': 'Say why, in 3 to 300 characters.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(

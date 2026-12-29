@@ -130,6 +130,27 @@ test('customer B and customer A without a rule are byte for byte what they were 
   );
 });
 
+/** A ready list drafts its button with IDs of its own on every rendering, or two
+ * presses met. Those alone are left out of what is compared. */
+const withoutFreshIds = (targets: ReturnType<typeof customizationTargets>) => ({
+  ...targets,
+  lists: targets.lists.map((list) =>
+    list.ofSource?.ready
+      ? {
+          ...list,
+          ofSource: {
+            ...list.ofSource,
+            ready: JSON.parse(
+              JSON.stringify(list.ofSource.ready, (key, value: unknown) =>
+                ['actionId', 'revisionId'].includes(key) ? 'fresh' : value,
+              ),
+            ) as unknown,
+          },
+        }
+      : list,
+  ),
+});
+
 test('no word, form or choice changes for customer B: the form’s offers, the assistant’s prompt and schemas, the approver’s text', () => {
   const normalized = (authored: Row) =>
     normalizeApplicationPackage({
@@ -142,7 +163,7 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
     createHash('sha256').update(text).digest('hex');
   assert.deepEqual(
     {
-      targets: digest(JSON.stringify(targets)),
+      targets: digest(JSON.stringify(withoutFreshIds(targets))),
       prompt: digest(draftingSystemPrompt(targets)),
       schema: digest(
         JSON.stringify(

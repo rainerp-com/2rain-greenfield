@@ -194,6 +194,8 @@ export async function everyColumnToldTruly({
       const ways = new Set<string>();
       const asked = source.columns.filter((c) => {
         if (isFigureColumn(c)) return false;
+        // Worked out for one page only: no report may name it.
+        if (c.known === 'shown') return false;
         if (!sources.ofCompany(sourceId)) return true;
         const way = recordColumnPath(c.columnId).via.join(' ');
         return !ways.has(way) && Boolean(ways.add(way));

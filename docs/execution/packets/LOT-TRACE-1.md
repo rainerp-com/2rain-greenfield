@@ -1,6 +1,6 @@
 # LOT-TRACE-1 — Follow a number through what was made of it, and stop it wherever it lies
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/LOT-TRACE-1` from `packet/BATCH-286` d13877511. Critical: stock, rights, company separation. Migration 0403 here, because the stream has no gap (the brief gives 0455); whoever joins it renumbers. Design read: REVISE, seven cures, all built, each with its test.
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The List over a source of `engine-sources.ts`, buttons of `step-catalog.ts`, ticks of `role-choices.ts`. Yes: it makes the lists, words them, puts the buttons on its own pages and takes all of it off, by hand or through the assistant. No engine names a page, type or trade; no page is made by hand.
@@ -32,7 +32,7 @@ A lot or number of one item wherever it lies, also before it arrives, or a place
 ## Every figure of free stock, and how it learns of a hold
 | Figure | How |
 |---|---|
-| Stock by item: Usable, Available; the buying list: Projected, Suggested; the plan for made parts (it reads the buying list) | `unheldBalanceSql`, `reservedElsewhereSql`: one place in the list engine for all |
+| Stock by item: Usable, Available; the buying list: Projected, Suggested; the plan for made parts (it reads the buying list); an order that is short, on its list | `unheldBalanceSql`, `reservedElsewhereSql`: one place in the list engine for all. Asked only where something is held; else the statement is the one it was |
 | Order: Free stock now; an item's stock by place; the review of a posting by hand | `fulfillment-read-model.ts`, by `heldOffFree` |
 | Reserving, holding for a line, waiting lines, lines that move, what a line can get | `freeAt` and `freeAtIdentities`, by `heldOffFree` |
 | "What is free at each place now" | `freeAtIdentities`, with a column "On hold" ("Held" there has always meant reserved) |
@@ -41,6 +41,7 @@ A lot or number of one item wherever it lies, also before it arrives, or a place
 Held stock covers no reservation: a posting that would leave one short is refused, the reserved goods themselves pass.
 
 ## Limits
+- The page "Hold" asks for the item and the number by hand; it offers no list of the numbers there.
 - Holding part of a lot; a hold that ends by itself; a message to the outside.
 - Goods that went to another company of yours are followed there, on that company's own list.
 - A booked unit that is not stock has no place in stock: the review of a place says that it can still be handed over.
@@ -55,3 +56,10 @@ Held stock covers no reservation: a posting that would leave one short is refuse
 5. Press "Hold" on the first row, "everything found". Try to ship, use, count off or send back any of them: refused, with the reason.
 6. Release on "Held stock" with a reason. It leaves again; the list shows both reasons.
 
+## Measured (this sandbox, 100,000 movements of one item)
+A trace of 1,900 rows 1.0 s, "hold everything found" of it reviewed in 2.0 s. With 10,000 holds: the question a posting asks 3 ms, one more hold 14 ms, "Held stock" 0.1 s, "Stock by item" 2.1 s (0.2 s without a hold), the buying list 0.6 s (0.2 s). Found so and cured: the stock lists took 60 to 85 s, also where nothing is held.
+
+## Proof
+`stock-trace-hold` (both ends, print and file, hidden names, no right to see stock), `stock-hold-ways` (every way out by hand, two sessions at once, the busy lock, shortfall), `stock-hold-units` and `-numbers` (booked units, exchange, corrected time, who counts on it), `-edges` (undone finish, too long, recall before the goods, closed part), `-figures` (all pages say the same), `-companies`, `merge-returns`, unit `stock-hold-customize` (set up, changed, taken off, the assistant's draft). Eight controls in `test/evidence/LOT-TRACE-1.expected-red.json`, each run red. 25 older controls point at 0403 now, where the functions they mutate live; two of them were run again.
+An answer that could not have been offered (item, place) is refused; found by `step-buttons`, cured, with its test. `company-rule-pins.json`: four digests of what Customize offers are new, compared with the base: only additions; IDs a draft makes new each time are left out of that digest.
+**Not checked:** the full run (GitHub's); a whole posting with 10,000 holds (only its question); clicks in a browser; four container tests of `repository-hygiene` and `dependency-boundaries`, which need Docker; the test `preflight`, stopped after six minutes.

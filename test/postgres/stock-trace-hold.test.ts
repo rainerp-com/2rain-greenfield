@@ -10,6 +10,7 @@
  * leaves; released, it does. All record types here are the company's own.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { STOCK_COLUMNS as C } from '../../packages/canonical-model/src/stock-sources.js';
@@ -18,6 +19,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  STOCK,
   holdWorld,
   HOLDS_LIST,
   TRACE_LIST,
@@ -326,6 +328,36 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
           },
         );
         await t.test(
+          'a record answer that could not have been offered is refused',
+          async () => {
+            const before = await holds();
+            const forged = async (answers: Record<string, string>) => {
+              const { seen, yes } = await w.pressing(
+                w.onRecord('item', pigment),
+                { company: COMPANY, reason: 'Cracked seals', ...answers },
+              );
+              assert.equal(
+                seen?.kind === 'refused' && seen.reason,
+                'changed',
+                JSON.stringify(answers),
+              );
+              await yes();
+            };
+            // Nothing there, a record of another type, and one kept from them.
+            await forged({ item: randomUUID(), number: 'BAD' });
+            await forged({ item: kay, number: 'BAD' });
+            await forged({ place: randomUUID() });
+            await forged({ place: pigment });
+            await read('item', false);
+            await forged({ item: pigment, number: 'BAD' });
+            await read('item', true);
+            await read('location', false);
+            await forged({ place: w.main });
+            await read('location', true);
+            assert.deepEqual(await holds(), before);
+          },
+        );
+        await t.test(
           'who may not see the stock can hold, and is told nothing of it',
           async () => {
             const tells = async (lot: string) =>
@@ -366,6 +398,38 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
               w.confirmTake(wet),
               /Everything at this place is held since .*Water came in/u,
             );
+          },
+        );
+
+        await t.test(
+          'a slip from a place that is only marked: the review says it stops nothing, and nothing does',
+          async () => {
+            await w.done(
+              w.onRow(
+                'releaseStock',
+                (await w.list(HOLDS_LIST, 'Held now')).rows[0]!.rowId,
+              ),
+              { which: 'this', reason: 'It is dry again' },
+            );
+            const slip = await w.slipOf(
+              await w.wanted('Dry', w.customer, [[glue, '1']]),
+              [0, '1'],
+            );
+            const issue = STOCK.issueOperationId;
+            const said = /That alone does not stop anything from leaving/u;
+            assert.doesNotMatch((await w.review(issue, slip)).summary, said);
+            const places = w.table('northstar.app:entity.location');
+            const status = places.column('northstar.app:field.location_status');
+            await pool.query(
+              `UPDATE ${places.name} SET "${status}"='northstar.app:option.location_status_quarantine' WHERE record_id=$1`,
+              [w.main],
+            );
+            assert.match((await w.review(issue, slip)).summary, said);
+            await w.confirmTake(slip);
+            const marked = (
+              await w.list(HOLDS_LIST, 'All, with those released')
+            ).rows.map(({ text }) => text[C.hold]);
+            assert.ok(marked.includes('Marked on its place, not held'));
           },
         );
       } finally {
