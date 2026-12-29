@@ -596,7 +596,12 @@
       "kills": [
         {
           "file": "test/postgres/program-app-rights.test.ts",
-          "name": "a yes to “Nothing” stays a yes to nothing",
+          "name": "a wider version gives nothing by itself",
+          "expected": "chosen, not signed"
+        },
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "another role: more waits, fewer holds",
           "expected": "Expected values to be strictly"
         }
       ]
@@ -648,6 +653,11 @@
         {
           "file": "test/postgres/program-app-rights.test.ts",
           "name": "a wider version gives nothing by itself",
+          "expected": "chosen, not signed"
+        },
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "another role: more waits, fewer holds",
           "expected": "Expected values to be strictly"
         }
       ]
@@ -665,6 +675,16 @@
         {
           "file": "test/postgres/program-app-rights.test.ts",
           "name": "a wider version gives nothing by itself",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "another role: more waits, fewer holds",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a narrower version holds at its go-live",
           "expected": "Expected values to be strictly"
         }
       ]
@@ -766,7 +786,7 @@
       "kills": [
         {
           "file": "test/postgres/program-apps.test.ts",
-          "name": "the yes says what it may read; then the app reads that",
+          "name": "only the owner chooses what it may read",
           "expected": "Missing expected rejection"
         }
       ]
@@ -840,7 +860,7 @@
         {
           "file": "test/postgres/program-apps.test.ts",
           "name": "the page for its programmer says of every list what the door does",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "Cannot read properties of null"
         }
       ]
     }

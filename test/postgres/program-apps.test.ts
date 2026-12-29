@@ -224,16 +224,6 @@ test('a company connects its own app from lists that it made itself', async (t) 
           (await choose('Yard app', CLERK)).says,
           /is chosen for/u,
         );
-        await assert.rejects(
-          world.as(world.pools.runtime, clerk, (client) =>
-            client.query('SELECT platform.program_app_role_put($1,$2,$3)', [
-              company,
-              row,
-              versions.get('Yard app'),
-            ]),
-          ),
-          /connection\.ownerOnly/u,
-        );
         const chosen = await choose('Zibbet app');
         assert.match(words(chosen.review.html), /It lets the app read Zibbet/u);
         assert.match(chosen.says, /Zibbet app is chosen for Yard Planner/u);
@@ -397,6 +387,19 @@ test('a company connects its own app from lists that it made itself', async (t) 
         assert.deepEqual(await rows('refused', CLERK), []);
       },
     );
+
+    await t.test('only the owner chooses what it may read', async () => {
+      await assert.rejects(
+        world.as(world.pools.runtime, clerk, (client) =>
+          client.query('SELECT platform.program_app_role_put($1,$2,$3)', [
+            company,
+            row,
+            versions.get('Yard app'),
+          ]),
+        ),
+        /connection\.ownerOnly/u,
+      );
+    });
 
     await t.test('ended is ended', async () => {
       assert.match((await press('endApp', {}, row)).says, /It is ended/u);

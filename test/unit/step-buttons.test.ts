@@ -246,7 +246,7 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
     ],
     [flows(), 'northstar.workflow:source.open', ['row', 'row']],
     // One stands above the list, the others beside its rows.
-    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(5).fill('row')]],
+    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(6).fill('row')]],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
