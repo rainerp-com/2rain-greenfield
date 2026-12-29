@@ -401,14 +401,14 @@ export function spreadDecliningBalance(input: {
 }
 
 /**
- * WEAR-1: half in the first year, for every way. `amounts` works out a way
- * from a value down to its salvage in so many months. The first twelve months
- * take half of what the way gives them (halved once, on the running total);
- * from the thirteenth the way starts again on what is left. The half that was
- * left out comes at the end, so there are six months more. The SQL register
- * (`wear_months`, migration `ways_of_wear`) computes the same figures.
+ * WEAR-1: half in the first year, over any way. `amounts` works out a way from
+ * a value down to its salvage in so many months. The first financial year has
+ * `monthsLeft` months for it (1 to 12), which share half of what the way gives
+ * in its first twelve: C_j = floor(year x j / (2 x monthsLeft)). From the next
+ * month the way starts again on what is left, over the life less six months.
+ * The register works out the same in SQL (`wear_months`, `ways_of_wear`).
  */
-export function halfYearFirst(
+export function halfFirstYear(
   amounts: (
     costMinor: bigint,
     salvageMinor: bigint,
@@ -418,30 +418,32 @@ export function halfYearFirst(
     readonly costMinor: bigint;
     readonly salvageMinor: bigint;
     readonly lifeMonths: number;
+    readonly monthsLeft: number;
   },
 ): bigint[] {
-  checkDepreciable(input.costMinor, input.salvageMinor);
-  checkPeriods(input.lifeMonths);
-  if (input.lifeMonths < 12)
+  const { costMinor, salvageMinor, lifeMonths, monthsLeft } = input;
+  checkDepreciable(costMinor, salvageMinor);
+  checkPeriods(lifeMonths);
+  if (
+    lifeMonths < 12 ||
+    !Number.isSafeInteger(monthsLeft) ||
+    monthsLeft < 1 ||
+    monthsLeft > 12
+  )
     refuse(
       'SPREAD_CONVENTION_UNSUPPORTED',
-      'half in the first year needs a life of 12 months or more',
+      'half in the first year needs a life of 12 months or more and 1 to 12 months in that year',
     );
-  let whole = 0n;
-  const first = amounts(input.costMinor, input.salvageMinor, input.lifeMonths)
+  const year = amounts(costMinor, salvageMinor, lifeMonths)
     .slice(0, 12)
-    .map((amount) => {
-      const before = whole / 2n;
-      whole += amount;
-      return whole / 2n - before;
-    });
+    .reduce((sum, amount) => sum + amount, 0n);
+  const through = (j: number) => (year * BigInt(j)) / (2n * BigInt(monthsLeft));
   return [
-    ...first,
-    ...amounts(
-      input.costMinor - whole / 2n,
-      input.salvageMinor,
-      input.lifeMonths - 6,
+    ...Array.from(
+      { length: monthsLeft },
+      (_, j) => through(j + 1) - through(j),
     ),
+    ...amounts(costMinor - year / 2n, salvageMinor, lifeMonths - 6),
   ];
 }
 

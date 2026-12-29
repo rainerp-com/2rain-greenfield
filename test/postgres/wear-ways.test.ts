@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import { straightLinePeriod } from '../../packages/canonical-model/src/fixed-asset-depreciation.js';
 import {
-  halfYearFirst,
+  halfFirstYear,
   spreadDecliningBalance,
 } from '../../packages/domain/src/schedules/spread.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -60,27 +60,28 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
             return {
               way: n % 3 === 0 ? SAME : FALLING,
               rate: n % 3 === 0 ? null : rate,
-              half: life >= 12 && n % 2 === 0,
+              half: life >= 12 && n % 2 === 0 ? 1 + drawn(12) : null,
               cost: String(cost),
               residual: String(drawn(4) ? drawn(cost) : 0),
               life,
             };
           });
           const { rows } = await w.admin.query<{ n: number; all: string[] }>(
-            `SELECT n::int, north_star_internal.wear_months(x->>'way',(x->>'rate')::numeric,(x->>'half')::boolean,(x->>'cost')::bigint,(x->>'residual')::bigint,
-                p.m,1,p.m)::text[] AS all
+            `SELECT n::int, north_star_internal.wear_months(x->>'way',(x->>'rate')::numeric,(x->>'half')::int,(x->>'cost')::bigint,(x->>'residual')::bigint,
+                (x->>'life')::int,1,p.m)::text[] AS all
                FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY u(x,n)
-               CROSS JOIN LATERAL (SELECT north_star_internal.wear_length((x->>'life')::int,(x->>'half')::boolean) AS m) p ORDER BY n`,
+               CROSS JOIN LATERAL (SELECT north_star_internal.wear_length((x->>'life')::int,(x->>'half')::int) AS m) p ORDER BY n`,
             [JSON.stringify(cases)],
           );
           for (const [at, one] of cases.entries()) {
             const way = one.rate === null ? same : falling(one.rate);
             const [cost, residual] = [BigInt(one.cost), BigInt(one.residual)];
             const wanted = one.half
-              ? halfYearFirst(way, {
+              ? halfFirstYear(way, {
                   costMinor: cost,
                   salvageMinor: residual,
                   lifeMonths: one.life,
+                  monthsLeft: one.half,
                 })
               : way(cost, residual, one.life);
             assert.deepEqual(
@@ -98,9 +99,9 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
         'one month alone, and a part of the months, are what the whole says',
         async () => {
           const { rows } = await w.admin.query<{ apart: number }>(
-            `SELECT count(*)::int AS apart FROM (VALUES ('straightLine',NULL::numeric),('fallingBalance',37.5)) v(way,rate), (VALUES (true),(false)) h(half),
-                LATERAL (SELECT north_star_internal.wear_months(way,rate,half,987654,1234,40,1,40) AS whole) z, generate_series(1,40) k
-              WHERE whole[k:k+5] IS DISTINCT FROM north_star_internal.wear_months(way,rate,half,987654,1234,40,k,least(k+5,40))`,
+            `SELECT count(*)::int AS apart FROM (VALUES ('straightLine',NULL::numeric),('fallingBalance',37.5)) v(way,rate), (VALUES (3),(12),(NULL::int)) h(half),
+                LATERAL (SELECT north_star_internal.wear_months(way,rate,half,987654,1234,40,1,z.m) AS whole FROM north_star_internal.wear_length(40,half) z(m)) z, generate_series(1,37) k
+              WHERE whole[k:k+5] IS DISTINCT FROM north_star_internal.wear_months(way,rate,half,987654,1234,40,k,least(k+5,cardinality(whole)))`,
           );
           assert.equal(rows[0]!.apart, 0);
         },
@@ -130,35 +131,77 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
       );
 
       await t.test(
-        'half a year first is half of the first year, by both ways',
+        'half in the first year is half of a year in the financial year it is ready in',
         async () => {
-          for (const terms of [
-            { method: SAME },
-            { method: FALLING, rate: '30' },
-          ]) {
-            const said = { lifeMonths: 24, residual: '0', ...terms };
-            const whole = await w.months(await w.asset(a, 120_000, said));
-            const half = await w.months(
-              await w.asset(a, 120_000, { ...said, halfFirst: true }),
-            );
-            assert.equal(
-              sumOf(half.slice(0, 12)) * 2n,
-              sumOf(whole.slice(0, 12)),
-              'the first year is not half',
-            );
-            assert.equal(half.length, 30);
-            assert.equal(sumOf(half), 120_000n);
+          for (const [starts, inService, left] of [
+            [1, '2025-10-10', 3],
+            [1, '2025-12-31', 1],
+            [1, '2025-01-01', 12],
+            [7, '2025-10-10', 9],
+            [7, '2025-06-30', 1],
+          ] as const) {
+            await w.yearStarts(starts);
+            for (const [terms, year] of [
+              [{ method: SAME }, 240_000n],
+              [{ method: FALLING, rate: '30' }, 360_000n],
+            ] as const) {
+              const all = await w.months(
+                await w.asset(a, 1_200_000, {
+                  lifeMonths: 60,
+                  halfFirst: true,
+                  inService,
+                  ...terms,
+                }),
+              );
+              assert.equal(all.length, left + 54);
+              assert.equal(
+                sumOf(all.slice(0, left)) * 2n,
+                year,
+                `the first financial year is not half of a year, with ${String(left)} months left`,
+              );
+              assert.equal(sumOf(all), 1_200_000n);
+            }
           }
-          // By hand: 1,200.00 over 24 months.
-          const plain = await w.months(
-            await w.asset(a, 120_000, { method: SAME, halfFirst: true }),
-          );
-          assert.deepEqual(plain, [
-            ...Array<bigint>(12).fill(2_500n),
-            ...Array<bigint>(18).fill(5_000n),
-          ]);
+          await w.yearStarts(1);
         },
       );
+
+      await t.test('the two examples worked out by hand', async () => {
+        const said = {
+          method: FALLING,
+          rate: '30',
+          lifeMonths: 60,
+          residual: '100000',
+          inService: '2025-10-10',
+        };
+        const of = (...groups: readonly (readonly [number, number])[]) =>
+          groups.flatMap(([n, amount]) =>
+            Array<bigint>(n).fill(BigInt(amount)),
+          );
+        assert.deepEqual(
+          await w.months(await w.asset(a, 1_000_000, said)),
+          of([12, 25_000], [12, 17_500], [12, 12_250], [24, 10_125]),
+        );
+        const half = await w.months(
+          await w.asset(a, 1_000_000, { ...said, halfFirst: true }),
+        );
+        // 104.125 a month, cut on the running total, never comes: equal
+        // months of 105.50 are more.
+        assert.deepEqual(
+          half,
+          of([3, 50_000], [12, 21_250], [12, 14_875], [30, 10_550]),
+        );
+        // And 12,000.00 in equal months: 1,200.00 in the first financial year.
+        const plain = await w.months(
+          await w.asset(a, 1_200_000, {
+            method: SAME,
+            lifeMonths: 60,
+            inService: '2025-10-10',
+            halfFirst: true,
+          }),
+        );
+        assert.deepEqual(plain, of([3, 40_000], [54, 20_000]));
+      });
 
       await t.test(
         'an asset set up before is the same in every month',
@@ -296,6 +339,50 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
       );
 
       await t.test(
+        'a change is taken back while no month is booked under it, and gives what was before to the cent',
+        async () => {
+          const c = await w.company();
+          const one = await w.asset(c, 1_000_000, {
+            method: FALLING,
+            rate: '30',
+            residual: '100000',
+            lifeMonths: 60,
+          });
+          await w.post(c, one, 1, 15);
+          const was = await w.months(one);
+          const of = { wearAssetNumber: one.number };
+          await assert.rejects(
+            w.plan(c, { ...of, wearWay: '-' }),
+            /fixedAsset\.wearNoChange/u,
+          );
+          await w.choose(c, { ...of, wearWay: SAME });
+          assert.notDeepEqual(await w.months(one), was);
+          const back = await w.choose(c, { ...of, wearWay: '-' });
+          assert.deepEqual(back.after.map(BigInt), was.slice(15));
+          assert.deepEqual(
+            await w.months(one),
+            was,
+            'what was before the change did not come back',
+          );
+          // Of two changes the first one holds again.
+          await w.choose(c, { ...of, wearWay: SAME });
+          const equal = await w.months(one);
+          await w.choose(c, { ...of, wearWay: FALLING, wearRate: '80' });
+          await w.choose(c, { ...of, wearWay: '-' });
+          assert.deepEqual(await w.months(one), equal);
+          await w.post(c, one, 16);
+          await assert.rejects(
+            w.plan(c, { ...of, wearWay: '-' }),
+            /fixedAsset\.wearBooked: 2026-04/u,
+            'a change with a booked month was taken back',
+          );
+          await w.takeBack(c, one, 16, 16);
+          await w.choose(c, { ...of, wearWay: '-' });
+          assert.deepEqual(await w.months(one), was);
+        },
+      );
+
+      await t.test(
         'half a year is said before the first month, and its year is not broken',
         async () => {
           const c = await w.company();
@@ -307,6 +394,10 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
           } as const;
           const seen = await w.choose(c, half);
           assert.equal(seen.after.length, 30);
+          // Taken back it is gone, with the six months it put at the end.
+          await w.choose(c, { wearAssetNumber: one.number, wearWay: '-' });
+          assert.equal((await w.months(one)).length, 24);
+          await w.choose(c, half);
           await w.post(c, one, 1, 2);
           assert.equal((await w.books(c)).worn, -10_000);
           await assert.rejects(

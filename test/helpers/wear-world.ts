@@ -47,7 +47,12 @@ export const SAME = 'straightLine';
 export const sumOf = (amounts: readonly (string | bigint)[]) =>
   amounts.reduce((sum, one) => sum + BigInt(one), 0n);
 
-export async function wearWorld(pool: Pool, connection: PoolConfig) {
+export async function wearWorld(
+  pool: Pool,
+  connection: PoolConfig,
+  /** The database as it was before this migration; `migrate` does the rest. */
+  before = '',
+) {
   const [tenant, environment, person, release, revision] = [
     randomUUID(),
     randomUUID(),
@@ -66,7 +71,14 @@ export async function wearWorld(pool: Pool, connection: PoolConfig) {
     "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
     scope,
   );
-  await runMigrations(admin, await loadMigrations('db/migrations'));
+  const all = await loadMigrations('db/migrations');
+  const first = before
+    ? all.slice(
+        0,
+        all.findIndex(({ name }) => name.includes(before)),
+      )
+    : all;
+  await runMigrations(admin, first);
   await admin.query(
     "INSERT INTO platform.tenants(id,slug) VALUES ($1,'wear')",
     [tenant],
@@ -238,7 +250,7 @@ export async function wearWorld(pool: Pool, connection: PoolConfig) {
   const months = async (one: Asset) =>
     (
       await inside<{ all: string[] }>(
-        `SELECT north_star_internal.fixed_asset_months(a,1,north_star_internal.fixed_asset_periods(a))::text[] AS all
+        `SELECT north_star_internal.fixed_asset_months(a,1,north_star_internal.fixed_asset_last_month(a))::text[] AS all
            FROM platform.fixed_assets a WHERE asset_id=$1`,
         [one.id],
       )
@@ -319,6 +331,16 @@ export async function wearWorld(pool: Pool, connection: PoolConfig) {
   return {
     admin,
     pool,
+    migrate: () => runMigrations(admin, all),
+    /** The month in which the financial year of every company begins. */
+    yearStarts: async (month: number) => {
+      await admin.query("SET session_replication_role='replica'");
+      await admin.query(
+        'UPDATE platform.business_calendar_versions SET fiscal_year_start_month=$1',
+        [month],
+      );
+      await admin.query('RESET session_replication_role');
+    },
     release,
     scope,
     person,

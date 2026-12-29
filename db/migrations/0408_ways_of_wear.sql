@@ -5,20 +5,24 @@
 -- further way is a row and its function. An asset of before keeps the way it has always
 -- had, by the arithmetic of 0191, to the cent.
 --
---   half in the first year   for every way: months 1 to 12 take half of what the way gives
---                            them; from month 13 the way starts again on what is left. The
---                            wear runs six months longer, and still ends at the residual.
+--   half in the first year   for every way: the financial year of the company in which the
+--                            asset is put in service takes half of what the way gives in a
+--                            year, spread over the m months (1 to 12) it has left. m stays
+--                            with the asset. From month m + 1 the way starts again on what is
+--                            left, over the life less 6 months. It still ends at the residual.
 --   a later change           a row of `fixed_asset_wear_changes`: from the first month that
 --                            is not booked, on what the asset stood at then. The asset's own
 --                            row stays as it was. Of several, the last one said counts from
---                            its month on.
+--                            its month on. While no month is booked under it, one more row
+--                            takes it back, and what was before holds again to the cent.
 --   a group                  an equipment account: what is put in service on it takes the
 --                            way last chosen for it (`fixed_asset_wear_choices`).
 --
 -- No new right, login or grant, and no new function a login may run: the choice is made by
 -- `ledger_apply_fixed_asset_register` (assets_configure) and read by `fixed_asset_review`.
--- Locks: the asset row, as posting takes it; for an account the books row, which the step
--- that makes own equipment holds too. Then everything is worked out again and compared.
+-- Locks: the asset row, then the books row, the order of a run and of the step that makes own
+-- equipment. A change of an asset takes the first only, a choice for an account the second
+-- only. Then everything is worked out again and compared with what was read.
 
 CREATE TABLE platform.wear_ways (
   way_id text PRIMARY KEY CHECK (way_id ~ '^[a-z][A-Za-z]{0,39}$'),
@@ -29,17 +33,23 @@ CREATE TABLE platform.wear_ways (
   takes_rate boolean NOT NULL,
   order_key smallint NOT NULL UNIQUE
 );
-INSERT INTO platform.wear_ways (way_id, label, arithmetic, takes_rate, order_key) VALUES
-  ('straightLine', 'The same amount each month', 'wear_way_straight', false, 10),
-  ('fallingBalance', 'Falling: each year a share of what is left', 'wear_way_falling', true, 20);
 REVOKE ALL ON platform.wear_ways FROM PUBLIC, north_star_runtime, north_star_module_runtime;
+-- Written by migrations only: a row names a function that is there, and stays as it is.
+CREATE FUNCTION north_star_internal.wear_way_named() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF to_regprocedure(format('north_star_internal.%I(bigint,bigint,integer,numeric,integer,integer)', NEW.arithmetic)) IS NULL THEN
+    RAISE EXCEPTION 'fixedAsset.wayUnknown'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER wear_ways_named BEFORE INSERT ON platform.wear_ways FOR EACH ROW EXECUTE FUNCTION north_star_internal.wear_way_named();
+CREATE TRIGGER wear_ways_frozen BEFORE UPDATE OR DELETE ON platform.wear_ways FOR EACH ROW EXECUTE FUNCTION north_star_internal.fixed_asset_gateway_frozen();
+CREATE TRIGGER wear_ways_no_truncate BEFORE TRUNCATE ON platform.wear_ways FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
 
 ALTER TABLE platform.fixed_assets DROP CONSTRAINT fixed_assets_method_check,
-  ADD FOREIGN KEY (method) REFERENCES platform.wear_ways (way_id),
   -- Percent a year.
   ADD COLUMN rate numeric CHECK (rate > 0 AND rate <= 100 AND rate = round(rate, 4)),
-  ADD COLUMN half_first boolean NOT NULL DEFAULT false,
-  ADD CONSTRAINT fixed_assets_half_life CHECK (NOT half_first OR life_months >= 12);
+  -- Half in the first year: how many months of that financial year it was in service.
+  ADD COLUMN half_months integer CHECK (half_months BETWEEN 1 AND 12),
+  ADD CONSTRAINT fixed_assets_half_life CHECK (half_months IS NULL OR life_months >= 12);
 
 CREATE TABLE platform.fixed_asset_wear_changes (
   tenant_id uuid NOT NULL,
@@ -47,18 +57,24 @@ CREATE TABLE platform.fixed_asset_wear_changes (
   company_id uuid NOT NULL,
   asset_id uuid NOT NULL,
   version integer NOT NULL CHECK (version >= 1),
-  from_period integer NOT NULL CHECK (from_period >= 1),
+  -- The version that this row takes back; then it says nothing else.
+  takes_back integer CHECK (takes_back < version),
+  from_period integer CHECK (from_period >= 1),
   -- What it stood at when that month began.
-  opening bigint NOT NULL CHECK (opening > 0),
-  way_id text NOT NULL REFERENCES platform.wear_ways,
+  opening bigint CHECK (opening > 0),
+  way_id text REFERENCES platform.wear_ways,
   rate numeric CHECK (rate > 0 AND rate <= 100 AND rate = round(rate, 4)),
   -- Of the asset as a whole; it changes with its first month only.
-  half_first boolean NOT NULL,
+  half_months integer CHECK (half_months BETWEEN 1 AND 12),
   changed_by uuid NOT NULL,
   changed_at timestamptz NOT NULL,
   invocation_id uuid NOT NULL,
   PRIMARY KEY (tenant_id, environment_id, company_id, asset_id, version),
-  FOREIGN KEY (tenant_id, environment_id, company_id, asset_id) REFERENCES platform.fixed_assets
+  UNIQUE (tenant_id, environment_id, company_id, asset_id, takes_back),
+  CHECK ((takes_back IS NULL) = (from_period IS NOT NULL) AND (from_period IS NULL) = (opening IS NULL) AND (from_period IS NULL) = (way_id IS NULL)
+    AND (takes_back IS NULL OR (rate IS NULL AND half_months IS NULL))),
+  FOREIGN KEY (tenant_id, environment_id, company_id, asset_id) REFERENCES platform.fixed_assets,
+  FOREIGN KEY (tenant_id, environment_id, company_id, asset_id, takes_back) REFERENCES platform.fixed_asset_wear_changes
 );
 
 CREATE TABLE platform.fixed_asset_wear_choices (
@@ -116,60 +132,86 @@ DECLARE depreciable numeric := value - residual; share numeric := rate * 10000; 
     was := now_at; END LOOP;
   RETURN found; END $$;
 
--- How many months a wear runs: half in the first year puts the other half at the end.
-CREATE FUNCTION north_star_internal.wear_length(life integer, half boolean) RETURNS integer
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT life + CASE WHEN half THEN 6 ELSE 0 END $$;
+INSERT INTO platform.wear_ways (way_id, label, arithmetic, takes_rate, order_key) VALUES
+  ('straightLine', 'The same amount each month', 'wear_way_straight', false, 10),
+  ('fallingBalance', 'Falling: each year a share of what is left', 'wear_way_falling', true, 20);
+ALTER TABLE platform.fixed_assets ADD FOREIGN KEY (method) REFERENCES platform.wear_ways (way_id);
 
--- The months first..last of a wear that runs `months` months from `value` to `residual`.
-CREATE FUNCTION north_star_internal.wear_months(way text, rate numeric, half boolean, value bigint, residual bigint, months integer, first integer, last integer)
+-- How many months a wear runs. Half in the first year takes six months of wear in the `half`
+-- months of that year, so it ends in month half + life - 6.
+CREATE FUNCTION north_star_internal.wear_length(life integer, half integer) RETURNS integer
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT life + coalesce(half - 6, 0) $$;
+
+-- The months first..last of a wear from `value` to `residual` over `life` months, `half` of
+-- them (or null) the rest of a first financial year at half.
+CREATE FUNCTION north_star_internal.wear_months(way text, rate numeric, half integer, value bigint, residual bigint, life integer, first integer, last integer)
 RETURNS bigint[] LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE named text; whole bigint[]; year bigint; found bigint[] := '{}'; BEGIN
+DECLARE named text; whole bigint[]; year numeric; found bigint[] := '{}'; BEGIN
   SELECT w.arithmetic INTO named FROM platform.wear_ways w WHERE w.way_id = way;
   IF named IS NULL THEN RAISE EXCEPTION 'fixedAsset.wayUnknown'; END IF;
-  IF first < 1 OR last > months OR first > last THEN RAISE EXCEPTION 'fixedAsset.periodOutOfLife'; END IF;
-  IF NOT half THEN
-    EXECUTE format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6)', named) INTO found USING value, residual, months, rate, first, last;
+  IF first < 1 OR last > north_star_internal.wear_length(life, half) OR first > last THEN RAISE EXCEPTION 'fixedAsset.periodOutOfLife'; END IF;
+  IF half IS NULL THEN
+    EXECUTE format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6)', named) INTO found USING value, residual, life, rate, first, last;
     RETURN found; END IF;
-  -- Half of each month's running total, so that the year is half of the year.
-  EXECUTE format('SELECT north_star_internal.%I($1,$2,$3,$4,1,12)', named) INTO whole USING value, residual, months - 6, rate;
-  IF first <= 12 THEN
-    SELECT array_agg(x.upto / 2 - (x.upto - x.amount) / 2 ORDER BY x.k) FILTER (WHERE x.k BETWEEN first AND last) INTO found
-      FROM (SELECT k, amount, (sum(amount) OVER (ORDER BY k))::bigint AS upto FROM unnest(whole) WITH ORDINALITY u(amount, k)) x; END IF;
-  IF last > 12 THEN
-    SELECT (sum(u))::bigint / 2 INTO year FROM unnest(whole) u;
+  EXECUTE format('SELECT north_star_internal.%I($1,$2,$3,$4,1,12)', named) INTO whole USING value, residual, life, rate;
+  SELECT sum(u) INTO year FROM unnest(whole) u;
+  -- One rounding, on the running total: through its last month exactly half of the year.
+  FOR k IN first..least(last, half) LOOP
+    found := found || (div(year * k, 2 * half) - div(year * (k - 1), 2 * half))::bigint; END LOOP;
+  IF last > half THEN
     EXECUTE format('SELECT $7 || north_star_internal.%I($1,$2,$3,$4,$5,$6)', named) INTO found
-      USING value - year, residual, months - 12, rate, greatest(first - 12, 1), last - 12, found; END IF;
+      USING value - div(year, 2)::bigint, residual, life - 6, rate, greatest(first - half, 1), last - half, found; END IF;
   RETURN found; END $$;
 
--- What was said of an asset for its month k: the last change that begins at or before it, else
--- what it was put in service with.
-CREATE FUNCTION north_star_internal.fixed_asset_wear_at(a platform.fixed_assets, k integer,
-  OUT version integer, OUT from_period integer, OUT opening bigint, OUT way text, OUT rate numeric, OUT half boolean)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  SELECT c.version, c.from_period, c.opening, c.way_id, c.rate, c.half_first INTO version, from_period, opening, way, rate, half
-    FROM platform.fixed_asset_wear_changes c
-    WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (a.tenant_id, a.environment_id, a.company_id, a.asset_id) AND c.from_period <= k
-    ORDER BY c.version DESC LIMIT 1;
-  IF NOT FOUND THEN version := 0; from_period := 1; opening := a.cost; way := a.method; rate := a.rate; half := a.half_first; END IF; END $$;
+-- The months a thing put in service that day has in that financial year of its company.
+CREATE FUNCTION north_star_internal.wear_year_left(company uuid, in_service date) RETURNS integer
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE starts smallint; BEGIN
+  SELECT c.fiscal_month INTO starts FROM north_star_internal.calendar_for_civil_day(north_star_internal.trusted_tenant_id(),
+    north_star_internal.trusted_environment_id(), company, in_service) c;
+  IF starts IS NULL THEN RAISE EXCEPTION 'calendar.undeclared'; END IF;
+  RETURN north_star_internal.fixed_asset_period_index(in_service,
+    (north_star_internal.ledger_fiscal_start(in_service, starts) + interval '12 months')::date) - 1; END $$;
 
--- How many months the asset wears. The last change says whether the first year is at half.
-CREATE FUNCTION north_star_internal.fixed_asset_periods(a platform.fixed_assets) RETURNS integer
+-- The changes of an asset that stand: none that was taken back, and (to see what was before
+-- it) not the one named.
+CREATE FUNCTION north_star_internal.fixed_asset_wear_standing(a platform.fixed_assets, without integer) RETURNS SETOF platform.fixed_asset_wear_changes
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT north_star_internal.wear_length(a.life_months, coalesce((SELECT c.half_first FROM platform.fixed_asset_wear_changes c
+  SELECT c.* FROM platform.fixed_asset_wear_changes c
     WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)
-    ORDER BY c.version DESC LIMIT 1), a.half_first)) $$;
+      AND c.takes_back IS NULL AND c.version IS DISTINCT FROM without
+      AND NOT EXISTS (SELECT FROM platform.fixed_asset_wear_changes b
+        WHERE (b.tenant_id, b.environment_id, b.company_id, b.asset_id, b.takes_back) = (c.tenant_id, c.environment_id, c.company_id, c.asset_id, c.version)) $$;
+
+-- What was said of an asset for its month k: the last change that begins at or before it, else
+-- what it was put in service with (version 0).
+CREATE FUNCTION north_star_internal.fixed_asset_wear_at(a platform.fixed_assets, k integer, without integer DEFAULT NULL,
+  OUT version integer, OUT from_period integer, OUT opening bigint, OUT way text, OUT rate numeric, OUT half integer)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  SELECT c.version, c.from_period, c.opening, c.way_id, c.rate, c.half_months INTO version, from_period, opening, way, rate, half
+    FROM north_star_internal.fixed_asset_wear_standing(a, without) c WHERE c.from_period <= k ORDER BY c.version DESC LIMIT 1;
+  IF NOT FOUND THEN version := 0; from_period := 1; opening := a.cost; way := a.method; rate := a.rate; half := a.half_months; END IF; END $$;
+
+-- THE one answer to how many months an asset wears; `life_months` is not asked for that.
+CREATE FUNCTION north_star_internal.fixed_asset_last_month(a platform.fixed_assets, without integer DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE half integer := a.half_months; BEGIN
+  SELECT c.half_months INTO half FROM north_star_internal.fixed_asset_wear_standing(a, without) c ORDER BY c.version DESC LIMIT 1;
+  IF NOT FOUND THEN half := a.half_months; END IF;
+  RETURN north_star_internal.wear_length(a.life_months, half); END $$;
 
 -- THE one answer to what an asset wears in its months first..last.
-CREATE FUNCTION north_star_internal.fixed_asset_months(a platform.fixed_assets, first integer, last integer) RETURNS bigint[]
+CREATE FUNCTION north_star_internal.fixed_asset_months(a platform.fixed_assets, first integer, last integer, without integer DEFAULT NULL) RETURNS bigint[]
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE periods integer := north_star_internal.fixed_asset_periods(a); k integer := first; upto integer; w record; found bigint[] := '{}'; BEGIN
+DECLARE ends integer := north_star_internal.fixed_asset_last_month(a, without); k integer := first; upto integer; w record; found bigint[] := '{}'; BEGIN
   WHILE k <= last LOOP
-    w := north_star_internal.fixed_asset_wear_at(a, k);
-    SELECT least(last, min(c.from_period) - 1) INTO upto FROM platform.fixed_asset_wear_changes c
-      WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)
-        AND c.version > w.version AND c.from_period > k;
-    found := found || north_star_internal.wear_months(w.way, w.rate, w.half AND w.from_period = 1, w.opening, a.residual,
-      periods - w.from_period + 1, k - w.from_period + 1, upto - w.from_period + 1);
+    w := north_star_internal.fixed_asset_wear_at(a, k, without);
+    SELECT least(last, min(c.from_period) - 1) INTO upto FROM north_star_internal.fixed_asset_wear_standing(a, without) c
+      WHERE c.version > w.version AND c.from_period > k;
+    found := found || CASE WHEN w.from_period = 1
+      THEN north_star_internal.wear_months(w.way, w.rate, w.half, w.opening, a.residual, a.life_months, k, upto)
+      ELSE north_star_internal.wear_months(w.way, w.rate, NULL, w.opening, a.residual, ends - w.from_period + 1,
+        k - w.from_period + 1, upto - w.from_period + 1) END;
     k := upto + 1; END LOOP;
   RETURN found; END $$;
 CREATE FUNCTION north_star_internal.fixed_asset_month_amount(a platform.fixed_assets, k integer) RETURNS bigint
@@ -207,30 +249,37 @@ CREATE FUNCTION north_star_internal.wear_told_other(way text, rate numeric, half
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN way <> 'straightLine' OR half THEN north_star_internal.wear_told(way, rate, half) END $$;
 
+-- An answer with the seal of all that it says.
+CREATE FUNCTION north_star_internal.wear_sealed(answer jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT answer || jsonb_build_object('digest', encode(sha256(convert_to(answer::text, 'UTF8')), 'hex')) $$;
+
 -- What is put in service on an account would wear, month by month; null where it is as before.
 CREATE FUNCTION north_star_internal.wear_of_new(company uuid, account uuid, cost bigint, residual bigint, life integer, in_service date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE c record; told jsonb; n integer; BEGIN
+DECLARE c record; told jsonb; m integer; BEGIN
   c := north_star_internal.fixed_asset_wear_chosen(company, account);
   told := north_star_internal.wear_told_other(c.way, c.rate, c.half);
   IF told IS NULL THEN RETURN NULL; END IF;
   PERFORM north_star_internal.wear_checked(c.way, c.rate, c.half, life);
-  n := north_star_internal.wear_length(life, c.half);
-  RETURN told || jsonb_build_object('from', to_char(in_service, 'YYYY-MM'),
-    'months', to_jsonb(north_star_internal.wear_months(c.way, c.rate, c.half, cost, residual, n, 1, n)::text[])); END $$;
+  IF c.half THEN m := north_star_internal.wear_year_left(company, in_service); END IF;
+  RETURN told || jsonb_build_object('from', to_char(in_service, 'YYYY-MM'), 'halfMonths', m,
+    'months', to_jsonb(north_star_internal.wear_months(c.way, c.rate, m, cost, residual, life, 1, north_star_internal.wear_length(life, m))::text[])); END $$;
 
 -- What a choice does, worked out in full or refused by name; it writes nothing. For an
--- account: what it has now, and an example. For an asset: each month that is not booked, now
--- and then. The digest covers all of it.
+-- account: what it has now, and an example put in service today. For an asset: each month that
+-- is not booked, now and then; the way '-' is the one before the last change. The digest covers
+-- all of it.
 CREATE FUNCTION north_star_internal.wear_plan(company uuid, args jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   code text := north_star_internal.fixed_asset_arg(args, 'wearAccountCode'); number text := north_star_internal.fixed_asset_arg(args, 'wearAssetNumber');
   way text := north_star_internal.fixed_asset_arg(args, 'wearWay'); said text := north_star_internal.fixed_asset_arg(args, 'wearRate');
-  half boolean := coalesce(north_star_internal.fixed_asset_arg(args, 'wearHalfFirst'), 'no') = 'yes'; rate numeric; account uuid; a platform.fixed_assets;
-  was record; k integer; accumulated bigint; value bigint; periods integer; becomes integer; answer jsonb; BEGIN
+  halved text := coalesce(north_star_internal.fixed_asset_arg(args, 'wearHalfFirst'), 'no'); half boolean := halved = 'yes';
+  rate numeric; account uuid; a platform.fixed_assets; was record; gone record; becomes record; m integer; today date;
+  k integer; accumulated bigint; value bigint; ends integer; after_ends integer; months bigint[]; answer jsonb; BEGIN
   IF (code IS NULL) = (number IS NULL) THEN RAISE EXCEPTION 'fixedAsset.wearOf'; END IF;
-  IF coalesce(north_star_internal.fixed_asset_arg(args, 'wearHalfFirst'), 'no') NOT IN ('yes', 'no') THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  IF halved NOT IN ('yes', 'no') THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
   IF said IS NOT NULL THEN
     IF said !~ '^[0-9]{1,3}([.][0-9]{1,4})?$' THEN RAISE EXCEPTION 'fixedAsset.rateOutside'; END IF;
     rate := said::numeric; END IF;
@@ -240,41 +289,57 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     PERFORM north_star_internal.wear_checked(way, rate, half, 60);
     was := north_star_internal.fixed_asset_wear_chosen(company, account);
     IF (was.way, was.rate, was.half) IS NOT DISTINCT FROM (way, rate, half) THEN RAISE EXCEPTION 'fixedAsset.wearSame'; END IF;
-    answer := jsonb_build_object('account', account, 'name', (SELECT x.account_code || ' ' || x.label FROM platform.ledger_accounts x
+    today := north_star_internal.ledger_business_day(company, clock_timestamp());
+    IF half THEN m := north_star_internal.wear_year_left(company, today); END IF;
+    RETURN north_star_internal.wear_sealed(jsonb_build_object('account', account, 'name', (SELECT x.account_code || ' ' || x.label FROM platform.ledger_accounts x
         WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, account)),
-      'version', was.version, 'now', north_star_internal.wear_told(was.way, was.rate, was.half),
+      'version', was.version, 'now', north_star_internal.wear_told(was.way, was.rate, was.half), 'becomes', north_star_internal.wear_told(way, rate, half),
       'inUse', (SELECT count(*) FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_account_id) = (t, e, company, account)
         AND x.disposed_on IS NULL AND x.withdrawn_at IS NULL),
-      'example', to_jsonb(north_star_internal.wear_months(way, rate, half, 100000, 0, north_star_internal.wear_length(60, half), 1,
-        north_star_internal.wear_length(60, half))::text[]));
+      'from', to_char(today, 'YYYY-MM'), 'halfMonths', m,
+      'example', to_jsonb(north_star_internal.wear_months(way, rate, m, 100000, 0, 60, 1, north_star_internal.wear_length(60, m))::text[]))); END IF;
+  SELECT * INTO a FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id)
+    = (t, e, company, north_star_internal.fixed_asset_by_number(company, number));
+  IF a.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
+  IF a.disposed_on IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
+  SELECT count(*) + 1, coalesce(sum(d.amount), 0) INTO k, accumulated FROM platform.fixed_asset_depreciations d
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (t, e, company, a.asset_id) AND d.reversed_at IS NULL;
+  ends := north_star_internal.fixed_asset_last_month(a); value := a.cost - accumulated;
+  SELECT * INTO gone FROM north_star_internal.fixed_asset_wear_standing(a, NULL) c ORDER BY c.version DESC LIMIT 1;
+  IF way = '-' THEN
+    IF rate IS NOT NULL OR half THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+    IF gone.version IS NULL THEN RAISE EXCEPTION 'fixedAsset.wearNoChange'; END IF;
+    IF k > gone.from_period THEN RAISE EXCEPTION 'fixedAsset.wearBooked: %',
+      to_char(date_trunc('month', a.in_service) + make_interval(months => gone.from_period - 1), 'YYYY-MM'); END IF;
   ELSE
-    SELECT * INTO a FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id)
-      = (t, e, company, north_star_internal.fixed_asset_by_number(company, number));
-    IF a.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
-    IF a.disposed_on IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
-    PERFORM north_star_internal.wear_checked(way, rate, half, a.life_months);
-    SELECT count(*) + 1, coalesce(sum(d.amount), 0) INTO k, accumulated FROM platform.fixed_asset_depreciations d
-      WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (t, e, company, a.asset_id) AND d.reversed_at IS NULL;
-    periods := north_star_internal.fixed_asset_periods(a); value := a.cost - accumulated;
-    IF k > periods OR value <= a.residual THEN RAISE EXCEPTION 'fixedAsset.fullyDepreciated'; END IF;
-    was := north_star_internal.fixed_asset_wear_at(a, k);
-    IF (was.way, was.rate, was.half) IS NOT DISTINCT FROM (way, rate, half) AND NOT EXISTS (SELECT FROM platform.fixed_asset_wear_changes c
-        WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (t, e, company, a.asset_id) AND c.version > was.version) THEN
+    PERFORM north_star_internal.wear_checked(way, rate, half, a.life_months); END IF;
+  IF k > ends OR value <= a.residual THEN RAISE EXCEPTION 'fixedAsset.fullyDepreciated'; END IF;
+  was := north_star_internal.fixed_asset_wear_at(a, k);
+  IF way = '-' THEN
+    becomes := north_star_internal.fixed_asset_wear_at(a, k, gone.version); after_ends := north_star_internal.fixed_asset_last_month(a, gone.version);
+    months := north_star_internal.fixed_asset_months(a, k, after_ends, gone.version);
+  ELSE
+    -- A change that waits for a later month is replaced by saying what holds until then.
+    IF (was.way, was.rate, was.half IS NOT NULL) IS NOT DISTINCT FROM (way, rate, half) AND coalesce(gone.version, 0) = was.version THEN
       RAISE EXCEPTION 'fixedAsset.wearSame'; END IF;
-    IF k > 1 AND periods <> north_star_internal.wear_length(a.life_months, half) THEN RAISE EXCEPTION 'fixedAsset.halfBooked'; END IF;
-    IF half AND k BETWEEN 2 AND 12 THEN
-      RAISE EXCEPTION 'fixedAsset.halfYear: %', to_char(a.in_service + interval '12 months', 'YYYY-MM'); END IF;
-    becomes := north_star_internal.wear_length(a.life_months, half);
-    answer := jsonb_build_object('asset', a.asset_id, 'number', number, 'currency', a.currency_code,
-      'name', (SELECT n.description FROM platform.fixed_asset_numbers n WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, a.asset_id)),
-      'version', (SELECT coalesce(max(c.version), 0) FROM platform.fixed_asset_wear_changes c
-        WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (t, e, company, a.asset_id)),
-      'now', north_star_internal.wear_told(was.way, was.rate, was.half), 'fromPeriod', k, 'opening', value::text, 'residual', a.residual::text,
-      'from', to_char(date_trunc('month', a.in_service) + make_interval(months => k - 1), 'YYYY-MM'),
-      'before', to_jsonb(north_star_internal.fixed_asset_months(a, k, periods)::text[]),
-      'after', to_jsonb(north_star_internal.wear_months(way, rate, half AND k = 1, value, a.residual, becomes - k + 1, 1, becomes - k + 1)::text[])); END IF;
-  answer := answer || jsonb_build_object('becomes', north_star_internal.wear_told(way, rate, half));
-  RETURN answer || jsonb_build_object('digest', encode(sha256(convert_to(answer::text, 'UTF8')), 'hex')); END $$;
+    IF k > 1 AND (was.half IS NOT NULL) <> half THEN RAISE EXCEPTION 'fixedAsset.halfBooked'; END IF;
+    IF half THEN m := coalesce(was.half, north_star_internal.wear_year_left(company, a.in_service)); END IF;
+    IF k BETWEEN 2 AND m THEN RAISE EXCEPTION 'fixedAsset.halfYear: %', to_char(date_trunc('month', a.in_service) + make_interval(months => m), 'YYYY-MM'); END IF;
+    SELECT way AS way, rate AS rate, m AS half INTO becomes;
+    after_ends := north_star_internal.wear_length(a.life_months, m);
+    months := CASE WHEN k = 1 THEN north_star_internal.wear_months(way, rate, m, value, a.residual, a.life_months, 1, after_ends)
+      ELSE north_star_internal.wear_months(way, rate, NULL, value, a.residual, after_ends - k + 1, 1, after_ends - k + 1) END; END IF;
+  RETURN north_star_internal.wear_sealed(jsonb_build_object('asset', a.asset_id, 'number', number, 'currency', a.currency_code,
+    'scale', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = a.currency_code),
+    'name', (SELECT n.description FROM platform.fixed_asset_numbers n WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, a.asset_id)),
+    'version', (SELECT coalesce(max(c.version), 0) FROM platform.fixed_asset_wear_changes c
+      WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id) = (t, e, company, a.asset_id)),
+    'takesBack', CASE WHEN way = '-' THEN gone.version END,
+    'now', north_star_internal.wear_told(was.way, was.rate, was.half IS NOT NULL),
+    'becomes', north_star_internal.wear_told(becomes.way, becomes.rate, becomes.half IS NOT NULL),
+    'fromPeriod', k, 'halfMonths', becomes.half, 'opening', value::text, 'residual', a.residual::text,
+    'from', to_char(date_trunc('month', a.in_service) + make_interval(months => k - 1), 'YYYY-MM'),
+    'before', to_jsonb(north_star_internal.fixed_asset_months(a, k, ends)::text[]), 'after', to_jsonb(months::text[]))); END $$;
 
 -- The yes: with the row held that everybody who could change the answer takes, the answer is
 -- worked out again and must be the one that was read.
@@ -290,10 +355,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   plan := north_star_internal.wear_plan(company, args); terms := plan->'becomes';
   IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'wearSeen') THEN RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;
   IF plan ? 'asset' THEN
-    INSERT INTO platform.fixed_asset_wear_changes (tenant_id, environment_id, company_id, asset_id, version, from_period, opening, way_id, rate, half_first,
+    INSERT INTO platform.fixed_asset_wear_changes (tenant_id, environment_id, company_id, asset_id, version, takes_back, from_period, opening, way_id, rate, half_months,
         changed_by, changed_at, invocation_id)
-      VALUES (t, e, company, (plan->>'asset')::uuid, (plan->>'version')::integer + 1, (plan->>'fromPeriod')::integer, (plan->>'opening')::bigint,
-        terms->>'way', (terms->>'rate')::numeric, (terms->>'half')::boolean, who, clock_timestamp(), invocation);
+      SELECT t, e, company, (plan->>'asset')::uuid, (plan->>'version')::integer + 1, x.back, CASE WHEN x.back IS NULL THEN (plan->>'fromPeriod')::integer END,
+          CASE WHEN x.back IS NULL THEN (plan->>'opening')::bigint END, CASE WHEN x.back IS NULL THEN terms->>'way' END,
+          CASE WHEN x.back IS NULL THEN (terms->>'rate')::numeric END, CASE WHEN x.back IS NULL THEN (plan->>'halfMonths')::integer END,
+          who, clock_timestamp(), invocation
+        FROM (SELECT (plan->>'takesBack')::integer AS back) x;
   ELSE
     INSERT INTO platform.fixed_asset_wear_choices (tenant_id, environment_id, company_id, account_id, version, way_id, rate, half_first, set_by, set_at, invocation_id)
       VALUES (t, e, company, (plan->>'account')::uuid, (plan->>'version')::integer + 1, terms->>'way', (terms->>'rate')::numeric,
@@ -316,13 +384,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       WHERE (a.tenant_id, a.environment_id, a.company_id, a.entity_id, a.record_id) = (north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(), company, args->>'entityId', (args->>'recordId')::uuid) AND a.withdrawn_at IS NULL AND a.disposed_on IS NULL)) $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.wear_way_straight(bigint,bigint,integer,numeric,integer,integer),
+REVOKE ALL ON FUNCTION north_star_internal.wear_way_named(),
+  north_star_internal.wear_way_straight(bigint,bigint,integer,numeric,integer,integer),
   north_star_internal.wear_way_falling(bigint,bigint,integer,numeric,integer,integer),
-  north_star_internal.wear_length(integer,boolean),
-  north_star_internal.wear_months(text,numeric,boolean,bigint,bigint,integer,integer,integer),
-  north_star_internal.fixed_asset_wear_at(platform.fixed_assets,integer),
-  north_star_internal.fixed_asset_periods(platform.fixed_assets),
-  north_star_internal.fixed_asset_months(platform.fixed_assets,integer,integer),
+  north_star_internal.wear_length(integer,integer),
+  north_star_internal.wear_months(text,numeric,integer,bigint,bigint,integer,integer,integer),
+  north_star_internal.wear_year_left(uuid,date),
+  north_star_internal.wear_sealed(jsonb),
+  north_star_internal.fixed_asset_wear_standing(platform.fixed_assets,integer),
+  north_star_internal.fixed_asset_wear_at(platform.fixed_assets,integer,integer),
+  north_star_internal.fixed_asset_last_month(platform.fixed_assets,integer),
+  north_star_internal.fixed_asset_months(platform.fixed_assets,integer,integer,integer),
   north_star_internal.fixed_asset_month_amount(platform.fixed_assets,integer),
   north_star_internal.wear_checked(text,numeric,boolean,integer),
   north_star_internal.fixed_asset_wear_chosen(uuid,uuid),
@@ -339,16 +411,16 @@ REVOKE ALL ON FUNCTION north_star_internal.wear_way_straight(bigint,bigint,integ
 -- another, found exactly once in the text that stands, or the migration stops.
 DO $do$ DECLARE one record; said text; BEGIN
   FOR one IN SELECT * FROM (VALUES
-    ('platform.fixed_asset_preview(uuid,text,text)', $a$WHEN k > a.life_months THEN$a$, $b$WHEN k > north_star_internal.fixed_asset_periods(a) THEN$b$),
-    ('platform.fixed_asset_preview(uuid,text,text)', $a$IF k BETWEEN 1 AND a.life_months THEN$a$, $b$IF k BETWEEN 1 AND north_star_internal.fixed_asset_periods(a) THEN$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$WHEN k > a.life_months THEN$a$, $b$WHEN k > north_star_internal.fixed_asset_last_month(a) THEN$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$IF k BETWEEN 1 AND a.life_months THEN$a$, $b$IF k BETWEEN 1 AND north_star_internal.fixed_asset_last_month(a) THEN$b$),
     ('platform.fixed_asset_preview(uuid,text,text)', $a$north_star_internal.fixed_asset_straight_line(a.cost - a.residual, a.life_months, k)$a$,
       $b$north_star_internal.fixed_asset_month_amount(a, k)$b$),
-    ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$IF k > a.life_months THEN$a$, $b$IF k > north_star_internal.fixed_asset_periods(a) THEN$b$),
+    ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$IF k > a.life_months THEN$a$, $b$IF k > north_star_internal.fixed_asset_last_month(a) THEN$b$),
     ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$north_star_internal.fixed_asset_straight_line(a.cost - a.residual, a.life_months, k)$a$,
       $b$north_star_internal.fixed_asset_month_amount(a, k)$b$),
-    ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$IF k = a.life_months AND$a$, $b$IF k = north_star_internal.fixed_asset_periods(a) AND$b$),
-    ('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_periods(a))$b$),
-    ('platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_periods(a))$b$),
+    ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$IF k = a.life_months AND$a$, $b$IF k = north_star_internal.fixed_asset_last_month(a) AND$b$),
+    ('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_last_month(a))$b$),
+    ('platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_last_month(a))$b$),
     -- What is put in service tells its months where it wears another way than before.
     ('platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb)', $a$        coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code), line.currency_code));$a$,
       $b$        coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code), line.currency_code))
@@ -363,8 +435,8 @@ DO $do$ DECLARE one record; said text; BEGIN
       ELSE north_star_internal.wear_asked(company, args) END;
   ELSIF kind = 'withdraw' THEN$b$),
     ('north_star_internal.fixed_asset_register_rows(uuid)', $a$(r->>'periodsPosted')::integer >= (r->>'lifeMonths')::integer$a$,
-      $b$(r->>'periodsPosted')::integer >= north_star_internal.fixed_asset_periods(fa)$b$),
-    ('north_star_internal.fixed_asset_register_rows(uuid)', $a$      'costShown', $a$, $b$      'wears', (SELECT north_star_internal.wear_told_other(w.way, w.rate, w.half)
+      $b$(r->>'periodsPosted')::integer >= north_star_internal.fixed_asset_last_month(fa)$b$),
+    ('north_star_internal.fixed_asset_register_rows(uuid)', $a$      'costShown', $a$, $b$      'wears', (SELECT north_star_internal.wear_told_other(w.way, w.rate, w.half IS NOT NULL)
         FROM north_star_internal.fixed_asset_wear_at(fa, (r->>'periodsPosted')::integer + 1) w),
       'costShown', $b$),
     -- A way said by the caller, or else that of the account the cost stands on.
@@ -376,7 +448,7 @@ DO $do$ DECLARE one record; said text; BEGIN
     ('platform.fixed_asset_register(uuid,uuid,jsonb)', $a$who uuid; src record;$a$, $b$who uuid; src record; wears record;$b$),
     ('platform.fixed_asset_register(uuid,uuid,jsonb)', $a$        (terms->>'expenseAccountId')::uuid, (terms->>'disposalAccountId')::uuid) THEN$a$,
       $b$        (terms->>'expenseAccountId')::uuid, (terms->>'disposalAccountId')::uuid)
-       OR (terms ? 'method' AND (prior.method, prior.rate, prior.half_first)
+       OR (terms ? 'method' AND (prior.method, prior.rate, prior.half_months IS NOT NULL)
          IS DISTINCT FROM (terms->>'method', (terms->>'rate')::numeric, coalesce((terms->>'halfFirst')::boolean, false))) THEN$b$),
     ('platform.fixed_asset_register(uuid,uuid,jsonb)', $a$  IF residual >= src.amount THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;$a$,
       $b$  IF residual >= src.amount THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
@@ -385,9 +457,10 @@ DO $do$ DECLARE one record; said text; BEGIN
   ELSE wears := north_star_internal.fixed_asset_wear_chosen(company, src.account_id); END IF;
   PERFORM north_star_internal.wear_checked(wears.way, wears.rate, wears.half, life);$b$),
     ('platform.fixed_asset_register(uuid,uuid,jsonb)', $a$residual, in_service, life_months, method, asset_account_id$a$,
-      $b$residual, in_service, life_months, method, rate, half_first, asset_account_id$b$),
+      $b$residual, in_service, life_months, method, rate, half_months, asset_account_id$b$),
     ('platform.fixed_asset_register(uuid,uuid,jsonb)', $a$in_service, life, 'straightLine', src.account_id$a$,
-      $b$in_service, life, wears.way, wears.rate, wears.half, src.account_id$b$),
+      $b$in_service, life, wears.way, wears.rate,
+      CASE WHEN wears.half THEN north_star_internal.wear_year_left(company, in_service) END, src.account_id$b$),
     ('platform.ledger_apply_fixed_asset_register(uuid,uuid,bigint,text,uuid,text,text,jsonb)', $a$'lifeMonths','residual','withdrawAssetNumber']$a$,
       $b$'lifeMonths','residual','withdrawAssetNumber','wearAccountCode','wearAssetNumber','wearWay','wearRate','wearHalfFirst','wearSeen']$b$),
     ('platform.ledger_apply_fixed_asset_register(uuid,uuid,bigint,text,uuid,text,text,jsonb)', $a$  s := north_star_internal.fixed_asset_settings(h.company);$a$,
@@ -398,7 +471,12 @@ DO $do$ DECLARE one record; said text; BEGIN
       'revision', h.stored, 'changes', north_star_internal.wear_apply(h.company, args, h.invocation)); END IF;
   s := north_star_internal.fixed_asset_settings(h.company);$b$),
     ('platform.ledger_apply_fixed_asset_register(uuid,uuid,bigint,text,uuid,text,text,jsonb)', $a$'method', 'straightLine', $a$, ''),
-    ('north_star_internal.own_equipment_plan(uuid,text,text,jsonb,timestamptz)', $a$least(k-1,a.life_months)$a$, $b$least(k-1,north_star_internal.fixed_asset_periods(a))$b$),
+    -- The answer says which way it took, where that is not the way of before.
+    ('platform.ledger_apply_fixed_asset_register(uuid,uuid,bigint,text,uuid,text,text,jsonb)', $a$      'old', NULL, 'new', number::text))); END$a$,
+      $b$      'old', NULL, 'new', number::text)) || coalesce((SELECT jsonb_build_array(jsonb_build_object('fact', 'fixedAssetWear', 'old', NULL, 'new', number || ' ' || w.told))
+        FROM (SELECT north_star_internal.wear_told_other(x.method, x.rate, x.half_months IS NOT NULL)::text AS told FROM platform.fixed_assets x
+          WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id) = (t, e, h.company, asset)) w WHERE w.told IS NOT NULL), '[]')); END$b$),
+    ('north_star_internal.own_equipment_plan(uuid,text,text,jsonb,timestamptz)', $a$least(k-1,a.life_months)$a$, $b$least(k-1,north_star_internal.fixed_asset_last_month(a))$b$),
     ('north_star_internal.own_equipment_plan(uuid,text,text,jsonb,timestamptz)',
       $a$'month',CASE WHEN life IS NOT NULL THEN north_star_internal.fixed_asset_straight_line(minor-residual,life,1)::text END));$a$,
       $b$'month',CASE WHEN life IS NOT NULL THEN north_star_internal.fixed_asset_straight_line(minor-residual,life,1)::text END,
