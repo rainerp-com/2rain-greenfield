@@ -166,7 +166,7 @@ export function mergeEffects(sides: {
       : []),
     ...(laterReturns?.refused
       ? [
-          `Goods of ${duplicate.label} that already came in on a receipt or went out on a shipment can no longer be returned on it. ` +
+          `Goods of ${duplicate.label} that already came in on a receipt or went out can no longer be returned on it. ` +
             (laterReturns.inBooks
               ? 'This company keeps its stock in the books, which accept no stock adjustment, so such goods cannot be recorded in stock again here.'
               : `If some come back or go back later, record them on ${keep.label} with a stock adjustment. What they cost before is not restored.`),

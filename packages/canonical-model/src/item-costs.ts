@@ -30,6 +30,9 @@ const ITEM_COST_FIELDS = [
 
 export const isItemEntity = (entityId: string): boolean =>
   entityId.endsWith(ITEM);
+/** The rows that say what stock came and went. */
+export const isMovementEntity = (entityId: string): boolean =>
+  entityId.endsWith(':entity.inventory_movement');
 
 /** The standard cost fields of an item type; none for any other type. */
 export function standardCostFieldIds(entityId: string): readonly string[] {

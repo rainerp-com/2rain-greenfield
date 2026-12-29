@@ -53,6 +53,7 @@ export async function oneListAway({
   company,
   roleKeys = null,
   typed = '',
+  emptied = [],
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -66,6 +67,10 @@ export async function oneListAway({
   readonly roleKeys?: readonly string[] | null;
   /** What is typed into a list whose rows are what typed words find. */
   readonly typed?: string;
+  /** Columns that an engine empties row by row for whoever may not read all that
+   * the row rests on, and says so when the row is opened. Empty, and never
+   * another value. */
+  readonly emptied?: readonly string[];
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -250,8 +255,12 @@ export async function oneListAway({
               if ((values[columnId] ?? null) !== null)
                 say(`${columnId} is kept back and told`);
             } else if (
+              !(
+                (values[columnId] ?? null) === null &&
+                emptied.includes(columnId)
+              ) &&
               JSON.stringify(values[columnId] ?? null) !==
-              JSON.stringify(before[columnId] ?? null)
+                JSON.stringify(before[columnId] ?? null)
             )
               say(
                 `${columnId} was ${JSON.stringify(before[columnId] ?? null)} and is ${JSON.stringify(values[columnId] ?? null)}`,

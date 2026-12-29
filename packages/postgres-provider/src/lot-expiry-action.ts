@@ -236,7 +236,7 @@ export function lotEngine(
           kind: 'follows',
           sentences: [
             `Lot ${lot!.lot} expired on ${lot!.expires!}. Your yes lets ${answers.quantity!}${page!.item?.unit ? ` ${page!.item.unit}` : ''} of it go out all the same.`,
-            'It is for one shipment or slip that you confirm yourself within a day, and stays on the page of the lots with your name and the reason.',
+            'It is for one paper that you confirm yourself within a day, and stays on the page of the lots with your name and the reason.',
             'Nothing is taken from stock now.',
           ],
         },
@@ -245,7 +245,7 @@ export function lotEngine(
       locks: [],
       run: ({ requestKey }) =>
         done(
-          `You may take ${answers.quantity!} of lot ${lot!.lot} within a day, on one shipment or slip.`,
+          `You may take ${answers.quantity!} of lot ${lot!.lot} within a day, on one paper.`,
           lots.allow(view, {
             ...at,
             expires: lot!.expires!,

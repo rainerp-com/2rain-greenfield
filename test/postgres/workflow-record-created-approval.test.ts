@@ -474,6 +474,8 @@ test(
             gateway: runtime.queryGateway,
             run: async (work) => work(await gateways.loadView(operator)),
             company: otherCompany,
+            // Told and answered only by who may read all of it; below: `withheld`.
+            emptied: [WORKFLOW_COLUMN.says],
           });
           assert.deepEqual(asked, [WORKFLOW_OPEN_SOURCE]);
           const worklist = (runId = waiting) =>

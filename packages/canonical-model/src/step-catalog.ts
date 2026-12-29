@@ -26,6 +26,7 @@ import {
   DOCUMENT_SEND_TO_MAXIMUM,
 } from './document-send.js';
 import { HELD_MONEY_ROLE } from './held-money-role.js';
+import { isItemEntity, isMovementEntity } from './item-costs.js';
 import { changeableLinks } from './link-set.js';
 import { EMAIL_ADDRESS_MAXIMUM } from './document-email.js';
 import {
@@ -756,19 +757,21 @@ const NOT_NAMED_HERE =
 const itemsInStock = ({
   part,
   operationsOf,
-}: DesignIndex): readonly StepOffer[] =>
-  part('entities').flatMap(({ entityId, lifecycle }) => {
-    const item = String(entityId).replace(
-      /:entity\.inventory_movement$/u,
-      ':entity.item',
-    );
-    // No operation of the release is its right: the database asks all of it.
-    return lifecycle !== 'retired' &&
-      item !== entityId &&
-      operationsOf(item, 'updateRecordEffect').length
-      ? [{ entityId: item, operationIds: [], needs: 'any' }]
-      : [];
-  });
+}: DesignIndex): readonly StepOffer[] => {
+  const types = part('entities').flatMap(({ entityId, lifecycle }) =>
+    lifecycle === 'retired' ? [] : [String(entityId)],
+  );
+  // No operation of the release is its right: the database asks all of it.
+  return types.some(isMovementEntity)
+    ? types
+        .filter(
+          (type) =>
+            isItemEntity(type) &&
+            operationsOf(type, 'updateRecordEffect').length > 0,
+        )
+        .map((entityId) => ({ entityId, operationIds: [], needs: 'any' }))
+    : [];
+};
 const LOT_COMPANY: StepAsk = {
   id: 'company',
   label: 'Company',
@@ -1736,7 +1739,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: 'record',
       label: 'Take an expired lot',
-      does: 'It gives the yes of the person who presses to take so many of an expired lot, on one shipment or slip that they confirm themselves within a day. It takes nothing from stock by itself.',
+      does: 'It gives the yes of the person who presses to take so many of an expired lot, on one paper that they confirm themselves within a day. It takes nothing from stock by itself.',
       asks: [
         LOT_COMPANY,
         LOT,

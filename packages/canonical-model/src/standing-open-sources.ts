@@ -15,6 +15,7 @@ import {
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
+import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, type Json } from './record-fact.js';
 
@@ -438,7 +439,7 @@ registerEngineSourceProvider({
     const statement = statementOf(definition);
     const own = companyType(definition);
     const movements = rows(definition, 'entities').flatMap((one) =>
-      active(one) && String(one.entityId).endsWith(':entity.inventory_movement')
+      active(one) && isMovementEntity(String(one.entityId))
         ? [String(one.entityId)]
         : [],
     );
