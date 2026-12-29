@@ -177,14 +177,14 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   const theirs = await w.open(w.ben, w.west, 'customer');
   assert.deepEqual(await w.out(theirs), [
     'custom_jobs_done',
+    'custom_jobs_lines_parent',
+    'custom_jobs_lines_what',
     'custom_jobs_name',
     'custom_jobs_value',
   ]);
   assert.deepEqual(
-    (await w.shown(w.ana, w.west, 'customer'))!.door!.leftOut.map(
-      ({ why }) => why,
-    ),
-    ['later'],
+    (await w.shown(w.ana, w.west, 'customer'))!.door!.leftOut,
+    [],
   );
 });
 
