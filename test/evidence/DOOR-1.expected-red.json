@@ -469,6 +469,11 @@
           "file": "test/postgres/module-storage-older-tables.test.ts",
           "name": "a store with tables from before the upgrade still goes live with a change",
           "expected": "as the builder writes it"
+        },
+        {
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "every kind of table of the application gets the rule that the builder writes",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -486,6 +491,11 @@
           "file": "test/postgres/module-storage-older-tables.test.ts",
           "name": "a store with tables from before the upgrade still goes live with a change",
           "expected": "surplus managed table grant"
+        },
+        {
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "every kind of table of the application gets the rule that the builder writes",
+          "expected": "surplus managed table grant"
         }
       ]
     },
@@ -496,12 +506,12 @@
       "original": "ELSE 's.tenant_id, s.environment_id, s.company_id' END,",
       "replacement": "ELSE format('s.tenant_id, s.environment_id, %I', company) END,",
       "test": {
-        "files": ["test/postgres/program-door.test.ts"]
+        "files": ["test/postgres/module-storage-older-tables.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/program-door.test.ts",
-          "name": "a program reads one list through the door, and nothing else",
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "every kind of table of the application gets the rule that the builder writes",
           "expected": "altered managed policy"
         }
       ]
