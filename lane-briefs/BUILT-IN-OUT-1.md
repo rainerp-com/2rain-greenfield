@@ -326,3 +326,12 @@ test/postgres/waiting-stock-leaves.test.ts
 test/postgres/waiting-stock-steps.test.ts
 test/postgres/when-then.test.ts
 test/postgres/whole-shops-bills.test.ts
+
+
+## THE PROGRAM HALF IS READ, 29 December 09:02Z: REVISE at fcf3270dfc (claude/review-BUILT-IN-OUT-1-program). Three cures, all without a migration; rulings
+1. **B1, the customer's hold: the best cure, not the least.** The general rule a company sets on its own type ("Stop at the customer's credit limit") also refuses while the customer is on hold, said in words and with the way out, whether or not a limit is set, for every type that has the rule; the same yes that lets an order pass above a limit does NOT pass a hold unless the rule says so for limits today by the same person and words (then say it in the record). The page of the customer says truthfully where a hold counts: "Stops ... where your company set the rule", by the names of the types that have it, and "Nothing reads this yet" where none has. The same for the sentence on limits. Tests: an own made-up type, the ready-made set, a type without the rule, two companies.
+2. **B2** as the read says, in both places; search for every other `isStockCostSource` without `costSource` after the join of 286; the case of `lost-unit-page-cases` once on an own arrival on the shipped design.
+3. **B3** words now: the rollback names finishing goods and undoing a finish; the refusal says that a type that brought goods in at a cost was taken out and can be activated again. The migration that asks who may SEE a cost goes to a packet of its own after landing (I keep it).
+4. O1 and O2 into the record, in plain words; the refusal of a database from before gets one sentence for the person who installs.
+5. S1 to S6 all: they are words that are not true any more.
+The test half is still being read; its points come after. Order: these cures, then the join of 286 at BUILT, then CODE FINAL AGAIN BUILT-IN-OUT-1.
