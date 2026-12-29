@@ -16,6 +16,7 @@ import {
   aggregateDeclaration,
   aggregateReadQuery,
   aggregateShape,
+  aggregateStageField,
   aggregateValueOverNoChildren,
   bindAggregateFilter,
   bindAggregateWindow,
@@ -668,6 +669,15 @@ export function bindValidationAggregate(
       childFields,
       dateTimeIds,
       (field) => formulaFieldType(field, revision as Revision),
+      // TOTALS-RULE-1: a total that counts by stage is read by a rule too; a
+      // move of a counted record holds this record as its save does.
+      'stateMachines' in revision
+        ? aggregateStageField(
+            revision as Revision,
+            shape.childEntityId,
+            declaration.label,
+          )
+        : undefined,
     );
     if (bound.status === 'refused') return bound.message;
     filter = bound.filter;

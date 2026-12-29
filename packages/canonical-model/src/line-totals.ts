@@ -5057,11 +5057,10 @@ export function bindLineTotals(
   // A limit on what is taken has no example that is sent (TOTALS-RULE-1), so it
   // may read a stored value that is worked out ("agreed, and five percent").
   for (const rule of v6.formulaRules ?? [])
-    for (const fieldId of predicateFieldIds(rule.predicate))
-      if (
-        (!rule.taken && derivedTargets.has(fieldId)) ||
-        derivedTotalIds.has(fieldId)
-      )
+    for (const fieldId of [...predicateFieldIds(rule.predicate)].filter(
+      (id) => !rule.taken || !derivedTargets.has(id),
+    ))
+      if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))
         return refuse(
           '$.formulaRules',
           rule.ruleId,
