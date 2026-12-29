@@ -19,6 +19,7 @@ import {
   outsideLinesPart,
   outsideRecordParts,
   placeOf,
+  type OutsideAudience,
   type OutsideRecordPart,
   type OutsideView,
 } from './outside-view-schema.js';
@@ -89,6 +90,8 @@ export interface OutsideChoice {
   readonly label: string;
   /** Money or a number with decimals, so it could be a cost. */
   readonly amount?: true;
+  /** An address, by the kind of the field: it can be somebody's home. */
+  readonly address?: true;
 }
 /** A field of a linked record: `id` is its place (`placeOf`). */
 export interface OutsideLinkedChoice extends OutsideChoice {
@@ -397,7 +400,17 @@ export function outsideTypes(
   ];
   const names = fieldLabels(def);
   const isAmount = amounts(def);
-  const amount = (id: string) => isAmount(id) && { amount: true as const };
+  const addresses = new Set(
+    rows(def, 'fields')
+      .filter(
+        (f) => (f.fieldType as Row | undefined)?.kind === 'addressFieldType',
+      )
+      .map((f) => String(f.fieldId)),
+  );
+  const amount = (id: string) => ({
+    ...(isAmount(id) && { amount: true as const }),
+    ...(addresses.has(id) && { address: true as const }),
+  });
   const relations = rows(def, 'relations').filter(active);
   const lines = new Set(
     relations
@@ -565,9 +578,10 @@ export function outsideTypes(
   });
 }
 
-/** The amounts of a record, its lines and the records they name that go out by
- * a view, in its order. Nobody but a person can say that none is a cost. */
-export function amountsShown(
+/** What of a record, its lines and the records they name goes out by a view and
+ * is one of these, in its order. */
+function shownOf(
+  what: 'address' | 'amount',
   type: OutsideType | undefined,
   one: Pick<OutsideView, 'parts'>,
 ): readonly OutsideChoice[] {
@@ -580,7 +594,7 @@ export function amountsShown(
   ) =>
     parts.flatMap((part) =>
       [...(from?.fields ?? []), ...(from?.linked ?? [])]
-        .filter((c) => c.amount && c.id === placeOf(part))
+        .filter((c) => c[what] && c.id === placeOf(part))
         .map((c) => ({ ...c, label: `${before}${c.label}` })),
     );
   return [
@@ -588,6 +602,26 @@ export function amountsShown(
     ...of(lines?.parts ?? [], table, `${table?.label ?? ''}: `),
   ];
 }
+/** Nobody but a person can say that none of the amounts is a cost. */
+export const amountsShown = (
+  type: OutsideType | undefined,
+  one: Pick<OutsideView, 'parts'>,
+) => shownOf('amount', type, one);
+/** And the addresses, by the kind of the field and never by its name. */
+export const addressesShown = (
+  type: OutsideType | undefined,
+  one: Pick<OutsideView, 'parts'>,
+) => shownOf('address', type, one);
+/** Of each address that goes out who can read it. The terms an owner signs say
+ * the same (migration `outside_customer`). */
+export const addressSentences = (
+  shown: readonly { readonly label: string }[],
+  audience: OutsideAudience,
+): readonly string[] =>
+  shown.map(
+    ({ label }) =>
+      `“${label}” is an address. ${audience === 'everyone' ? 'Everybody who opens the page can read it.' : 'The customer can read it.'}`,
+  );
 
 export interface OutsideViewProblem {
   readonly subject: string;

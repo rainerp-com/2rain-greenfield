@@ -558,7 +558,7 @@ RETURNS TABLE (record uuid, original text) LANGUAGE sql STABLE SET search_path =
 $$;
 
 -- 10. The words an owner signs: outside_lines whole, and of a view for customers
--- who sees what.
+-- who sees what; and of each address who can read it.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_said_beside(items jsonb, above text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH parts AS MATERIALIZED (
@@ -579,6 +579,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           THEN '. The total also counts lines that this customer does not see' ELSE '' END
         || CASE WHEN EXISTS (SELECT FROM parts p WHERE p.kind = 'linked' AND (p.above = $2 OR items #>> ARRAY[p.above, 'above'] = $2))
           THEN '. Of a linked record that names a customer, or is one, these fields go only to that same customer; one of a kind that names no customer goes along as it is. Else it reads “not available”' ELSE '' END END
+      -- By the kind of the field; of a line and through a link too.
+      || coalesce((SELECT string_agg('. “' || (a.value->>'label') || '” is an address. '
+              || CASE WHEN items->$2 ? 'ofLink' THEN 'The customer can read it' ELSE 'Everybody who opens the page can read it' END, '' ORDER BY a.key)
+          FROM jsonb_each(items) a WHERE a.value ? 'isAddress' AND $2 IN (a.value->>'above', items #>> ARRAY[a.value->>'above', 'above'])), '')
 $$;
 
 -- 11. Identity: outside_lines whole, and for a door for customers which parts stay

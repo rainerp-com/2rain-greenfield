@@ -175,6 +175,8 @@ partsTest(
       '“All of it” shows of Jobs, in the stages Done: Site, Name, Result (the picture, as a small copy without place and device), ' +
         'from the linked record: Machine · Stands at, Machine · Name, Machine · Size (Large, Small), ' +
         'and the lines of each record, “Tasks”, with Charge, Kind (Paint, Repair), Rate, What, from the linked record: Place · Name, Used machine · Name. ' +
+        '“Site” is an address. Everybody who opens the page can read it. ' +
+        '“Machine · Stands at” is an address. Everybody who opens the page can read it. ' +
         'A linked record is shown there also when it is not on the site itself',
     );
     assert.match(

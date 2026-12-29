@@ -1,4 +1,6 @@
 import {
+  addressesShown,
+  addressSentences,
   amountsShown,
   leftOutNote,
   linesNaming,
@@ -108,6 +110,15 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       out.push(
         `Amounts that go out by “${one.title}”: ${quoted(amounts)}. Check that none of them is a cost.`,
       );
+    out.push(
+      ...addressSentences(
+        addressesShown(
+          outsideTypes(to).find((t) => t.entityId === one.entityId),
+          one,
+        ),
+        one.audience.kind,
+      ),
+    );
   }
   if (out.length)
     out.push(

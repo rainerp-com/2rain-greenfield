@@ -163,6 +163,42 @@
           "expected": "ask different conditions"
         }
       ]
+    },
+    {
+      "name": "outside-whole-originals-of-who-was-let-in",
+      "claim": "The clean-up login reads no original of a customer nobody let in, whatever place it hands in.",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records,\n        CASE WHEN d.audience <> 'everyone' THEN north_star_internal.outside_customers_in(d, x.value #>> '{place,customer,type}') END)) o",
+      "replacement": "records) o",
+      "test": {
+        "files": ["test/postgres/outside-whole.test.ts"],
+        "namePattern": "^(?:whatever place is handed in, the clean-up login reads no original of a customer nobody let in)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-whole.test.ts",
+          "name": "whatever place is handed in, the clean-up login reads no original of a customer nobody let in",
+          "expected": "an original nobody may see"
+        }
+      ]
+    },
+    {
+      "name": "outside-whole-address-in-words",
+      "claim": "An owner reads in the terms that a field is an address, and who can read it.",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "a.value ? 'isAddress' AND $2 IN",
+      "replacement": "false AND $2 IN",
+      "test": {
+        "files": ["test/postgres/outside-whole.test.ts"],
+        "namePattern": "^(?:one view gives a customer everything at once, and an owner reads all of it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-whole.test.ts",
+          "name": "one view gives a customer everything at once, and an owner reads all of it",
+          "expected": "is an address. The customer can read it"
+        }
+      ]
     }
   ]
 }

@@ -154,7 +154,9 @@ wholeTest(
         'and the lines of each record, “Tasks”, with Rate, What, from the linked record: Place · Name, Used machine · Name. ' +
         'Each customer sees only the records whose link “Households” names them, with their lines. ' +
         'A line that names another customer is left out, and the customer reads that there are more lines. ' +
-        `${TOTAL_COUNTS_ALL} ${theirs}; ` +
+        `${TOTAL_COUNTS_ALL} ${theirs}. ` +
+        '“Site” is an address. The customer can read it. ' +
+        '“Machine · Stands at” is an address. The customer can read it; ' +
         '“Pictures of your machines” shows of Machines, to whom the link Households names: Name, Site picture (the picture, as a small copy without place and device). ' +
         'Each customer sees only the records whose link “Households” names them. ' +
         'A linked record is shown there also when it is not on the site itself',
@@ -477,6 +479,79 @@ wholeTest(
 );
 
 wholeTest(
+  'whatever place is handed in, the clean-up login reads no original of a customer nobody let in',
+  async (w) => {
+    const [a, b] = [await w.house('Family A'), await w.house('Family B')];
+    await w.person(a);
+    await w.person(b, { company: w.east });
+    const [hers, his, nobodys] = [
+      await w.job(a),
+      await w.job(b),
+      await w.job(null),
+    ];
+    const machines = [
+      await w.machine('Of A', { [OWNER]: a }),
+      await w.machine('Of B', { [OWNER]: b }),
+      await w.machine('Kept by A', { [OWNER]: b, [KEEPER]: a }),
+    ];
+    const inEast = await w.job(a, 'East', {}, { company: w.east });
+    for (const [n, id] of [hers, his, nobodys].entries())
+      await w.put('job', id, dots(n * 30));
+    for (const [n, id] of machines.entries())
+      await w.put('machine', id, dots(100 + n * 30));
+    await w.put('job', inEast, dots(220), { scope: w.east });
+    const doors = [
+      await w.openFor(),
+      await w.openFor(w.ben, w.east),
+      randomUUID(),
+      null,
+    ];
+    const all = [hers, his, nobodys, inEast, ...machines];
+    const { rows: digests } = await w.admin.query<{ digest: string }>(
+      'SELECT DISTINCT digest FROM platform.document_versions WHERE record_id=ANY($1)',
+      [all],
+    );
+    const least = '00000000-0000-0000-0000-000000000000';
+    const [given, kept] = [new Set<string>(), new Set<string>()];
+    for (const door of doors)
+      for (const field of [
+        RESULT.fieldId,
+        OF_MACHINE.fieldId,
+        JOB_AT,
+        'none',
+        null,
+      ]) {
+        for (const after of [null, least, ...all]) {
+          const { rows } = await w.cleaner.query<{
+            record: string | null;
+            failed: string | null;
+          }>(
+            'SELECT record, failed FROM platform.outside_picture_due($1,$2,$3)',
+            [door, field, after],
+          );
+          for (const { record, failed } of rows) {
+            assert.equal(failed, null);
+            if (record) given.add(record);
+          }
+        }
+        for (const record of all)
+          for (const { digest } of digests) {
+            const { rows } = await w.cleaner.query<{ kept: boolean }>(
+              "SELECT platform.outside_picture_keep($1,$2,$3,$4,NULL,'kind') AS kept",
+              [door, record, field, digest],
+            );
+            if (rows[0]!.kept) kept.add(record);
+          }
+        await w.admin.query('DELETE FROM platform.outside_pictures');
+      }
+    // A is let in at the one company, and B at the other, which has none of B.
+    const theirs = [hers, machines[0]!].sort();
+    assert.deepEqual([...given].sort(), theirs, 'an original nobody may see');
+    assert.deepEqual([...kept].sort(), theirs, 'a copy nobody may see');
+  },
+);
+
+wholeTest(
   'a record that goes to another customer, a file that is taken off and two in one field give none at once',
   async (w) => {
     const door = await w.openFor();
@@ -574,6 +649,7 @@ wholeTest(
       ],
       ['the access', () => ended(w, ann.access)],
       ['the record', () => w.set(JOB, id, link(JOB, FOR, b))],
+      ['the name on the record', () => w.set(JOB, id, link(JOB, FOR, null))],
       ['the door', () => w.close(w.ana, w.west, 'customer')],
     ] as const) {
       assert.equal(await asked(meanwhile), null, what);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  addressSentences,
   ID_TEXTS_LEFT_OUT,
   LINKED_SHOWN_ANYWAY,
   leftOutOf,
@@ -139,11 +140,14 @@ export function outsideViewOffers(
             ...type.linked,
           ],
           lines: type.lines.flatMap((table) =>
-            [...table.fields, ...table.linked].map(({ id, label, amount }) => ({
-              id,
-              label: `${table.label}: ${label}`,
-              ...(amount && { amount }),
-            })),
+            [...table.fields, ...table.linked].map(
+              ({ id, label, amount, address }) => ({
+                id,
+                label: `${table.label}: ${label}`,
+                ...(amount && { amount }),
+                ...(address && { address }),
+              }),
+            ),
           ),
           owners: audience === 'customer' ? type.owners : [],
           stages: type.stages,
@@ -207,6 +211,11 @@ const offerNote = (offer: unknown): string => {
   } = offer as OutsideViewOffer;
   const amounts = [...fields, ...lines].filter(({ amount }) => amount);
   const chosen = new Set([...(now?.fields ?? []), ...(now?.lines ?? [])]);
+  const [open, others] = [true, false].map((is) =>
+    [...fields, ...lines].filter(
+      ({ id, address }) => address && chosen.has(id) === is,
+    ),
+  );
   const [out, more] = [true, false].map((is) =>
     amounts.filter(({ id }) => chosen.has(id) === is),
   );
@@ -222,6 +231,9 @@ const offerNote = (offer: unknown): string => {
       `Amounts that go out: ${quoted(out!)}. Check that none of them is a cost.`,
     more!.length &&
       `Amounts you can choose: ${quoted(more!)}. What you choose goes out: choose none that is a cost.`,
+    ...addressSentences(open!, audience),
+    others!.length &&
+      `Addresses you can choose: ${quoted(others!)}. An address can be somebody’s home, and ${audience === 'everyone' ? 'everybody who opens the page' : 'the customer'} can read the one you choose.`,
     audience === 'everyone' &&
       [...fields, ...lines].some(({ id }) => id.includes('>')) &&
       LINKED_SHOWN_ANYWAY,
@@ -248,7 +260,7 @@ export const outsideViewKind = defineChangeKind({
   drafter: {
     input: OutsideViewPatch,
     guidance:
-      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark or a name of staff unless they ask for it. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what tells or once held an item’s standard cost is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
+      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark, a name of staff or an address unless they ask for it. An address can be somebody’s home: when a chosen field is one, name it and say who can read it, everybody who opens the page or the customer. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what tells or once held an item’s standard cost is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
     examples: [
       {
         kind: 'declareOutsideView',

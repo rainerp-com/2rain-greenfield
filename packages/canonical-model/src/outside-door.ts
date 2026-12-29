@@ -11,6 +11,7 @@ import {
 } from './outside-costs.js';
 import { outsidePagesOf, outsidePartKey } from './outside-page.js';
 import {
+  addressesShown,
   amountsShown,
   outsideTypes,
   outsideViewsOf,
@@ -56,6 +57,8 @@ export interface OutsideItem {
   /** A cost is asked of each. */
   readonly shows?: readonly string[];
   readonly amount?: true;
+  /** An address: the terms say who can read it. */
+  readonly isAddress?: true;
   /** Of a field that totals the lines beside it, on a page for customers from
    * which some of them can be left out. */
   readonly total?: true;
@@ -365,6 +368,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
     // Found by the type of each field, on the record, on its lines and on what
     // either links to: the same list the approver and the form name.
     const amounts = new Set(amountsShown(type, view).map(({ id }) => id));
+    const addresses = new Set(addressesShown(type, view).map(({ id }) => id));
     /** One field, of the record itself or of a record it links to. */
     const addPart = (
       part: OutsideRecordPart,
@@ -411,6 +415,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         ...counted,
         shows: [part.fieldId],
         ...(amount && { amount }),
+        ...(addresses.has(place) && { isAddress: true as const }),
         ...(kind === 'field' &&
           !line &&
           view.lines?.totals?.includes(part.fieldId) && {
