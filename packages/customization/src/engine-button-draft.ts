@@ -30,6 +30,11 @@ type Design = object;
 const bringsOf = (member: SingleCustomizationPatch) =>
   bringsButtons(member.kind);
 
+export const bringsEngineButtons = (change: CustomizationPatch): boolean =>
+  (change.kind === 'changeSet' ? change.patches : [change]).some(
+    (member) => bringsOf(member as SingleCustomizationPatch) !== undefined,
+  );
+
 const eachMember = (
   change: CustomizationPatch,
   map: (member: SingleCustomizationPatch) => SingleCustomizationPatch,

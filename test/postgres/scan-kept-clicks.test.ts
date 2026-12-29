@@ -21,6 +21,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { withButtons } from '../helpers/scan-buttons.js';
+import { scannerTypes } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const [KETTLES, WALKS] = ['custom_kettles', 'custom_walks'] as const;
@@ -132,8 +133,7 @@ test(
               url: app.baseUrl,
             },
           ]);
-          const scan = (page: Page, code: string) =>
-            page.keyboard.type(code).then(() => page.keyboard.press('Enter'));
+          const scan = (page: Page, code: string) => scannerTypes(page, code);
           const walkPage = `${app.baseUrl}/?surface=${N}surface.${WALKS}_detail&record=${walk}&${N}parameter.${WALKS}_get_legal_entity_scope=${COMPANY}`;
           const list = `${app.baseUrl}/?surface=${N}surface.${KETTLES}_list&${N}parameter.${KETTLES}_list_legal_entity_scope=${COMPANY}`;
           const opened = async (address: string) => {
@@ -183,7 +183,15 @@ test(
               await route.continue().catch(() => undefined);
             });
             return {
-              asked,
+              asked: Promise.race([
+                asked,
+                new Promise<never>((_resolve, reject) =>
+                  setTimeout(
+                    () => reject(new Error(`nothing asked for ${part}`)),
+                    60_000,
+                  ).unref(),
+                ),
+              ]),
               release: () => release(),
               end: () => page.unroute(which),
             };

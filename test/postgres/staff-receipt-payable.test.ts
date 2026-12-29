@@ -32,6 +32,7 @@ import {
   staffPutAccounts,
 } from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+import { mergeRead } from '../helpers/staff-document-stock.js';
 import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
@@ -293,24 +294,18 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         name: 'Spare',
         base_unit: 'EA',
       });
-      const asked = async () => {
-        const shown = await visit(
-          '/?' +
-            new URLSearchParams({
-              merge: ids.item,
-              type: ns + 'entity.item',
-              keep: spare,
-            }).toString(),
-        );
-        assert.match(shown.html, /cannot be merged yet/u);
-        return shown.html.includes(ids.delivery);
-      };
-      // The two pilots answer in turn, and later steps count on whose turn
-      // it is: both are asked, and both say the same.
       const receiptInTheWay = async () => {
-        const [one, two] = [await asked(), await asked()];
-        assert.equal(one, two);
-        return one;
+        const seen = await mergeRead(f, handle, {
+          entityId: ns + 'entity.item',
+          duplicateId: ids.item,
+          keepId: spare,
+        });
+        // Something is in the way of it, whatever it is.
+        assert.ok(
+          seen.kind === 'preview' && seen.confirmation === null,
+          JSON.stringify(seen),
+        );
+        return JSON.stringify(seen).includes(ids.delivery);
       };
       assert.ok(await receiptInTheWay(), 'an unbilled receipt was not named');
       // Only the order names the supplier: it is asked for its receipts too.

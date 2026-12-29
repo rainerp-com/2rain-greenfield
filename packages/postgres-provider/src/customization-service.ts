@@ -118,6 +118,8 @@ import {
   storageElements,
   type customizationTargets,
   engineButtonsProblem,
+  applyCustomizationPatches,
+  bringsEngineButtons,
   withEngineButtons,
   withoutEngineButtons,
   fileImportDraftProblem,
@@ -3945,7 +3947,23 @@ export class PostgresCustomizationService {
         admitted.change,
       );
       if (drawing.status !== 'drafted') return drawing;
-      const provisional = recordedChange(drawing.change, design);
+      // BUTTON-ACTS-2: the buttons the change brings go in before the one
+      // compile, read off the design it makes; the compiled design is asked
+      // the same below, and only another answer is compiled again.
+      const authored = canonicalAuthoredProjection(design);
+      const made = bringsEngineButtons(drawing.change)
+        ? applyCustomizationPatches(
+            authored as unknown as Record<string, unknown>,
+            [recordedChange(drawing.change, design)],
+            undefined,
+            true,
+          )
+        : null;
+      const change =
+        made?.status === 'applied'
+          ? withEngineButtons(drawing.change, authored, made.authored)
+          : drawing.change;
+      const provisional = recordedChange(change, design);
       // PUBLISH-SET-1: a set too large to record is refused before compiling.
       const tooLarge = oversizedChange(provisional);
       if (tooLarge) return tooLarge;
@@ -3962,7 +3980,7 @@ export class PostgresCustomizationService {
       return {
         status: 'prepared' as const,
         workflowReview: admitted.workflowReview,
-        change: drawing.change,
+        change,
         provisional,
         step,
         candidate,
@@ -4048,7 +4066,7 @@ export class PostgresCustomizationService {
       ),
       prepared.normalized,
     );
-    if (written !== prepared.change) {
+    if (JSON.stringify(written) !== JSON.stringify(prepared.change)) {
       prepared = await prepareOnce(written);
       if (prepared.status !== 'prepared') return prepared;
     }
