@@ -60,8 +60,26 @@ test(
           const events = async (recordId: string) =>
             (await w.outbox(recordId))[0]!.events;
 
+          // A part that fails takes back what it left waiting, so the parts after it
+          // say something of their own.
+          const part = (name: string, run: () => Promise<void> | void) =>
+            t.test(name, async () => {
+              try {
+                await run();
+              } catch (error) {
+                const { rows } = await pool.query<{ id: string }>(
+                  'SELECT message_id::text AS id FROM platform.document_email_mailboxes',
+                );
+                for (const { id } of rows)
+                  await failed(
+                    m.as(m.manager, 'SELECT platform.mail_withdraw($1)', [id]),
+                  );
+                server.turns.message = [];
+                throw error;
+              }
+            });
           let box = '';
-          await t.test(
+          await part(
             'only the owner fills in a mailbox, and it sends nothing before the passkey',
             async () => {
               const stranger = randomUUID();
@@ -119,7 +137,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'the person reads from where it goes and what stands under it; exactly that is taken, once',
             async () => {
               const recordId = await w.issuedNote(clinic, 'Spring visit');
@@ -162,7 +180,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'closed, as the product is: nobody is dialled and it says so',
             async () => {
               const dialled = server.dialled.length;
@@ -188,7 +206,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'too busy twice, then taken: one email, and each time everything is compared again',
             async () => {
               const before = server.taken.length;
@@ -248,7 +266,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'killed after the last dot: the server has one, the page says unknown, and it stays one',
             async () => {
               const before = server.taken.length;
@@ -303,7 +321,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             '“It did not go” waits until the attempt can no longer end; a “later” after it changes nothing, a late “sent” is told',
             async () => {
               const { recordId, at, messageId } = await m.sendIssued(
@@ -348,6 +366,9 @@ test(
                   );
                   await client.query('COMMIT');
                   return rows[0]!.ok;
+                } catch (error) {
+                  await client.query('ROLLBACK');
+                  throw error;
                 } finally {
                   client.release();
                 }
@@ -389,7 +410,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'an address is stopped only for its own fault, and no paper goes to a stopped one',
             async () => {
               server.turns.message = [{ say: '554 5.7.1 looks like spam' }];
@@ -449,7 +470,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'a refused password pauses the mailbox; a new one lets go on what waits; overdue ones end though it is paused',
             async () => {
               server.turns.AUTH = [{ say: '535 5.7.8 no' }];
@@ -532,7 +553,7 @@ test(
             },
           );
 
-          await t.test('somebody takes back one that waits', async () => {
+          await part('somebody takes back one that waits', async () => {
             const one = await m.sendIssued('Taken back', clinic);
             const withdraw = (person: string) =>
               failed(
@@ -549,7 +570,7 @@ test(
             assert.deepEqual(await events(one.recordId), ['stopped:withdrawn']);
           });
 
-          await t.test(
+          await part(
             'the day’s limit holds with two workers, and at the yes',
             async () => {
               const one = await m.sendIssued('Limit 1', clinic);
@@ -596,7 +617,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'each process opens its own keys, and no other login takes a message of a mailbox',
             async () => {
               const { default: pg } = await import('pg');
@@ -674,7 +695,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'another company: its own mailbox, and neither stops nor sends the other’s mail',
             async () => {
               assert.equal(
@@ -731,7 +752,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'a test goes to the mailbox itself, once for a press, and is of no customer',
             async () => {
               const taken = server.taken.length;
@@ -757,7 +778,7 @@ test(
             },
           );
 
-          await t.test(
+          await part(
             'its person leaves: it pauses; the owner takes it over with their own passkey; ending stops what waits',
             async () => {
               const heir = randomUUID();
@@ -830,17 +851,14 @@ test(
             },
           );
 
-          await t.test(
-            'no log holds an address, a word or the password',
-            () => {
-              assert.ok(m.logs.length > 0);
-              assert.doesNotMatch(
-                [...m.logs, ...w.logs].join(''),
-                /@|made-up|Hello|visit/iu,
-              );
-              assert.ok(MAIL_CLOCKS.wall() > 0);
-            },
-          );
+          await part('no log holds an address, a word or the password', () => {
+            assert.ok(m.logs.length > 0);
+            assert.doesNotMatch(
+              [...m.logs, ...w.logs].join(''),
+              /@|made-up|Hello|visit/iu,
+            );
+            assert.ok(MAIL_CLOCKS.wall() > 0);
+          });
         } finally {
           await m.close();
           await w.close();

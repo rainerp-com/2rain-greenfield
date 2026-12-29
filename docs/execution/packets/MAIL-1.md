@@ -1,6 +1,6 @@
 # MAIL-1 — email that really leaves and arrives, and one message for any channel
 
-Status: BUILDING (slice 1 stands and is tested; its gates are filled in below)
+Status: CODE FINAL (slice 1); slice 2 is being finished
 CI tier: pull request
 Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migrations 0403 (slice 1) and 0404 (slice 2), provisional: the stream has to be without a gap, so they take the next numbers here and are renumbered by whoever joins. Design read twice: REVISE at 42bee077b, ACCEPT at d793fd53b with six changes (`origin/claude/review-MAIL-1-design-2`); all six and the short list are in this text and in the code.
 
@@ -167,7 +167,12 @@ Later, each with its own design read: 3. a message without a paper · 4. Gmail s
 | what each answer of a mail server means, TLS, bounds, private addresses, the writer of the email | `test/unit/mail-server-transport.test.ts` |
 | nothing in the product dials | `test/architecture/connector-egress-sites.test.ts` |
 
-@@GATES@@
+**What was run for slice 1,** in the sandbox (Node 22.22.2, PostgreSQL 16), each file by itself: 77 test files that name or use what was touched. PostgreSQL: mailbox-outbox 16, mailbox-lists 10, document-emails 13, -kinds 8, -reminders 12, role-sends-email 11, role-papers-email 1, connection-core 59, staff-decision-registry 11, application-grants 4, address-authority 21, migrations 10, link-later-stands 19, file-off 14, own-buttons-clicks 3: all pass. Unit and architecture: all pass but these five, which are not of this work:
+- `link-set-later.test.ts` (one test) is red on the base this branch began from; `packet/BATCH-286` has the cure already. So has `workflow-record-created-approval.test.ts`, the only file the type check refuses.
+- three tests of `dependency-boundaries.test.ts` and one of `repository-hygiene.test.ts` ask `docker ps`, which the sandbox does not have. GitHub's run has to show them.
+
+Type check of both parts, eslint, Prettier, `regen-shared --check` and `check-expected-red.sh`: clean. The pictures of the database were taken again; a fresh company's own is unchanged.
+**Controls run red and put back:** mail-key-of-a-mailbox-for-the-old-login · mail-later-after-unknown · mail-unknown-goes-again · mail-of-another-company · mail-connected-without-the-seat · mail-over-the-day · mail-settled-by-a-stranger · mail-to-a-private-address · mail-password-on-a-page. Pointed at the live text of 0403 and run again: email-of-a-voided-document · email-to-an-old-address · email-through-another-service · email-old-amount-sent · reminder-of-an-old-amount · reminder-used-up-by-nothing · email-of-a-paid-amount · int1a-wall-connection-secret-read.
 
 **Limits.** One mailbox that sends for each company; plain words and one file; 1,500 emails a day at most; a stopped address is a company's own; a mail server on another port than 465 or 587 is refused.
 **Test it yourself.** `node --import tsx --test test/postgres/mailbox-lists.test.ts` walks the owner's clicks. By hand, in the demo: a page with the list "Mailboxes", then "Connect a mailbox" with an address under `example.com`; the passkey page shows host and address; send a paper: before the yes the page says "Nothing will leave", and after it the email stands in "Mail that did not arrive" as one that waits.

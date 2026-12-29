@@ -33,16 +33,6 @@
           "file": "test/postgres/mailbox-outbox.test.ts",
           "name": "“It did not go” waits until the attempt can no longer end; a “later” after it changes nothing, a late “sent” is told",
           "expected": "(“later” was taken after unknown|email\\.order)"
-        },
-        {
-          "file": "test/postgres/mailbox-outbox.test.ts",
-          "name": "an address is stopped only for its own fault, and no paper goes to a stopped one",
-          "expected": "transaction is aborted"
-        },
-        {
-          "file": "test/postgres/mailbox-outbox.test.ts",
-          "name": "a refused password pauses the mailbox; a new one lets go on what waits; overdue ones end though it is paused",
-          "expected": "messageRefused"
         }
       ]
     },
