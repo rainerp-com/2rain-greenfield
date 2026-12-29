@@ -2,7 +2,7 @@
 
 Status: BUILDING (slices 1 and 2 accepted; the read of 3 to 7 at 1a3a41007 said REVISE, its five points are cured, gates green in lane: ready for the read of the difference)
 CI tier: pull request
-Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; ca5516941 (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
+Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; main c846b14d4 (batch 283, the screens) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
 **The test of RULE ZERO.** The blocks are "Codes to scan" (`declareRecordCodes`), the part "Codes" of a record page, and four acts behind a company's own buttons, on any record type with a page and an edit. Yes: a company turns it on, words, places, moves and takes it off in Customize without us. A scan fills any form by what its boxes take. Nothing here names a part, a person, an asset or a page.
 
@@ -38,7 +38,7 @@ Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2. Slices 3 to 7: REVISE at 1a
 3. Lines: one more on the line that has the record, else a new line with 1, in the draft; nothing is saved. Which box counts is said by an act of the design or is the only number of the line (`line-count.ts`); else a person is told to change it. A line that names a unit by its number is not counted twice. Each scan says what it did, with Undo. Scans wait for one another; one without an answer says so and is never sent again.
 
 ## Slice 3
-1. A paper has one more element, `code` (QR, bars, or a QR with our address), and one more kind, `label`, on five sizes. Only where the type has codes. Reader 278, provisional. Drawn by us (`code-drawing.ts`). What does not fit, or no scanner could read (under 0.25 mm), is refused in words. A label is not kept, sent, signed or linked; the right is that of a preview, or "May make and open papers".
+1. A paper has one more element, `code` (QR, bars, or a QR with our address), and one more kind, `label`, on five sizes. Only where the type has codes. Reader 283, provisional. Drawn by us (`code-drawing.ts`). What does not fit, or no scanner could read (under 0.25 mm), is refused in words. A label is not kept, sent, signed or linked; the right is that of a preview, or "May make and open papers".
 2. Ticked rows: an entry of the catalogue may say `opens`. The runner then says how many, names the rows left out and why, and opens the paper, with no yes; an act that writes keeps its yes. "Print labels", "Make a code" and "Put its code on it" stand on any list.
 3. Goods that arrive: a new list source, "What came in, by lot or number", with both buttons. A code of a batch or unit is of the company whose stock it is, and told only to who may see what came and went there; to others it is an unknown code.
 

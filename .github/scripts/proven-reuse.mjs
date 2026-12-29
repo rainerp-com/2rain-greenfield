@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
-import { repositoryGet, reuseOutputs } from './main-push-reuse.mjs';
-import { patiently, readJobs } from './pr-narrow-reuse.mjs';
+import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
+import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
   executedFull,
   fullTitle,
@@ -38,6 +38,14 @@ const yes = (run) => ({
 const greenAtOnce = (run) =>
   run?.conclusion === 'success' && run.run_attempt === 1;
 
+const tookOver = (jobs) =>
+  jobs.some(({ steps }) =>
+    steps?.some(
+      ({ name, conclusion }) =>
+        name === REUSED_STEP && conclusion === 'success',
+    ),
+  );
+
 async function lookupQueue({
   git,
   get,
@@ -61,15 +69,21 @@ async function lookupQueue({
     baseSha: base,
   });
 
-  // A red of these very files in the queue stands. A second attempt hides the
+  // A red of these very files in the queue stands until a later run of the pull
+  // request repeated it green (CI-ONCE-2: one retry). A second attempt hides the
   // first, so it counts as red.
+  let red = null;
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   )) {
     if (run?.id === runId || greenAtOnce(run)) continue;
-    if ((await mergeCommit(run?.head_sha)).tree === tree)
+    if ((await mergeCommit(run?.head_sha)).tree !== tree) continue;
+    if (run.status !== 'completed' || red)
       return no(`queue run ${run.id} of the same files was not green`);
+    red = run;
   }
+  const repeatedLater = (run) =>
+    !red || Date.parse(run.created_at) > Date.parse(red.updated_at);
 
   const holdsTheseFiles = async (sha) => {
     const merge = await mergeCommit(sha);
@@ -104,24 +118,31 @@ async function lookupQueue({
 
   // A full run of these files: every job of this ci.yml, from this ci.yml.
   const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
+  let redFull = null;
   for (const full of await dispatched(head)) {
     const tested = fullTitle(full)?.[1];
     if (!tested || !(await holdsTheseFiles(tested))) continue;
-    if (full.status !== 'completed' || full.conclusion !== 'success')
+    if (full.status !== 'completed')
       return no(`full run ${full.id} of the same files is not green`);
+    if (full.conclusion !== 'success') {
+      redFull ??= full;
+      continue;
+    }
     if (
       full.head_sha !== head ||
       git('rev-parse', `${head}:.github/workflows/ci.yml`).trim() !== workflow
     )
       return no(`full run ${full.id} used another ci.yml`);
-    return executedFull(
-      full,
-      tested,
-      await readJobs(full, get),
-      git('show', 'HEAD:.github/workflows/ci.yml'),
+    if (
+      !executedFull(
+        full,
+        tested,
+        await readJobs(full, get),
+        git('show', 'HEAD:.github/workflows/ci.yml'),
+      )
     )
-      ? yes(full)
-      : no(`full run ${full.id} left something out`);
+      return no(`full run ${full.id} left something out`);
+    if (repeatedLater(full) && !redFull) return yes(full);
   }
 
   // No full run of these very files. The pull request's own run answers when it
@@ -136,6 +157,8 @@ async function lookupQueue({
   )
     return no(`run ${run.id} is not of this pull request alone`);
   if (run.run_attempt !== 1) return no(`run ${run.id} was run again`);
+  if (!repeatedLater(run))
+    return no(`queue run ${red.id} of the same files was not green`);
   const jobs = await readJobs(run, get);
   if (
     jobs.filter(
@@ -143,13 +166,48 @@ async function lookupQueue({
     ).length !== 1
   )
     return no(`run ${run.id} has no green gate`);
-  const reused = jobs.some(({ steps }) =>
-    steps?.some(
-      ({ name, conclusion }) =>
-        name === REUSED_STEP && conclusion === 'success',
-    ),
-  );
-  if (reused) return yes(run);
+  const reused = tookOver(jobs);
+  if (red && redFull)
+    return no(`full run ${redFull.id} and queue run ${red.id} were both red`);
+  // CI-ONCE-2: a red full run of these files stands, unless this small run came
+  // after it: pr-narrow-reuse.mjs then repeated whatever was not green in it.
+  if (
+    redFull &&
+    !(reused && Date.parse(run.created_at) > Date.parse(redFull.updated_at))
+  )
+    return no(`full run ${redFull.id} of the same files is not green`);
+  if (reused) {
+    // CI-ONCE-2: a red is repeated once. A small run that was red before this
+    // green one was that repeat, so now everything runs. A push of records or
+    // documents, or an empty one, is no cure and does not start the count again;
+    // a changed test, helper or control is, and ends the walk.
+    for (const { candidate, changed } of smallSteps(git, head)) {
+      if (!changed.every((path) => path.endsWith('.md'))) break;
+      for (const other of await listed(
+        `head_sha=${candidate}&event=pull_request`,
+      )) {
+        const tested = TITLE.exec(other?.display_title ?? other?.name ?? '');
+        if (!tested || other.id === run.id || greenAtOnce(other)) continue;
+        const { parents: of } = await mergeCommit(tested[1]);
+        if (of[0] !== base || of[1] !== candidate) continue;
+        const shown = await readJobs(other, get);
+        if (
+          tookOver(shown) &&
+          (other.run_attempt !== 1 ||
+            // The gate is red in every run that was stopped, too.
+            shown.some(
+              ({ name, conclusion }) =>
+                name !== 'CI gate' &&
+                ['failure', 'timed_out'].includes(conclusion),
+            ))
+        )
+          return no(
+            `small run ${other.id} was red before without a cure since`,
+          );
+      }
+    }
+    return yes(run);
+  }
   if (critical(base, commit))
     return no(`run ${run.id} was quick and the change is Critical`);
   // A quick run never looks at what the queue said. So a red of this pull
@@ -190,6 +248,27 @@ async function lookupMain({ git, get, sha }) {
   return no('no green queue run of this commit');
 }
 
+// CI-ONCE-2: every night main runs full once. A commit that had its green night
+// run already is not run again; only the scans are.
+async function lookupNight({ git, get, sha, runId }) {
+  const { listed } = runReader({ git, get, baseSha: sha });
+  for (const run of await listed(`head_sha=${sha}&event=schedule`))
+    if (
+      run?.id !== runId &&
+      run?.head_sha === sha &&
+      fullTitle(run)?.[1] === sha &&
+      run.status === 'completed' &&
+      greenAtOnce(run) &&
+      (await readJobs(run, get)).some(
+        ({ name, conclusion }) =>
+          name === `Executed-file reachability (full ${sha})` &&
+          conclusion === 'success',
+      )
+    )
+      return yes(run);
+  return no('no green night run of this commit');
+}
+
 // Whatever goes wrong, the answer is the normal run.
 export async function decideProven({
   env,
@@ -202,14 +281,27 @@ export async function decideProven({
     const queue = env.GITHUB_EVENT_NAME === 'merge_group';
     const main =
       env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
-    if (!queue && !main) return no('neither the merge queue nor main');
-    if (env.PLAN_TIER !== 'full') return no(`plan is ${env.PLAN_TIER}`);
+    const night =
+      env.GITHUB_EVENT_NAME === 'schedule' &&
+      env.GITHUB_REF === 'refs/heads/main';
+    if (!queue && !main && !night)
+      return no('neither the merge queue nor main');
+    // A landing of documents plans quick; the queue passed its commit as well.
+    if (!main && env.PLAN_TIER !== 'full')
+      return no(`plan is ${env.PLAN_TIER}`);
     // A second attempt would hide the red of the first.
     if (queue && env.GITHUB_RUN_ATTEMPT !== '1')
       return no('this run was run again');
     const sha = env.GITHUB_SHA;
     if (!SHA.test(sha ?? '') || git('rev-parse', 'HEAD').trim() !== sha)
       return no('the checkout is not the commit of this run');
+    if (night)
+      return await lookupNight({
+        git,
+        get,
+        sha,
+        runId: Number(env.GITHUB_RUN_ID),
+      });
     return queue
       ? await lookupQueue({
           git,
@@ -228,12 +320,12 @@ export async function decideProven({
 
 // In the queue `promote` true skips every job that would run, and `proven`
 // keeps the promotion itself from starting one: the gate reads both. Main gets
-// the quick jobs, as after a full queue run.
+// the security scans, as after a full queue run.
 export const provenOutputs = (runId, eventName) => {
   if (!Number.isInteger(runId)) throw new Error('a proof needs a run id');
   return eventName === 'merge_group'
     ? `promote=true\nproven=${runId}\n`
-    : reuseOutputs(runId);
+    : landedOutputs(runId);
 };
 
 async function main() {

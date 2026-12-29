@@ -1126,7 +1126,7 @@ export async function machineIncome(r: Rental) {
       html,
     )?.[0];
     assert.ok(table, words(html).slice(-900));
-    const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+    const cells = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]
       .slice(1)
       .map(([, row]) =>
         [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
@@ -1137,12 +1137,12 @@ export async function machineIncome(r: Rental) {
     // The yard place, 160.00, has an invoice of its own kind and is not in it.
     assert.deepEqual(cells, [
       ['l-1', 'CAD', '540.00', '0.00'],
-      ['l-2', 'CAD', '1230.00', '0.00'],
-      ['All groups', 'CAD', '1770.00', '0.00'],
+      ['l-2', 'CAD', '1,230.00', '0.00'],
+      ['All groups', 'CAD', '1,770.00', '0.00'],
     ]);
     assert.match(
       words(/data-report-chart[\s\S]*?<\/figure>/u.exec(html)?.[0] ?? ''),
-      /Paid · CAD l-2 1230\.00 l-1 540\.00/u,
+      /Paid · CAD l-2 1,230\.00 l-1 540\.00/u,
     );
     // REPORT-OPENS-1: a figure opens the invoices behind it.
     const opened = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(table)?.[1];

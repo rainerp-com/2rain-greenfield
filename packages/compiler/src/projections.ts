@@ -49,6 +49,11 @@ import {
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
 import {
+  COMPANY_LOOK_SURFACE_READER,
+  companyLookOf,
+  declaresCompanyLook,
+} from '../../canonical-model/src/company-look.js';
+import {
   STEP_DEADLINE_SURFACE_READER,
   bindStepDeadlines,
   declaresStepDeadlines,
@@ -297,6 +302,8 @@ import {
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import {
   declaresReportChart,
+  declaresReportChartGrid,
+  REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
@@ -321,7 +328,11 @@ import {
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
 import { compilePresentation } from '../../canonical-model/src/surface-presentation.js';
-import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+  PRESENTATION_READER,
+} from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
   LINE_DATE_TIME_FIELD_READER,
@@ -371,6 +382,8 @@ import {
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
   hidesFillFromFile,
+  declaresShowWhen,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   holdsParts,
@@ -945,6 +958,7 @@ export function lowerBaseProjectionPayloads(
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
+      declaresReportChartGrid(surfaces) ? REPORT_CHART_GRID_SURFACE_READER : 0,
       readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
         ? SOURCE_REPORT_SURFACE_READER
@@ -1401,6 +1415,14 @@ export function lowerBaseProjectionPayloads(
         stepDeadlines: bindStepDeadlines(verificationPackageRevision),
       }),
     };
+  }
+  // SCREENS-UPGRADE-1: how the application looks.
+  const look = companyLookOf(verificationPackageRevision);
+  if (look) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), companyLook: look };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
@@ -2597,6 +2619,25 @@ function surfaceManifestPayload(
     )
       ? PRESENTATION_READER
       : 0,
+    // SCREENS-UPGRADE-1: a column drawn as a bar.
+    original.surfaces.some((surface) =>
+      (
+        surface as {
+          presentation?: { sizing?: readonly { bar?: unknown }[] };
+        }
+      ).presentation?.sizing?.some((entry) => entry.bar !== undefined),
+    )
+      ? PRESENTATION_BAR_SURFACE_READER
+      : 0,
+    // SCREENS-UPGRADE-1: a record page with a look of its own.
+    original.surfaces.some(
+      (surface) =>
+        surface.archetype !== 'list' &&
+        'presentation' in surface &&
+        surface.presentation,
+    )
+      ? PRESENTATION_PAGE_SURFACE_READER
+      : 0,
     // X6 W5: an older reader would compare the operand as a literal value.
     original.surfaces.some((surface) =>
       (
@@ -2749,8 +2790,10 @@ function surfaceManifestPayload(
     madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
+    declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
+    declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

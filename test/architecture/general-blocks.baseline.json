@@ -112,7 +112,17 @@
     "'code'": "the same address, read back out of a scanned text by the reader of every page",
     "START": "the button block: which button of the page the address opens, for a scan or a tag; it writes nothing before its press",
     "COUNT": "the button block: what the form of a record is opened with, one more on its lines; test/postgres/scan-starts-clicks.test.ts",
-    "CAMERA_PATH": "the block of codes on a record type: the window that reads a code with the camera of a phone; test/postgres/scan-camera-clicks.test.ts"
+    "CAMERA_PATH": "the block of codes on a record type: the window that reads a code with the camera of a phone; test/postgres/scan-camera-clicks.test.ts",
+    "'looks'": "Customize itself: which page or list the form for looks and rules is about",
+    "'group'": "the list block: the column a person groups any list by",
+    "'column'": "the list block: the columns a person keeps in sight on any list",
+    "'typing'": "the list block: the row of any list a person types into",
+    "'cell'": "the list block: the value of that row the page starts at",
+    "'saved'": "the list block: the row that was just saved from the list",
+    "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
   },
   "handMadePages": {
     "BOOKS": {
@@ -409,7 +419,8 @@
     "index.ts": "stood on 27 December 2026",
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
-    "timeline-view.ts": "stood on 27 December 2026"
+    "timeline-view.ts": "stood on 27 December 2026",
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
   },
   "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }

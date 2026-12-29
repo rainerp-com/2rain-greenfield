@@ -35,7 +35,7 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "a right that is missing shows no figure and no name",
-          "expected": "1860.00"
+          "expected": "1,860.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
@@ -57,12 +57,12 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "540.00 opens its two invoices of 270.00",
-          "expected": "1230.00"
+          "expected": "1,230.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "void papers, asked for on the page",
-          "expected": "1230.00"
+          "expected": "1,230.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
@@ -72,7 +72,7 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "each cell of a pivot opens its own",
-          "expected": "1860.00"
+          "expected": "1,860.00"
         }
       ]
     },

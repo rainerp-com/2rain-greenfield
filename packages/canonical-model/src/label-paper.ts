@@ -8,7 +8,7 @@ import type { DocumentTemplateRevision } from './document-template-schema.js';
 import { recordCodesOf } from './record-codes.js';
 
 /** An older reader would refuse the sheet, or leave the code out unsaid. */
-export const PAPER_CODE_SURFACE_READER = 278;
+export const PAPER_CODE_SURFACE_READER = 283;
 
 /** Width and height in millimetres, as the rolls are sold. */
 export const LABEL_SIZES = Object.freeze({
