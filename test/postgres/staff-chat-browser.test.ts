@@ -82,6 +82,32 @@ test('a signed-in owner opens the panel in a browser, presses Yes on a change an
         await panel.getByText('It is renamed.').waitFor();
         assert.deepEqual(blocked, [], 'the page blocked its own panel');
 
+        // LINES-AT-ONCE-1: a long list of reasons is all there: the first of
+        // them at once, the others when the person opens them.
+        const card = {
+          type: 'plan',
+          planId: 'made-up',
+          digest: 'made-up',
+          reasons: ['The first reason.'],
+          more: ['The second reason.', 'The third reason.'],
+          steps: [{ text: 'A made-up step', target: 'a record', inputs: [] }],
+        };
+        const asks = (url: URL) => url.searchParams.get('assistant') === 'ask';
+        await page.route(asks, (route) =>
+          route.fulfill({
+            contentType: 'application/x-ndjson',
+            body: JSON.stringify(card) + '\n',
+          }),
+        );
+        await panel.getByLabel('Ask the assistant').fill('A long one');
+        await panel.getByRole('button', { name: 'Send' }).click();
+        await panel.getByText('The first reason.').waitFor();
+        const third = panel.getByText('The third reason.');
+        assert.equal(await third.isVisible(), false);
+        await panel.getByText('And 2 more').click();
+        await third.waitFor();
+        await page.unroute(asks);
+
         await page.locator('.shell-account > summary').click();
         await page
           .getByRole('button', { name: 'Sign out', exact: true })

@@ -426,6 +426,7 @@ import {
   writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { noteRuleReads } from './rule-reads.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -9815,6 +9816,9 @@ async function startFromPlaces(
     return input;
   }
   const target = found.value as string | null;
+  // The person may not see whom the link is about, and then only this tells
+  // that it became another since they looked.
+  noteRuleReads(() => [entity.entityId, input.recordId, fieldId, target]);
   if (!prior)
     return target === null
       ? input
@@ -12576,6 +12580,7 @@ async function applyLogicBlocksToWrite(
       stateFieldId,
       added,
     );
+  noteRuleReads(() => [entity.entityId, input.recordId, added]);
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -15841,6 +15846,12 @@ async function loadFormulaPaths(
         ),
       );
   }
+  noteRuleReads(() => [
+    source.entityId,
+    input.recordId,
+    relationKeys,
+    pathValues,
+  ]);
   return { pathValues, previousRelationKeys, relationKeys, unseen };
 }
 
