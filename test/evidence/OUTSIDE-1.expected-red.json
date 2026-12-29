@@ -672,8 +672,8 @@
       "name": "outside-door-owner-signs",
       "claim": "Only an owner may sign.",
       "file": "db/migrations/0395_outside_door.sql",
-      "original": "  RETURN north_star_internal.standing_is_owner(t, e, p); END $$;",
-      "replacement": "  RETURN true; END $$;",
+      "original": "  RETURN north_star_internal.standing_is_owner(t, e, p); END",
+      "replacement": "  RETURN true; END",
       "test": {
         "files": ["test/postgres/outside-door.test.ts"],
         "namePattern": "^(?:the right to sign is asked of the person who signs)$"
