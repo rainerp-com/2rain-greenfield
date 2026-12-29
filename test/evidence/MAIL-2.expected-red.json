@@ -233,6 +233,11 @@
         },
         {
           "file": "test/unit/mail-parts.test.ts",
+          "name": "a check line is read as its grammar says, and one that cannot be read is no pass",
+          "expected": "'passed' !== 'none'"
+        },
+        {
+          "file": "test/unit/mail-parts.test.ts",
           "name": "nobody is vouched for who cannot be read, and a name is no address",
           "expected": "'passed' !== 'none'"
         }
