@@ -6,7 +6,10 @@ import {
   workOut,
   type FormulaValue,
 } from '../../packages/canonical-model/src/formula-functions.js';
-import { roundedTo } from '../../packages/canonical-model/src/exact-fraction.js';
+import {
+  roundedTo,
+  shared,
+} from '../../packages/canonical-model/src/exact-fraction.js';
 import { evaluateDerivedField } from '../../packages/canonical-model/src/line-totals.js';
 import {
   formulaSampleId,
@@ -470,4 +473,116 @@ test('small things people type as in Excel', () => {
     formulaText(parsed.term, FIELDS),
     '[Sum of Weight (Pebbles)] / [Count of Pebbles] * 2',
   );
+});
+
+/** The answer of a formula, and that it came in under a second. */
+function inTime(formula: string, scale = 2) {
+  // Ran once before, so that only the working out is measured.
+  answer('1 + 1');
+  const from = performance.now();
+  const got = answer(formula, scale);
+  const took = performance.now() - from;
+  assert.ok(took < 1_000, `${formula.slice(0, 40)} took ${String(took)} ms`);
+  return got;
+}
+const TOO_LARGE_NOW = {
+  status: 'empty',
+  why: FORMULA_FAULT_SENTENCES.tooLarge,
+};
+
+test('a sum of long fractions is stopped at the one limit, under a second', () => {
+  // Sums of 16 inside a sum: 1/0.997^1333 and its like share nothing.
+  const parts: string[] = [];
+  for (let last = 997; last > 2 && parts.length < 144; last -= 6)
+    parts.push(`1/0.${String(last).padStart(3, '0')}^1333`);
+  const sums: string[] = [];
+  for (let at = 0; at < parts.length; at += 16)
+    sums.push(`SUM(${parts.slice(at, at + 16).join(';')})`);
+  const formula = `SUM(${sums.join(';')})`;
+  assert.ok(formula.length > 1_700 && formula.length <= 2_000);
+  assert.deepEqual(inTime(formula), TOO_LARGE_NOW);
+  // The answer that exists, so IFERROR puts it right as any other.
+  assert.deepEqual(inTime(`IFERROR(${sums[0]!}; 7)`), {
+    status: 'value',
+    value: '7',
+  });
+});
+
+test('a long exponent of a broken power counts to 36 places, under a second', () => {
+  // 1.0003^800 = 1.27120..., and 2 to that.
+  const got = inTime('2 ^ (1.0003 ^ 800)', 6);
+  assert.ok(got.status === 'value', JSON.stringify(got));
+  assert.equal(got.value, (2 ** (1.0003 ** 800)).toFixed(6));
+  // One took a third of a second, so a hundred of them half a minute.
+  const row = Array.from(
+    { length: 16 },
+    (_, at) => `2^(1.0003^${String(800 - at)})`,
+  ).join(';');
+  const many = inTime(`SUM(${Array(6).fill(`SUM(${row})`).join(';')})`);
+  assert.equal(many.status, 'value');
+  assert.deepEqual(inTime('2 ^ (10 ^ 30 * 10 ^ 30)'), TOO_LARGE_NOW);
+  // A third stays a third.
+  assert.deepEqual(inTime('ROUNDDOWN(1000 ^ (1 / 3); 12)', 12), {
+    status: 'value',
+    value: '10',
+  });
+});
+
+test('a product, a difference and a quotient keep to the same limit', () => {
+  for (const formula of [
+    '1.0003^800 * 1.0007^800',
+    'ABS(1/0.997^1333 - 1/0.991^1333)',
+    'ABS(1/0.997^1333 / 1.0007^800)',
+    'MOD(1/0.991^1333; 1/0.997^1333)',
+  ])
+    assert.deepEqual(inTime(formula), TOO_LARGE_NOW, formula);
+  // Next to nothing is not too large, however long it would be as a fraction.
+  assert.deepEqual(inTime('16 ^ -2000 + 1'), { status: 'value', value: '1' });
+});
+
+test('an ordinary loan stays far inside the limit and is exact', () => {
+  // 250,000 at 4.99 % a year over 360 months; what is long shortens away.
+  const month = '(1 + 0.0499 / 12) ^ 360';
+  const rate = 0.0499 / 12;
+  const expected = (250_000 * rate) / (1 - (1 + rate) ** -360);
+  for (const formula of [
+    `ROUND(250000 * (0.0499 / 12 * ${month}) / (${month} - 1); 2)`,
+    'ROUND(250000 * (0.0499 / 12) / (1 - (1 + 0.0499 / 12) ^ -360); 2)',
+  ])
+    assert.deepEqual(inTime(formula), {
+      status: 'value',
+      value: expected.toFixed(2),
+    });
+});
+
+test('what two numbers share is found as Euclid finds it', () => {
+  const plainly = (a: bigint, b: bigint): bigint => {
+    while (b) [a, b] = [b, a % b];
+    return a < 0n ? -a : a;
+  };
+  let seed = 7n;
+  const some = (bits: number) => {
+    let made = 1n;
+    for (let at = 0; at < bits; at += 32) {
+      seed = (seed * 6364136223846793005n + 1442695040888963407n) % 2n ** 64n;
+      made = (made << 32n) + (seed >> 32n);
+    }
+    return made >> BigInt(32 - (bits % 32));
+  };
+  for (let round = 0; round < 400; round += 1) {
+    const both = some((round * 37) % 900);
+    const [a, b] = [some((round * 53) % 2500), some((round * 101) % 2500)];
+    for (const [one, other] of [
+      [a * both, b * both],
+      [-a * both, both],
+      [a, a + 1n],
+      [a * both, 0n],
+      [2n ** BigInt(round * 9), a << BigInt(round)],
+    ] as const)
+      assert.equal(shared(one, other), plainly(one, other));
+  }
+  // Every quotient is 1: the most steps there are.
+  let [f, g] = [1n, 1n];
+  for (let at = 0; at < 5_000; at += 1) [f, g] = [g, f + g];
+  assert.equal(shared(f * 77n, g * 77n), 77n);
 });

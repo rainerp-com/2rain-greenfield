@@ -1938,6 +1938,11 @@ export function evaluateDerivedField(
       throw new TypeError('a derived operand is not a number');
     return null;
   };
+  /** FORMULAS-1: a number beyond the one limit (`exact-fraction.ts`). */
+  const within = (value: Exact | null): Exact | null => {
+    if (!value) fault = 'tooLarge';
+    return value;
+  };
   const evaluate = (term: DerivedTerm, whole: boolean): Exact | null => {
     switch (term.kind) {
       case 'call':
@@ -2054,20 +2059,15 @@ export function evaluateDerivedField(
         if (!left || !right) return null;
         if (term.operator === 'divide') {
           if (whole && isWhole(term) && right.coefficient !== 0n)
-            return dividedBy(left, right);
+            return within(dividedBy(left, right));
           if (right.coefficient === 0n) fault = 'dividedByNothing';
           return exactQuotient(left, right, term.scale ?? 0);
         }
-        if (term.operator === 'multiply') return times(left, right);
-        if (left.over !== undefined || right.over !== undefined)
-          return plus(left, term.operator === 'add' ? right : negated(right));
-        const scale = Math.max(left.scale, right.scale);
-        const a = align(left, scale);
-        const b = align(right, scale);
-        return {
-          coefficient: term.operator === 'add' ? a + b : a - b,
-          scale,
-        };
+        return within(
+          term.operator === 'multiply'
+            ? times(left, right)
+            : plus(left, term.operator === 'add' ? right : negated(right)),
+        );
       }
     }
   };
@@ -2196,44 +2196,27 @@ export function evaluateDerivedField(
   }
   // BILLING-RULES-REDO-1 fix lane: a priced gross is carried as an exact
   // ratio, so a quotient in it is never rounded before the line is.
-  const ratio = (term: DerivedTerm): Ratio | null => {
-    if (term.kind !== 'arithmetic') {
-      const value = evaluate(term, false);
-      return value
-        ? {
-            numerator: value.coefficient,
-            denominator: denominatorOf(value),
-          }
-        : null;
-    }
-    const left = ratio(term.left);
-    const right = ratio(term.right);
+  const unrounded = (term: DerivedTerm): Exact | null => {
+    if (term.kind !== 'arithmetic') return evaluate(term, false);
+    const left = unrounded(term.left);
+    const right = unrounded(term.right);
     if (!left || !right) return null;
-    let numerator: bigint;
-    let denominator: bigint;
-    if (term.operator === 'divide') {
-      if (right.numerator === 0n) return null;
-      numerator = left.numerator * right.denominator;
-      denominator = left.denominator * right.numerator;
-    } else if (term.operator === 'multiply') {
-      numerator = left.numerator * right.numerator;
-      denominator = left.denominator * right.denominator;
-    } else {
-      const a = left.numerator * right.denominator;
-      const b = right.numerator * left.denominator;
-      numerator = term.operator === 'add' ? a + b : a - b;
-      denominator = left.denominator * right.denominator;
-    }
-    if (denominator < 0n) {
-      numerator = -numerator;
-      denominator = -denominator;
-    }
-    let a = numerator < 0n ? -numerator : numerator;
-    let b = denominator;
-    while (b) [a, b] = [b, a % b];
-    return a > 1n
-      ? { numerator: numerator / a, denominator: denominator / a }
-      : { numerator, denominator };
+    if (term.operator === 'divide')
+      return right.coefficient === 0n ? null : within(dividedBy(left, right));
+    return within(
+      term.operator === 'multiply'
+        ? times(left, right)
+        : plus(left, term.operator === 'add' ? right : negated(right)),
+    );
+  };
+  const ratio = (term: DerivedTerm): Ratio | null => {
+    const value = unrounded(term);
+    return (
+      value && {
+        numerator: value.coefficient,
+        denominator: denominatorOf(value),
+      }
+    );
   };
   const exact = field.pricing ? null : evaluate(field.expression, false);
   const gross = field.pricing ? ratio(field.expression) : null;
@@ -2261,7 +2244,7 @@ export function evaluateDerivedField(
       },
       field.scale,
     );
-    if (priced.kind === 'absent') return { kind: 'absent' };
+    if (priced.kind === 'absent') return absent();
     if (priced.kind === 'invalid')
       return { kind: 'pricingInvalid', reason: priced.reason };
     coefficient = priced.coefficient;

@@ -17,6 +17,7 @@ import {
   dividedBy,
   fractionOf,
   magnitude,
+  MAXIMUM_EXACT_DIGITS,
   negated,
   plus,
   roundedTo,
@@ -116,10 +117,9 @@ const WHOLE_DIGITS = 38;
 const FRACTION_PLACES = 18;
 const DECIMAL_PLACES = 36;
 
-const exactly = (exact: ExactNumber): FormulaValue => ({
-  kind: 'number',
-  exact,
-});
+/** `null`: beyond the one limit of an exact number (`exact-fraction.ts`). */
+const exactly = (exact: ExactNumber | null): FormulaValue =>
+  exact ? { kind: 'number', exact } : fault('tooLarge');
 
 /** The largest whole number whose square is not above `value`. */
 function wholeRoot(value: bigint): bigint {
@@ -136,10 +136,12 @@ function squareRoot(
   value: ExactNumber,
   scale: number,
   mode: CalculationRounding,
-): ExactNumber {
+): ExactNumber | null {
   const above = value.coefficient;
   const below = denominatorOf(value);
-  const { coefficient, over = 1n, ...lowest } = fractionOf(above, below);
+  const least = fractionOf(above, below);
+  if (!least) return null;
+  const { coefficient, over = 1n, ...lowest } = least;
   // Of a square the root is exact: 0.25, 1/9.
   const under = ten(lowest.scale % 2 ? lowest.scale + 1 : lowest.scale) * over;
   const top = lowest.scale % 2 ? coefficient * 10n : coefficient;
@@ -204,26 +206,37 @@ function toThePower(
         ? fault('dividedByNothing')
         : number(0n);
   if (base.coefficient < 0n && !whole) return fault('rootOfMinus');
+  if (magnitude(wholeOf(exponent)) >= ten(WHOLE_DIGITS))
+    return fault('tooLarge');
+  // The work below grows with the digits of the exponent. A third stays a
+  // third; what is longer than 36 places is cut to them.
+  if (whole) exponent = { coefficient: wholeOf(exponent), scale: 0 };
+  else if (denominatorOf(exponent) > ten(DECIMAL_PLACES))
+    exponent = {
+      coefficient: roundedTo(exponent, DECIMAL_PLACES),
+      scale: DECIMAL_PLACES,
+    };
   const size = magnitude(base.coefficient);
   const under = denominatorOf(base);
   const [longest, below] = [String(size).length, String(under).length];
   if (whole) {
     const n = magnitude(wholeOf(exponent));
-    if (n * BigInt(Math.max(longest, below - 1, 1)) <= 4_000n) {
+    const digits = Math.max(
+      longest,
+      base.over === undefined ? below - 1 : below,
+    );
+    if (n * BigInt(digits) <= BigInt(MAXIMUM_EXACT_DIGITS)) {
       // Plain multiplication: exact, whatever its places.
       const [a, b] = [base.coefficient ** n, under ** n];
-      const up = exponent.coefficient >= 0n;
-      return up
-        ? magnitude(a) >= b * ten(WHOLE_DIGITS)
-          ? fault('tooLarge')
-          : exactly(
-              base.over === undefined
-                ? { coefficient: a, scale: base.scale * Number(n) }
-                : fractionOf(a, b),
-            )
-        : b >= magnitude(a) * ten(WHOLE_DIGITS)
-          ? fault('tooLarge')
-          : exactly(fractionOf(b, a));
+      const [top, bottom] = exponent.coefficient >= 0n ? [a, b] : [b, a];
+      if (magnitude(top) >= magnitude(bottom) * ten(WHOLE_DIGITS))
+        return fault('tooLarge');
+      const exact =
+        top === a && base.over === undefined
+          ? { coefficient: a, scale: base.scale * Number(n) }
+          : fractionOf(top, bottom);
+      // 16^-2000 is next to nothing, but too long as a decimal: rounded below.
+      if (exact) return exactly(exact);
     }
   }
   // e^(exponent x ln base), with far more places than are kept.
@@ -775,10 +788,13 @@ export function workOut(
       value.kind === 'number' ? [value.exact] : [],
     );
     if (!given.length) return EMPTY;
-    const sum = given.reduce(plus);
+    const sum = given.reduce<ExactNumber | null>(
+      (all, one) => all && plus(all, one),
+      { coefficient: 0n, scale: 0 },
+    );
     // The average is the exact fraction; whoever uses it rounds it, once.
     return exactly(
-      name === 'total'
+      name === 'total' || !sum
         ? sum
         : dividedBy(sum, { coefficient: BigInt(given.length), scale: 0 }),
     );
@@ -808,10 +824,11 @@ export function workOut(
       const right = exactAt(values, 1);
       if (right.coefficient === 0n) return fault('dividedByNothing');
       // As in Excel the rest has the sign of what it is divided by.
-      const fits = roundedTo(dividedBy(left, right), 0, 'floor');
-      return exactly(
-        plus(left, negated(times(right, { coefficient: fits, scale: 0 }))),
-      );
+      const parts = dividedBy(left, right);
+      const taken =
+        parts &&
+        times(right, { coefficient: roundedTo(parts, 0, 'floor'), scale: 0 });
+      return exactly(taken && plus(left, negated(taken)));
     }
     case 'sqrt': {
       const value = exactAt(values, 0);
