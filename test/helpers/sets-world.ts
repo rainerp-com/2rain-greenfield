@@ -296,7 +296,9 @@ export async function setsWorld(
   /** The sentence a press was refused with. */
   const refused = async (press: Promise<unknown>): Promise<string> => {
     try {
-      const result = (await press) as { outcome?: string };
+      const result = (await press) as string | { outcome?: string };
+      // What a line's own create gives back is its ID.
+      assert.ok(typeof result !== 'string', 'it was not refused');
       assert.notEqual(result.outcome, 'succeeded', 'it was not refused');
       return JSON.stringify(result);
     } catch (error) {

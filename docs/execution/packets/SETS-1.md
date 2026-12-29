@@ -4,7 +4,7 @@ Status: STOP (built; the last gates of the lane run)
 CI tier: pull request
 Branch `packet/SETS-1` from `packet/BATCH-286` de8fb8978, with `packet/PROVE-1` merged. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
 
-**New grants: NONE. Migration: NONE. New setting: `sets` of `extendLifecycle.stock`, closed for the assistant and the staff (that part of the kind waits for its own review already).**
+**New grants: NONE. Migration: NONE.** New answer: `sets` of `extendLifecycle.stock`. That part of the kind is closed for a member of staff already and stays so, here and in SQL; the assistant may draft it, and the owner says yes.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** "Lines take stock" with one more answer, and "Lines can contain another list" as it is. Yes: on any record type with two line tables, also one made this morning. No page, button or record type is ours, and no code names one.
 
@@ -31,3 +31,29 @@ A line of one table (the priced one) names a thing. Its parts stand on another l
 | Chosen, refused in words, card, form, rounding, older runtime | `test/unit/line-stock-sets.test.ts` |
 | The gap of PROVE-1 row 6 turned round | `prove-1-sold-set` |
 
+## Rights and companies
+The parts are written with the right that adds, changes or removes a stock line, asked in the record's company; without it the priced line is not saved either. A sentence names a parts list only to who may read lists. Lists, items and lines are read in the record's company. Costs and what a line is sold for are shown to who may read them there.
+
+## Controls that were run red (`test/evidence/SETS-1.expected-red.json`)
+Take without parts; a hold without parts; goods of their own line twice; the right on the parts; the list of another company.
+
+## Limits
+- "Free" takes off what is held, not what is booked on a calendar: the same figure "What is free" gives.
+- A record with plain goods and sets is taken with two presses, one slip for each table.
+- An item that is changed from "not kept" to "kept in stock" later: saved lines keep their parts.
+- "Count the parts of each line for what it names" holds one link: a record whose parts already count for a section cannot count them for sets as well.
+- `set_costs` reads at most 2,000 records with sets, `whole_sets` 1,000 lists; beyond that it says there are too many.
+- A part whose lines table needs another field filled in than a text cannot be written; Customize says so. A lines table made as "linked document" makes its money columns required.
+- Moving a priced line with its parts to another record is refused.
+- A part followed by lot or serial number: Take asks for it; a move that holds refuses it by name, as for any goods.
+- **Doors the read asked a test of, and that cannot bring such a line** (read in the code, no test): an import refuses lines of another record (`file-import.ts`, `refusalIn`); a record template writes values and no links (`record-template-content.ts`, `cells`); a workflow that acts by itself links only to the record that started it (`workflow-gateway.ts`). A template's lines and a Raise share one writer, which is proved by Raise.
+
+## Not checked
+A company in production. Speed with thousands of priced lines on one record. The page was not clicked through in a browser; its form is tested as HTML. Three cases of `repository-hygiene` and `dependency-boundaries` need Docker, which this machine has not.
+
+## Test it yourself
+1. Customize: a type "Order" with lines "Sold" (a link to a parts list, "How many", "Price") and lines "Goods" (a link to Item, "Quantity"), and a link to a place.
+2. "Lines take stock" on Goods; then on the same page "One line that stands for a set": Sold, by its parts list, as many as How many says, sold for Price.
+3. A parts list "Cart": 1 frame, 2 wheels. An order with one Sold line: Cart, 5, 100.00. Goods shows 5 frames and 10 wheels.
+4. Take, read the slip, confirm; press Take again: nothing is left. Put 1 wheel back.
+5. A list over "Whole sets that can be put together now", and one over "What sold sets cost".

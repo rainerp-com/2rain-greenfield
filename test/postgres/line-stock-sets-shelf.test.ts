@@ -28,6 +28,7 @@ import {
   wholeSetsList,
 } from '../helpers/sets-design.js';
 import { rowsOfSource, setsWorld } from '../helpers/sets-world.js';
+import { comesIn } from '../helpers/tracked-documents.js';
 
 test(
   'SETS-1: plain goods and sets on one order, turned on while orders stand',
@@ -222,6 +223,59 @@ test(
                 [['Cart', '24', 'WHEEL']],
               );
               void [kit, carts];
+            },
+          );
+
+          await t.test(
+            '4 wheels in one place and 3 in another: 2 sets and 1, never 3',
+            async () => {
+              const [f, wh] = [
+                await w.stockItem('F-2', '9'),
+                await w.stockItem('W-2', '4'),
+              ];
+              await w.quib('Two places', [
+                { qty: '1', item: f },
+                { qty: '2', item: wh },
+              ]);
+              const { values } = await w.world.read('location', w.van);
+              const yard = randomUUID();
+              w.succeeded(
+                await w.world.invoke('location_create', {
+                  recordId: yard,
+                  relations: {},
+                  values: {
+                    ...Object.fromEntries(
+                      Object.entries(values).filter(
+                        ([id, value]) =>
+                          value !== null &&
+                          /location_(?:type|status)$/u.test(id),
+                      ),
+                    ),
+                    [`${NS}field.location_code`]: 'YARD',
+                    [`${NS}field.location_name`]: 'Yard',
+                  } as never,
+                }),
+              );
+              await comesIn(w.world, wh, yard, [['', '3']]);
+              await comesIn(w.world, f, yard, [['', '9']]);
+              const rows = await rowsOfSource(
+                w.app.runtime,
+                wholeSetsList.surface,
+              );
+              const at = (name: string) => `northstar.stock:column.${name}`;
+              assert.deepEqual(
+                rows
+                  .filter((row) => row[at('parts_list_name')] === 'Two places')
+                  .map((row) => [
+                    String(row[at('whole_sets')]),
+                    row[at('stops')],
+                  ])
+                  .sort(),
+                [
+                  ['1', 'W-2'],
+                  ['2', 'W-2'],
+                ],
+              );
             },
           );
 
