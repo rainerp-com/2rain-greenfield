@@ -18,7 +18,7 @@ Then the lists "What is likely to come" (a row for each thing, with "Keep as exp
 - **Estimate** (`expected-need.ts`): whole weeks or months; the last third is held back (3 to 6 months, 3 to 13 weeks); an average, a straight line and last year with 0 to 20 % more or less go on from what lies before; the least wrong one is taken and the row says how wrong each was. Low and high: its largest miss. Fewer than 6 times, or 4 with anything in them: "Too little history". Stored nowhere.
 - **Kept numbers** are ordinary records. The same number for several times in a row is one record with a last day. A press changes no record: the newest counts, and archiving it brings the older one back.
 - **Whose number it is** comes from the stored record of the press: it is calculated only while its thing, day, number and last day are what the press wrote. Anything else is a person's and stands above. Of two persons' numbers the one changed last counts; list and sum name both.
-- **What eats it** (ruling 1): whole lines of the named orders, open or finished, by the plan's own day; without a day, by when they were written. Drafts and cancelled ones eat nothing. What makes something eats only under "Everything that goes out". If the past is one of these orders it must go by the plan's day.
+- **What eats it** (ruling 1): whole lines of the named orders, open or finished, by the plan's own day; without a day, by when they were written. Of a line finished after a part of it went out, that part: 20 ordered, 14 went out, 6 written again are 20, not 26. Drafts and cancelled ones eat nothing. What makes something eats only under "Everything that goes out". If the past is one of these orders it must go by the plan's day.
 - **Use** (ruling 2) counts for days without a number, against what is ordered on those days alone, then both are added: 41, not 25.
 - **A month** (ruling 3) is laid over the days still to come in pieces of seven, never more a day than its number divided by its days: 10 + 22.5. A week stays one piece.
 - **Further ahead** (ruling 4): numbers beyond a thing's own delivery time only hand needs to its parts, each taking what lies within its own time. The sum says where the numbers end, and what below has no delivery days.
@@ -39,12 +39,13 @@ The lists of what is likely rest on all of the past and all of the numbers; "Wha
 
 ## For the orchestrator to overrule, one line each
 - "This week" is the first of the weeks ahead, so the last one never needs a week of last year that is not over.
-- Parts of an open job that should have begun before this week use up this week's number, as they do while it is a draft: otherwise opening the job would order more.
+- What a job takes uses up the week it should begin in; where that is over, or it has no day, only the week it was written in, a draft like an open one (M2 of the read: 30 + 40 = 70, not 40).
 - Without delivery days only the running week or month counts, and the sum says so.
 - One kind of thing has one record type of numbers; week cannot become month on it.
 
 ## Speed (4 cores, this sandbox): 2,000 things, 52 weeks, 200,000 rows (`expected-need-many`)
-"What is likely to come" 3.7 s, 8 MB more. All 104,000 rows by week 6.3 s, 279 MB more. "What to order" 3.5 s without and 4.1 s with 2,000 kept numbers. One part in 2,000 things over 52 weeks, arithmetic alone: 0.4 s.
+"What is likely to come" 3.2 s. All 104,000 rows by week 4.8 s. "What to order" 3.0 s without and 3.6 s with 2,000 kept numbers. One part in 2,000 things over 52 weeks, arithmetic alone: 0.4 s.
+Memory, measured again: what the process grew by, which stood here before (8 and 279 MB), says little: the same list gave 12 MB once and 226 MB another time, for it counts rubbish not yet cleared. What is really held when the rows go to the database: 104,000 rows with the long "Why" on each 155 MB, with it once for each thing 63 MB; at the limit of 120,000 rows 80 MB (rows as this list has them, the arithmetic alone, garbage cleared). Five people at once at the limit: about 400 MB. The list by week, and "Was it right", stop at 120,000 rows; the first says so before its rows are made and opens from one thing.
 
 ## Gates
 - PostgreSQL on the final program of all three slices, each file whole and green: `expected-need` 8 steps, `-real` 6, `-judged` 3, `-what-if` 5, `-many` 2; and, for the engine that was widened, `buy-enough` 9 (`-again` 9, `-units` 2), `buying-orders-safety` 10, `made-plan` 5 (`-edges` 9). At slice 1, not again since: `buy-enough-many` 2, `buying-orders` 6 (`-clicks`, `-counting` 11), `line-prices-buying` 4, `made-plan-clicks`, `made-plan-yard` 4, `cost-plan` 10. Every new list is read without one right, each in turn.

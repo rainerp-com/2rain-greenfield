@@ -236,7 +236,7 @@ test(
                   new Set([...(await ask(...asked)), hidden]);
                 try {
                   for (const page of [await plan.open(), await order.open()]) {
-                    assert.equal(page.status, 200, page.text.slice(-600));
+                    assert.match(page.text, /You may not open/u);
                     assert.doesNotMatch(
                       page.text,
                       /\d+ EA/u,
