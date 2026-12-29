@@ -10,10 +10,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
+import { priceAnswer } from '../../apps/web/src/engine-answers/price-of-time.js';
+import { billingEvidenceQuery } from '../../packages/canonical-model/src/billing.js';
+import { SERVICE_USE_LATEST } from '../../packages/canonical-model/src/service-evidence.js';
+import {
+  billingPlannedPrice,
+  billingPlansIn,
+  readServiceUse,
+  recordsOfQuotes,
+} from '../../packages/postgres-provider/src/billing-quote.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+
+import {
+  pricePlan,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { ZONE } from '../helpers/hire-design.js';
 import { done, put } from '../helpers/hire-corrections.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import {
   askedPrice,
+  everyday,
+  inItOf,
   partsOf,
   told,
   totalOf,
@@ -28,6 +52,7 @@ import {
   type Hires,
 } from '../helpers/rate-hires.js';
 
+const NS = 'northstar.app:';
 const HIRES = {
   local: 'custom_hires',
   label: 'Hires',
@@ -46,6 +71,129 @@ const BACK = 2 * DAY + 3 * HOUR;
 const AGAIN = { start: '2026-06-03T16:00', end: '2026-06-06T15:00' };
 type Hire = Awaited<ReturnType<Hires['hire']>>;
 
+const STAND = 'Stand';
+const HANDLING = 'Handling';
+const money = (id: string) => ({
+  kind: 'money',
+  id,
+  currency: 'CAD',
+  scale: 2,
+});
+/** A type of its own: a price with a least amount and a percentage of it,
+ * and one that no button bills. */
+const STANDS = { local: 'custom_stands', tools: '' } as const;
+const stands = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Stands',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}entity.${STANDS.local}`,
+      label: 'Customer',
+      target: `${NS}entity.party`,
+      required: true,
+    },
+    ...(['Starts at', 'Ends at'] as const).map((label) => ({
+      kind: 'addDateTimeField',
+      schemaVersion: 'northstar.date-time-field/v1',
+      target: {
+        kind: 'tenantRecordType',
+        recordTypeId: `${NS}entity.${STANDS.local}`,
+      },
+      fieldId: `${NS}field.${STANDS.local}_${label.toLowerCase().replace(' ', '_')}`,
+      label,
+      required: true,
+      zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+    })),
+  ],
+} as unknown as CustomizationPatch;
+const beside = [
+  {
+    ...pricePlan({
+      name: STAND,
+      unit: 'day',
+      schedule: 'end',
+      currency: 'CAD',
+    }),
+    drafts: true,
+  },
+  {
+    ...pricePlan({
+      name: HANDLING,
+      unit: 'atStart',
+      schedule: 'end',
+      currency: 'CAD',
+    }),
+    drafts: false,
+  },
+].map(({ drafts, ...plan }) => {
+  const [first] = plan.components;
+  const [price] = plan.slots;
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRatePlanVersion',
+        schemaVersion: 'v6',
+        ratePlan: drafts
+          ? {
+              ...plan,
+              slots: [
+                price,
+                money('least'),
+                { kind: 'percentage', id: 'waiver', scale: 2 },
+              ],
+              components: [
+                {
+                  ...first,
+                  minimumMoney: 'least',
+                  timing: { when: 'arrears' },
+                },
+                {
+                  id: 'waiver',
+                  kind: 'percentage',
+                  stage: 'afterCapBeforeTax',
+                  taxClassification: 'standard',
+                  rate: 'waiver',
+                  base: { componentId: first!.id, stage: 'gross' },
+                },
+              ],
+            }
+          : plan,
+      },
+      {
+        kind: 'bindRatePlan',
+        schemaVersion: 'v6',
+        ...(!drafts && { binding: plan.id.toLowerCase() }),
+        plan: { id: plan.id, version: '1' },
+        billedType: `${NS}entity.${STANDS.local}`,
+        roles: {
+          customer: `${NS}relation.${STANDS.local}_customer`,
+          currency: `${NS}field.${STANDS.local}_currency`,
+          start: `${NS}field.${STANDS.local}_starts_at`,
+          end: `${NS}field.${STANDS.local}_ends_at`,
+          zone: ZONE,
+        },
+        source: { kind: 'agreedInterval' },
+        ...(drafts && {
+          drafts: {
+            documentType: `${NS}entity.custom_hire_invoice`,
+            wordsField: `${NS}field.custom_hire_invoice_lines_item`,
+          },
+        }),
+      },
+    ],
+  } as unknown as CustomizationPatch;
+});
+
 test(
   'OUTSIDE-1: a hand-over that was billed and taken back leaves the price of a new one',
   { timeout: 1_200_000 },
@@ -63,6 +211,9 @@ test(
             controls(shown.html, 'confirmationGrant'),
           );
           assert.equal(answer.status, 303, words(answer.html));
+          await publishedAt(day);
+        };
+        const publishedAt = async (day: string) => {
           const client = await pool.connect();
           try {
             await client.query('SET session_replication_role = replica');
@@ -106,11 +257,11 @@ test(
               [on.recordId],
             )
           ).rows[0]!;
-        const ask = async (on: Hire) =>
+        const ask = async (on: Hire, local: string = HIRES.local) =>
           told(
-            await askedPrice(app.runtime, HIRES.local, {
+            await askedPrice(app.runtime, local, {
               recordId: on.recordId,
-              revision: (await world.read(HIRES.local, on.recordId)).revision,
+              revision: (await world.read(local, on.recordId)).revision,
             }),
           );
         const utc = (civil: string) => `${civil}:00-06:00`;
@@ -183,8 +334,62 @@ test(
         };
 
         await t.test(
+          'a least amount, a percentage, a fee and a rule without a button: each is named, and they add up',
+          async () => {
+            const units = await hire(STANDS, FIRST, 3);
+            for (const [rule, ...amounts] of [
+              // As the form lists them: the least amount, the day, the part.
+              [STAND, '80', '10', '10'],
+              [HANDLING, '7'],
+            ] as const) {
+              const form = controls(
+                await units.get(true),
+                'name="priceAmount0"',
+                `name="pricePlan" value="${rule}"`,
+              );
+              const shown = await units.post({
+                ...form,
+                ...Object.fromEntries(
+                  amounts.map((amount, k) => [
+                    `priceAmount${String(k)}`,
+                    amount,
+                  ]),
+                ),
+                priceFrom: '2026-01-01',
+              });
+              const done = await units.post(
+                controls(shown.html, 'confirmationGrant'),
+              );
+              assert.equal(done.status, 303, words(done.html));
+              await publishedAt('2024-01-01');
+            }
+            const asked = await ask(units, STANDS.local);
+            // Three days are 30.00; the least of 80.00 adds 50.00, and 10 % is
+            // of all of it.
+            assert.equal(totalOf(asked), 'CAD 95.00', partsOf(asked).join());
+            assert.deepEqual(inItOf(asked), [
+              `In it: 30.00 for the time itself, 50.00 added by the least amount of “${STAND}”, 7.00 for “${HANDLING}”, 8.00 for “waiver”.`,
+              'Of this, 7.00 is not billed by a button.',
+            ]);
+            const [row] = priceAnswer(asked, units.recordId).rows;
+            assert.deepEqual(row!.say?.slice(0, 2), inItOf(asked));
+            await units.elapsed(4 * DAY);
+            await units.generate();
+            assert.equal(sum(await cents(units)), 8800);
+            // Nine days: the least amount added nothing, and is not named.
+            assert.deepEqual(
+              inItOf(await ask(await hire(STANDS, FIRST, 9), STANDS.local)),
+              [
+                `In it: 90.00 for the time itself, 7.00 for “${HANDLING}”, 9.00 for “waiver”.`,
+                'Of this, 7.00 is not billed by a button.',
+              ],
+            );
+          },
+        );
+        await t.test(
           'booked again from another day: the price of now, as the bill asks',
           async () => {
+            await moved.elapsed(BACK + 3 * HOUR);
             const goes = await bookedAgain(moved, THIRD);
             assert.equal(await same(moved, goes, later), 'CAD 300.00');
           },
@@ -236,8 +441,84 @@ test(
             (all) => all,
           );
         });
+        await t.test(
+          'a history that is not of this record as it stands, or holds use, is not priced',
+          async () => {
+            const { host, port, database } = pool.options;
+            const asRuntime = new pg.Pool({
+              host,
+              port,
+              database,
+              user: 'north_star_runtime',
+            });
+            const [fresh, other] = [
+              await hire(HIRES, FIRST, 3),
+              await hire(HIRES, FIRST, 3),
+            ];
+            try {
+              await app.runtime.entry.run(everyday, async (view) => {
+                const { bindings } = billingPlansIn(
+                  view.projections.surface.payload,
+                ).find((plan) => plan.id === HIRES.rule)!;
+                const definition = registeredSemanticQueryFromPinnedView(
+                  view,
+                  bindings!.quoteQueryId,
+                );
+                assert.ok(definition?.queryType === 'get');
+                const gateway = app.runtime.queryGateway;
+                const read = async ({ recordId }: Hire) => {
+                  const args = {
+                    recordId,
+                    [definition.legalEntityScope!.operand.parameterId]: COMPANY,
+                  };
+                  const result = await recordsOfQuotes(() =>
+                    gateway.invoke(view, {
+                      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                      queryId: definition.queryId,
+                      arguments: args,
+                    }),
+                  );
+                  const history = await readServiceUse(
+                    { view, gateway },
+                    { companyId: COMPANY, asOf: SERVICE_USE_LATEST },
+                    result.records[0]!,
+                    billingEvidenceQuery(bindings!.arrearsSource)!,
+                  );
+                  return { args, result, history };
+                };
+                const priced = (
+                  { args, result, history }: Awaited<ReturnType<typeof read>>,
+                  neverOut = history,
+                ) =>
+                  billingPlannedPrice(
+                    asRuntime,
+                    { view, definition, arguments: args, result, gateway },
+                    { record: {}, booked: 'asAgreed', neverOut },
+                  );
+                const its = await read(fresh);
+                assert.equal((await priced(its)).cents, '30000');
+                const { history } = its;
+                const { owner } = history;
+                const others = (await read(other)).history;
+                const used = await read(sameBooking);
+                for (const wrong of [
+                  () => priced(its, others),
+                  () =>
+                    priced(its, {
+                      ...history,
+                      owner: { ...owner, revision: owner.revision - 1 },
+                    }),
+                  () => priced(used),
+                ])
+                  await assert.rejects(wrong, /not of this record, or holds/u);
+              });
+            } finally {
+              await asRuntime.end();
+            }
+          },
+        );
       },
-      { onTestClock: true, installed: true },
+      { onTestClock: true, installed: true, more: [stands, ...beside] },
     );
   },
 );

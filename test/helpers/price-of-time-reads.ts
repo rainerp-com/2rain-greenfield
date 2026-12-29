@@ -42,6 +42,23 @@ export const totalOf = (price: Told): string | null => {
   assert.equal(price.total, undefined, 'a refused price has a total');
   return null;
 };
+/** What stands beside the total: the amounts it is made of, which add up to it,
+ * and what no bill asks. */
+export function inItOf(price: Told): readonly string[] {
+  const inIt = (price.status === 'price' && price.inIt) || [];
+  const cents = (text: string) => Math.round(Number(text) * 100);
+  const named = inIt.find((one) => one.startsWith('In it: '));
+  if (named)
+    assert.equal(
+      [...named.matchAll(/(\d+\.\d\d) (?:for|added)/gu)].reduce(
+        (sum, [, amount]) => sum + cents(amount!),
+        0,
+      ),
+      cents(price.total!),
+      `what is named is not the total: ${named}`,
+    );
+  return inIt;
+}
 /** Each part as "name: amount" or "name: why not". */
 export const partsOf = (price: Told): string[] =>
   price.parts.map(

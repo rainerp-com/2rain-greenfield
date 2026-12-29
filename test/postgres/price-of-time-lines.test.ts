@@ -10,6 +10,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import {
   restrictableRoles,
   roleReadsProblem,
@@ -22,6 +24,7 @@ import {
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import { priceOfTime } from '../../packages/postgres-provider/src/price-of-time.js';
 import { pinnedRecordReadQuery } from '../../packages/runtime/src/record-read-state.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { permissionGrant } from '../helpers/charge-so-far-reads.js';
@@ -38,6 +41,7 @@ import {
 import {
   askedPrice,
   everyday,
+  inItOf,
   partsOf,
   told,
   totalOf,
@@ -187,6 +191,9 @@ test(
               'Unit 2: CAD 450.00',
               'itself: CAD 500.00',
             ]);
+            assert.deepEqual(inItOf(asked), [
+              'In it: 720.00 for the time itself, 500.00 for “Deposit”.',
+            ]);
             assert.match(
               asked.said[0]!,
               /^Before tax, at the prices known on /u,
@@ -219,13 +226,92 @@ test(
           const itself = await page();
           for (const said of [
             /Unit 1 .{0,90}270\.00/u,
-            /Total .{0,40}1,?220\.00/u,
+            /Total In it: 720\.00 for the time itself, 500\.00 for “Deposit”\. 1,?220\.00/u,
             /Before tax, at the prices known on/u,
             /no price by time: Hose\./u,
           ])
             assert.match(itself, said);
-          assert.match(await list(), /Alder .{0,60}1,?220\.00/u);
+          assert.match(
+            await list(),
+            /Alder .{0,60}1,?220\.00 .{0,60}In it: 720\.00 for the time itself, 500\.00 for “Deposit”\./u,
+          );
         });
+
+        await t.test(
+          'the time runs out between two records of one group: the first is whole, another is whole or has no amount',
+          async () => {
+            const records = [one.id];
+            for (const name of ['Dogwood', 'Elder']) {
+              const more = await ordered(name);
+              for (const until of [THREE, FIVE])
+                await (await more.unit(FROM, until)).move('agree');
+              records.push(more.id);
+            }
+            const asked = await Promise.all(
+              records.map(async (recordId) => ({
+                recordId,
+                revision: await w.revision(ORDER, recordId),
+              })),
+            );
+            const { host, port, database } = w.pool.options;
+            const asRuntime = new pg.Pool({
+              host,
+              port,
+              database,
+              user: 'north_star_runtime',
+            });
+            /** Two seconds pass once the clock was asked so many times. */
+            const after = (many: number) =>
+              w.app.runtime.entry.run(everyday, async (view) => {
+                let looks = 0;
+                const read = await priceOfTime(
+                  asRuntime,
+                  w.app.runtime.queryGateway,
+                  () => (looks++ < many ? 0 : 2_001),
+                ).read(view, {
+                  entityId: entity(ORDER),
+                  company: COMPANY,
+                  records: asked,
+                });
+                return {
+                  looks,
+                  prices: records.map((id) => told(read?.get(id))),
+                };
+              });
+            try {
+              const all = await after(Infinity);
+              assert.deepEqual(
+                all.prices.map(totalOf),
+                Array(3).fill('CAD 1220.00'),
+              );
+              const whole = [];
+              for (let many = 1; many <= all.looks; many += 1) {
+                const { prices } = await after(many);
+                for (const [k, price] of prices.entries())
+                  if (totalOf(price) === null) {
+                    assert.notEqual(
+                      k,
+                      0,
+                      'the first record is always worked out',
+                    );
+                    assert.deepEqual(price.parts, [], 'a part of it is told');
+                    assert.match(price.said.join(), /take too long/u);
+                  } else assert.deepEqual(price, all.prices[k]);
+                whole.push(prices.filter((p) => totalOf(p) !== null).length);
+              }
+              // At once, in the middle of a record, and never.
+              assert.equal(whole[0], 1, 'the time is not asked inside a group');
+              assert.equal(whole.at(-1), 3);
+              assert.ok(whole.includes(2), whole.join());
+              assert.ok(
+                whole.length > 3 + 1,
+                'the clock is asked for each part of a record',
+              );
+            } finally {
+              await asRuntime.end();
+            }
+          },
+        );
 
         await t.test(
           'a line that has no price yet leaves no total; taken off, it is there again',
@@ -279,23 +365,28 @@ test(
             );
           });
         await t.test(
-          'without the prices of the units: nothing of any price, and no name of one',
+          'without the prices of the units, or of the order: nothing of any price, and no name of one',
           async () => {
-            await revoked(await permissionOf(UNIT, RULE), async () => {
-              assert.deepEqual(
-                await askedPrice(w.app.runtime, ORDER, {
-                  recordId: one.id,
-                  revision: await w.revision(ORDER, one.id),
-                }),
-                { status: 'withheld' },
-              );
-              // The price fields of the record have rules of their own.
-              const part = (await page()).split('What it comes to')[1]!;
-              for (const read of [part, await list()]) {
-                assert.doesNotMatch(read, /270\.00|450\.00|1,?220\.00/u);
-                assert.doesNotMatch(read, new RegExp(RULE, 'u'));
-              }
-            });
+            for (const [type, rule] of [
+              [UNIT, RULE],
+              [ORDER, DEPOSIT],
+            ] as const)
+              await revoked(await permissionOf(type, rule), async () => {
+                assert.deepEqual(
+                  await askedPrice(w.app.runtime, ORDER, {
+                    recordId: one.id,
+                    revision: await w.revision(ORDER, one.id),
+                  }),
+                  { status: 'withheld' },
+                );
+                // The price fields of the record have rules of their own.
+                const part = (await page()).split('What it comes to')[1]!;
+                for (const read of [part, await list()]) {
+                  assert.doesNotMatch(read, /In it:|for “/u);
+                  assert.doesNotMatch(read, /270\.00|450\.00|1,?220\.00/u);
+                  assert.doesNotMatch(read, new RegExp(rule, 'u'));
+                }
+              });
           },
         );
         await t.test(

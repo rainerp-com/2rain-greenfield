@@ -94,7 +94,12 @@ export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
 /** PRICE-KIND-1: a visit billed for its agreed hours at the price of its kind
  * of work, a link of the visit itself. */
 export const VISITS = { local: 'custom_visits', tools: '' } as const;
-export type HireType = HireRule | typeof UNITS | typeof VISITS;
+export type HireType =
+  | HireRule
+  | typeof UNITS
+  | typeof VISITS
+  /** A type a test makes itself, with the same fields. */
+  | { readonly local: string; readonly tools: '' };
 export const slotOf = (type: HireType) => type.tools.toLowerCase();
 
 /** Hold of this role takes its hours from the record's own two dates. */
