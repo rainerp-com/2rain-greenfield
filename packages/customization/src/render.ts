@@ -14,6 +14,7 @@ import {
   type PageParts,
 } from '../../canonical-model/src/surface-page-look.js';
 import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
+import { keepsToPerson } from '../../canonical-model/src/notice-source.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
 import {
@@ -285,6 +286,7 @@ import {
   timeCorrectionSentences,
 } from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
+import { clockAsksChangeSentences } from './clock-ask-words.js';
 import { clockStartChangeSentences } from './clock-start-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -1120,6 +1122,8 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // CLOCKS-1: what goes with a clock that starts.
   lines.push(...clockStartChangeSentences(from, to));
+  // TIME-RULES-1: what a clock asks, its breaks and approved hours.
+  lines.push(...clockAsksChangeSentences(from, to));
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
@@ -3241,6 +3245,7 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
+        .concat(body.sameName ? ['asks if the name is there already'] : [])
         .concat(
           (body.showWhen ?? []).flatMap((rule) => {
             const asked = showWhenAnswers(rule);
@@ -6898,7 +6903,7 @@ function savedViewLines(
     );
   if (view.tells)
     lines.push(
-      `  It tells the person that link names: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
+      `  It tells the person ${keepsToPerson(view as never) ? 'that link names' : 'it is about'}: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
     );
   // BILL-CONTROL-1: a view that is a file for another program.
   if (view.file)
@@ -6930,5 +6935,11 @@ function sourceListLines(
     );
   else if (before.label !== after.label)
     lines.push(`The "${String(before.label)}" list is now called "${name}".`);
+  const days = (of: Json | undefined) =>
+    ((of?.list as Json | undefined)?.source as Json | undefined)?.days;
+  if (days(after) !== undefined && days(after) !== days(before))
+    lines.push(
+      `The "${name}" list goes back ${String(days(after))} days, and says so on its page, in its file and on its cards.`,
+    );
   return lines;
 }

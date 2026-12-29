@@ -44,11 +44,13 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
+import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
+import type { ClockAsksOffer } from './change-kinds/declare-clock-asks.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -599,6 +601,7 @@ export interface CustomizationTargets {
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
+  readonly clockAsksOffers?: readonly ClockAsksOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
   readonly resultMarkOffers?: readonly ResultMarkOffer[];
@@ -841,6 +844,10 @@ export interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      /** The company has a list over this source already. */
+      readonly made?: true;
+      /** How many days back it goes, and could go at most. */
+      readonly reaches?: { readonly days: number; readonly most: number };
       /** Lists the engine suggests, as the changes that make them. */
       readonly ready?: readonly {
         readonly label: string;
@@ -2470,6 +2477,7 @@ export function customizationTargets(definition: {
         item.lines !== undefined &&
         item.documentDateFieldId !== undefined &&
         !taxed.has(String(item.entityId)) &&
+        !writesOffIn(definition, String(item.entityId)) &&
         definition.entities.some(
           (entity) =>
             entity.entityId === item.entityId && entity.lifecycle !== 'retired',

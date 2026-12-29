@@ -1,3 +1,4 @@
+import { stateLabelFromId } from '../../../packages/runtime/src/approval-card.js';
 import { passingWords } from '../../../packages/runtime/src/step-actions.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import type {
@@ -227,23 +228,7 @@ export function opensSentence(
   );
 }
 
-/**
- * A state's readable name from its id: the Customize lifecycle member mints
- * `<ns>:state.<entity local>_<state slug>`, so
- * (`…:state.custom_visit_reserved`, `…:entity.custom_visit`) -> "Reserved".
- */
-export function stateLabelFromId(
-  stateId: string | null | undefined,
-  entityId?: string,
-): string {
-  if (!stateId) return 'unknown';
-  let tail = stateId.slice(stateId.lastIndexOf(':') + 1);
-  tail = tail.startsWith('state.') ? tail.slice('state.'.length) : tail;
-  const entity = entityId?.slice(entityId.lastIndexOf('.') + 1);
-  if (entity && tail.startsWith(`${entity}_`))
-    tail = tail.slice(entity.length + 1);
-  return cap(tail.replace(/[._-]+/gu, ' '));
-}
+export { stateLabelFromId };
 
 /** Where the linked record stands, and who has it. */
 const standsNow = (line: LinkedMoveReviewLine, names: LinkedMoveNames) =>

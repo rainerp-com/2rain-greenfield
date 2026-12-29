@@ -5,6 +5,7 @@ import {
 } from '../../canonical-model/src/line-fill.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 
 /**
  * BOM-1: "Fill lines from a linked record" (`declareLineFill`,
@@ -70,6 +71,9 @@ export const DeclareLineFillSchema = z.strictObject({
     .optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineFillIdsSchema.optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 export type DeclareLineFill = z.infer<typeof DeclareLineFillSchema>;
 

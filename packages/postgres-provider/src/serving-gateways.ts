@@ -36,7 +36,10 @@ import {
   withoutWithheldValues,
   type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { PostgresMoveApprovalService } from './move-approval-service.js';
+import {
+  approvalBindings,
+  PostgresMoveApprovalService,
+} from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
@@ -84,6 +87,7 @@ import './workflow-source-reads.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
+import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
@@ -103,27 +107,47 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { customerAccessEngine } from './customer-access-action.js';
+import { documentMarkEngine } from './document-mark-action.js';
+import { documentSendReader } from './document-send.js';
+import { clockInNamedEngine } from './clock-named-action.js';
+import { lotEngine } from './lot-expiry-action.js';
+import { lotExpiryScreens } from './lot-expiry-screens.js';
+import { fillLinesEngine } from './line-fill-action.js';
+import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
+import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
-import { sendReminderEngine } from './send-reminder.js';
+import { emailEngine } from './send-paper.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
   formReceipts,
   stepEngines,
 } from './step-engines.js';
+import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
+import { approvalAnswerEngines } from './approval-answers.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_PROVIDER,
+} from '../../canonical-model/src/approval-source.js';
+import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { writeOffEngine } from './write-off-step.js';
+import { moneyMoveEngine } from './money-move-step.js';
+import { turnBackEngine } from './journal-turn-back.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
+import { timeRuleEngines } from './time-rule-actions.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -148,6 +172,7 @@ import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
 import { createHash } from 'node:crypto';
+import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
@@ -266,6 +291,10 @@ export function composeServingGateways(
      * Default `'accept'`: rendered grants stay process HMAC tokens.
      */
     readonly confirmationGrantRows?: 'accept' | 'issue';
+    /** ROLE-SHARED-2: what a role's tick may write of records every company
+     * shares. A test names a type of its own with it, in the database as well;
+     * production never passes it and has the contacts' list, and nothing else. */
+    readonly sharedPressList?: SharedPressList;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -438,6 +467,8 @@ export function composeServingGateways(
       parsePinnedOperationCatalog(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
       ),
+      undefined,
+      options.sharedPressList,
     );
   };
   const bootPolicy = policyFor(serving);
@@ -514,6 +545,7 @@ export function composeServingGateways(
         documentOptions
           ? [...capabilityExecutors, documentPublication]
           : capabilityExecutors,
+        options.sharedPressList,
       ),
       policy,
       queryGateway,
@@ -718,12 +750,14 @@ export function composeServingGateways(
       }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view) {
+    async worklist(view, except) {
       return asRead(
         view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
+          null,
+          except,
         ),
       );
     },
@@ -973,6 +1007,28 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    beside: {
+      [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
+        untold: 0,
+        elsewhere: (await workflowAnswers.open(view)).rows.filter(
+          (one) =>
+            one.company !== company ||
+            !partIds.includes(one.record.recordTypeId),
+        ).length,
+      }),
+      // The same worklist and right as the record's page asks.
+      [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
+        approvals.outsideList(view, trustedContextForRequestRuntimeView(view), {
+          company,
+          types: [
+            ...new Set(
+              approvalBindings(view).map(({ record_type }) => record_type),
+            ),
+          ].filter((type) =>
+            partIds.includes(typePartId(APPROVALS_PROVIDER, type)),
+          ),
+        }),
+    },
   });
   queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
@@ -1094,11 +1150,58 @@ export function composeServingGateways(
   const receipts = formReceipts(runtimePool);
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const marking = {
+    ...acting,
+    companyCivilDays,
+    queryGateway,
+    sends: documentSendReader(runtimePool, queryGateway),
+  };
+  const emailing = {
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    documents,
+    sender: NO_MAIL_SERVICE,
+  };
   const engines = stepEngines([
+    ...approvalAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      operationGateway,
+      landing: (view, documents) =>
+        recordMerges.landing(view as never, documents),
+    }),
     ...workflowEngines(workflowAnswers),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+    lotEngine('dateLot', { lots: expiringLots, queryGateway }),
+    lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    customerAccessEngine(documents),
+    documentMarkEngine('markSent', marking),
+    documentMarkEngine('takeBackSent', marking),
+    clockInNamedEngine({ ...acting, queryGateway }),
+    fillLinesEngine({
+      ...acting,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
+    changeLinkEngine({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    ...timeRuleEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     giveNumbersEngine({
       ...acting,
       pool: runtimePool,
@@ -1113,13 +1216,8 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
-    sendReminderEngine({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      documents,
-      sender: NO_MAIL_SERVICE,
-    }),
+    emailEngine('emailPaper', emailing),
+    emailEngine('sendReminder', emailing),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(
@@ -1159,6 +1257,9 @@ export function composeServingGateways(
         )
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
+    turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
@@ -1776,6 +1877,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
     return (await this.#gateway(args[0])).previewTickEligibility(...args);
+  }
+
+  override async previewTickPress(
+    ...args: Parameters<SemanticOperationGateway['previewTickPress']>
+  ): ReturnType<SemanticOperationGateway['previewTickPress']> {
+    return (await this.#gateway(args[0])).previewTickPress(...args);
   }
 
   /**

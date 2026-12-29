@@ -402,9 +402,29 @@ export function formFieldIds(
     ...(surface.form?.omit ?? []),
     ...(surface.priceProposalFieldIds ?? []),
   ]);
-  return omitted.size === 0
+  const may = surface.tickPress?.fieldIds;
+  return omitted.size === 0 && !may
     ? surface.fieldIds
-    : surface.fieldIds.filter((fieldId) => !omitted.has(fieldId));
+    : surface.fieldIds.filter(
+        (fieldId) => !omitted.has(fieldId) && (!may || may.has(fieldId)),
+      );
+}
+
+/** ROLE-SHARED-2: a record form that only a tick of the person's role presses,
+ * for a company it names (`tick-press.ts`). */
+export interface TickedForm {
+  /** What it may write; every other field is on no form of theirs. */
+  readonly fieldIds: ReadonlySet<string>;
+  /** The one link it may set: to the record this one is a part of. */
+  readonly relationId: string | null;
+  readonly companies: readonly {
+    readonly companyId: string;
+    readonly label: string;
+  }[];
+  /** Why it cannot be saved at all, said before anybody types. */
+  readonly stop: string | null;
+  /** What the form leaves out, by its name. */
+  readonly absent: Readonly<Record<string, string>>;
 }
 
 export interface CompiledSurfaceDefinition {
@@ -432,6 +452,8 @@ export interface CompiledSurfaceDefinition {
   readonly priceProposalFieldIds?: readonly string[];
   /** COST-HIDDEN-1: its fields left out because the person may not see them. */
   readonly withheldFieldIds?: readonly string[];
+  /** ROLE-SHARED-2: pressed by a tick of the person's role alone. */
+  readonly tickPress?: TickedForm;
   /** READ-SCOPE-1: a new record of a type the person sees only their own of. */
   readonly ownStart?: OwnStart;
   /** HIRE-RIGHT-1: dates left out of a form while they are a booking's. */

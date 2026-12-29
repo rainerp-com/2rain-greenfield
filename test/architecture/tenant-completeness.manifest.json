@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 386,
+  "expectedTableCount": 389,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -120,60 +120,6 @@
     {
       "schema": "north_star_internal",
       "table": "semantic_aggregate_generations",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_limits",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_messages",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_run_contents",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_run_events",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_run_saves",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_runs",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_task_contents",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_task_events",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_task_lists",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -949,6 +895,24 @@
     {
       "schema": "platform",
       "table": "time_receipts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_entry_words",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_approvals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_approvals_back",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2338,6 +2302,60 @@
     {
       "schema": "platform",
       "table": "workflow_waits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_limits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_messages",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_saves",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_runs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_lists",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

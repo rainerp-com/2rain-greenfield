@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { JOURNAL_ENGINE } from './journal-engine.js';
 import { moneyText } from './money-text.js';
 import { active, rows, target } from './record-fact.js';
 import { settlingTypes } from './settling-document.js';
@@ -70,7 +71,7 @@ export interface MonthlyBookHost extends MonthlyBookEntry {
   readonly label: string;
 }
 
-export const JOURNAL_ENGINE = 'northstar.ledger:capability.general_ledger';
+export { JOURNAL_ENGINE };
 type Row = Record<string, unknown>;
 
 /** The record types a part can stand beside, from the design itself. */

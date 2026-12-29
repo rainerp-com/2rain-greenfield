@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   isSourceForm,
   type SourceForm,
@@ -101,7 +103,11 @@ export const liveDoorMarks = ({
 
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
-  return `<div class="live-scope live-on-page" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${part.page ? ` data-live-page="${h(part.page)}"` : ''}${liveDoorMarks(part)}>${livePartInner(part, id, false)}</div>`;
+  const inner = livePartInner(part, id, false);
+  const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${liveDoorMarks(part)}`;
+  // Two drawings with one sign are the same part, whatever happened in it.
+  const sign = createHash('sha256').update(`${marks} ${inner}`).digest('hex');
+  return `<div class="live-scope live-on-page" data-live-sign="${sign.slice(0, 16)}" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${marks}>${inner}</div>`;
 }
 
 export const showsLive = (show: string): boolean => isSourceForm(show);

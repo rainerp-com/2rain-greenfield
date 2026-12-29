@@ -53,6 +53,7 @@ export async function oneListAway({
   company,
   roleKeys = null,
   typed = '',
+  emptied = [],
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -66,6 +67,10 @@ export async function oneListAway({
   readonly roleKeys?: readonly string[] | null;
   /** What is typed into a list whose rows are what typed words find. */
   readonly typed?: string;
+  /** Columns that an engine empties row by row for whoever may not read all that
+   * the row rests on, and says so when the row is opened. Empty, and never
+   * another value. */
+  readonly emptied?: readonly string[];
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -85,17 +90,26 @@ export async function oneListAway({
     return {
       queries: lists,
       asked: [
-        ...engines.sources.map((source) => ({
-          what: source.sourceId,
-          columns: source.columns.map(({ columnId }) => columnId),
-          figures: null,
-          search: source.answersText ? typed : '',
-          queryId: surfaces.find(
-            ({ list, lifecycle }) =>
+        // One that answers for the record of its page stands in no list; what a
+        // caller expects to be asked is compared by the caller.
+        ...engines.sources.flatMap((source) => {
+          const list = surfaces.find(
+            ({ list: shown, lifecycle }) =>
               lifecycle === 'active' &&
-              list?.source?.sourceId === source.sourceId,
-          )!.dataSourceQueryId,
-        })),
+              shown?.source?.sourceId === source.sourceId,
+          );
+          return list
+            ? [
+                {
+                  what: source.sourceId,
+                  columns: source.columns.map(({ columnId }) => columnId),
+                  figures: null,
+                  search: source.answersText ? typed : '',
+                  queryId: list.dataSourceQueryId,
+                },
+              ]
+            : [];
+        }),
         ...engines.figures.map((figure) => ({
           what: figure.figureId,
           columns: [
@@ -188,11 +202,14 @@ export async function oneListAway({
   /** The right to one list goes, and comes back. */
   const without = async <T>(permissionId: string, work: () => Promise<T>) => {
     const { rows } = await admin.query<Record<string, unknown>>(
-      `DELETE FROM platform.current_policy_permission_grants
-        WHERE permission_id = $1 AND revoked_at IS NULL
-          AND ($2::text[] IS NULL OR role_id IN (
-            SELECT role_id FROM platform.current_policy_roles WHERE role_key = ANY($2)))
-        RETURNING *`,
+      `DELETE FROM platform.current_policy_permission_grants g
+         WHERE permission_id = $1 AND revoked_at IS NULL
+           AND ($2::text[] IS NULL OR role_id IN (
+             SELECT role_id FROM platform.current_policy_roles WHERE role_key = ANY($2)))
+           -- A version of a role of the company is never changed; the reader holds none.
+           AND ($2::text[] IS NOT NULL OR NOT EXISTS (
+             SELECT FROM platform.current_policy_roles r WHERE r.role_id = g.role_id AND r.role_key LIKE 'staff-business:%'))
+         RETURNING *`,
       [permissionId, roleKeys],
     );
     try {
@@ -238,8 +255,12 @@ export async function oneListAway({
               if ((values[columnId] ?? null) !== null)
                 say(`${columnId} is kept back and told`);
             } else if (
+              !(
+                (values[columnId] ?? null) === null &&
+                emptied.includes(columnId)
+              ) &&
               JSON.stringify(values[columnId] ?? null) !==
-              JSON.stringify(before[columnId] ?? null)
+                JSON.stringify(before[columnId] ?? null)
             )
               say(
                 `${columnId} was ${JSON.stringify(before[columnId] ?? null)} and is ${JSON.stringify(values[columnId] ?? null)}`,

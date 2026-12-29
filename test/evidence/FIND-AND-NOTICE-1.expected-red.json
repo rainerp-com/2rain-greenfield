@@ -6,7 +6,7 @@
       "name": "notice-tells-only-the-person",
       "claim": "A notice is told to the person its link names and to nobody else who may read the record.",
       "file": "packages/postgres-provider/src/notice-read.ts",
-      "original": "            viewerFilters: mine.map(({ field, value }) => ({\n              fieldId: field,\n              operand: value,\n            })),\n",
+      "original": "            ...(mine.length && {\n              viewerFilters: mine.map(({ field, value }) => ({\n                fieldId: field,\n                operand: value,\n              })),\n            }),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/notice-to-a-person.test.ts"],

@@ -1,8 +1,8 @@
 /**
  * FIND-AND-NOTICE-1: what a person is told, as rows any list can show. A company
  * says it on a saved view: the records it keeps (in this stage, before today,
- * whatever its conditions say) of which a link names the person looking, and the
- * words that person is told (`tells`). One list over this source holds them for
+ * whatever its conditions say) of which a link names the person looking, or of
+ * which an engine says that they are this person's, and the words they are told (`tells`). One list over this source holds them for
  * every record type.
  *
  * It is worked out when the person looks, by asking each of those views as that
@@ -13,7 +13,9 @@
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
+  type EngineFigureDeclaration,
 } from './engine-sources.js';
+import type { Condition } from './condition.js';
 import { comparedFieldIds, linkedReadsOf } from './list-conditions.js';
 import { linkedListQueryId } from './linked-view-filter.js';
 import { active, rows, target } from './record-fact.js';
@@ -47,6 +49,35 @@ interface Surface {
 /** Whether the view keeps to the records whose link names the person looking. */
 export const keepsToPerson = (view: Pick<View, 'filters'>): boolean =>
   view.filters.some(({ value }) => value === CONTEXT_OPERAND_IDS.currentRecord);
+/** Whether it keeps only records for which an engine gives this one answer, by
+ * the value and the answer that it asks for. */
+const asksAnswer = (
+  condition: Condition | undefined,
+  fits: (valueId: string, answer: string) => boolean,
+): boolean =>
+  condition?.kind === 'all'
+    ? condition.terms.some((term) => asksAnswer(term, fits))
+    : condition?.kind === 'comparison' &&
+      condition.operator === 'equal' &&
+      condition.left.kind === 'engine' &&
+      condition.right.kind === 'literal' &&
+      condition.right.scalar.kind === 'text' &&
+      fits(condition.left.valueId, condition.right.scalar.value);
+/** Whether what an engine says of the person looking keeps it to them, such as
+ * "waits for you". Asked while a view is drafted, with what is declared now. */
+export const engineKeepsToPerson = (
+  condition: Condition | undefined,
+  figures: ReadonlyMap<string, Pick<EngineFigureDeclaration, 'value'>>,
+): boolean =>
+  asksAnswer(condition, (valueId, answer) => {
+    const value = figures.get(valueId)?.value;
+    return (
+      value?.kind === 'choice' &&
+      value.options.some((one) => one.optionId === answer && one.ofViewer)
+    );
+  });
+export const WHOM_IT_TELLS =
+  'Say whom it tells: keep the view to records where a link is the person looking, or to those that wait for them.';
 export const surfacesTell = (surfaces: readonly unknown[]): boolean =>
   (surfaces as readonly Surface[]).some(({ list }) =>
     list?.views.some(({ tells }) => tells !== undefined),
@@ -54,15 +85,21 @@ export const surfacesTell = (surfaces: readonly unknown[]): boolean =>
 
 /** Why a view cannot tell anybody, or null. */
 export const tellsProblem = (
-  view: Pick<View, 'filters' | 'layout' | 'tells'>,
+  view: Pick<View, 'conditions' | 'filters' | 'layout' | 'tells'>,
   overSource: boolean,
 ): string | null =>
   view.tells === undefined
     ? null
     : overSource
       ? 'Words to tell somebody stand on a view of records.'
-      : !view.layout || !keepsToPerson(view)
-        ? 'Say whom it tells: keep the view to records where a link is the person looking.'
+      : // What an engine says of a person was judged when the view was drafted:
+        // what is declared today is no part of a stored design.
+        !view.layout ||
+          !(
+            keepsToPerson(view) ||
+            asksAnswer(view.conditions?.where, () => true)
+          )
+        ? WHOM_IT_TELLS
         : null;
 
 export const noticePartId = (viewId: string) =>

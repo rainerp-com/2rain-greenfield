@@ -236,6 +236,7 @@ import {
   CLOCK_START_OPERATION_READER,
   hasClockStarts,
 } from './clock-starts.js';
+import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
   BILL_PRICE_OPERATION_READER,
@@ -369,6 +370,8 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
+  declaresPartiesAdd,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
@@ -588,6 +591,8 @@ export function postingOperationReaderFloors(
     declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
   // CLOCKS-1: a runtime below rung 265 would start the job's clock alone.
   if (hasClockStarts(revision)) declared.push(CLOCK_START_OPERATION_READER);
+  // TIME-RULES-1: an older runtime would end a clock nobody answered for.
+  if (hasClockAsks(revision)) declared.push(CLOCK_ASKS_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -764,6 +769,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_PAPERS_OPERATION_READER);
   // ROLE-SHARED-1: nor the ticks that open a press of its own.
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
+  if (declaresPartiesAdd(revision))
+    declared.push(ROLE_PARTIES_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);

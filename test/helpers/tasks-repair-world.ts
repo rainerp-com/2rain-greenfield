@@ -33,6 +33,8 @@ import {
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { TIME_SOURCES } from '../../packages/canonical-model/src/index.js';
+import { readyList } from './source-lists.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import {
   N,
@@ -95,7 +97,13 @@ async function liveCompany({ connection, pool }: Database, slug: string) {
   const drafts: Json[] = [];
   const whole = composeSteps([
     ...READY_MADE,
-    ...SHOP_STEPS.map(({ name, draft }) => ({
+    ...[
+      ...SHOP_STEPS,
+      {
+        name: 'The list of clocked time',
+        draft: readyList(TIME_SOURCES.entries),
+      },
+    ].map(({ name, draft }) => ({
       name,
       draft: (authored: Json) => {
         const made = draft(authored) as Json;

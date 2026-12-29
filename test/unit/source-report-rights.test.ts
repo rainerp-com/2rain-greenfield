@@ -55,9 +55,12 @@ void test('every list a source rests on is asked whole', () => {
       );
   }
   assert.deepEqual([...seen].sort(), [
+    'northstar.bank',
     'northstar.ledger',
     'northstar.records',
     'northstar.stock',
+    'northstar.stockworth',
+    'northstar.unposted',
   ]);
 });
 

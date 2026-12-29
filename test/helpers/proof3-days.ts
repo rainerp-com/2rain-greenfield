@@ -15,6 +15,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { pageOf } from './booking-edges-world.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openStockDifferences } from './count-books-world.js';
+import { placedButton, pressOnPage } from './engine-press.js';
 import { transfers } from './transfer-books.js';
 import { later, wall } from './proof-hire-price.js';
 import {
@@ -639,7 +640,7 @@ export async function longRun(t: TestContext, c: Company) {
       const yard = await s.place('YARD2');
       const worth = (await s.ledger())['1200'];
       // Its place alone: refused while no stock was moved.
-      const change = async (stage: Record<string, string>) => {
+      const change = async (form: Readonly<Record<string, string>>) => {
         const url = new URL('/', w.app.baseUrl);
         url.searchParams.set('surface', `${N}surface.${PUMP}_detail`);
         url.searchParams.set('record', big);
@@ -651,29 +652,25 @@ export async function longRun(t: TestContext, c: Company) {
           method: 'POST',
           redirect: 'manual',
           headers: { ...MANAGER.headers, origin: url.origin },
-          body: new URLSearchParams({
-            expectedRevision: String(
-              (await s.onRecord(PUMP, big)).expectedRevision,
-            ),
-            newPlace: yard,
-            ...stage,
-          }),
+          body: new URLSearchParams(form),
         });
         return { status: answer.status, html: await answer.text() };
       };
       const confirmed = async () => {
-        const asked = await change({ placeAction: 'review' });
-        assert.equal(asked.status, 200, asked.html);
-        assert.match(
-          asked.html,
-          /From MAIN[^<]* to YARD2[^<]*\. No stock moves/u,
+        const { asked, done } = await pressOnPage(
+          change,
+          placedButton('changeLink', PUMP, 'detail'),
+          { link: `${N}relation.${PUMP}_kept_at`, to: yard },
         );
-        return change({
-          placeAction: 'confirm',
-          confirmationGrant: /name="confirmationGrant" value="([^"]+)"/u.exec(
+        if (done !== asked) {
+          assert.equal(asked.status, 200, asked.html);
+          assert.match(
             asked.html,
-          )![1]!,
-        });
+            /<td><a [^>]*>MAIN[^<]*<\/a><\/td><td><a [^>]*>YARD2/u,
+          );
+          assert.match(asked.html, /No stock moves/u);
+        }
+        return done;
       };
       const early = await confirmed();
       assert.equal(early.status, 422);
@@ -699,7 +696,7 @@ export async function longRun(t: TestContext, c: Company) {
         worth,
         'the stock account moved',
       );
-      assert.equal((await confirmed()).status, 303);
+      assert.equal((await confirmed()).status, 200);
       assert.match(await text(PUMP, big), /Kept at YARD2/u);
     },
   );

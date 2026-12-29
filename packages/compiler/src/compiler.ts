@@ -159,7 +159,7 @@ import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
-import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -239,6 +239,7 @@ import {
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { clockStagesProblem } from '../../canonical-model/src/clock-stages.js';
+import { clockAsksProblem } from '../../canonical-model/src/clock-asks.js';
 import { clockStartProblem } from '../../canonical-model/src/clock-starts.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -707,7 +708,8 @@ function compileApplicationInternal(
   const timeClockProblem =
     timeClockDeclarationProblem(packageRevision) ??
     clockStagesProblem(packageRevision) ??
-    clockStartProblem(packageRevision);
+    clockStartProblem(packageRevision) ??
+    clockAsksProblem(packageRevision);
   if (timeClockProblem)
     return failure(
       [
@@ -984,7 +986,7 @@ function compileApplicationInternal(
     );
   // FIRST-PAGE-1: the same two checks Customize apply calls.
   const deadline = stepDeadlineProblem(packageRevision);
-  const page = firstPageProblem(packageRevision);
+  const page = pagesProblem(packageRevision);
   if (deadline || page)
     return failure(
       [

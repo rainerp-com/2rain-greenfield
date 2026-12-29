@@ -10,7 +10,10 @@ import {
 } from './return-credit-world.js';
 import { BILL, CREDIT, CREDIT_LINE, ORDER } from './staff-held-money.js';
 
-export const slipCreditInitial = (paid = false) =>
+export const slipCreditInitial = (
+  paid = false,
+  last: Parameters<typeof returnCreditInitial>[4] = [],
+) =>
   returnCreditInitial(
     {
       columns: [
@@ -27,6 +30,7 @@ export const slipCreditInitial = (paid = false) =>
     false,
     [],
     paid,
+    last,
   );
 
 export async function slipCredits(

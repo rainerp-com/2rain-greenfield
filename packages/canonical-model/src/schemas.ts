@@ -1,3 +1,4 @@
+import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
@@ -103,6 +104,7 @@ import {
 import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
+import { ownPageSchemas } from './own-page.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -2349,7 +2351,13 @@ export const SurfaceListSchema = z.strictObject({
    * and not the records of the surface's query, which only says in which
    * company the page is. Each column's `field` is then a column of the source.
    */
-  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
+  source: z
+    .strictObject({
+      sourceId: CanonicalIdSchema,
+      /** How many days back its rows go, where its engine has no end. */
+      days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
+    })
+    .optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -3863,7 +3871,11 @@ const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
-const firstPages = firstPageSchemas(CanonicalIdSchema);
+const firstPages = {
+  ...firstPageSchemas(CanonicalIdSchema),
+  // PAGES-1: pages of the company's own beside them.
+  ...ownPageSchemas(CanonicalIdSchema),
+};
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {

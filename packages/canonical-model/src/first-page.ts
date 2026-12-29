@@ -1,8 +1,9 @@
 import { compareCodeUnits } from './diagnostics.js';
 import { z } from 'zod';
+import { pagePartKey, pagePartSchemas } from './page-parts.js';
 
 import { formedSources, standsAnywhere } from './engine-sources.js';
-import { SOURCE_FORMS, type SourceFormKind } from './source-forms.js';
+import { type SourceFormKind } from './source-forms.js';
 
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's
@@ -14,36 +15,18 @@ import { SOURCE_FORMS, type SourceFormKind } from './source-forms.js';
 export const FIRST_PAGE_SURFACE_READER = 233;
 export const MAX_FIRST_PAGE_PARTS = 12;
 
-const part = (id: z.ZodType<string>) =>
-  z.discriminatedUnion('kind', [
-    /** How many records a list, or one saved view of it, holds, or their sum. */
-    z.strictObject({
-      kind: z.literal('card'),
-      surface: id,
-      view: id.optional(),
-      sumField: id.optional(),
-    }),
-    /** The first rows of a list, or of one saved view of it. */
-    z.strictObject({
-      kind: z.literal('list'),
-      surface: id,
-      view: id.optional(),
-    }),
-    z.strictObject({ kind: z.literal('report'), surface: id }),
-    /** The empty form of a record type. */
-    z.strictObject({ kind: z.literal('create'), surface: id }),
-    /** CHAT-BLOCK-1: the rows of a source by their form: a talk, what runs and
-     * where it stands, or tasks to tick off. The same entry as in a part of a
-     * record page; only of a source that needs no record. */
-    z.strictObject({
-      kind: z.literal('known'),
-      source: id,
-      show: z.enum(SOURCE_FORMS),
-    }),
-    /** The older spelling of a card of the list “Late”, kept as companies stored
-     * it; nobody is offered it any more (`lateCard`). */
-    z.strictObject({ kind: z.literal('late') }),
+const part = (id: z.ZodType<string>) => {
+  const { card, list, report, create, known, late } = pagePartSchemas(id);
+  // A list shows its first rows here.
+  return z.discriminatedUnion('kind', [
+    card,
+    list,
+    report,
+    create,
+    known,
+    late,
   ]);
+};
 
 export const firstPageSchemas = (id: z.ZodType<string>) => ({
   firstPages: z
@@ -77,16 +60,8 @@ export interface FirstPage {
 }
 
 /** One spelling of a part: what a form and the assistant choose it by. */
-export function firstPagePartKey(one: FirstPagePart): string {
-  if (one.kind === 'late') return one.kind;
-  if (one.kind === 'known') return `known ${one.source} as ${one.show}`;
-  return [
-    one.kind,
-    one.surface,
-    ...('view' in one && one.view ? [`view=${one.view}`] : []),
-    ...('sumField' in one && one.sumField ? [`sum=${one.sumField}`] : []),
-  ].join(' ');
-}
+export const firstPagePartKey = (one: FirstPagePart): string =>
+  pagePartKey(one);
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -100,10 +75,14 @@ export const firstPagesOf = (def: unknown) =>
   rows(def, 'firstPages') as unknown as readonly FirstPage[];
 export const declaresFirstPages = (def: unknown): boolean =>
   firstPagesOf(def).length > 0;
-/** CHAT-BLOCK-1: an older reader refuses such a part. */
-export const firstPagesShowForms = (def: unknown): boolean =>
-  firstPagesOf(def).some(({ parts }) =>
-    parts.some(({ kind }) => kind === 'known'),
+/** CHAT-BLOCK-1: the sources whose rows a page shows by their form, on a role's
+ * first page or on one of the company's own. An older reader refuses such a
+ * part. */
+export const formSourcesOnPages = (def: unknown): readonly string[] =>
+  [...rows(def, 'firstPages'), ...rows(def, 'ownPages')].flatMap((page) =>
+    rows(page, 'parts').flatMap((one) =>
+      one.kind === 'known' ? [String(one.source)] : [],
+    ),
   );
 const FORM_NAMES: Readonly<Record<SourceFormKind, string>> = {
   talk: 'Talk',
@@ -255,16 +234,17 @@ export function firstPageChoices(
   return choices;
 }
 
-/** The sources of the lists that first pages show. */
+/** The sources of the lists that first pages and own pages show. */
 export function firstPageSources(def: unknown): readonly string[] {
   const shown = new Set(
-    firstPagesOf(def).flatMap(({ parts }) =>
-      parts.flatMap((one) => ('surface' in one ? [one.surface] : [])),
+    // PAGES-1: a company's own pages show lists as well.
+    [...rows(def, 'firstPages'), ...rows(def, 'ownPages')].flatMap((page) =>
+      rows(page, 'parts').flatMap((one) =>
+        typeof one.surface === 'string' ? [one.surface] : [],
+      ),
     ),
   );
-  const known = firstPagesOf(def).flatMap(({ parts }) =>
-    parts.flatMap((one) => (one.kind === 'known' ? [one.source] : [])),
-  );
+  const known = formSourcesOnPages(def);
   return shown.size === 0
     ? known
     : known.concat(

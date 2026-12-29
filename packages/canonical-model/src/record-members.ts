@@ -447,7 +447,8 @@ export type LinkMember = z.infer<typeof addLink>;
 /**
  * OWNER-PURCHASE-2: the accounts a credit note may go against, one named
  * choice per design. A payable credit lowers a cost, a receivable credit
- * lowers income; cash and stock accounts are never among them.
+ * lowers income or, for what is written off, is a cost; cash and stock accounts
+ * are never among them.
  */
 export const STAFF_CREDIT_ROLES = {
   payable: [
@@ -470,6 +471,12 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.ledger:role.discounts_given',
       label: 'Discounts given',
     },
+    // BOOKS-GAPS-1: no account of its own but a purpose (`write-off.ts`). What a
+    // customer sends back is no cost; what they never pay is one, and says so.
+    {
+      role: 'northstar.openitem:credit.written_off',
+      label: 'Written off: what the customer never pays',
+    },
     // CREDIT-PART-1: not one account but the invoice's own, line by line.
     {
       role: 'northstar.openitem:credit.invoice_lines',
@@ -481,6 +488,11 @@ export const STAFF_CREDIT_ROLES = {
 /** CREDIT-PART-1: the choice above whose credit takes back invoice lines. */
 export const CREDIT_INVOICE_LINES =
   'northstar.openitem:credit.invoice_lines' as const;
+
+/** BOOKS-GAPS-1: the choice above that writes off, and the account behind it. */
+export const CREDIT_WRITTEN_OFF =
+  'northstar.openitem:credit.written_off' as const;
+export const WRITTEN_OFF_ROLE = 'northstar.ledger:role.other_expense' as const;
 
 /** The account's words when `role` may be used in that direction. */
 export function staffCreditRoleLabel(

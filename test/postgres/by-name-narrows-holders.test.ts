@@ -7,16 +7,10 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { renderRecordApprovals } from '../../apps/web/src/surface-runtime.js';
 import { ReportChoicesSchema } from '../../packages/canonical-model/src/schemas.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import { escapeHtml } from '../../apps/web/src/html.js';
-import {
-  APPROVAL_READ_REQUIRED_SENTENCE,
-  approvalReadSentence,
-} from '../../packages/runtime/src/record-approvals.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -24,6 +18,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { answerCards } from '../helpers/approval-cards.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -390,15 +385,7 @@ test(
           const approvals = (actor: 'buyer' | 'manager') =>
             as(actor, (view) => app.runtime.recordApprovals!.worklist(view));
           const approvalsPage = (actor: 'buyer' | 'manager') =>
-            as(
-              actor,
-              async (view) =>
-                renderRecordApprovals(
-                  view,
-                  await app.runtime.recordApprovals!.worklist(view),
-                  null,
-                ).html,
-            );
+            as(actor, (view) => answerCards(app.runtime, view));
           const ways = async (actor: 'buyer' | 'manager') => ({
             api: await get(actor),
             search: await search(actor),
@@ -546,39 +533,23 @@ test(
             'an approver who may not read the record received its staged values',
           );
           const decidingPage = await approvalsPage('buyer');
-          assert.match(
-            decidingPage,
-            /Not shown: you may not read this record\./u,
-          );
           assert.doesNotMatch(decidingPage, /Staged 777/u);
-          assert.match(await approvalsPage('manager'), /Staged 777/u);
-          // BATCH-250A (review M2, ruling): whoever may not read the record
-          // cannot approve it. The page offers Decline only and says who
-          // approves; the server refuses Approve with a closed code, never a
-          // policy error, and the request still waits for someone who may
-          // read it (the owner).
-          // Review fix M2-a: the owner asked for this Pay and its approval
-          // does not let the requester decide, so the owner cannot approve
-          // it; the page names what is missing, never the owner.
-          assert.ok(
-            decidingPage.includes(
-              escapeHtml(
-                approvalReadSentence(
-                  { readRefused: 'policy', status: 'PENDING' },
-                  false,
-                ),
-              ),
-            ),
-            'the page does not say who may approve',
+          assert.match(
+            JSON.stringify(await approvals('manager')),
+            /Staged 777/u,
           );
-          assert.ok(
-            !decidingPage.includes(APPROVAL_READ_REQUIRED_SENTENCE) &&
-              !/the owner always can/u.test(decidingPage),
-            'the page says the owner can approve a request the owner made and may not decide',
+          // BATCH-250A (review M2, ruling) and SOURCES-MORE-1: whoever may not
+          // read the record answers it in no way. It is no row of theirs, a
+          // list says only how many such requests wait, and the act tells it
+          // no different from one that is not there. The server refuses
+          // Approve with a closed code, never a policy error, and the request
+          // still waits for someone who may read it.
+          assert.doesNotMatch(
+            decidingPage,
+            /Requested by|the owner always can|value="review"/u,
+            'an approver who may not read the record is told of the request',
           );
           assert.equal(deciding[0]!.readRefused, 'policy');
-          assert.doesNotMatch(decidingPage, /value="APPROVED"/u);
-          assert.match(decidingPage, /value="DECLINED"/u);
           assert.equal(
             await as('buyer', (view) =>
               app.runtime.recordApprovals!.decide(
@@ -600,8 +571,8 @@ test(
           );
           assert.match(
             await approvalsPage('manager'),
-            /value="APPROVED"/u,
-            'the owner may no longer approve',
+            /Another authorized person must decide this request\./u,
+            'the owner, who asked, is no longer told of their own request',
           );
           const revision = (await world.read('custom_pay_note', noteId))
             .revision;

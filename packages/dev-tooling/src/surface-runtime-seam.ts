@@ -733,11 +733,23 @@ function scanForBypass(
     // business data: the script asks the door of the source as the person.
     'apps/web/src/live-parts.ts',
     'apps/web/src/side-place.ts',
+    // PAGES-1: any page of the company's own around its parts, and an answer
+    // to a frame of ours. The parts are drawn by SurfaceRuntime and its
+    // registry; this file reads nothing.
+    'apps/web/src/own-page.ts',
+    // PAGES-1: the scripts of a company's own page. They ask one yes-or-no in a
+    // dialog of two buttons and place what the server drew; no form, no press
+    // and no business data is theirs.
+    'apps/web/src/own-page-client.ts',
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,
     // Shared field formatting reads compiled metadata without rendering a slot.
     'apps/web/src/field-value-format.ts',
+    // ROLE-SHARED-2: takes out of a form's or a Task's definition what a role's
+    // tick may not write, for SurfaceRuntime and its registry alone; it draws
+    // no form, control or button (their markup is the registry's).
+    'apps/web/src/tick-press.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

@@ -8,8 +8,14 @@ import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/lis
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
 import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
-import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
-import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  SOURCE_DAYS_SURFACE_READER,
+  SOURCE_LIST_SURFACE_READER,
+} from '../../packages/canonical-model/src/source-list.js';
+import {
+  ENGINE_ACTION_SURFACE_READER,
+  OWN_RIGHT_ACTION_SURFACE_READER,
+} from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
@@ -30,7 +36,9 @@ import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
+import { CLOCK_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/clock-asks.js';
 import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
+import { CLOCK_BREAK_SURFACE_READER } from '../../packages/canonical-model/src/time-clock.js';
 import {
   CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
@@ -45,6 +53,7 @@ import {
   WORK_PLAN_TOGETHER_READER,
 } from '../../packages/canonical-model/src/resource-timeline.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { OWN_PAGE_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -71,7 +80,10 @@ import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-mode
 import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
-import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import {
+  LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+} from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -100,7 +112,10 @@ import {
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
 } from '../../packages/canonical-model/src/file-import.js';
-import { PRESS_TICKS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
+import {
+  PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
+} from '../../packages/canonical-model/src/role-choices.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
@@ -457,8 +472,12 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SOURCE_LIST_SURFACE_READER,
     // FIND-AND-NOTICE-1, in the family of pages.
     NOTICE_SURFACE_READER,
+    SOURCE_DAYS_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
+    // TIME-RULES-1: what a clock asks, and whether somebody is on a break.
+    CLOCK_ASKS_OPERATION_READER,
+    CLOCK_BREAK_SURFACE_READER,
     // RECORD-PARTS-1, in the family of pages.
     LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.
@@ -476,8 +495,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
+    // ROLE-SHARED-2, in the family of pages and of operations.
+    LAYOUT_SAME_NAME_SURFACE_READER,
+    ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
+    // BUTTON-ACTS-2, in the family of pages.
+    OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
@@ -503,6 +527,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
+    // PAGES-1, in the family of pages.
+    OWN_PAGE_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

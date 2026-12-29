@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "held-money-is-not-income",
-      "file": "packages/canonical-model/src/open-item.ts",
+      "file": "packages/canonical-model/src/held-money-role.ts",
       "claim": "Money held for a record is booked as owed back, never as income.",
       "original": "  'northstar.ledger:role.other_current_liability' as const;",
       "replacement": "  'northstar.ledger:role.other_income' as never;",

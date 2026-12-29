@@ -223,7 +223,8 @@ export function withSidePlace<
       )) ||
     result.download !== undefined ||
     !result.html.includes('</body>') ||
-    result.html.includes('data-side-place')
+    // The place itself: a page's own script may name it.
+    result.html.includes('<aside id="side-place"')
   )
     return result;
   const parts = partsOf(side);

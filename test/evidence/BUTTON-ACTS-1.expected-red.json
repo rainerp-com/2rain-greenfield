@@ -66,6 +66,21 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "mergeDuplicate: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "sendReminder: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "prepareDue: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -127,6 +142,21 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "mergeDuplicate: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "sendReminder: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "prepareDue: behind a button in Customize, drawn by the one form and review, refused without its right",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -206,6 +236,71 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "changeLink: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "fillLines: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "clockInNamed: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "customerAccess: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "markSent: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeBackSent: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "dateLot: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "allowExpiredLot: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "mergeDuplicate: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "emailPaper: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "sendReminder: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "ledgerFile: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "prepareDue: behind a button in Customize, drawn by the one form and review, refused without its right",
           "expected": "The expression evaluated to a falsy value"
         }
       ]
@@ -395,6 +490,26 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "an invented act of two companies: every kind of ask, lines, a choice that hangs on another, and a company filled in by its name",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "customerAccess: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "mergeDuplicate: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "emailPaper: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "sendReminder: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
         }
       ]
     }

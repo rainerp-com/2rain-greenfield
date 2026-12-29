@@ -30,6 +30,10 @@ import {
   type RequestRuntimeViewLoadErrorCode,
 } from '@north-star/postgres-provider/request-runtime-view-service';
 
+import {
+  approvalFactRows,
+  approvalFieldLabels,
+} from '../../../packages/runtime/src/approval-card.js';
 import * as listBehavior from '../../../packages/runtime/src/list-behavior/index.js';
 import { ModuleRuntimeInterpreterError } from '../../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
@@ -91,7 +95,6 @@ import {
 } from '../src/list-declaration.js';
 import {
   offeredSurfaceOperations,
-  renderRecordApprovals,
   renderSurfaceRuntime,
   savedPayablePrefill,
   taskRecoveryNotice,
@@ -260,41 +263,38 @@ test('navigation is emitted only from the compiled surface projection', async ()
   );
 });
 
-test('the approval worklist displays the reviewed instant and zone for a staged date-time entry', async () => {
+test('the card of a request says the reviewed instant and zone for a staged date-time entry', async () => {
   const field = 'northstar.app:field.expense_due';
-  const html = await demoEntry().run(
-    {},
-    (view) =>
-      renderRecordApprovals(
-        view,
-        [
-          {
-            approvalId: '10000000-0000-4000-8000-000000000001',
-            kind: 'change',
-            recordId: '10000000-0000-4000-8000-000000000002',
-            recordType: 'northstar.app:entity.expense',
-            companyId: '10000000-0000-4000-8000-000000000003',
-            operationId: 'northstar.app:operation.expense_update',
-            requestedBy: '10000000-0000-4000-8000-000000000004',
-            input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
-            resolvedDateTimes: {
-              [field]: {
-                schemaVersion: 'northstar.date-time-value/v1',
-                instant: '2027-01-12T14:00:00.000Z',
-                civil: '2027-01-12T09:00:00.000',
-                offsetSeconds: -18_000,
-                zone: 'America/Toronto',
-                tzdbVersion: '2026b',
-                zoneSource: { kind: 'perRecordIana' },
-              },
-            },
-            status: 'PENDING',
-            decidedBy: null,
-            decisionReason: null,
+  const html = await demoEntry().run({}, (view) =>
+    approvalFactRows(
+      {
+        approvalId: '10000000-0000-4000-8000-000000000001',
+        kind: 'change',
+        recordId: '10000000-0000-4000-8000-000000000002',
+        recordType: 'northstar.app:entity.expense',
+        companyId: '10000000-0000-4000-8000-000000000003',
+        operationId: 'northstar.app:operation.expense_update',
+        requestedBy: '10000000-0000-4000-8000-000000000004',
+        input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
+        resolvedDateTimes: {
+          [field]: {
+            schemaVersion: 'northstar.date-time-value/v1',
+            instant: '2027-01-12T14:00:00.000Z',
+            civil: '2027-01-12T09:00:00.000',
+            offsetSeconds: -18_000,
+            zone: 'America/Toronto',
+            tzdbVersion: '2026b',
+            zoneSource: { kind: 'perRecordIana' },
           },
-        ],
-        null,
-      ).html,
+        },
+        status: 'PENDING',
+        decidedBy: null,
+        decisionReason: null,
+      },
+      approvalFieldLabels(view),
+    )
+      .map(({ label, value }) => `${label}: ${value}`)
+      .join('\n'),
   );
   assert.match(
     html,

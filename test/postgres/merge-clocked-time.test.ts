@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { mergeReason } from '../../apps/web/src/record-merge.js';
+import { mergeReason } from '../../packages/postgres-provider/src/record-merge-words.js';
 import { wallMinute } from '../../packages/runtime/src/time-words.js';
 import type { OpenReason } from '../../packages/postgres-provider/src/record-merge-references.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';

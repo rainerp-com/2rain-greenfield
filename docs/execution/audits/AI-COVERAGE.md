@@ -574,6 +574,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |
 | declareClockStart | yes (schema) | yes | - |
+| declareClockAsks | yes (schema) | yes | - |
 | declareDueTerms | yes (schema) | yes | - |
 | declareFollower | yes (schema) | yes | - |
 | declareResultMark | yes (schema) | yes | - |

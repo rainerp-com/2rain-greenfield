@@ -29,6 +29,9 @@ export const LAYOUT_SHOW_WHEN_SURFACE_READER = 281;
 /** RECORD-PARTS-1: a record page that holds parts an engine fills. An older
  * runtime refuses the key. Provisional; renumbered at integration. */
 export const LAYOUT_PARTS_SURFACE_READER = 276;
+/** ROLE-SHARED-2: a form that asks whether the name is there already. An older
+ * runtime refuses the key. Provisional; renumbered at integration. */
+export const LAYOUT_SAME_NAME_SURFACE_READER = 290;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',
@@ -93,6 +96,9 @@ export const LayoutBodySchema = z.strictObject({
     .max(42 + MAX_PARTS + MAX_PAGE_MEMBERS),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
+  /** ROLE-SHARED-2: present only where the company's form asks, when it is
+   * saved, whether a record that is called the same is there already. */
+  sameName: z.literal(true).optional(),
   /**
    * SCREENS-UPGRADE-1: optional fields the form shows only while another field
    * of it has one of these answers. It arranges a form and guards nothing: a
@@ -207,6 +213,12 @@ export const hidesFillFromFile = (surfaces: readonly object[]) =>
   surfaces.some((surface) =>
     (surface as { layouts?: readonly SurfaceLayout[] }).layouts?.some(
       (layout) => layout.body.fillFromFile === false,
+    ),
+  );
+export const asksSameName = (surfaces: readonly object[]) =>
+  surfaces.some((surface) =>
+    (surface as { layouts?: readonly SurfaceLayout[] }).layouts?.some(
+      (layout) => layout.body.sameName === true,
     ),
   );
 export const SurfaceLayoutSchema = z.strictObject({
@@ -545,6 +557,8 @@ export function layoutProblem(
     return 'The declared slot or protected block bindings differ.';
   if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
     return 'Only a form can be filled from a file.';
+  if (body.mode === 'detail' && Object.hasOwn(body, 'sameName'))
+    return 'Only a form asks whether a name is there already.';
   const waiting = showWhenProblem(body);
   if (waiting) return waiting;
   if (body.mode !== 'detail' && body.parts)

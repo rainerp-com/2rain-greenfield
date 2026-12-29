@@ -30,6 +30,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
    */
   const place = (root, holders, opener) => {
   const DOCK = opener !== null;
+  // Whatever listens or waits here ends with the place: a page may exchange its
+  // parts without being loaded again.
+  const over = new AbortController();
+  const on = (node, type, does) => node.addEventListener(type, does, { signal: over.signal });
+  const wait = (does, after) => setTimeout(() => { if (!over.signal.aborted) does(); }, after);
   const door = root.dataset.liveDoor;
   // Many talks that are kept, side by side. Without it there is one talk, that
   // lives as long as the server remembers it.
@@ -128,22 +133,22 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     preferred = size();
     remember('-width', String(preferred));
   };
-  handle.addEventListener('keydown', (event) => {
+  on(handle, 'keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     resize(size() + (event.key === 'ArrowLeft' ? 16 : -16));
   });
   let drag = null;
-  handle.addEventListener('pointerdown', (event) => {
+  on(handle, 'pointerdown', (event) => {
     if (event.button !== 0 || !event.isPrimary) return;
     handle.setPointerCapture(event.pointerId);
     drag = { x: event.clientX, width: size() };
   });
-  handle.addEventListener('pointermove', (event) => {
+  on(handle, 'pointermove', (event) => {
     if (drag && handle.hasPointerCapture(event.pointerId)) resize(drag.width + drag.x - event.clientX);
   });
-  handle.addEventListener('lostpointercapture', () => { drag = null; });
-  window.addEventListener('resize', size);
+  on(handle, 'lostpointercapture', () => { drag = null; });
+  on(window, 'resize', size);
   size();
 
   // A signed-in page's own token; the demo's pages have none.
@@ -151,14 +156,23 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const post = (action, body, signal) => fetch('/?' + door + '=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', ['x-northstar-' + door]: '1' },
-    body: JSON.stringify({ source: action === 'list' ? sourceOf('standing', 'ticks', 'talk') : action === 'tick' ? sourceOf('ticks') : action === 'stop' || action === 'stopAll' ? sourceOf('standing', 'talk') : sourceOf('talk'), screen: screenNow() || { surfaceId: null }, ...body, page: root.dataset.livePage || location.search }),
+    body: JSON.stringify({ source: action === 'list' ? sourceOf('standing', 'ticks', 'talk') : action === 'tick' ? sourceOf('ticks') : action === 'stop' || action === 'stopAll' ? sourceOf('standing', 'talk') : sourceOf('talk'), screen: screenNow() || { surfaceId: null }, ...body, page: root.dataset.livePage || where() }),
     keepalive: action === 'ask' || action === 'say',
     signal,
   });
-  /** Where the person is. The one place that says it. */
+  /** Where the person is. The one place that says it. A page of the company's
+   * own says itself what it is: the record beside it, or the page and its
+   * company; its address can be longer than any a door takes. */
+  const where = () => {
+    const own = document.querySelector('[data-page-tells]');
+    if (!own) return location.search;
+    const beside = document.querySelector('[data-own-panel]:not([hidden])') && new URLSearchParams(location.search).get('show');
+    return beside ? '?' + beside : own.dataset.pageTells;
+  };
   const screenNow = () => {
-    const params = new URLSearchParams(location.search);
-    return params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null;
+    const params = new URLSearchParams(where());
+    const called = document.querySelector('[data-page-called]')?.dataset.pageCalled;
+    return params.get('surface') || called ? { surfaceId: params.get('surface'), recordId: params.get('record'), page: called } : null;
   };
   /** Signed out, a right that ended, or closed for this company: from then on
    * nothing is shown that was read before. */
@@ -190,12 +204,12 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const button = (text, cls, press) => {
     const node = element('button', text, cls);
     node.type = 'button';
-    node.addEventListener('click', press);
+    on(node, 'click', press);
     return node;
   };
   /** Stays at the end, unless the person has scrolled up to read. */
   let follows = true;
-  log.addEventListener('scroll', () => {
+  on(log, 'scroll', () => {
     follows = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   });
   const scroll = (always) => {
@@ -375,6 +389,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const answer = await post('undo', { conversation: owner, changeId: change.changeId });
       const result = await answer.json().catch(() => ({ text: 'Undo failed.' }));
       // A kept chat shows what came of it from what it has written down.
+      if (answer.ok) changed();
       if (answer.ok && kept()) { if (owner === conversation) follow(); return; }
       did.appendChild(element('span', ' ' + result.text, result.outcome === 'undone' ? 'live-muted' : 'live-error'));
       if (result.outcome !== 'undone') undo.disabled = false;
@@ -387,6 +402,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     const undo = row.querySelector('[data-live-undo]');
     if (undo) undo.disabled = !on || row.dataset.liveDid !== did?.changeId;
   });
+
+  /** Something was done here: a page that shows tiles or lists reads them again. */
+  const changed = () => document.dispatchEvent(new Event('northstar-changed'));
 
   /** What the AI is saying now; it becomes the answer. */
   let reply = null;
@@ -504,6 +522,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     shown = 0;
     firstRow = lastRow = null;
     older = false;
+    told = undefined;
     sending = [];
     state = null;
     follows = true;
@@ -540,7 +559,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       if (response.status === 204 || response.status === 409) {
         // Navigation can overtake creation of a just-submitted conversation.
         if (response.status === 204 && missing < 4) {
-          setTimeout(() => restore(owner, version, after, missing + 1), 500);
+          wait(() => restore(owner, version, after, missing + 1), 500);
           return;
         }
         conversation = null;
@@ -552,6 +571,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const now = await response.json();
       if (version !== generation) return;
       now.transcript.forEach(display);
+      // At the first look it is what was done before this page was opened.
+      if (after > 0 && now.transcript.some(({ changes }) => changes?.length)) changed();
       if (pending && (!now.pending || pending.own.digest !== now.pending.digest)) {
         settle(pending.card);
         pending = null;
@@ -565,7 +586,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       if (version !== generation) return;
       label.textContent = 'Reconnecting';
     }
-    setTimeout(() => restore(owner, version, after), 600);
+    wait(() => restore(owner, version, after), 600);
   };
 
   const ask = async (text) => {
@@ -585,7 +606,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const response = await post('ask', { conversation, startId, text, who: who || undefined, screen: screenNow() });
       if (!response.ok || !response.body) { if (closed(response.status)) gone(); throw new Error('No answer came (' + response.status + ').'); }
       await lines(response, () => version === generation, (event) => {
-        if (event.type !== 'conversation') { display(event); return; }
+        if (event.type !== 'conversation') { display(event); if (event.changes?.length) changed(); return; }
         if (event.id !== conversation) {
           log.replaceChildren();
           reply = null;
@@ -665,14 +686,14 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       if (!wanted()) return;
       watching = null;
       label.textContent = 'Reconnecting';
-      setTimeout(() => { if (version === generation && !watching) follow(); }, 1500);
+      wait(() => { if (version === generation && !watching) follow(); }, 1500);
       return;
     }
     if (!wanted()) return;
     watching = null;
     // Of another person or company, or not begun yet.
     // The next page can be faster than the word that begins a chat.
-    if (!there && missing < 4) { setTimeout(() => { if (version === generation && !watching) follow(missing + 1); }, 500); return; }
+    if (!there && missing < 4) { wait(() => { if (version === generation && !watching) follow(missing + 1); }, 500); return; }
     if (!there && !sending.length) { if (!FIXED) { conversation = null; remember('-chat', null); } clear(); showTalk(); }
     if (FIXED) again(); else poll();
   };
@@ -680,7 +701,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   let later = null;
   const again = () => {
     clearTimeout(later);
-    later = document.hidden ? null : setTimeout(() => { if (!watching) follow(); }, 5000);
+    later = document.hidden ? null : wait(() => { if (!watching) follow(); }, 5000);
   };
   const take = (event) => {
     if (event.type === 'again') {
@@ -709,6 +730,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       log.querySelectorAll('[data-live-plan]:not([data-live-settled])').forEach((card) => {
         if (card.dataset.livePlan !== event.pending?.planId) settle(card);
       });
+      // Not at the first reading: that tells what was done before.
+      if (told !== undefined && told !== (event.did?.changeId ?? null)) changed();
+      told = event.did?.changeId ?? null;
       if (event.did && event.rests) showDid(log, event.did);
       undoable(event.did, event.rests);
       if (event.step === null && reply) { reply.remove(); reply = null; }
@@ -717,6 +741,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   };
 
   let fromFirst = false;
+  /** The last thing done that this page knows of; undefined: not read yet. */
+  let told;
   /** Above the first entry: what is not here, and the way to the older ones. */
   const before = (words) => {
     const now = JSON.stringify([older, words]);
@@ -757,7 +783,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     before(words);
     log.scrollTop = top + log.scrollHeight - height;
     (log.querySelector('[data-live-older]') || log).focus({ preventScroll: true });
-    setTimeout(() => log.setAttribute('aria-live', 'polite'), 500);
+    wait(() => log.setAttribute('aria-live', 'polite'), 500);
   };
 
   /** Name, how it stands and whether it takes a word: of the open chat. */
@@ -992,7 +1018,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       tick.type = 'checkbox';
       tick.checked = task.state === 'done';
       tick.setAttribute('aria-label', task.title);
-      tick.addEventListener('change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      on(tick, 'change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
       item.appendChild(tick);
       const words = item.appendChild(element('div'));
       words.appendChild(element('span', task.title, 'live-task-name'));
@@ -1065,7 +1091,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     }
     if (round !== polls) return;
     const alive = chats.some(({ group }) => group === 'needsYou' || group === 'working');
-    if (!root.hidden || alive) polling = setTimeout(poll, !went ? 5000 : root.hidden ? 15000 : 2500);
+    if (!root.hidden || alive) polling = wait(poll, !went ? 5000 : root.hidden ? 15000 : 2500);
   };
 
   /** Beside the talk where there is room, else in its place. */
@@ -1097,6 +1123,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     root.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     remember('-open', open ? '1' : '0');
+    if (open) document.dispatchEvent(new Event('northstar-side-open'));
     if (focus) (open ? input : toggle).focus();
     if (KEPT) {
       poll();
@@ -1114,8 +1141,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     else if (conversation) restore(conversation, generation);
     wake();
   };
-  toggle.addEventListener('click', () => setOpen(root.hidden, true));
-  part('close').addEventListener('click', () => setOpen(false, true));
+  on(toggle, 'click', () => setOpen(root.hidden, true));
+  on(part('close'), 'click', () => setOpen(false, true));
 
   // With whom, where the door says that there are several. Choosing another one
   // starts a new talk.
@@ -1131,7 +1158,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     whoSelect.value = there ? who : '';
     if (!there) { who = ''; clear(); load(); }
   }).catch(() => undefined);
-  whoSelect.addEventListener('change', () => {
+  on(whoSelect, 'change', () => {
     who = whoSelect.value;
     remember('-who', who || null);
     if (who || !KEPT) fresh.click();
@@ -1140,14 +1167,14 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   });
 
   load();
-  window.addEventListener('pageshow', (event) => {
+  on(window, 'pageshow', (event) => {
     if (!event.persisted) return;
     clear();
     preferred = Number(read('-width')) || 420;
     size();
     load();
   });
-  document.addEventListener('visibilitychange', () => {
+  on(document, 'visibilitychange', () => {
     if (!KEPT) return;
     // A browser allows few open connections: a page nobody sees holds none.
     if (document.hidden) { watching?.abort(); watching = null; clearTimeout(polling); return; }
@@ -1155,7 +1182,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (!root.hidden) follow();
   });
 
-  form.addEventListener('submit', (event) => {
+  on(form, 'submit', (event) => {
     event.preventDefault();
     const text = input.value.trim();
     if (!text || (running && !pending && !kept())) return;
@@ -1173,34 +1200,44 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (pending) { queued = text; decide(false); return; }
     if (!running) ask(text);
   });
-  input.addEventListener('input', () => { if (kept()) keepDraft(conversation, input.value); });
-  input.addEventListener('keydown', (event) => {
+  on(input, 'input', () => { if (kept()) keepDraft(conversation, input.value); });
+  on(input, 'keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       form.requestSubmit();
     }
   });
-  stop.addEventListener('click', () => {
+  on(stop, 'click', () => {
     if (kept()) { label.textContent = 'Stopping'; halt(conversation); }
     else if (running) post('stop', { conversation });
   });
-  fresh.addEventListener('click', () => {
+  on(fresh, 'click', () => {
     if (kept()) { openChat(null); return; }
     clear();
     conversation = null;
     remember('', null);
   });
-  if (DOCK) document.addEventListener('live-open', ({ detail }) => {
+  if (DOCK) on(document, 'live-open', ({ detail }) => {
     if (detail.door !== door || !KEPT) return;
     if (root.hidden) setOpen(true);
     openChat(detail.id);
   });
-  if (!KEPT) return;
+  const end = () => {
+    over.abort();
+    generation += 1;
+    polls += 1;
+    watching?.abort();
+    watching = null;
+    clearInterval(ticking);
+    clearTimeout(polling);
+    clearTimeout(later);
+  };
+  if (!KEPT) return end;
 
-  part('show-chats').addEventListener('click', () => pane(root.dataset.show === 'chats' ? null : 'chats', true));
-  part('show-tasks').addEventListener('click', () => pane(root.dataset.show === 'tasks' ? null : 'tasks', true));
+  on(part('show-chats'), 'click', () => pane(root.dataset.show === 'chats' ? null : 'chats', true));
+  on(part('show-tasks'), 'click', () => pane(root.dataset.show === 'tasks' ? null : 'tasks', true));
   if (read('-show') === 'tasks') pane('tasks');
-  part('stop-all').addEventListener('click', async () => {
+  on(part('stop-all'), 'click', async () => {
     part('stop-all').disabled = true;
     await post('stopAll', {}).catch(() => undefined);
     part('stop-all').disabled = false;
@@ -1213,11 +1250,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     wide.setAttribute('aria-pressed', String(on));
     remember('-wide', on ? '1' : null);
   };
-  wide.addEventListener('click', () => widen(!root.classList.contains('side-place--wide')));
+  on(wide, 'click', () => widen(!root.classList.contains('side-place--wide')));
   widen(read('-wide') === '1');
-  part('find').addEventListener('input', showList);
+  on(part('find'), 'input', showList);
   // Up and down go from chat to chat.
-  part('rows').addEventListener('keydown', (event) => {
+  on(part('rows'), 'keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const all = [...part('rows').querySelectorAll('.live-chat')];
     const at = all.indexOf(document.activeElement?.closest('li')?.querySelector('.live-chat'));
@@ -1226,13 +1263,13 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     event.preventDefault();
     next.focus();
   });
-  root.addEventListener('keydown', (event) => {
+  on(root, 'keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (!part('name-form').hidden) { event.preventDefault(); naming(false); part('rename').focus(); }
     else if (root.dataset.show) { event.preventDefault(); pane(null, true); }
   });
-  part('rename').addEventListener('click', () => naming(true));
-  part('name-form').addEventListener('submit', async (event) => {
+  on(part('rename'), 'click', () => naming(true));
+  on(part('name-form'), 'submit', async (event) => {
     event.preventDefault();
     const id = conversation;
     const name = event.target.elements.name.value.trim();
@@ -1250,9 +1287,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       event.target.reportValidity();
     }
   });
-  part('name-form').elements.name.addEventListener('input', (event) => event.target.setCustomValidity(''));
-  part('name-cancel').addEventListener('click', () => { naming(false); part('rename').focus(); });
-  part('task-form').addEventListener('submit', async (event) => {
+  on(part('name-form').elements.name, 'input', (event) => event.target.setCustomValidity(''));
+  on(part('name-cancel'), 'click', () => { naming(false); part('rename').focus(); });
+  on(part('task-form'), 'submit', async (event) => {
     event.preventDefault();
     const field = event.target.elements.title;
     const title = field.value.trim();
@@ -1260,15 +1297,34 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     field.value = '';
     if (!(await changeTask({ do: 'add', title }))) field.value = field.value || title;
   });
+  return end;
   };
 
   const side = document.querySelector('[data-side-place]');
   if (side) place(side, [side], document.querySelector('[data-side-toggle]'));
-  // What stands on the page itself, by its door and what belongs together.
-  const doors = new Map();
-  for (const one of document.querySelectorAll('[data-live-holder]'))
-    doors.set(one.dataset.liveDoor + ' ' + one.dataset.liveWith, [...(doors.get(one.dataset.liveDoor + ' ' + one.dataset.liveWith) || []), one]);
-  for (const holders of doors.values()) place(holders.find((one) => one.dataset.liveHolder === 'talk') || holders[0], holders, null);
+  /** What stands on the page itself, by its door and what belongs together.
+   * Asked again when a page has exchanged its parts: what stayed goes on, what
+   * is new begins, and what is gone asks no more. */
+  let bound = new Map();
+  const bind = () => {
+    const doors = new Map();
+    for (const one of document.querySelectorAll('[data-live-holder]')) {
+      const key = one.dataset.liveDoor + ' ' + one.dataset.liveWith;
+      doors.set(key, [...(doors.get(key) || []), one]);
+    }
+    for (const [key, { holders, end }] of bound) {
+      const now = doors.get(key) || [];
+      if (now.length === holders.length && now.every((one, at) => one === holders[at])) continue;
+      end();
+      bound.delete(key);
+      // One that stays begins anew beside the others: what it held is read again.
+      for (const one of now) if (holders.includes(one)) one.querySelector('[data-live-log]')?.replaceChildren();
+    }
+    for (const [key, holders] of doors) if (!bound.has(key))
+      bound.set(key, { holders, end: place(holders.find((one) => one.dataset.liveHolder === 'talk') || holders[0], holders, null) });
+  };
+  bind();
+  document.addEventListener('northstar-parts-changed', bind);
 })();`;
 
 export const LIVE_PARTS_CSP_HASH = `sha256-${createHash('sha256').update(LIVE_PARTS_SCRIPT).digest('base64')}`;

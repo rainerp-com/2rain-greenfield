@@ -619,6 +619,9 @@ interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      /** The company has a list over this source already. */
+      readonly made?: true;
+      readonly reaches?: { readonly days: number; readonly most: number };
       readonly ready?: readonly {
         readonly label: string;
         readonly patches: readonly unknown[];
@@ -3576,6 +3579,7 @@ function overviewGroups(
       id: 'lists-views-boards',
       title: 'Lists, views and boards',
       content: [
+        readyListOffers(targets),
         arrangePicker(targets),
         savedViewPicker(targets),
         drawingPicker(targets),
@@ -4876,6 +4880,26 @@ function savedViewsOfList(list: SavedList): string {
     .join('')}</ul></fieldset>`;
 }
 
+/** SOURCES-MORE-1: what a part of the design works out for people, and the
+ * company has no list for yet: said once, with one press for all of a part. */
+function readyListOffers({ lists }: CustomizationTargets): string {
+  const missing = lists.filter(
+    ({ ofSource }) => ofSource?.isNew && !ofSource.made && ofSource.ready,
+  );
+  const parts = Map.groupBy(
+    missing,
+    ({ surfaceId }) => surfaceId.split(':')[0]!,
+  );
+  const offers = [...parts.values()].map((of) => {
+    const ready = of.flatMap(({ ofSource }) => ofSource!.ready!.slice(0, 1));
+    const names = ready.map(({ label }) => `“${label}”`).join(', ');
+    return `<li><form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(ready.flatMap(({ patches }) => patches)))}"><p>${escapeHtml(of.map(({ ofSource }) => ofSource!.row).join(' '))}</p><button class="secondary-action">Add ${escapeHtml(names)}</button></form></li>`;
+  });
+  return offers.length
+    ? `<fieldset class="panel" data-ready-lists><legend>Lists that are ready for you</legend><p>Your application works these out, and nobody has a list of them yet. One press drafts what stands on the button; you can rename it, rearrange it or take it off like any other list.</p><ul>${offers.join('')}</ul></fieldset>`
+    : '';
+}
+
 /** The lists an engine suggests: one press drafts them, and all of it can be
  * changed afterwards like any other list. */
 function readyLists(list: SavedList): string {
@@ -5047,12 +5071,17 @@ async function savedViewForm(
     view.ofCompany === true,
     now?.conditions,
   );
+  // FIND-AND-NOTICE-1: whom it tells, a link says or what waits for them.
+  const telling =
+    list.ofSource || !(mine || compared)
+      ? ''
+      : `<fieldset class="panel"><legend>Tell a person</legend><p><label for="saved-view-tells">Tell that person about each of these records, in these words</label> <input id="saved-view-tells" name="view_tells" maxlength="160"${now?.tells ? ` value="${escapeHtml(now.tells)}"` : ''}></p><p class="muted">Leave it empty to tell nobody. ${mine ? 'Tick “Mine” above to say whom, or ask above for what waits for them' : 'Ask above for what waits for a person to say whom'}, such as “Waits for you”. Each person reads it on a list of what they are told, only while the view keeps the record and they may open it. Nothing is sent.</p></fieldset>`;
   const isNew = list.ofSource?.isNew === true;
   const what = list.ofSource
     ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
     : '';
   const naming = list.ofSource
-    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> `
+    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> ${list.ofSource.reaches ? `<label>How many days back <input name="listDays" type="number" required min="1" max="${String(list.ofSource.reaches.most)}" value="${String(list.ofSource.reaches.days)}"></label> ` : ''}`
     : '';
   const heading = now
     ? `Change the view “${now.label}” of ${list.label}`
@@ -5062,7 +5091,7 @@ async function savedViewForm(
   const off = now
     ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
     : '';
-  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}${list.ofSource ? '' : `<p><label for="saved-view-tells">Tell that person about each of these records, in these words</label> <input id="saved-view-tells" name="view_tells" maxlength="160"${now?.tells ? ` value="${escapeHtml(now.tells)}"` : ''}></p><p class="muted">Leave it empty to tell nobody. Tick “Mine” above to say whom. Each person reads it on a list of what they are told, only while the view keeps the record and they may open it. Nothing is sent.</p>`}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label></fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${telling}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label></fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5513,6 +5542,7 @@ export function patchFromForm(
         ...(form.view && { view: form.view }),
         ...(form.off === 'on' && { off: true }),
         ...(form.listLabel && { listLabel: form.listLabel }),
+        ...(form.listDays && { days: Number(form.listDays) }),
         ...(totals.length && { totals }),
         ...(String(form.view_tells ?? '').trim() && {
           tells: String(form.view_tells).trim(),
@@ -6824,7 +6854,7 @@ function layoutEditor(target: LayoutTarget) {
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}${target.closed ? '<p>The fields of this page stay as they are. What the system knows can be added, named, placed and taken off.</p>' : `<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>`}` +
     (body.mode === 'detail'
       ? ''
-      : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
+      : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>${target.asksName || body.sameName ? `<form class="panel" method="post" data-layout-same-name>${source}<p>${body.sameName ? 'When this form is saved, it says first whether a record that is called the same is there already. The person looks, and can save all the same.' : 'This form saves without saying whether a record that is called the same is there already.'}</p><button class="secondary-action" name="edit" value="${body.sameName ? 'skipSameName' : 'askSameName'}">${body.sameName ? 'Do not ask for the same name' : 'Ask for the same name'}</button></form>` : ''}`) +
     page.order
       .map((id) => {
         const standing = page.defaults.get(id);
@@ -11259,6 +11289,12 @@ export function renderChangeKindForm(
               `<option value="${h(o.value)}"${o.value === stands ? ' selected' : ''}>${h(o.label)}</option>`,
           )
           .join('')}</select></label>`;
+      if (field.control === 'texts')
+        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
+          { length: field.places ?? 0 },
+          (_, at) =>
+            `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
+        ).join('')}</fieldset>`;
       if (field.control === 'textarea')
         return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
       return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;

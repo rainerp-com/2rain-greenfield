@@ -90,6 +90,8 @@ export interface ListPreset {
   /** SMART-LIST-1: an engine gives the rows of this list; the query under it
    * only says in which company. It is never listed as that query's records. */
   readonly source?: string;
+  /** How far back its rows go, as the list says it. */
+  readonly sourceDays?: number;
   /** Views that go by values, or by such rows: for a Today figure alone. */
   readonly compared?: readonly {
     readonly viewId: string;

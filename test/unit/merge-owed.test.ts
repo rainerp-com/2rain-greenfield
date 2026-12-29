@@ -16,7 +16,7 @@ import {
 } from '../../packages/postgres-provider/src/record-labels.js';
 import { tooHighAtTheEnd } from '../../packages/postgres-provider/src/billing-generate.js';
 import { chargeReasons } from '../../packages/postgres-provider/src/record-merge.js';
-import { mergeReason } from '../../apps/web/src/record-merge.js';
+import { mergeReason } from '../../packages/postgres-provider/src/record-merge-words.js';
 import type { MergeRelease } from '../../packages/postgres-provider/src/record-merge-owed.js';
 import { finishOf } from '../../packages/postgres-provider/src/record-merge-references.js';
 import type { MergeEntity } from '../../packages/postgres-provider/src/record-merge-state.js';

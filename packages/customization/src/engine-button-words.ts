@@ -104,6 +104,14 @@ export function engineButtonSentences(
       ? 'The button gives nobody a right. Only an owner of the business sees it and can use it, by their own hand, and that is asked again at the press; never the AI, an automation or a rule.'
       : button.rightsByRow
         ? 'The button gives nobody a right. For each row it asks the right of what that row names, and that is asked again at the press.'
-        : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+        : !rights.length && button.whoMay
+          ? `The button gives nobody a right. Only ${button.whoMay} sees it, and the exact right of what was chosen is asked again at the review and at the yes.`
+          : target.needs === 'any'
+            ? `The button gives nobody a right. ${
+                rights.length
+                  ? `Only who holds ${[...new Set(rights)].join(' or ')} sees it, and`
+                  : 'Who may do it is asked each time it is shown, and'
+              } the exact right of what was chosen is asked again at the review and at the yes.`
+            : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
   ];
 }

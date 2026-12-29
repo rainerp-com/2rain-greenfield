@@ -4,6 +4,7 @@
  * Time list shows it, and `platform.time_apply` decides again under its locks,
  * the right and the version of the entry with it.
  */
+import { clockAsksOf } from '../../canonical-model/src/clock-asks.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -19,6 +20,7 @@ import {
   correctedRecordWords,
   correctionWords,
   correctTimeOperation,
+  designOf,
   entityWords,
   readTimeCorrection,
   timeClockSentence,
@@ -36,6 +38,45 @@ import type {
 
 const NOT_HERE: StepRefused = { kind: 'refused', reason: 'notFound' };
 
+/** The entry and its record, as this person may read them. */
+export async function timeEntryOf(
+  queryGateway: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  thing: StepThing,
+) {
+  const query = timeEntriesQuery(view, thing.entityId!);
+  const metric = query?.readModel?.resultFields.entries;
+  const scope = query?.legalEntityScope;
+  if (!query || !metric || (scope && !thing.company)) return null;
+  const read = await queryGateway
+    .invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: thing.recordId,
+        ...(scope &&
+          thing.company && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne'
+                ? thing.company
+                : [thing.company],
+          }),
+      },
+    } as never)
+    .catch((error: unknown) => {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    });
+  const values = read?.records[0]?.values;
+  const rows = values?.[metric];
+  const row = Array.isArray(rows)
+    ? (rows as unknown as readonly TimeEntryRowView[]).find(
+        ({ entryId }) => entryId === thing.rowId,
+      )
+    : undefined;
+  return row && values ? { row, values } : null;
+}
+
 export function timeCorrectionEngine(
   act: 'correct' | 'remove',
   options: {
@@ -48,40 +89,8 @@ export function timeCorrectionEngine(
     readonly receipts: FormReceipts;
   },
 ): StepEngine {
-  /** The entry and its record, as this person may read them. */
-  const entryOf = async (view: RequestRuntimeView, thing: StepThing) => {
-    const query = timeEntriesQuery(view, thing.entityId!);
-    const metric = query?.readModel?.resultFields.entries;
-    const scope = query?.legalEntityScope;
-    if (!query || !metric || (scope && !thing.company)) return null;
-    const read = await options.queryGateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: thing.recordId,
-          ...(scope &&
-            thing.company && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne'
-                  ? thing.company
-                  : [thing.company],
-            }),
-        },
-      } as never)
-      .catch((error: unknown) => {
-        if (error instanceof SemanticQueryPolicyDeniedError) return null;
-        throw error;
-      });
-    const values = read?.records[0]?.values;
-    const rows = values?.[metric];
-    const row = Array.isArray(rows)
-      ? (rows as unknown as readonly TimeEntryRowView[]).find(
-          ({ entryId }) => entryId === thing.rowId,
-        )
-      : undefined;
-    return row && values ? { row, values } : null;
-  };
+  const entryOf = (view: RequestRuntimeView, thing: StepThing) =>
+    timeEntryOf(options.queryGateway, view, thing);
 
   return Object.freeze({
     kind: act === 'correct' ? 'correctTime' : 'removeTime',
@@ -108,6 +117,16 @@ export function timeCorrectionEngine(
       const found = operation ? await entryOf(view, thing) : null;
       if (!operation || !found) return NOT_HERE;
       const { row } = found;
+      // TIME-RULES-1: nothing of approved hours changes.
+      if (row.approved)
+        return {
+          kind: 'refused',
+          reason: 'refused',
+          sentence: timeClockSentence('timeClock.hoursApproved', {
+            name: null,
+            approved: { ...row.approved, zone: row.zone },
+          }),
+        };
       if (act === 'remove' && row.state === 'open')
         return { kind: 'refused', reason: 'running' };
       const starts = {
@@ -143,7 +162,12 @@ export function timeCorrectionEngine(
           problem: filled ? problem : null,
         };
       const about = correctedRecordWords(view, thing.entityId!, found.values);
-      const { was, now, notes } = correctionWords(row, form, about);
+      const { was, now, notes } = correctionWords(
+        row,
+        form,
+        about,
+        clockAsksOf(designOf(view), thing.entityId!)?.breaks?.rule ?? null,
+      );
       return {
         kind: 'review',
         parts: [
@@ -223,6 +247,8 @@ export function timeCorrectionEngine(
                 sentence: timeClockSentence(error.message, {
                   name: null,
                   typeLabel: entityWords(thing.entityId!),
+                  approved: (error as { said?: { by: string; at: string } })
+                    .said,
                 }),
               };
             throw error;

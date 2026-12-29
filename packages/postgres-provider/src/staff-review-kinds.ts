@@ -133,6 +133,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
+  'declareClockAsks',
   'declareDayClock',
   'declareDocumentEmail',
   'declareDocumentGeneration',
@@ -176,6 +177,23 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
 export const STAFF_KINDS_OPENABLE: readonly string[] =
   Object.freeze(EVERYDAY_KINDS);
+
+/** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
+ * rows. Until that part has its own review nothing leads there. */
+export const staffMakesLists = (
+  closed: typeof STAFF_PARTS_CLOSED = STAFF_PARTS_CLOSED,
+): boolean =>
+  !Object.values(closed).some((kinds) =>
+    Object.entries(READY_LIST_PARTS).some(([kind, parts]) =>
+      parts.some((part) => kinds[kind]?.includes(part)),
+    ),
+  );
+/** Every part of a change that a ready list is made with. */
+export const READY_LIST_PARTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    saveListView: ['listLabel', 'conditions', 'totals'],
+    addPopupActionRevision: ['kind=tickedRows', 'kind=engineAction'],
+  });
 
 /**
  * A kind is judged by what it contains, not by its name: these parts of an
@@ -400,8 +418,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
- * and ROLE-SHARED-1, rights (migration 0378), beside `roleChoices`; the tick for
- * customers and suppliers has no name here, so nothing opens it:
+ * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
+ *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
@@ -430,6 +448,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'rolePartiesAdd',
   'roleSends',
   'lotExpiry',
   'pickList',
@@ -442,6 +461,7 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
  * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
+    addParties: 'rolePartiesAdd',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   confirmCustomerAccess,
+  goToCustomerAccess,
   customerSigner,
   launchCustomerBrowser,
 } from '../helpers/customer-signer.js';
@@ -158,9 +159,8 @@ test(
         await o.press('Approve');
         await o.press('Ask for approval');
         await o.press('Back to record');
-        await o.account('Record approvals');
-        await o.fill('Reason', 'Prices agreed by phone');
-        await o.press('Approve');
+        await o.openWaiting();
+        await o.approveWaiting('Prices agreed by phone');
         assert.match(await o.text(), /Decision recorded\./u);
         await o.visit(hire);
         await move(o, 'Approve');
@@ -172,7 +172,7 @@ test(
         await o.generate();
         await o.reload();
         await waitToDecide(t, f, 6);
-        await o.press('Enroll contact');
+        await goToCustomerAccess(o, 'Enroll contact');
         const access = await confirmCustomerAccess(
           page,
           'Attended enrollment link',
@@ -182,7 +182,11 @@ test(
         const customer = await customerSigner(theirs, f.signing);
         await customer.enroll(access.link);
         await o.visit(hire);
-        await o.press(`Send for signature · ${CONTRACT} ${HIRE}.pdf`);
+        assert.ok(
+          (await goToCustomerAccess(o, 'Ask to sign')).includes(
+            `Send for signature · ${CONTRACT} ${HIRE}.pdf`,
+          ),
+        );
         const invitation = await confirmCustomerAccess(
           page,
           'Customer invitation',

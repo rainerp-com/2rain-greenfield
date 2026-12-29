@@ -574,13 +574,13 @@ export function createAssistantEndpoint(
         const selected = new URLSearchParams(search).getAll('surface');
         if (
           selected.length > 1 ||
-          (selected[0] && screen && screen.surfaceId !== selected[0])
+          (selected[0] && screen?.surfaceId && screen.surfaceId !== selected[0])
         )
           return Promise.resolve(null);
         return options
           .company({
             cookie: String(request.headers.cookie ?? ''),
-            surfaceId: selected[0] ?? screen?.surfaceId ?? null,
+            surfaceId: selected[0] || screen?.surfaceId || null,
             search,
           })
           .catch(() => null);
@@ -1424,13 +1424,22 @@ function planDigest(plan: PlanForApproval, companyId: string): string {
 
 function screenOf(
   value: unknown,
-): { surfaceId: string; recordId: string | null } | null {
+): { surfaceId: string; recordId: string | null; page?: string } | null {
   if (typeof value !== 'object' || value === null) return null;
-  const screen = value as { surfaceId?: unknown; recordId?: unknown };
-  if (typeof screen.surfaceId !== 'string' || screen.surfaceId.length > 200)
-    return null;
+  const screen = value as {
+    surfaceId?: unknown;
+    recordId?: unknown;
+    page?: unknown;
+  };
+  // A page of the company's own is about no list: it says what it is called.
+  const page =
+    typeof screen.page === 'string' ? screen.page.trim().slice(0, 80) : '';
+  const surfaceId =
+    typeof screen.surfaceId === 'string' ? screen.surfaceId : '';
+  if ((!surfaceId && !page) || surfaceId.length > 200) return null;
   return {
-    surfaceId: screen.surfaceId,
+    surfaceId,
+    ...(page && { page }),
     recordId:
       typeof screen.recordId === 'string' && screen.recordId.length <= 64
         ? screen.recordId

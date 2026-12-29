@@ -66,10 +66,14 @@ export function emailNotices(input: {
 export const addressSource = (
   field: string | null,
   customer: string,
+  /** It was filled in on the button that was pressed. */
+  byButton = false,
 ): string =>
   field
     ? `From “${field}” of ${customer}.`
-    : `Typed by you, not the address of ${customer}.`;
+    : byButton
+      ? `Filled in on this button, not the address of ${customer}.`
+      : `Typed by you, not the address of ${customer}.`;
 
 /** What became of an email, in one or two sentences. */
 export const emailOutcome = ({
