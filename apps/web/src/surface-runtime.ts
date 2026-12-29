@@ -19881,7 +19881,7 @@ export async function renderOutsidePreview(
         : '';
   return Object.freeze({
     html: outsideDocument({ title }, company.label, shown, {
-      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
+      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience !== 'everyone' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
       choices: [
         ...(companies.length > 1
           ? [
