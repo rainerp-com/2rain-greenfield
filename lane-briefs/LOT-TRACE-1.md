@@ -1,0 +1,11 @@
+YOUR ID: LOT-TRACE-1
+FOLLOW A NUMBER THROUGH WHAT WAS MADE FROM IT, AND STOP IT WHEREVER IT LIES. DESIGN FIRST for the stop. Migration 0455.
+
+Read lane-briefs/BLOCKS-ROUND.md first; it holds for you whole.
+
+STANDS TODAY (read, not run): "Where did this number go" lists the movements of ONE lot or serial number (packages/postgres-provider/src/stock-number-trace.ts); it does not step from a part to what was made of it, though the data is there (platform.stock_finishes, the record goods were used for). A place can be marked as quarantine: then its stock is not "available", but posting does NOT refuse to ship from it (ADR-0069, decision 4). Every way out asks already whether a lot is expired (packages/postgres-provider/src/stock-lot-expiry.ts): the example to follow.
+BUILD
+A. **The trace, both ways,** through any record that took numbers and finished numbers, over as many steps as there are (loops and size limited, said when cut): from one bad lot to all that was made of it and every partner who got it, with quantities and papers; and from a finished one back to every lot in it and who delivered it. Goods without a number that went in are named as "not followed". As a list a company can filter, print and hold against. What a person may not see stays "hidden", counted.
+B. **The hold:** a hold with a reason on one lot, one number, or a place, wherever it lies. EVERY way out and every use obeys: ship, issue, transfer, finish, hand over, count, return to supplier (that one a company may allow). It is asked in the database in the same transaction, so two people at once cannot slip through. What is held is not "available" and is shown as held. From the trace one press holds all lots in it. Release with a reason; history shows both. A place marked as quarantine today: say how it becomes a hold without changing what a company agreed to, and change ADR-0069 openly.
+   Who may hold and who may release are two rights a company ticks, off by default: list them for the owner.
+DONE WHEN: a bad lot in three finished things sold to two partners is found from both ends; held, nothing of it can leave by any way; released, it can. Two sessions at once. A second company with the same lot number is untouched.
