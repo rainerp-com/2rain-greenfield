@@ -1,52 +1,52 @@
 # FORMULAS-1: the functions people know from Excel, in every formula
 
-Status: DESIGN
+Status: BUILT
 CI tier: pull request
-Branch `packet/FORMULAS-1` from `packet/BATCH-286` 20055a1c5b. No migration. No new package. No new kind of change.
+Branch `packet/FORMULAS-1` on `packet/BATCH-286` 0d9effdda6. No migration, no new package, no new kind of change. The design as it was read: this file at 0958df9c45.
 
-**RULE ZERO. Which blocks make this, and can a company build the same without us?** The one that exists: a formula in Customize (`addDerivedValue`), its one language (`formula-text.ts`) and one evaluator (`evaluateDerivedField`). Both are widened. Yes: on any record type, typed, changed and taken off in Customize or drafted by the assistant.
+**RULE ZERO.** The one block that exists is widened: a formula in Customize, its one language (`formula-text.ts`) and its one evaluator (`evaluateDerivedField`). It works on any record type; a company types, changes and takes it off in Customize, or the assistant drafts it. No code knows a type or a field; every test stands on made-up types.
 
 ## Grants
-None: no function, login, right or table is new.
+None: no function, login, right or table is new. The kinds that carry a formula are closed behind the real sign-in, as before.
 
-## What is widened
-1. **The language.** Beside numbers and dates a formula takes and gives text, yes/no and choices. Few new terms: a named function with its values (`call`), several cases (`choose`), a condition as a yes/no value (`test`), and written text, yes/no and dates. Conditions also know "not" and "this yes/no is yes". Everything that stands keeps its shape and its bytes.
-2. **What is typed.** Names in any case, comma or semicolon between, a leading `=`, `"text"`, `&`, `^`, a date `+ 30`. With semicolons `1,5` is one and a half. What was typed is kept beside the term and shown again, as long as it still reads to the same term; after a rename the names of today are shown.
-3. **What it fills.** Stored fields: a number, amount, quantity, date, date with time, and now text, yes/no and a choice (by its label; an answer that is no option leaves it empty).
-4. **The value worked out at the look** (`derivedTotals`, shown on the page and in the list) takes the same language, gives each of these kinds, no longer needs a total, and is the one place of a record where TODAY works.
-5. **Rules and conditions** (`ValidationPredicate`: when/then, a rule on an action, conditions of buttons and workflows) take a formula where they take a field today: one new operand, worked out by the same evaluator over what the rule may read anyway.
-6. **Bulk changes** (BULK-1) read `parseTerm` and the evaluator and have the functions once it is merged. **Reports** have no formula of their own today; a report column is a calculated field, so it shows the new kinds as fields.
+## What a company can do now
+- **Type what it knows from Excel**, in any case, with comma or semicolon between: 50 functions, the list stands under "Functions" in the form. What was typed is shown again as typed; after a rename, the names of today.
+- **Fill** a number, a date, a text, a yes/no or a choice (by the name of its option).
+- **"A new value (worked out when somebody looks)"**: the place on a record where TODAY works, in the company's day. It needs no total any more. In a saved field TODAY is refused in one sentence that says where it works.
+- **A rule with a formula** (Customize, "Add validation"): a record is saved only where the formula answers yes. Two examples may be given, one that passes and one that is refused; it goes live only where they do what they say.
+- The assistant writes the same formulas as text; its first call did not grow.
 
-## Rules
-- **Exact.** Whole-number arithmetic everywhere, no floating point. SQRT, AVERAGE and POWER with a fraction or below nothing are rounded half up to the places of the field; inside a larger formula they carry twelve more places and the field rounds once. Customize says so under the result.
-- **Empty.** Text joins without the empty part. SUM and AVERAGE of values leave empty ones out. ISBLANK tells it; `= ""` means the same. A condition on an empty value is "no" (see question 2).
-- **Error.** Dividing by nothing, a text that is no number, a root of a minus, a text not found: the field stays empty, and the result in Customize says why in one sentence. IFERROR gives another value; an empty value is no error.
-- **TODAY.** In a stored field, and in a bulk change: refused: "A saved value does not change by itself overnight, so TODAY cannot stand in it. Use it in a value that is worked out when somebody looks, or in a rule." The day is the company's.
-- **Where ours differs from Excel, said in the list of functions:** DAYS keeps today's order (start, end). Text is compared letter by letter, also capitals. MIN and MAX with an empty value are empty, as today. INDEX/MATCH and XLOOKUP find in the records that link here; if several fit with different values, the answer is empty with a sentence. VLOOKUP takes the same three parts, no column number.
-- **Depth.** Four levels as today; a function inside counts a quarter of one, and the cases of IFS and SWITCH lie side by side.
-
-## What a person reads and presses
-Customize, "Calculated value": choose the field (now also text, yes/no, choice, date), type, "Check with these values": the result or the sentence; "Draft". Refusals name the function and the kinds: "LEFT takes a text and a whole number." / "“Open” is a choice; compare it with one of its options." / "“foo” is not a function." with the nearest names.
-
-## Two at once, once only, undo, a changed design
-Nothing new: a stored value is worked out in the write that changes what it reads, under the locks of today. Undo of the design is that of every change. A field a formula reads is named by the design check as today, so a rename or a removal finds it.
-
-## Rights and companies
-A value read by a formula is read as today: hidden for this person, the result is hidden; the exposure check of linked values holds for each new kind. Another company's records are never read.
-
-## Stored
-In the design: the term, and `typed` (at most 2,000 letters). In a record: the value alone. One new reader number (provisional) for a design that uses any of it, so that an older server refuses it instead of guessing.
-
-## Cost on 10,000 records
-Numbers go the same way through the evaluator as today; the new kinds are one more case of the same switch. Measured before and after.
-
-## Left out, and why
-Two steps along links: a stored value locks the linked record and is worked out again when that changes; a second step means a second lock order and a search through two tables at each write. A calculated field on the linked record gives the same. FIRST of several, regular expressions, month names in other languages, INDEX by a value of this record (a total's condition compares with a fixed value today).
-
-## Questions for the reader (I go on with the default)
-1. The order says "nothing plus five is five as today". **It is not so today:** `[A] + 5` with A empty is empty, unless the draft says "empty counts as 0" (`absentAs`), which only the assistant can. Default: `+` stays; SUM([A], 5) is five; and the form gets the tick "Empty numbers count as 0".
-2. A standing test says "an empty margin is never a silent 0": `if([Margin] > 0, [Margin] * [Rate], 0)` with no margin is empty, not 0. So "a condition on an empty value is no" cannot hold there. Default: where the answer is a **number**, a comparison of an empty number or date leaves it empty, as today; where the answer is a text, yes/no, choice or date, and for every comparison of a text, choice or yes/no, empty is "no". So a missing price never becomes nought in silence, and "overdue" with no date is "no".
-3. A rule is tried out before it goes live with an example it accepts and one it refuses. For a formula the examples come from the values written in it. Default: where none is found, Customize refuses the rule and says so.
+## How it answers
+- **Exact.** Whole numbers inside, no floating point. A root, an average or a power with a fraction is rounded to the places of the field.
+- **Empty.** `+` with an empty number stays empty, as it was; the tick "Empty numbers count as 0." changes that for one formula. SUM leaves empty ones out. A condition on an empty value answers "no" in a formula typed from now on; a formula that stands keeps its value.
+- **Wrong** (divided by nothing, a text that is no number): empty, never nought. The record page says "Cannot be worked out. It divides by nothing." to whoever may see all it reads.
+- **Texts** are compared without regard to capitals. FIND, and SUMIF, COUNTIF and their like (the database asks those), do look at capitals; the list of functions says so.
 
 ## Done when
-Table test of the 50 names, three cases each, in a calculated field, a rule and a bulk change of a made-up type; by hand once in Customize; every formula of the repository, old evaluator against new; 10,000 records timed.
+1. **50 names, three cases each** (`test/helpers/formula-table.ts`): in the evaluator (`test/unit/formula-functions.test.ts`); in calculated fields on eight made-up types on PostgreSQL (`test/postgres/formula-functions.test.ts`), which also shows that a hidden value is not told by a formula and that a second company has nothing; in a rule, the 41 that need no other records (`test/unit/formula-rule.test.ts`).
+2. **In a bulk change: proved, but not in this branch.** BULK-1 was not final, and its head conflicts with batch 286, so it is not merged. Its `bulk-change.ts` refuses a worked-out text, yes/no or choice. The change it needs, with the same table as its test, stands ready in `docs/design-notes/FORMULAS-1-bulk-change.patch`. Tried on BULK-1's file of f64a552fbc: 41 names, three cases each, green, and so are the five tests of that file that ask nothing else of BULK-1.
+3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
+4. **Every formula of the repository** (138 in 72 files, 5,520 rows), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
+5. **10,000 records** worked out, the evaluator alone: a product of two fields 22 ms before and 29 ms now, a discount 30 and 37, an if 27 and 36 (the middle of twelve runs on a busy machine). Under a thousandth of a millisecond more for each record, far below its read and its save.
+
+## Controls
+Two new, both for amounts, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Older ones that quoted a line that moved: pointed at it again and run red: `division-rounds-half-away`, `nested-quotient-keeps-the-multiplier-places`, `line-totals-s1-absent-as-operand`; HALF_EVEN_LINE. Taken out, as not about money, stock, rights or companies: `line-totals-s1-depth`, `totals-shown-assistant-same-change`. Their tests stay.
+
+## At the join
+- **BULK-1**: apply the patch above; give `bulkValueOf` the company's day, fixed once for the whole job, or TODAY is not worked out there. Its sentence "is no number and no date" for `notWorkedOut` must then say that the formula does not fit the field. `parseTerm` keeps BULK-1's `export` and `depth = 0`.
+- TOTALS-RULE-1 and TOTALS-LINE-1 were not final (or had a cure to come) and are not merged; both touch `line-totals.ts` and Customize.
+- The reader number 299 and the shards 855 and 856 are provisional.
+
+## Limits
+- A standing formula cannot be changed in Customize today, only added; so the sentence "an empty value now counts as no" has no review to stand in. The assistant is told to say it.
+- Conditions of buttons, workflows and lists, and report columns, take no formula of their own: they read a field that a formula fills.
+- The page does not say why a value is empty when the formula reads a linked record, a total or today: that needs more than the page's own read (one read more for each such record).
+- Two steps along links are refused; the sentence points to a calculated field on the linked record.
+- Prices collected from other records stay numbers only.
+- The assistant's short catalog line does not name texts and yes/no; it says "a value the system computes".
+
+## Not checked
+TESTS_LINE
+
+## Test it yourself
+Customize, "Write a formula", choose a type of your own. Fill a text field with `CONCAT([First name]; " "; [Last name])`. Then choose "A new value (worked out when somebody looks)", call it Overdue and type `[Back by] < TODAY()`. Approve, make it live, open a record. Divide a number by a field that holds 0: the page says why it is empty.

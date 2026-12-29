@@ -144,6 +144,10 @@ import {
   normalizeApplicationPackage,
   timeClockEngineFacts,
 } from '../../packages/canonical-model/src/index.js';
+import {
+  FORMULA_FUNCTION_OPERATION_READER,
+  FORMULA_FUNCTION_QUERY_READER,
+} from '../../packages/canonical-model/src/formula-functions.js';
 import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
 import {
@@ -333,7 +337,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
   // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1, FACTS-OF-DATES-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, BOOKED_TIME_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, FORMULA_FUNCTION_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -532,6 +536,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
+    // FORMULAS-1: one number in two families.
+    FORMULA_FUNCTION_QUERY_READER,
+    FORMULA_FUNCTION_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
