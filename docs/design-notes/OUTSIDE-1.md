@@ -86,10 +86,8 @@ type shows that customer alone. A type without such a link (an item, a place) is
 button that makes a record, a step that opens one, an exchange that is written down, a bill to an own company, as
 often as it is passed on. Staff who read an invoice may see a copied cost there; that exception is not made for
 people outside. A price with a mark-up (a table, or one percentage for all) and what a bill button charges is
-what the customer pays, so it stays offered; the table and the words "comes from" do not. The shipped "Unit
-price" of a purchase line stays offered too, though its form fills it with the standard cost: it is what the
-company agrees with that supplier, who may see their own order. A company can make no such filling of a form for
-an amount: only the currency of its own priced documents starts that way.
+what the customer pays, so it stays offered; the table and the words "comes from" do not. No
+order, receipt or bill is shipped any more: the lines of a company's own are read by the same rule.
 **What once held a cost** stays so: a rule, button, step, fill, exchange or bill that was taken off leaves its costs
 stored. Every release that was live is walked in the order it went live (`formerCostsOf`, beside the walk for agreed
 prices): what held a cost goes along, and each release adds what it makes of that. Such a field is not offered, and
