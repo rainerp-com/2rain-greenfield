@@ -909,6 +909,24 @@
           "expected": "Missing expected exception"
         }
       ]
+    },
+    {
+      "name": "outside-made-cost-line",
+      "claim": "A number that the design counts into the cost of what is made is kept from every outside page, as the cost of an item is.",
+      "file": "packages/canonical-model/src/outside-costs.ts",
+      "original": "  ...parts.costLines.map(({ fieldId }) => fieldId),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^a number that goes into the cost of what is made is offered neither itself, nor copied on, nor after that is off$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "a number that goes into the cost of what is made is offered neither itself, nor copied on, nor after that is off",
+          "expected": "the cost line is offered"
+        }
+      ]
     }
   ]
 }

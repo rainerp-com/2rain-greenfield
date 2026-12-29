@@ -27,6 +27,12 @@ import { outsideViewSentences } from '../../packages/customization/src/outside-v
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
 import {
+  clockedJobs,
+  COST_LINES,
+  madeCostDesign,
+  SETUP,
+} from '../helpers/made-cost-designs.js';
+import {
   ESTIMATE,
   JOB,
   MACHINE,
@@ -1164,6 +1170,45 @@ test('a cost that a step puts on a line is offered neither there nor in a total 
     assert.ok(!offeredAfter(off, on, off).includes(id), id);
     assert.equal(once(off, on, off).find((one) => one.id === id)?.by, what);
   }
+});
+
+test('a number that goes into the cost of what is made is offered neither itself, nor copied on, nor after that is off', () => {
+  // The company names which number of its record goes into that cost.
+  const [before, after] = [clockedJobs(), madeCostDesign()] as Json[];
+  assert.ok(offeredIn(before!).includes(SETUP));
+  assert.ok(!offeredIn(after!).includes(SETUP), 'the cost line is offered');
+  // What is copied from it tells it as well.
+  const number = offeredIn(after!).find((id) => id.endsWith('_unit_rate'))!;
+  assert.equal(typeof number, 'string');
+  const copied = {
+    ...after,
+    lineFills: [
+      { label: 'Pass on', amounts: [{ from: SETUP, to: number }] },
+      ...((after!.lineFills ?? []) as Json[]),
+    ],
+  };
+  assert.ok(!offeredIn(copied).includes(number));
+  // Its records keep what was put there while it counted.
+  const off = customization.applyCustomizationPatches(after!, [
+    { ...COST_LINES, fields: [] } as never,
+  ]) as { status: string; authored: Json };
+  assert.equal(off.status, 'applied', JSON.stringify(off).slice(0, 300));
+  assert.ok(offeredAfter(off.authored).includes(SETUP));
+  assert.ok(!offeredAfter(off.authored, after, off.authored).includes(SETUP));
+  assert.equal(
+    once(off.authored, after, off.authored).find(({ id }) => id === SETUP)?.by,
+    'the cost line “Setup cost”',
+  );
+  // An operation that is retired counts nothing.
+  const retired = {
+    ...after,
+    operations: (after!.operations as Json[]).map((one) =>
+      (one.documentPosting as Json | undefined)?.gathers
+        ? { ...one, lifecycle: 'retired' }
+        : one,
+    ),
+  };
+  assert.ok(offeredIn(retired).includes(SETUP));
 });
 
 test('a cost passed on by a later rule is known, and only in the order it happened', () => {
