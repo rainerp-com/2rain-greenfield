@@ -108,6 +108,117 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.deepEqual(await moved(), [-5000, 1000]);
       });
 
+      await t.test('one line counted later: the others can post', async () => {
+        const [one, two] = [await twenty(), await twenty()];
+        const count = await c.counting([
+          { item: one.item, physical: '19' },
+          { item: two.item, physical: '19' },
+        ]);
+        const monday = await c.review(count);
+        await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
+        const refused = await o.outcome(monday);
+        assert.equal(refused.code, LATER);
+        assert.match(refused.words, /on line 1 was not booked either\./u);
+        const back = await o.reopen(monday);
+        await o.removeLine(count.lines[1]!);
+        await o.post(await c.review(back));
+        assert.deepEqual(
+          [await o.onHand(one.item), await o.onHand(two.item)],
+          ['19', '19'],
+        );
+        // Both came in after `two` was read: 10.00 left for each.
+        assert.deepEqual(await two.moved(), [-2000, 2000]);
+      });
+
+      await t.test('a line taken out: the other books its own', async () => {
+        const [one, two] = [await twenty(), await twenty()];
+        const monday = await c.reviewed([
+          { item: one.item, physical: '18' },
+          { item: two.item, physical: '19' },
+        ]);
+        await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
+        const step = await o.takeOut(monday);
+        await o.post(step);
+        assert.deepEqual(
+          [await o.onHand(one.item), await o.onHand(two.item)],
+          ['18', '19'],
+        );
+        assert.deepEqual(await c.entry(step.recordId), [
+          'stock.difference D stock_differences 2000',
+          'stock.difference C inventory_asset 2000',
+        ]);
+        // Two at 10.00 of the one, and one of the other, once.
+        assert.deepEqual(await two.moved(), [-3000, 3000]);
+      });
+
+      await t.test('all that stands in the way is said at once', async () => {
+        const [one, two] = [await twenty(), await twenty()];
+        const [sold, gone] = [await twenty(), await twenty()];
+        const count = await c.counting([
+          { item: one.item, physical: '18' },
+          { item: two.item, physical: '19' },
+          { item: sold.item, physical: '19' },
+          { item: gone.item, physical: '20' },
+        ]);
+        const monday = await c.review(count);
+        // Nothing is different on the last line, and it stands in the way too.
+        await p.take(gone.item, '1');
+        await p.take(sold.item, '4');
+        await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
+        const before = await c.balances();
+        const refused = await o.outcome(monday);
+        assert.equal(refused.code, LATER);
+        assert.match(
+          refused.words,
+          /^This was counted again later, and that count is posted: line 2, Part \d+ \(PART-\d+\), by count \S+ of [^;]+\. Posting this one too would book the same difference twice\. Stock moved at this place after it was counted: lines 3, 4\. Line 3, Part \d+ \(PART-\d+\): taken from stock, 4 EA[^.]*\. Line 4, Part \d+ \(PART-\d+\): taken from stock, 1 EA[^.]*\. This company keeps its stock in the books, .*To post the others, take line 2, [^;]+; line 3, [^;]+; line 4, [^;]+, out of this count\. The other line keeps its figure and the moment it was counted\. .*Then post again\. Or count again: press Return to counting\./u,
+        );
+        const shown = await c.preview(monday);
+        assert.ok(shown?.kind === 'refused');
+        assert.equal(shown.message, refused.words);
+        // One press, and the count posts: nobody is sent round in a circle.
+        const step = await o.takeOut(monday);
+        assert.deepEqual(await c.booked(step), []);
+        await o.post(step);
+        const now = await c.balances();
+        assert.deepEqual(
+          [now.stock - before.stock, now.differences - before.differences],
+          [-2000, 2000],
+        );
+        assert.deepEqual(
+          await Promise.all(
+            [one, two, sold, gone].map(({ item }) => o.onHand(item)),
+          ),
+          ['18', '19', '16', '19'],
+        );
+        await p.agrees('after three lines were taken out');
+        const said = await c.booked(step);
+        assert.match(said[0]!, /^Its difference was booked on /u);
+        assert.equal(
+          said.at(-1),
+          '3 lines were taken out of this count after it was reviewed and before it was posted.',
+        );
+      });
+
+      await t.test('two lines sold from since: both are named', async () => {
+        const items = [await twenty(), await twenty(), await twenty()];
+        const monday = await c.reviewed(
+          items.map(({ item }) => ({ item, physical: '19' })),
+        );
+        await p.take(items[0]!.item, '1');
+        await p.take(items[2]!.item, '2');
+        const refused = await o.outcome(monday);
+        assert.equal(refused.code, STALE);
+        assert.match(
+          refused.words,
+          /^Stock moved at this place after it was counted: lines 1, 3\. Line 1, .*1 EA.* Line 3, .*2 EA/u,
+        );
+        await o.post(await o.takeOut(monday));
+        assert.deepEqual(
+          await Promise.all(items.map(({ item }) => o.onHand(item))),
+          ['19', '19', '18'],
+        );
+      });
+
       await t.test('not taken back under a later one', async () => {
         const { item, moved } = await twenty();
         const monday = await c.reviewed([{ item, physical: '19' }]);

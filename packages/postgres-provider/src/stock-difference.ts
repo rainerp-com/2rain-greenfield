@@ -28,6 +28,7 @@ import {
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { approvalRequired } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { linesTakenOutWords } from './count-lines-out.js';
 import { getOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { stockInBooks } from './record-merge-carry.js';
@@ -613,19 +614,26 @@ export const placeNames = namesOf('location', 'place');
 
 /**
  * What a posted count or stock document booked, for its own page: sentences,
- * and none outside the books. The entry, the amounts and a cost somebody
+ * and none of the books outside them. A count says too what was taken out of it. The entry, the amounts and a cost somebody
  * stated only for a person who may read what items cost.
  */
 export function stockDifferenceRead(
   pool: Pool,
   queryGateway: PostgresCapabilityOperationExecutorContext['queryGateway'],
 ) {
-  return async (
+  type Page = readonly [
     view: TaskStepPreviewRequest['view'],
     company: string,
     entityId: string,
     recordId: string,
-  ): Promise<readonly string[]> => {
+  ];
+  return async (...page: Page): Promise<readonly string[]> => [
+    ...(await booking(...page)),
+    ...(await linesTakenOutWords(pool, queryGateway, ...page)),
+  ];
+  async function booking(
+    ...[view, company, entityId, recordId]: Page
+  ): Promise<readonly string[]> {
     const booked = await withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -689,5 +697,5 @@ export function stockDifferenceRead(
         : `It was posted on ${booked.bookedOn}${counted}, and there was nothing to book.`,
       ...lines,
     ];
-  };
+  }
 }

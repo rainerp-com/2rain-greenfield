@@ -20989,7 +20989,7 @@ async function lockLifecycleRecord(
   );
 }
 
-async function assertNoActiveDependents(
+export async function assertNoActiveDependents(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,

@@ -78,6 +78,7 @@ import type {
   DescribeStepDraft,
   LineCells,
   LinkedActionReviewLine,
+  StepWayOut,
   UnpaidBill,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
@@ -5175,6 +5176,9 @@ interface TaskSession {
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
+  /** COUNT-ORDER-2: what a refused review offers instead, each with the one
+   * request key of its press. */
+  ways?: readonly (StepWayOut & { readonly key: string })[];
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
@@ -5948,6 +5952,8 @@ async function submitTaskStage(
     outcome?: { readonly inline: boolean; readonly html: string },
   ) => CompositionResponse,
   track: { token?: string; session?: TaskSession },
+  /** COUNT-ORDER-2: what a way out just did, said above what comes next. */
+  doneBefore?: string,
 ): Promise<CompositionResponse> {
   // One reader for this page or press: the check and the page it draws agree.
   const stockNumbers =
@@ -6008,11 +6014,13 @@ async function submitTaskStage(
   // Presentation is reloaded through governed reads at every response boundary.
   // Never refresh the frozen execution context, step inputs, keys or outcomes.
   const taskDocument = async (
-    html: () => string,
+    body: () => string,
     inputs = session?.inputs ?? {},
     preparation: TaskSession['prepared'] = null,
     outcome?: () => string,
   ) => {
+    const html = () =>
+      `${doneBefore ? `<div role="status" data-task-way-done><p>${h(doneBefore)}</p></div>` : ''}${body()}`;
     renderData = null;
     displayInputs = { ...inputs };
     displayChoices = {};
@@ -7211,6 +7219,73 @@ async function submitTaskStage(
           })
       : null;
   };
+  /** COUNT-ORDER-2: a button for each way out of a refused review. */
+  const waysOut = () =>
+    (current.ways ?? [])
+      .map(
+        (way, index) =>
+          `<form class="composition-task-footer" method="post" action="${h(url)}" data-task-way>${hidden}<input type="hidden" name="taskWay" value="${String(index)}"><button name="taskStage" value="way">${h(way.label)}</button></form>`,
+      )
+      .join('');
+  if (submission.taskStage === 'way') {
+    const way = current.ways?.[Number(submission.taskWay)];
+    if (!way || current.confirmed)
+      return taskDocument(() =>
+        compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+      );
+    if (current.busy)
+      return taskDocument(
+        () => `${compositionMessage('COMPOSITION_BUSY', 'status')}${back}`,
+      );
+    current.busy = true;
+    try {
+      const done = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: way.operationId,
+          input: way.input,
+          confirmationGrant: null,
+          idempotencyKey: way.key,
+        },
+        gateways.operationMediation.issueInvocation(
+          view,
+          'UI',
+          current.data.scope,
+        ),
+      );
+      if (done.outcome !== 'succeeded')
+        throw new Error('The operation was refused.');
+    } catch (failure) {
+      const listed = refusalWords(failure);
+      const words =
+        stockDifferenceRefusal(failure) ??
+        (listed?.certain
+          ? listed.sentence
+          : typedRefusal(failure)
+            ? 'This was refused, perhaps because you may not do it any more. Nothing was changed. Open the record again to see how it stands.'
+            : null);
+      // Not known whether it was done: the same press asks for its receipt.
+      return taskDocument(
+        () =>
+          `<div role="alert" data-plain-refusal><p>${h(words ?? 'It is not known whether this was done. Press it again: it is never done twice.')}</p></div>${words ? '' : waysOut()}${back}`,
+      );
+    } finally {
+      current.busy = false;
+    }
+    // Then the same review once more, on the record as it is now.
+    sessions.delete(token!);
+    return submitTaskStage(
+      view,
+      surface,
+      requestUrl,
+      { compositionAction: current.action.actionId, taskStage: 'prepare' },
+      gateways,
+      renderTask,
+      track,
+      way.done,
+    );
+  }
   // PRICE-FORMS-2: a price published after the review changes what the step
   // does. The first confirmation works it out again; when it is not what the
   // person was shown, nothing runs and the new figures are reviewed instead.
@@ -8158,11 +8233,14 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
-      if (stepPreview?.kind === 'refused')
+      if (stepPreview?.kind === 'refused') {
+        const ways = ('ways' in stepPreview && stepPreview.ways) || [];
+        current.ways = ways.map((way) => ({ ...way, key: randomUUID() }));
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${waysOut()}${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
         );
+      }
       const opened = opensSentence(
         view,
         current.action.steps.map((step) => step.operation.targetId),

@@ -22,8 +22,10 @@ export function waitingSteps(w: PartForRecordWorld) {
   };
   const line = async (id: string) =>
     (await w.world.read(`${JOB}_lines`, id)).revision;
-  /** A count of one item that finds `physical`, up to its Post. */
-  const counted = async (item: string, physical: string) => {
+  /** A count that finds so many of each item, up to its Post. */
+  const countedAll = async (
+    ...found: readonly (readonly [item: string, physical: string])[]
+  ) => {
     const id = randomUUID();
     const option = (name: string) => `${ns}option.stock_count_${name}`;
     await w.world.create(
@@ -41,19 +43,20 @@ export function waitingSteps(w: PartForRecordWorld) {
       {},
       id,
     );
-    await w.world.create(
-      'stock_count_line',
-      {
-        line_number: '1',
-        item_id: item,
-        unit_id: 'EA',
-        physical_quantity: physical,
-        expected_quantity: '0',
-        counted_quantity: '0',
-        variance_quantity: '0',
-      },
-      { session: id },
-    );
+    for (const [index, [item, physical]] of found.entries())
+      await w.world.create(
+        'stock_count_line',
+        {
+          line_number: String(index + 1),
+          item_id: item,
+          unit_id: 'EA',
+          physical_quantity: physical,
+          expected_quantity: '0',
+          counted_quantity: '0',
+          variance_quantity: '0',
+        },
+        { session: id },
+      );
     const press = async (action: string, revision: number) =>
       w.succeeded(
         await w.world.invoke(`stock_count_${action}`, {
@@ -81,7 +84,9 @@ export function waitingSteps(w: PartForRecordWorld) {
   };
   return {
     truck,
-    counted,
+    countedAll,
+    /** The same of one item. */
+    counted: (item: string, physical: string) => countedAll([item, physical]),
     bring: async (item: string, quantity: string) => {
       const arrived = await truck(item, quantity);
       await w.receive(arrived);

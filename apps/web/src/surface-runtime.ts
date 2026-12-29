@@ -9541,6 +9541,7 @@ const TASK_WRITING_STAGES: ReadonlySet<string> = new Set([
   'finish',
   'requestApproval',
   'retry',
+  'way',
 ]);
 
 async function submitSurfaceRuntimeIntentInContext(

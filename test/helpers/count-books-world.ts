@@ -156,6 +156,11 @@ export async function countBooks(
         patch: { [ns + 'field.stock_count_line_physical_quantity']: value },
       });
   };
+  const archive = async (entity: string, recordId: string) =>
+    world.invoke(`${entity}_archive`, {
+      recordId,
+      expectedRevision: await revisionOf(entity, recordId),
+    });
   /** Undo one posted count whole, up to its review. */
   const reversal = async (
     count: string,
@@ -258,6 +263,15 @@ export async function countBooks(
     assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
     return shown;
   };
+  /** Any action of the count by its whole id, as a button presses it. */
+  const press = (
+    operationId: string,
+    input: Readonly<Record<string, ImmutableJsonValue>>,
+    key: string = randomUUID(),
+  ) =>
+    world.invoke(operationId.slice(`${ns}operation.`.length), input, {
+      idempotencyKey: key,
+    });
   /** The yes to what `shown` said. */
   const confirm = (
     step: Step,
@@ -404,6 +418,7 @@ export async function countBooks(
   };
   return {
     agree,
+    archive,
     refused,
     place,
     booked,
@@ -419,6 +434,7 @@ export async function countBooks(
     reviewed,
     reversal,
     adjustment,
+    press,
     preview,
     said,
     confirm,

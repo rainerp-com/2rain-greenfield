@@ -1,5 +1,8 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
-import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
@@ -10,6 +13,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
+import { documentStockCompanionId } from './inventory-posting-service.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { mayReadMovements, moduleRead } from './stock-numbers-read.js';
 
@@ -75,7 +79,11 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
 };
 
 /** What happened, in the words of the person who did it. */
-function whatHappened(role: string, delta: string, source: string): string {
+export function whatHappened(
+  role: string,
+  delta: string,
+  source: string,
+): string {
   const out = delta.startsWith('-');
   const kind = role.split('_').slice(-1)[0]!;
   if (role.endsWith('supplier_return')) return 'Sent back to the supplier';
@@ -89,6 +97,8 @@ function whatHappened(role: string, delta: string, source: string): string {
   if (kind === 'receive') return 'Received into stock';
   if (kind === 'correction')
     return source === 'stockCount' ? 'Count corrected' : 'Corrected';
+  if (source === 'documentStock')
+    return out ? 'Moved to the product it was merged into' : 'Merged in';
   return out ? 'Taken out by an adjustment' : 'Added by an adjustment';
 }
 
@@ -148,7 +158,12 @@ export function stockNumberTraceRead(
           number,
           itemId: asked.itemId,
         });
-        const documents = await documentsOf(client, storage, rows);
+        const documents = await documentsOf(
+          client,
+          trustedContextForRequestRuntimeView(view),
+          storage,
+          rows,
+        );
         const links = new Map<string, Links>();
         for (const document of new Map(
           [...documents.values()].map((d) => [key(d), d]),
@@ -273,10 +288,11 @@ async function movementsOf(
 }
 
 /** The record a person knows each movement by. */
-async function documentsOf(
+export async function documentsOf(
   client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
   storage: StorageTargetPayloadV1,
-  rows: readonly Row[],
+  rows: readonly Pick<Row, 'id' | 'recorded' | 'source_type' | 'source_id'>[],
 ): Promise<ReadonlyMap<string, Found>> {
   const documents = new Map<string, Found>();
   const ns = storage.entities[0]!.entityId.split(':')[0]!;
@@ -287,36 +303,48 @@ async function documentsOf(
         entityId: `${ns}:entity.${DOCUMENTS[row.source_type] ?? 'inventory_transaction'}`,
         recordId: row.source_id,
       });
-  const headers = [
-    ...new Set(
-      (storage.documentStock?.operations ?? []).map(
-        (operation) => operation.block.header.entity,
-      ),
-    ),
-  ];
+  const engines = new Map(
+    (storage.documentStock?.operations ?? []).map(({ block }) => [
+      block.header.entity,
+      block.engine,
+    ]),
+  );
+  const headers = [...engines.keys()];
+  // COUNT-ORDER-2: a posting that states no transaction has the one that the
+  // engine derives from its record.
+  const transactionOf = (entity: string, record: string) =>
+    documentStockCompanionId(
+      { block: { engine: engines.get(entity)! }, header: { entityId: entity } },
+      `${ns}:entity.inventory_transaction`,
+      record,
+    );
   if (!built.length || !headers.length) return documents;
   // An owner's document is named by the change its posting recorded, in the
   // same transaction and at the same instant as the movement.
   const { rows: posted } = await client.query<{
-    transaction: string;
+    transaction: string | null;
     entity: string;
     record: string;
   }>(
     `SELECT i.metadata#>>'{transactionId,value}' AS transaction, d.record_type AS entity, d.record_id::text AS record
        FROM platform.trust_business_change_documents d
        JOIN platform.trust_action_invocations i USING (tenant_id, environment_id, invocation_id)
-      WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-        AND d.environment_id = north_star_internal.trusted_environment_id()
+      WHERE d.tenant_id = $3
+        AND d.environment_id = $4
         AND d.record_type = ANY($1::text[]) AND d.recorded_at = ANY($2::timestamptz[])
-        AND i.metadata#>>'{transactionId,value}' = ANY($3::text[])`,
+`,
     [
       headers,
       [...new Set(built.map((row) => row.recorded.toISOString()))],
-      [...new Set(built.map((row) => row.source_id))],
+      scope.tenantId,
+      scope.environmentId,
     ],
   );
   for (const row of built) {
-    const source = posted.find((p) => p.transaction === row.source_id);
+    const source = posted.find(
+      (p) =>
+        (p.transaction ?? transactionOf(p.entity, p.record)) === row.source_id,
+    );
     if (source)
       documents.set(row.id, {
         entityId: source.entity,

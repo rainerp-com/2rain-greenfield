@@ -157,8 +157,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'The quantity a return line no longer owes, on the lines of a confirmed return; no state column is written.',
     },
     'packages/postgres-provider/src/stock-count-route.ts': {
-      updates: 2,
-      reason: 'Stock count state is a choice field; lines take counts.',
+      updates: 3,
+      reason:
+        'Stock count state is a choice field; lines take counts, or leave the count.',
     },
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
       updates: 3,

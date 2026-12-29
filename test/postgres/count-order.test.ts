@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { companyMoves, VAN } from '../helpers/company-move-world.js';
-import { countBooks } from '../helpers/count-books-world.js';
+import { countBooks, type Step } from '../helpers/count-books-world.js';
 import { countOrder, itemIn } from '../helpers/count-order-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -66,28 +66,28 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
       ]) {
         const said = order.join();
         const item = await twenty();
-        const steps = [];
-        for (const physical of found)
-          steps.push(await c.reviewed([{ item, physical }]));
+        const steps: Step[] = [];
+        const lines: string[] = [];
+        for (const physical of found) {
+          const count = await c.counting([{ item, physical }]);
+          lines.push(count.lines[0]!);
+          steps.push(await c.review(count));
+        }
         let last = -1;
         const again: number[] = [];
         for (const day of order) {
           const { code } = await o.outcome(steps[day]!);
           // Behind the last one that is posted: put away. Before it: its
-          // figures are old, so it is reviewed again.
+          // figures are old, so it is counted again.
           assert.equal(code, last < 0 ? 'posted' : day < last ? LATER : STALE);
           if (code === 'posted') last = day;
           if (code === STALE) again.push(day);
           assert.equal(await o.onHand(item), found[last], said);
         }
         for (const day of again.toSorted()) {
-          const step = steps[day]!;
-          const revision = await c.command(
-            'reopen',
-            step.recordId,
-            step.expectedRevision,
-          );
-          await o.post(await c.review({ recordId: step.recordId, revision }));
+          const back = await o.reopen(steps[day]!);
+          await c.enterAgain(lines[day]!, found[day]!);
+          await o.post(await c.review(back));
         }
         assert.equal(
           await o.onHand(item),
@@ -157,7 +157,7 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
       const refused = await o.outcome(monday);
       assert.equal(refused.code, LATER);
       assert.match(refused.words, /posted: line 2, Part/u);
-      assert.doesNotMatch(refused.words, /line 1/u);
+      assert.doesNotMatch(refused.words, /line 1, Part/u);
       assert.deepEqual([await o.onHand(a), await o.onHand(b)], ['20', '19']);
       // A line that found no difference does no harm.
       assert.equal((await o.outcome(equal)).code, 'posted');

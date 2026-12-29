@@ -47,7 +47,7 @@ test(
             await p.take(item, '1');
             await assert.rejects(
               c.confirm(north, null),
-              /moved at this place after it was counted.*Press Return to counting/su,
+              /moved at this place after it was counted.*press Return to counting/su,
             );
             // The count in the south did not see that, and posts.
             await c.post(at);
@@ -58,7 +58,7 @@ test(
             await p.putBack(slip);
             await assert.rejects(
               c.confirm(again, null),
-              /Press Return to counting/u,
+              /press Return to counting/u,
             );
           },
         );
@@ -80,7 +80,7 @@ test(
                     (error as { details?: { sentence?: string } }).details
                       ?.sentence,
                   ),
-                  /^Stock moved here after it was counted: line 1\. Count again: /u,
+                  /^Stock moved here after it was counted: line 1\. Line 1, .*: taken from stock, 1 EA[ .].*.*Count again: /u,
                 );
                 return true;
               },
@@ -173,7 +173,7 @@ test(
           assert.match(
             reasons(pressed)[0]!,
             pressed[0]!.status === 'fulfilled'
-              ? /Press Return to counting/u
+              ? /press Return to counting/iu
               : /counted again later[\s\S]*Nothing was posted/u,
           );
           await p.agrees('after two counts at once');

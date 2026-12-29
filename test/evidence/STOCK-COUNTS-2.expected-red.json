@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/inventory-stock-count.test.ts",
           "name": "stock-count expected: a movement dated after the count does not make it stale, and one at its instant counts before it",
-          "expected": "INVENTORY_COUNT_EXPECTED_STALE: stock-count line \\S+ expects 0, but the ledger holds 4"
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE: stock-count line \\S+ expects 5, but the ledger holds 9"
         }
       ]
     },

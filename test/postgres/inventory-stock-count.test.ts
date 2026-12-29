@@ -625,20 +625,25 @@ test('stock-count expected: a movement dated after the count does not make it st
   await withCompanionEnvironment(
     'count-expected-as-of',
     async ({ actor, binding, context, runtimePool, service }) => {
-      // Four came in at 12:30, written down on a stock document.
-      await postFound(service, context, actor, runtimePool, binding, {
-        effectiveAt: '2026-07-30T12:30:00.000Z',
-        quantityDelta: '4',
-      });
+      // Five at 11:00, four more at 12:30, written down on stock documents.
+      for (const [effectiveAt, quantityDelta] of [
+        ['2026-07-30T11:00:00.000Z', '5'],
+        ['2026-07-30T12:30:00.000Z', '4'],
+      ] as const)
+        await postFound(service, context, actor, runtimePool, binding, {
+          effectiveAt,
+          quantityDelta,
+        });
 
-      // Counted at 12:00, before those 4 were: its expected is still 0.
+      // Counted at 12:00, before those 4 were: its expected is still 5. Two
+      // are missing, which is not what the 4 added (COUNT-ORDER-2).
       const earlier = countCommand({
-        countedQuantity: '2',
-        expectedQuantity: '0',
+        countedQuantity: '3',
+        expectedQuantity: '5',
         kind: 'initial',
         sequence: 42,
         supersedesStockCountId: null,
-        varianceQuantity: '2',
+        varianceQuantity: '-2',
       });
       await seedReviewedCount(runtimePool, context, binding, earlier);
       const posted = await service.postStockCount(
@@ -649,7 +654,7 @@ test('stock-count expected: a movement dated after the count does not make it st
       );
       assert.equal(
         posted.movements[0]?.quantityDelta,
-        '2',
+        '-2',
         'a movement dated after the count must not make its expected stale',
       );
 
@@ -657,8 +662,8 @@ test('stock-count expected: a movement dated after the count does not make it st
       // the one at 12:30 itself included.
       const atInstant = {
         ...countCommand({
-          countedQuantity: '6',
-          expectedQuantity: '6',
+          countedQuantity: '7',
+          expectedQuantity: '7',
           kind: 'initial',
           sequence: 43,
           supersedesStockCountId: null,
@@ -676,7 +681,7 @@ test('stock-count expected: a movement dated after the count does not make it st
       assert.equal(confirmed.movements[0]?.quantityDelta, '0');
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
-        '6.000000000000000000',
+        '7.000000000000000000',
       );
     },
   );
@@ -725,6 +730,42 @@ test('stock-count order: a count behind a later posted one is refused and posts 
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
         '19.000000000000000000',
+      );
+    },
+  );
+});
+
+// COUNT-ORDER-2. Somebody wrote the found pieces down by hand after the count
+// was made: they may be the same ones, so the count books nothing.
+test('stock-count order: a count behind an adjustment of the same kind is refused and posts nothing', async () => {
+  await withCompanionEnvironment(
+    'count-adjusted',
+    async ({ actor, binding, context, runtimePool, service }) => {
+      const count = countCommand({
+        countedQuantity: '2',
+        expectedQuantity: '0',
+        kind: 'initial',
+        sequence: 46,
+        supersedesStockCountId: null,
+        varianceQuantity: '2',
+      });
+      await seedReviewedCount(runtimePool, context, binding, count);
+      await postFound(service, context, actor, runtimePool, binding, {
+        effectiveAt: '2026-07-30T12:30:00.000Z',
+        quantityDelta: '2',
+      });
+      await assertCountPostingRejected(
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, count, admission),
+          ),
+        'INVENTORY_COUNT_EXPECTED_STALE',
+        /an adjustment changed the stock of line 46 after it was counted/u,
+        'without the look for adjustments the same pieces come in twice',
+      );
+      assert.equal(
+        await readPostedStockQuantity(runtimePool, context, binding),
+        '2.000000000000000000',
       );
     },
   );
