@@ -69,6 +69,9 @@ export const NAMED = 3;
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
+const numberOf = ({ trackingNumber }: Asked) =>
+  trackingNumber?.trim() ? canonicalStockTrackingNumber(trackingNumber) : null;
+
 /** The lines whose stock moved here the way `when` says, `mark` being what the
  * question knows of each line. Read as the module role. */
 async function movedWhere<Line extends Asked>(
@@ -111,11 +114,7 @@ async function movedWhere<Line extends Asked>(
       at.company,
       at.locationId,
       lines.map(({ itemId }) => itemId),
-      lines.map(({ trackingNumber }) =>
-        trackingNumber?.trim()
-          ? canonicalStockTrackingNumber(trackingNumber)
-          : null,
-      ),
+      lines.map(numberOf),
       lines.map(mark),
       moment,
     ],
@@ -198,25 +197,91 @@ export const adjustedSinceCounted = <
     countedAt,
   );
 
+/**
+ * In the books a count is booked at the instant somebody says yes, `bookedAt`,
+ * so it posts only while the ledger still holds what each line expects and
+ * nothing of it moved since `countedAt`. Every line that does not, with what
+ * moved: the engine's own check of the ledger stops at the first.
+ */
+export async function movedSinceCounted<
+  Line extends Asked & { readonly expected: string },
+>(
+  client: PoolClient,
+  moves: StockMoves,
+  at: Place,
+  lines: readonly Line[],
+  countedAt: string,
+  bookedAt: string,
+): Promise<readonly MovedLine[]> {
+  if (!lines.length) return [];
+  const number =
+    moves.number === null ? 'NULL::text' : `m.${quoted(moves.number)}`;
+  const { rows } = await client.query<{ place: string }>(
+    `SELECT l.place::text AS place
+       FROM unnest($5::uuid[], $6::text[], $7::numeric[]) WITH ORDINALITY AS l(item, number, expected, place)
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(m.${quoted(moves.quantity)}), 0) AS held,
+               coalesce(bool_or(m.${quoted(moves.recordedAt)} > $8::timestamptz), false) AS moved
+          FROM ${recordTable({ physicalTableName: moves.table })} m
+         WHERE m.tenant_id = $1 AND m.environment_id = $2
+           AND m.${quoted(moves.company)} = $3
+           AND m.${quoted(moves.place)} = $4
+           AND m.${quoted(moves.item)} = l.item
+           AND ${number} IS NOT DISTINCT FROM l.number
+           AND m.${quoted(moves.archived)} IS NULL
+           AND m.${quoted(moves.effectiveAt)} <= $9::timestamptz) now
+      WHERE now.moved OR now.held <> l.expected
+      ORDER BY l.place`,
+    [
+      at.tenantId,
+      at.environmentId,
+      at.company,
+      at.locationId,
+      lines.map(({ itemId }) => itemId),
+      lines.map(numberOf),
+      lines.map(({ expected }) => expected),
+      countedAt,
+      bookedAt,
+    ],
+  );
+  const stale = rows.map(({ place }) => lines[Number(place) - 1]!);
+  const told = await movedWhere(
+    client,
+    moves,
+    at,
+    stale,
+    () => countedAt,
+    `m.${quoted(moves.effectiveAt)} <= $8::timestamptz
+           AND greatest(m.${quoted(moves.effectiveAt)}, m.${quoted(moves.recordedAt)}) > l.mark::timestamptz`,
+    bookedAt,
+  );
+  return stale.map(
+    ({ line, itemId, trackingNumber }) =>
+      told.find((one) => one.line === line) ?? {
+        line,
+        itemId,
+        trackingNumber: trackingNumber ?? null,
+        locationId: at.locationId,
+        moves: [],
+      },
+  );
+}
+
 /** Where the lines travel in the details of the refusal. */
 export const MOVED = 'movedSince';
 
-/** The refusal of the engine and of Review. The lines travel in the details as
- * far as the page's own side, which names what this person may read. */
+/** The refusal of Review. The lines travel in the details as far as the page's
+ * own side, which names what this person may read. */
 export function movedSinceError(
   found: readonly MovedLine[],
-  count: { readonly lines: number; readonly posting: boolean },
+  count: { readonly lines: number },
 ): InventoryPostingError {
-  const lines = lineWords(found);
   return new InventoryPostingError(
     'INVENTORY_COUNT_EXPECTED_STALE',
-    count.posting
-      ? `an adjustment changed the stock of ${lines} after it was counted, so the same difference could be booked twice; count again`
-      : `stock moved at the count's location after ${lines} was counted; count again`,
+    `stock moved at the count's location after ${lineWords(found)} was counted; count again`,
     {
       [MOVED]: JSON.stringify(found),
       others: String(count.lines - found.length),
-      ...(count.posting && { posting: 'yes' }),
     },
   );
 }

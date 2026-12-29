@@ -1038,11 +1038,7 @@ async function assertNothingMovedSinceCounted(
     })),
     now,
   );
-  if (found.length)
-    throw movedSinceError(found, {
-      lines: count.lines.length,
-      posting: false,
-    });
+  if (found.length) throw movedSinceError(found, { lines: count.lines.length });
 }
 
 /**

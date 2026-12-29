@@ -77,17 +77,18 @@ import {
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
-  countedLaterError,
-  countedLaterRefusal,
+  overtakenError,
+  overtakenRefusal,
+  type OvertakenCount,
+} from './count-overtaken.js';
+import {
   countedLaterWords,
   othersKeep,
-  settledLater,
   WAY_OUT,
   type LinesWayOut,
-  type PostingCount,
 } from './later-count.js';
-import { adjustedSinceCounted, movedSinceError } from './moved-since-count.js';
 import { movedSinceRefusal } from './moved-since-words.js';
+import { stockInBooks } from './record-merge-carry.js';
 import {
   givingWayWords,
   leavingOf,
@@ -803,7 +804,13 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     document: DifferenceDocument,
     hydrated: HydratedStockCount,
   ): Promise<InventoryPostingError | null> {
-    const count: PostingCount = {
+    const expected = new Map(
+      hydrated.lines.map((line) => [
+        line.stockCountLineId,
+        line.expectedQuantity,
+      ]),
+    );
+    const count: Omit<OvertakenCount, 'bookedAt'> = {
       company: document.company,
       locationId: hydrated.locationId,
       countedAt: hydrated.countedAt,
@@ -812,36 +819,35 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         line: line.number,
         itemId: line.itemId,
         trackingNumber: line.trackingNumber,
+        expected: expected.get(line.id) ?? '0',
         difference: line.quantity,
       })),
     };
+    // Booked at the press, or where opening stock stands.
+    const now = this.context.currentInstant();
+    const bookedAt =
+      document.openingAt ??
+      (now > hydrated.countedAt ? now : hydrated.countedAt);
     const error = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
       (client) =>
-        withModuleRuntimeRole(client, async () => {
-          const later = await settledLater(
+        withModuleRuntimeRole(client, async () =>
+          overtakenError(
             client,
-            postedCountsOf(this.storage),
+            {
+              counts: postedCountsOf(this.storage),
+              moves: stockMovesOf(this.storage),
+            },
             request.context,
-            count,
-          );
-          if (later.length) return countedLaterError(later, count);
-          if (count.takesBack !== null) return null;
-          const adjusted = await adjustedSinceCounted(
-            client,
-            stockMovesOf(this.storage),
-            { ...request.context, ...count },
-            count.lines,
-            count.countedAt,
-          );
-          return adjusted.length
-            ? movedSinceError(adjusted, {
-                lines: count.lines.length,
-                posting: true,
-              })
-            : null;
-        }),
+            {
+              ...count,
+              bookedAt: (await stockInBooks(client, count.company))
+                ? bookedAt
+                : null,
+            },
+          ),
+        ),
     );
     return error && this.#overtakenWords(error, request.view, count.company);
   }
@@ -852,11 +858,15 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     view: TaskStepPreviewRequest['view'],
     company: string,
   ): Promise<InventoryPostingError | null> {
-    const at = [this.context, view, postedCountsOf(this.storage)] as const;
-    return (
-      (await countedLaterRefusal(error, ...at, company)) ??
-      (await movedSinceRefusal(error, ...at, this.storage, company))
-    );
+    const at = [
+      error,
+      this.context,
+      view,
+      postedCountsOf(this.storage),
+      this.storage,
+      company,
+    ] as const;
+    return (await overtakenRefusal(...at)) ?? (await movedSinceRefusal(...at));
   }
 
   /** COUNT-ORDER-1: what this document moves that was counted since. */

@@ -95,17 +95,9 @@ import {
 } from './line-stock-hold.js';
 import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  countedLaterError,
-  settledLater,
-  type PostedCounts,
-  type PostingCount,
-} from './later-count.js';
-import {
-  adjustedSinceCounted,
-  movedSinceError,
-  type StockMoves,
-} from './moved-since-count.js';
+import { overtakenError } from './count-overtaken.js';
+import type { PostedCounts } from './later-count.js';
+import type { StockMoves } from './moved-since-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -2708,18 +2700,8 @@ export class PostgresInventoryPostingService {
         );
         // COUNT-ORDER-1: read under the same stock locks, so of two counts of
         // one stock posted at once the second one sees the first.
-        await assertNoLaterCount(
-          client,
-          this.#binding.counts,
-          context,
-          posting,
-        );
-        await assertNotAdjustedSince(
-          client,
-          this.#binding.moves,
-          context,
-          posting,
-        );
+        // COUNT-ORDER-2: with it every other line that something overtook.
+        await assertNotOvertaken(client, this.#binding, context, posting);
         // STOCK-COUNTS. A count's expected is the ledger at its location as of
         // its own instant, read under the stock locks taken at BEGIN, so the
         // posted variance leaves on-hand at what was counted.
@@ -4662,7 +4644,9 @@ function resolvePostingStorage(
       posted: requiredEnumOption(stockCountState, 'posted'),
       takenBack: requiredEnumOption(stockCountKind, 'reversal'),
       line: Object.freeze({
+        entityId: stockCountLine.entityId,
         table: stockCountLine.tableName,
+        id: stockCountLine.recordIdColumn,
         company: stockCountLine.legalEntityColumn!,
         archived: stockCountLine.archiveColumn,
         count: requiredRelationColumn(
@@ -11117,65 +11101,38 @@ export const stockMovesOf = (target: StorageTargetPayloadV1): StockMoves =>
   keptBy(target).moves;
 
 /**
- * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
- * is posted and stands, books no difference: the later one has seen it already.
- * Outside the books the ledger check below cannot tell, because it adds up only
- * what is dated up to this count's own moment.
+ * COUNT-ORDER-1, COUNT-ORDER-2. A count whose stock was counted again later, by
+ * a count that is posted and stands, books no difference: the later one has
+ * seen it already. Outside the books the ledger check below cannot tell, because
+ * it adds up only what is dated up to this count's own moment. Nor does a count
+ * book what a person wrote off by hand after it was made: it may be another
+ * piece, which nobody can know from here, so the line is to be counted again. A
+ * sale since is no difference and holds only in the books, where the ledger
+ * check below refuses it too. One refusal names all of these lines.
  */
-async function assertNoLaterCount(
+async function assertNotOvertaken(
   client: PoolClient,
-  counts: PostedCounts,
+  kept: Kept,
   context: TrustedRequestContext,
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
 ): Promise<void> {
-  const count = countOf(posting.command);
-  const found = await settledLater(client, counts, context, count);
-  if (found.length) throw countedLaterError(found, count);
-}
-
-/** A count as the two questions above and below ask of it. */
-const countOf = (
-  command: Extract<
-    ParsedPosting,
-    { postingRole: 'correction' | 'count' }
-  >['command'],
-): PostingCount => ({
-  company: command.legalEntityId,
-  locationId: command.locationId,
-  countedAt: command.countedAt ?? command.effectiveAt,
-  takesBack:
-    command.kind === 'reversal' ? command.supersedesStockCountId : null,
-  lines: command.lines.map((line) => ({
-    line: line.sourceLine,
-    itemId: line.itemId,
-    trackingNumber: trackingNumberOf(line),
-    difference: line.varianceQuantity,
-  })),
-});
-
-/**
- * COUNT-ORDER-2. A person who wrote off by hand what this count found missing
- * after it was made: posting it would take the piece off again. It may be
- * another piece, which nobody can know from here, so the line is to be counted
- * again. A sale or any other movement since is no difference and does not hold.
- */
-async function assertNotAdjustedSince(
-  client: PoolClient,
-  moves: StockMoves,
-  context: TrustedRequestContext,
-  posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
-): Promise<void> {
-  const count = countOf(posting.command);
-  if (count.takesBack !== null) return;
-  const found = await adjustedSinceCounted(
-    client,
-    moves,
-    { ...context, ...count },
-    count.lines,
-    count.countedAt,
-  );
-  if (found.length)
-    throw movedSinceError(found, { lines: count.lines.length, posting: true });
+  const { command } = posting;
+  const refused = await overtakenError(client, kept, context, {
+    company: command.legalEntityId,
+    locationId: command.locationId,
+    countedAt: command.countedAt ?? command.effectiveAt,
+    bookedAt: command.countedAt === undefined ? null : command.effectiveAt,
+    takesBack:
+      command.kind === 'reversal' ? command.supersedesStockCountId : null,
+    lines: command.lines.map((line) => ({
+      line: line.sourceLine,
+      itemId: line.itemId,
+      trackingNumber: trackingNumberOf(line),
+      expected: line.expectedQuantity,
+      difference: line.varianceQuantity,
+    })),
+  });
+  if (refused) throw refused;
 }
 
 /**

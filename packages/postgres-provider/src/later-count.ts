@@ -22,7 +22,6 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
@@ -50,6 +49,7 @@ interface Scope {
   readonly environmentId: string;
 }
 type Found<Stock> = readonly (Stock & { readonly later: LaterCount })[];
+export type SettledLine = Found<CountedLine>[number];
 
 /**
  * Where the counts of a design are kept, as the posting engine resolved it: all
@@ -74,7 +74,9 @@ export interface PostedCounts {
   readonly posted: string;
   readonly takenBack: string;
   readonly line: {
+    readonly entityId: string;
     readonly table: string;
+    readonly id: string;
     readonly company: string;
     readonly archived: string;
     readonly count: string;
@@ -105,6 +107,8 @@ const sql = ({ line, ...head }: PostedCounts) => ({
 });
 
 const NAMED = 3;
+/** So many lines of a refusal are told in full; the others by their number. */
+export const TOLD = 10;
 const canonicalNumber = (typed: string | null | undefined) =>
   typed?.trim() ? canonicalStockTrackingNumber(typed) : '';
 
@@ -192,7 +196,7 @@ export async function countedAfter<Stock extends CountedStock>(
 }
 
 /** Posting a line without a difference changes nothing. */
-const differs = ({ difference }: { readonly difference: string }) =>
+export const differs = ({ difference }: { readonly difference: string }) =>
   !/^-?0(?:\.0+)?$/u.test(difference);
 
 /** One count that is about to post, as far as this question goes. */
@@ -251,32 +255,6 @@ export async function settledLater(
   }
   return countedAfter(client, counts, scope, count.company, stocks, since);
 }
-
-/** The refusal of the engine and of Review. The lines travel in the details as
- * far as the page's own side, which names what this person may read. */
-export function countedLaterError(
-  found: Found<CountedLine>,
-  count: Pick<PostingCount, 'takesBack' | 'lines'>,
-): InventoryPostingError {
-  const takesBack = count.takesBack !== null;
-  const later = new Set(found.map(({ line }) => line));
-  const others = count.lines
-    .filter((line) => differs(line) && !later.has(line.line))
-    .map(({ line }) => line);
-  return new InventoryPostingError(
-    'INVENTORY_COUNTED_LATER',
-    takesBack
-      ? 'a later posted count already counted what this one left, so it cannot be taken back alone'
-      : 'a later posted count of the same stock stands, so this one would book its difference twice',
-    {
-      [FOUND]: JSON.stringify(found),
-      lines: String(count.lines.length),
-      ...(others.length && { others: others.join(', ') }),
-      ...(takesBack && { takesBack: 'yes' }),
-    },
-  );
-}
-const FOUND = 'countedLater';
 
 export interface StockReader {
   readonly pool: Pool;
@@ -383,16 +361,24 @@ export function linesWayOut(
   names: { readonly item: (stock: CountedStock) => string },
   others: number,
 ) {
-  const shown = found.slice(0, NAMED);
-  const named =
-    shown.map((line) => `line ${line.line}, ${names.item(line)}`).join('; ') +
-    more(found.length - shown.length, 'line', 'lines');
-  const way: LinesWayOut = { lines: found.map(({ line }) => line), named };
+  const first = (count: number) =>
+    found
+      .slice(0, count)
+      .map((line) => `line ${line.line}, ${names.item(line)}`)
+      .join('; ');
+  const way: LinesWayOut = {
+    lines: found.map(({ line }) => line),
+    named: first(NAMED) + more(found.length - NAMED, 'line', 'lines'),
+  };
   return {
     details: { [WAY_OUT]: JSON.stringify(way) },
-    sentence: `take ${named}, out of this count. ${othersKeep(others)} Whoever may change a count and remove its lines has a button for it on the page of Post. Then post again.`,
+    sentence: `take ${first(TOLD)}${restOf(found)}, out of this count. ${othersKeep(others)} Whoever may change a count and remove its lines has a button for it on the page of Post. Then post again.`,
   };
 }
+
+/** The lines beyond the ones told in full, by number. */
+export const restOf = (found: readonly { readonly line: string }[]) =>
+  found.length > TOLD ? `; and ${lineWords(found.slice(TOLD))}` : '';
 
 export const othersKeep = (others: number) =>
   others === 1
@@ -401,51 +387,6 @@ export const othersKeep = (others: number) =>
 
 const more = (left: number, one: string, many: string) =>
   left > 0 ? ` and ${String(left)} more ${left === 1 ? one : many}` : '';
-
-/** The refusal in words, for the person who pressed; any other error is null. */
-export async function countedLaterRefusal(
-  error: unknown,
-  reader: StockReader,
-  view: RequestRuntimeView,
-  source: PostedCounts,
-  company: string,
-): Promise<InventoryPostingError | null> {
-  if (
-    !(error instanceof InventoryPostingError) ||
-    error.code !== 'INVENTORY_COUNTED_LATER' ||
-    !error.details[FOUND]
-  )
-    return null;
-  const found = JSON.parse(error.details[FOUND]) as Found<CountedLine>;
-  const shown = found.slice(0, NAMED);
-  const names = await stockNames(reader, view, source, company, shown);
-  const lines =
-    shown
-      .map((line) => {
-        const count = names.count(line.later);
-        return `line ${line.line}, ${names.item(line)}, by ${count ? `count ${count.name}${count.moment ? ` of ${count.moment}` : ''}` : 'a later count you cannot open'}`;
-      })
-      .join('; ') + more(found.length - shown.length, 'line', 'lines');
-  // One line refuses the whole count, so what the others found is not booked
-  // either: they can be posted without it, with the figures they have.
-  const { others } = error.details;
-  const [which, was, it] = others?.includes(',')
-    ? [`differences on lines ${others}`, 'were', 'them']
-    : [`difference on line ${others}`, 'was', 'it'];
-  const out = others
-    ? linesWayOut(found, names, Number(error.details.lines) - found.length)
-    : null;
-  const way = out
-    ? `The ${which} ${was} not booked either. To book ${it}, ${out.sentence}`
-    : 'Put this count away with Cancel count.';
-  const sentence = error.details.takesBack
-    ? `This count cannot be taken back alone. What it left was counted again since: ${lines}. Taking it back would change stock that was counted. Nothing was posted and stock did not change. Take the later count back first. Or put this one away with Cancel count and, if something is still wrong, count again or write an adjustment.`
-    : `This was counted again later, and that count is posted: ${lines}. Posting this one too would book the same difference twice. Nothing was posted and stock did not change. ${way} If something is still wrong, count again or write an adjustment.`;
-  return new InventoryPostingError(error.code, sentence, {
-    sentence,
-    ...(!error.details.takesBack && out?.details),
-  });
-}
 
 /**
  * Before the yes to a document that moves stock at a moment of its own: which of

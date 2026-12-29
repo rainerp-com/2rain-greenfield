@@ -459,8 +459,8 @@
       "name": "count-books-review-moved",
       "claim": "Stock that moved after a line was counted is not absorbed by the review: a loss would disappear behind the movement. The mutant does not look.",
       "file": "packages/postgres-provider/src/stock-count-route.ts",
-      "original": "  if (found.length)\n    throw movedSinceError(found, {\n      lines: count.lines.length,\n      posting: false,",
-      "replacement": "  if (found.length < 0)\n    throw movedSinceError(found, {\n      lines: count.lines.length,\n      posting: false,",
+      "original": "  if (found.length)\n    throw movedSinceError(found, { lines: count.lines.length });\n",
+      "replacement": "  if (found.length < 0)\n    throw movedSinceError(found, { lines: count.lines.length });\n",
       "test": {
         "files": ["test/postgres/count-books-together.test.ts"]
       },

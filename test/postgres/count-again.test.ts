@@ -200,6 +200,8 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       await o.removeLine(count.lines[1]!);
       await o.post(await c.review(back));
       assert.deepEqual([await o.onHand(a), await o.onHand(b)], ['19', '19']);
+      // Removed while it was being counted, as any line: nothing is said.
+      assert.deepEqual(await c.booked(monday), []);
     });
 
     /** The count and its lines as they are stored, the ones that left too. */
@@ -280,6 +282,58 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
         [await o.onHand(item), await o.onHand(still)],
         ['19', '18'],
       );
+    });
+
+    await t.test('counted later and written off by hand: at once', async () => {
+      const { monday, held } = await overtaken();
+      const [a, b] = [await twenty(), await twenty()];
+      const step = await c.reviewed(
+        [a, b, await twenty()].map((item) => ({ item, physical: '19' })),
+      );
+      await o.adjust(a, '-1');
+      await o.post(await c.reviewed([{ item: b, physical: '19' }]));
+      const refused = await o.outcome(step);
+      assert.equal(refused.code, LATER);
+      assert.match(
+        refused.words,
+        /^This was counted again later, and that count is posted: line 2, .*Stock was written off, .*: line 1\. Line 1, .*: taken out by an adjustment, 1 EA .*To post the others, take line 1, [^;]+; line 2, [^;]+, out of this count\./u,
+      );
+      const left = await o.takeOut(step);
+      await o.post(left);
+      assert.deepEqual([await o.onHand(a), await o.onHand(b)], ['19', '19']);
+      // What the posted count says of it, to who may read its lines.
+      const two =
+        '2 lines were taken out of this count after it was reviewed and before it was posted.';
+      assert.deepEqual(await c.booked(left), [two]);
+      await c.without('stock_count_line_read', async () =>
+        assert.deepEqual(await c.booked(left), []),
+      );
+      // Before the post, and of another count, it is not said.
+      const other = await o.takeOut(monday);
+      assert.deepEqual(await c.booked(other), []);
+      await o.post(other);
+      assert.deepEqual(await held(), ['19', '19', '15']);
+      assert.deepEqual(await c.booked(other), [
+        '1 line was taken out of this count after it was reviewed and before it was posted.',
+      ]);
+    });
+
+    await t.test('twelve lines in the way: every one is named', async () => {
+      const items: string[] = [];
+      for (let at = 0; at < 13; at += 1) items.push(await twenty());
+      const step = await c.reviewed(
+        items.map((item) => ({ item, physical: '19' })),
+      );
+      for (const item of items.slice(0, 12)) await o.adjust(item, '-1');
+      const { words } = await o.outcome(step);
+      assert.match(
+        words,
+        /after it was counted: lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12\. .*; line 10, [^;]+; and lines 11, 12, out of this count\./u,
+      );
+      const way = (await o.wayOut(step))!;
+      assert.match(way.label, /; line 3, [^;]+ and 9 more lines$/u);
+      await o.post(await o.takeOut(step));
+      for (const item of items) assert.equal(await o.onHand(item), '19');
     });
 
     await t.test('only by who may do each part of it', async () => {

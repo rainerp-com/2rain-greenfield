@@ -72,6 +72,12 @@ test(
         assert.deepEqual(await held(), ['20', '19']);
         assert.match(await o.inDialog('Confirm Post'), /Post: done/u);
         assert.deepEqual(await held(), ['19', '19']);
+        // Whoever looks later reads it on the posted count itself.
+        await o.visit(count);
+        assert.equal(
+          await tab.locator('[data-stock-booked]').innerText(),
+          '1 line was taken out of this count after it was reviewed and before it was posted.',
+        );
       },
       devices['iPhone 13'],
     ),

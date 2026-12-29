@@ -12,7 +12,6 @@ import { companyMoveKey } from './company-move-key.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import {
   lineWords,
-  linesWayOut,
   stockNames,
   type PostedCounts,
   type StockReader,
@@ -32,27 +31,25 @@ import { withTrustedRequestTransaction } from './request-context.js';
 import { documentsOf, whatHappened } from './stock-number-trace.js';
 import { mayReadMovements } from './stock-numbers-read.js';
 
-/** The refusal in words, for the person who pressed; any other error is null. */
-export async function movedSinceRefusal(
-  error: unknown,
+/** What moved, for each of these lines: "Line 1, Bolt: taken from stock, 4 EA
+ * (SLIP-7)." The papers and quantities only to who may read movements. */
+export async function movedWords(
   reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   storage: StorageTargetPayloadV1,
   company: string,
-): Promise<InventoryPostingError | null> {
-  if (!(error instanceof InventoryPostingError) || !error.details[MOVED])
-    return null;
-  const found = JSON.parse(error.details[MOVED]) as readonly MovedLine[];
-  const shown = found.slice(0, NAMED);
-  const names = await stockNames(reader, view, source, company, shown);
+  lines: readonly MovedLine[],
+  names: Pick<Awaited<ReturnType<typeof stockNames>>, 'item'>,
+): Promise<readonly string[]> {
+  if (!lines.length) return [];
   const may = await mayReadMovements(
     reader.queryGateway,
     view,
     storage,
     company,
   );
-  const moves = shown.flatMap((line) => line.moves);
+  const moves = lines.flatMap((line) => line.moves);
   // By this person's own login: the module role reads no change history.
   const scope = trustedContextForRequestRuntimeView(view);
   const { documents, between } = may
@@ -108,46 +105,49 @@ export async function movedSinceRefusal(
     );
   };
   const each: string[] = [];
-  for (const line of shown) {
+  for (const line of lines) {
     const told: string[] = [];
     if (may) for (const move of line.moves) told.push(await said(move));
     each.push(
       `Line ${line.line}, ${names.item(line)}${told.length ? `: ${told.join('; ')}` : ''}.`,
     );
   }
-  const posting = error.details.posting === 'yes';
+  return each;
+}
+
+/** How a line is counted again, once the count is open. */
+export const COUNT_AGAIN =
+  'press Edit, empty the physical count and save, then enter what is there now and save. Then review it again';
+
+/** The refusal of Review in words, for the person who pressed; any other error
+ * is null. */
+export async function movedSinceRefusal(
+  error: unknown,
+  reader: StockReader,
+  view: RequestRuntimeView,
+  source: PostedCounts,
+  storage: StorageTargetPayloadV1,
+  company: string,
+): Promise<InventoryPostingError | null> {
+  if (!(error instanceof InventoryPostingError) || !error.details[MOVED])
+    return null;
+  const found = JSON.parse(error.details[MOVED]) as readonly MovedLine[];
+  const shown = found.slice(0, NAMED);
+  const names = await stockNames(reader, view, source, company, shown);
   const others = Number(error.details.others);
-  // At Post the way back leads through Review, which gives the count a new
-  // moment, so there the others keep their figures only by staying in it.
-  const out = posting && others > 0 ? linesWayOut(found, names, others) : null;
-  const again =
-    'press Edit, empty the physical count and save, then enter what is there now and save. Then review it again';
   const sentence = [
-    posting
-      ? `Stock was written off, added, or moved to or from another of your companies here after it was counted: ${lineWords(found)}.`
-      : `Stock moved here after it was counted: ${lineWords(found)}.`,
-    ...each,
-    ...(posting
+    `Stock moved here after it was counted: ${lineWords(found)}.`,
+    ...(await movedWords(reader, view, source, storage, company, shown, names)),
+    `Nothing was changed. Count again: ${COUNT_AGAIN}.`,
+    ...(others > 0
       ? [
-          'Posting this count too could book the same difference twice. Nothing was posted and stock did not change.',
-          ...(out ? [`To post the others, ${out.sentence}`] : []),
-          `${out ? 'Or count' : 'Count'} again: press Return to counting. Then ${again} and post.${out ? ' Review then asks for every other line too whose goods moved since it was counted.' : ''}`,
+          others === 1
+            ? 'The other line keeps its figure, unless its goods move before then.'
+            : 'The other lines keep their figures, unless their goods move before then.',
         ]
-      : [
-          `Nothing was changed. Count again: ${again}.`,
-          ...(others > 0
-            ? [
-                others === 1
-                  ? 'The other line keeps its figure, unless its goods move before then.'
-                  : 'The other lines keep their figures, unless their goods move before then.',
-              ]
-            : []),
-        ]),
+      : []),
   ].join(' ');
-  return new InventoryPostingError(error.code, sentence, {
-    sentence,
-    ...out?.details,
-  });
+  return new InventoryPostingError(error.code, sentence, { sentence });
 }
 
 /** INTERCO-STOCK-1: which of these were written by a move between two own

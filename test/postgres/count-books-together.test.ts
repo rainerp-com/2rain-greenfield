@@ -46,7 +46,7 @@ test(
             await p.take(item, '1');
             await assert.rejects(
               c.confirm(north, null),
-              /moved at this place after it was counted.*Press Return to counting/su,
+              /moved at this place after it was counted.*press Return to counting/su,
             );
             // The count in the south did not see that, and posts.
             await c.post(at);
@@ -57,7 +57,7 @@ test(
             await p.putBack(slip);
             await assert.rejects(
               c.confirm(again, null),
-              /Press Return to counting/u,
+              /press Return to counting/u,
             );
           },
         );
@@ -170,7 +170,7 @@ test(
           // The later one is to be counted again, the earlier one put away.
           assert.match(
             reasons(pressed)[0]!,
-            /Press Return to counting|This was counted again later/u,
+            /press Return to counting|This was counted again later/u,
           );
           await p.agrees('after two counts at once');
         });

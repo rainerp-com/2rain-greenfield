@@ -5,9 +5,9 @@
     {
       "name": "count-order-unchecked",
       "claim": "A count books no difference when a later count of the same stock is posted and stands. The mutant asks nobody, and the same piece leaves twice.",
-      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        await assertNoLaterCount(\n          client,\n          this.#binding.counts,\n          context,\n          posting,\n        );\n",
-      "replacement": "        // control: the later-count check is not called\n",
+      "file": "packages/postgres-provider/src/count-overtaken.ts",
+      "original": "  const later = first(await settledLater(client, kept.counts, scope, count));\n",
+      "replacement": "  const later = first<SettledLine>([]);\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "stock-count order: a count behind"

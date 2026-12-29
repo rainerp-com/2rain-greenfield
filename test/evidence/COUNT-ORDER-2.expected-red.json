@@ -37,9 +37,9 @@
     {
       "name": "count-adjusted-unchecked",
       "claim": "A count books no difference that a person wrote down by hand after it was made. The mutant does not look, and the same pieces come in twice.",
-      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        await assertNotAdjustedSince(\n          client,\n          this.#binding.moves,\n          context,\n          posting,\n        );\n",
-      "replacement": "        // control: nobody looks for adjustments\n",
+      "file": "packages/postgres-provider/src/count-overtaken.ts",
+      "original": "  const adjusted = takesBack\n",
+      "replacement": "  const adjusted = count.lines.length\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "stock-count order: a count behind an adjustment"
@@ -56,8 +56,8 @@
       "name": "count-again-number-as-typed",
       "claim": "A lot is the same lot however its number was typed. The mutant compares it as typed, so what moved of it is not seen.",
       "file": "packages/postgres-provider/src/moved-since-count.ts",
-      "original": "          ? canonicalStockTrackingNumber(trackingNumber)\n",
-      "replacement": "          ? trackingNumber\n",
+      "original": "    ? canonicalStockTrackingNumber(trackingNumber)\n",
+      "replacement": "    ? trackingNumber\n",
       "test": {
         "files": ["test/postgres/count-again.test.ts"]
       },
@@ -73,8 +73,8 @@
       "name": "count-again-other-company",
       "claim": "What moved in another company says nothing about this one's shelf. The mutant reads the movements of all of them.",
       "file": "packages/postgres-provider/src/moved-since-count.ts",
-      "original": "           AND m.${quoted(moves.company)} = $3\n",
-      "replacement": "           AND $3::uuid IS NOT NULL\n",
+      "original": "           AND m.${quoted(moves.company)} = $3\n           AND m.${quoted(moves.place)} = $4\n           AND m.${quoted(moves.item)} = l.item\n           AND (l.number IS NULL",
+      "replacement": "           AND $3::uuid IS NOT NULL\n           AND m.${quoted(moves.place)} = $4\n           AND m.${quoted(moves.item)} = l.item\n           AND (l.number IS NULL",
       "test": {
         "files": ["test/postgres/count-again.test.ts"]
       },
