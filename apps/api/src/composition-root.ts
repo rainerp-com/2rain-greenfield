@@ -420,6 +420,7 @@ export async function startComposedApplication(
         chargesSoFar: runtime.chargesSoFar,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
+        bulkJobs: runtime.bulkJobs,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {

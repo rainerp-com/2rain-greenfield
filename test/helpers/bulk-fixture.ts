@@ -3,6 +3,7 @@
  * one of them with a field of every kind. No runtime code knows these words.
  */
 import { patch } from './line-host-fixture.js';
+import { tickedButton } from './ticked-buttons.js';
 import { hide, ownJobs, roleReadsRelease } from './role-reads-fixture.js';
 import {
   at,
@@ -55,4 +56,18 @@ export const bulkRelease = () =>
     } as never),
     moment(BOX_AT, 'At', 'perRecordIana'),
     moment(BOX_OPENS, 'Opens', 'companyBusinessCalendar'),
+    // The company's own button over its list, made as Customize makes it.
+    (authored: Record<string, unknown>) =>
+      patch({
+        ...tickedButton(authored, {
+          list: at(`surface.${BOX}_list`),
+          label: 'Reprice',
+          action: at(`operation.${BOX}_update`),
+          together: 'each',
+          askOnce: [boxField('price'), boxField('day')],
+        } as never),
+        // The same release each time it is made.
+        actionId: at('action.custom_reprice'),
+        revisionId: 'b0ca0000-0000-4000-8000-000000000002',
+      }),
   );

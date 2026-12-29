@@ -670,6 +670,9 @@ function scanForBypass(
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
+    // BULK-1: the same button done to all records that match, imported only by
+    // surface-runtime.ts and component-registry.ts; no surface authority.
+    'apps/web/src/bulk-pages.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and
