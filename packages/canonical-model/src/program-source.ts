@@ -29,6 +29,8 @@ export const APP = {
   oldKeyEnds: `${P}:column.old_key_ends`,
   madeBy: `${P}:column.made_by`,
   dataGoes: `${P}:column.data_goes`,
+  reads: `${P}:column.reads`,
+  waits: `${P}:column.waits`,
 } as const;
 export const REFUSED_CALL = {
   app: `${P}:column.app`,
@@ -136,6 +138,8 @@ registerEngineSourceProvider({
           column(APP.oldKeyEnds, 'Old key works until', INSTANT, true),
           column(APP.madeBy, 'Made by', TEXT),
           column(APP.dataGoes, 'What it reads goes to', TEXT),
+          column(APP.reads, 'It may read', TEXT),
+          column(APP.waits, 'It waits for', TEXT, true),
         ],
         limits: { rows: 1_000 },
         order: newest(APP.since).order,
@@ -145,7 +149,14 @@ registerEngineSourceProvider({
             views: [
               {
                 label: 'All',
-                columns: [APP.name, APP.stands, APP.since, APP.keyUsed],
+                columns: [
+                  APP.name,
+                  APP.stands,
+                  APP.reads,
+                  APP.waits,
+                  APP.since,
+                  APP.keyUsed,
+                ],
                 sort: newest(APP.since).sort,
               },
               {
@@ -156,6 +167,7 @@ registerEngineSourceProvider({
             ],
             buttons: [
               { label: 'Connect an app', does: 'connectApp' },
+              { label: 'What it may read', does: 'chooseAppRole' },
               { label: 'New key', does: 'newAppKey' },
               { label: 'End its keys', does: 'endAppKeys' },
               { label: 'Turn off', does: 'turnAppOff' },

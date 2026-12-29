@@ -20,7 +20,6 @@ import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import {
   NS,
   QUILLONS,
-  sharedRead,
   withProgramDoorWorld,
   ZIBBETS,
 } from '../helpers/program-door-world.js';
@@ -202,29 +201,45 @@ test('a company connects its own app from lists that it made itself', async (t) 
     await t.test(
       'the yes says what it may read; then the app reads that',
       async () => {
-        const { rows: principal } = await pool.query<{ p: string }>(
-          'SELECT service_principal AS p FROM platform.connections WHERE connection_id=$1',
-          [row],
-        );
-        const ticks = await world.role([
-          ...(await world.reads(['custom_zibbet', 'custom_quillon'])),
-          sharedRead('custom_quillon'),
-        ]);
-        await world.member(principal[0]!.p, ticks, company);
         await world.zibbet('Alder');
-        // One list more, ticked after the owner read the page: that yes is no yes.
-        const later = await world.role(await world.reads(['item']));
-        await assert.rejects(
-          world.activate(company, row, () =>
-            world.member(principal[0]!.p, later, company),
+        const choose = (label: string, headers = OWNER) =>
+          press('chooseAppRole', { role: versions.get(label)! }, row, headers);
+        const { rows: roles } = await world.as(pool, world.owner, (client) =>
+          client.query<{ version: string; label: string }>(
+            'SELECT version::text, label FROM north_star_internal.program_app_roles($1)',
+            [company],
           ),
+        );
+        const versions = new Map(
+          roles.map(({ version, label }) => [label, version]),
+        );
+        assert.deepEqual([...versions.keys()], ['Yard app', 'Zibbet app']);
+        assert.doesNotMatch(
+          (await choose('Yard app', CLERK)).says,
+          /is chosen for/u,
+        );
+        await assert.rejects(
+          world.as(world.pools.runtime, clerk, (client) =>
+            client.query('SELECT platform.program_app_role_put($1,$2,$3)', [
+              company,
+              row,
+              versions.get('Yard app'),
+            ]),
+          ),
+          /connection\.ownerOnly/u,
+        );
+        const chosen = await choose('Zibbet app');
+        assert.match(words(chosen.review.html), /It lets the app read Zibbet/u);
+        assert.match(chosen.says, /Zibbet app is chosen for Yard Planner/u);
+        const [shown] = await rows('apps');
+        assert.equal(shown!.text[APP.reads], 'Nothing.');
+        assert.match(shown!.text[APP.waits]!, /passkey, for Zibbet app/u);
+        // Another role, chosen after the owner read the page: that yes is no yes.
+        await assert.rejects(
+          world.activate(company, row, () => choose('Yard app')),
           /changed/u,
         );
         assert.equal(await stands(), APP_STANDS.needsPasskey);
-        await pool.query(
-          'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE role_id=$1',
-          [later],
-        );
         const { terms } = await world.activate(company, row);
         const said = JSON.stringify(terms);
         for (const part of [
@@ -238,8 +253,23 @@ test('a company connects its own app from lists that it made itself', async (t) 
         ])
           assert.match(said, part);
         assert.equal(await stands(), APP_STANDS.on);
+        assert.match(
+          (await rows('apps'))[0]!.text[APP.reads]!,
+          /^Quillon \(of all your companies\), Zibbet$/u,
+        );
         assert.equal(await door(key), 200);
         assert.equal(await door(key, QUILLONS), 200);
+        // Fewer needs no passkey; back to what an older yes named does.
+        assert.match(
+          (await choose('Zibbet app')).says,
+          /reads by the role Zibbet app now/u,
+        );
+        assert.deepEqual(
+          [await door(key), await door(key, QUILLONS)],
+          [200, 404],
+        );
+        assert.match((await choose('Yard app')).says, /Nothing new is read/u);
+        assert.equal(await door(key, QUILLONS), 404);
       },
     );
 

@@ -46,6 +46,10 @@ const REFUSED: Readonly<Record<string, readonly [string, string?]>> = {
   'connection.staleRevision': ['changed'],
   'connection.transitionRefused': ['changed'],
   'connection.notActive': ['changed', 'This app is ended.'],
+  'connection.roleNotForApps': [
+    'changed',
+    'This role is no longer there for apps. Choose again.',
+  ],
   'connection.companyUnknown': ['unavailable'],
   'connection.notOpen': [
     'unavailable',
@@ -72,6 +76,8 @@ interface App {
   readonly key_made_at: string | null;
   readonly key_used_at: string | null;
   readonly old_key_ends_at: string | null;
+  readonly reads: string;
+  readonly waits: string | null;
 }
 
 export function programAppEngines({
@@ -113,7 +119,7 @@ export function programAppEngines({
       ? ((
           await reading<App>(
             view,
-            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
+            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, reads, waits, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
                FROM north_star_internal.program_apps_read($1) WHERE connection_id = $2`,
             [company, rowId],
           )
@@ -167,6 +173,8 @@ export function programAppEngines({
       ['Made by', app.made_by],
       ['What it reads goes to', app.data_goes],
       ['How it stands', APP_STANDS[app.stands]],
+      ['It may read', app.reads],
+      ['It waits for', app.waits],
       ['Since', utc(app.since)],
       ['Key last used', utc(app.key_used_at) ?? 'Never'],
       ['Old key works until', utc(app.old_key_ends_at)],
@@ -242,7 +250,7 @@ export function programAppEngines({
       );
     });
   const SIGN =
-    'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. It reads nothing before that.';
+    'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. Nothing new is read before that.';
 
   return [
     engine('connectApp', {
@@ -276,7 +284,7 @@ export function programAppEngines({
             ]),
             follows(
               SIGN,
-              'Tick the lists it may read in a role of its own, and make its key here.',
+              'It reads only the lists of a role that you make for apps in Customize. Choose that role with “What it may read” before you sign, then make its key.',
             ),
           ],
           agreed: { company, name, madeBy, dataGoes },
@@ -297,6 +305,67 @@ export function programAppEngines({
         });
       },
     }),
+    onApp(
+      'chooseAppRole',
+      'owner',
+      async (view, app, company, given, filled) => {
+        const roles = await reading<{
+          version: string;
+          label: string;
+          reads: string;
+        }>(
+          view,
+          'SELECT version::text, label, reads FROM north_star_internal.program_app_roles($1)',
+          [company],
+        );
+        if (!roles.length)
+          return {
+            kind: 'nothing',
+            says: 'There is no role for apps yet. Make one in Customize: give it “This role is for an app, not for a person” and the lists it may read.',
+          };
+        const chosen = roles.find(({ version }) => version === given.role);
+        if (!filled || !chosen)
+          return {
+            kind: 'ask',
+            parts: [ofApp(app)],
+            starts: {},
+            choices: {
+              role: roles.map(({ version, label }) => ({ id: version, label })),
+            },
+            problem: filled ? 'Choose a role.' : null,
+          };
+        return {
+          kind: 'review',
+          parts: [
+            ofApp(app),
+            facts([
+              ['Role for the app', chosen.label],
+              ['It lets the app read', chosen.reads],
+            ]),
+            follows(
+              'What is no more than you signed before holds at once. Anything more, a list or a confidential field, gives nothing until you sign it with your passkey.',
+            ),
+          ],
+          agreed: {
+            app: app.connection_id,
+            revision: app.revision,
+            role: chosen.version,
+            reads: chosen.reads,
+          },
+          locks: null,
+          run: () =>
+            write<string>(
+              view,
+              'platform.program_app_role_put($1,$2,$3)',
+              [company, app.connection_id, chosen.version],
+              (how) =>
+                how === 'holds'
+                  ? said(`${app.name} reads by the role ${chosen.label} now.`)
+                  : said(`${chosen.label} is chosen for ${app.name}.`, SIGN),
+            ),
+        };
+      },
+    ),
     onApp(
       'newAppKey',
       'owner',
@@ -329,7 +398,7 @@ export function programAppEngines({
               ...(app.old_key_ends_at
                 ? ['The older key that was still ending ends at once.']
                 : []),
-              'Whoever has the key reads what is ticked for this app, until you end it.',
+              'Whoever has the key reads what you signed for this app, until you end it.',
             ),
           ],
           agreed: {
@@ -435,7 +504,8 @@ export function programAppEngines({
           : stands === 'needsPasskey'
             ? 'It waits for your passkey. Open Decisions and choose “Connect a provider account”.'
             : 'It is on already.',
-      tells: 'It reads again what is ticked for it now.',
+      tells:
+        'It reads again what you signed for it, and no more. What was ticked for it since then waits for your passkey.',
       done: 'It is on again.',
     }),
     turning('endApp', 'owner', 'revoked', {

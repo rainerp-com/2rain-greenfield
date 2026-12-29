@@ -66,6 +66,20 @@ async function application(sources: readonly string[]) {
         label: 'Quillon',
         fields: [{ label: 'Name', type: 'text', required: true }],
       },
+      ...[
+        ['zibbet-app', 'Zibbet app', ['zibbet'], ['app']],
+        ['yard-app', 'Yard app', ['quillon', 'zibbet'], ['app', 'appShared']],
+      ].map(([roleKey, label, types, choices]) => ({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey,
+          label,
+          applicationPermissions: (types as string[]).map(
+            (type) => `${NS}permission.custom_${type}_read`,
+          ),
+          choices,
+        },
+      })),
     ].map((change) => CustomizationPatchSchema.parse(change)),
   );
   assert.ok(result.status === 'applied', JSON.stringify(result));
@@ -132,12 +146,17 @@ async function open(
     await grant(id, grants);
     return id;
   };
-  const grant = (id: string, grants: readonly (readonly [string, string])[]) =>
-    pool.query(
+  const grant = async (
+    id: string,
+    grants: readonly (readonly [string, string])[],
+  ) => {
+    await pool.query(
       `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
        SELECT $1,$2,$3,p,r FROM unnest($4::text[],$5::text[]) x(p,r)`,
       [...scope, id, grants.map(([p]) => p), grants.map(([, r]) => r)],
     );
+    await sign();
+  };
   const revoke = (id: string, permission: string) =>
     pool.query(
       `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
@@ -158,12 +177,32 @@ async function open(
         ],
       )
     ).rows.map(({ p, r }) => [p, r] as const);
-  const member = (principal: string, roleId: string, company: string | null) =>
-    pool.query(
+  /** As if the owner had signed, for every app that is on, all that its roles hold by
+   * now: what this file asks is not the yes. `program-app-rights.test.ts` asks that. */
+  let signs = true;
+  const sign = () =>
+    signs
+      ? pool.query(
+          `INSERT INTO platform.connection_program_rights(tenant_id,environment_id,company_id,connection_id,role_version,role_key,label,grants,chosen_by,proof_id,signed_at)
+           SELECT c.tenant_id,c.environment_id,c.company_id,c.connection_id,gen_random_uuid(),'planted','Planted',jsonb_agg(jsonb_build_array(g.permission_id,g.resource_id)),
+                  c.created_by,c.enabled_by,clock_timestamp()
+             FROM platform.connections c JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id,m.principal_id)=(c.tenant_id,c.environment_id,c.service_principal)
+             JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+            WHERE c.enabled_by IS NOT NULL GROUP BY c.tenant_id,c.environment_id,c.company_id,c.connection_id`,
+        )
+      : Promise.resolve();
+  const member = async (
+    principal: string,
+    roleId: string,
+    company: string | null,
+  ) => {
+    await pool.query(
       `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
        VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
       [...scope, principal, roleId, company],
     );
+    await sign();
+  };
 
   // The owner: an account, the seat, and a signed-in session.
   const owner = randomUUID();
@@ -481,6 +520,10 @@ async function open(
   return {
     ...fixture,
     tenantScope: scope,
+    /** From now on only a real yes signs. */
+    onlyRealYes: () => {
+      signs = false;
+    },
     owner,
     pools,
     secondCompany,
@@ -529,6 +572,8 @@ export async function withProgramDoorWorld(
   run: (world: ProgramDoorWorld) => Promise<void>,
   /** Engine sources over which the company made its list in Customize. */
   sources: readonly string[] = [],
+  /** False: the application as we ship it, on which the test itself goes live. */
+  made = true,
 ) {
   await withOrderEntryFixture(
     async (fixture) => {
@@ -542,6 +587,6 @@ export async function withProgramDoorWorld(
     'demo',
     0,
     0,
-    await application(sources),
+    made ? await application(sources) : undefined,
   );
 }

@@ -108,6 +108,7 @@ export type StepEngineKind =
   | 'stopRun'
   | 'tryAgain'
   | 'connectApp'
+  | 'chooseAppRole'
   | 'newAppKey'
   | 'endAppKeys'
   | 'turnAppOff'
@@ -2223,7 +2224,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   connectApp: appAct('connectApp', {
     on: 'list',
     label: 'Connect an app',
-    does: 'It writes down an app that may read lists of your company. The app gets nothing by it: it needs your passkey, a key and the lists you tick for it.',
+    does: 'It writes down an app that may read lists of your company. The app gets nothing by it: it needs a role of its own, your passkey and a key.',
     asks: [
       appText('name', 'Name of the app', 80),
       appText('madeBy', 'Who made it and looks after it', 120),
@@ -2232,6 +2233,22 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     reads: ['the name, who made it, where the data goes, and what comes next'],
     again: 'A second press finds it there and makes no second one.',
     undo: { entry: 'endApp' },
+  }),
+  chooseAppRole: appAct('chooseAppRole', {
+    label: 'What it may read',
+    does: 'It gives this app a role that you made for apps in Customize. What is more than you signed before counts after your passkey, not sooner.',
+    asks: [
+      {
+        id: 'role',
+        label: 'Role for the app',
+        type: 'choice',
+        required: true,
+        starts: 'empty',
+      },
+    ],
+    reads: ['what the app reads now, and what the role lets it read'],
+    again: 'A second press chooses the same role and gives nothing more.',
+    undo: { entry: 'chooseAppRole' },
   }),
   newAppKey: appAct('newAppKey', {
     label: 'New key',
@@ -2266,7 +2283,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   turnAppOn: appAct('turnAppOn', {
     label: 'Turn on again',
-    does: 'The app reads again what is ticked for it now, with the key it had.',
+    does: 'The app reads again what you signed for it, with the key it had. What was ticked since then waits for your passkey.',
     reads: ['which app it is, and since when it is off'],
     again: 'A second press finds it on and changes nothing.',
     undo: { entry: 'turnAppOff' },

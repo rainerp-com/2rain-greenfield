@@ -583,6 +583,193 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "door-1c-names-the-right",
+      "claim": "A right that the last yes does not name is not there for the answering part.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "\n  AND (SELECT north_star_internal.program_signed_now()) @> jsonb_build_array(jsonb_build_array(permission_id, resource_id)));",
+      "replacement": ");",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a yes to “Nothing” stays a yes to nothing",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-tables-ask-the-yes",
+      "claim": "Nor does a table show a row by it, whatever the program decides.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "        AND told @> jsonb_build_array(jsonb_build_array(g.permission_id, g.resource_id))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a yes to “Nothing” stays a yes to nothing",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-shared-asks-the-yes",
+      "claim": "A list that all companies share needs a yes to exactly that.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "        AND (NOT of_all_companies OR told @> ",
+      "replacement": "        AND (true OR told @> ",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "another role: more waits, fewer holds",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-waiting-gives-nothing",
+      "claim": "What the owner chose and did not sign gives nothing.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " AND y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]'); END $$;",
+      "replacement": " ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]'); END $$;",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a wider version gives nothing by itself",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-more-needs-the-passkey",
+      "claim": "A role with more than was signed waits for the passkey.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "OR NOT last.grants @> y.grants OR",
+      "replacement": "OR",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a wider version gives nothing by itself",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-unhidden-needs-the-passkey",
+      "claim": "A field that was hidden at the yes waits for the next one.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " OR NOT y.hidden_fields @> last.hidden_fields\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a field that is shown to its role later waits for a yes",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-unhidden-is-not-given",
+      "claim": "And the answer leaves it out until then.",
+      "file": "apps/api/src/program-answer.ts",
+      "original": "        ...signed.hidden,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a field that is shown to its role later waits for a yes",
+          "expected": "without a yes"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-confidential-is-not-given",
+      "claim": "A confidential field that no yes named is not given.",
+      "file": "apps/api/src/program-answer.ts",
+      "original": "      !named.has(fieldId),",
+      "replacement": "      false,",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a confidential field, and what tells it, waits until a yes names it",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-no-person-in-it",
+      "claim": "No person holds a role for an app.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "      RAISE EXCEPTION 'program.roleForApps' USING ERRCODE = '42501'; END IF; END IF;",
+      "replacement": "      NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "no person holds it, and it is not offered",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-no-persons-role",
+      "claim": "A role that is not for an app gives an app nothing.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "NEW.role_id) THEN RETURN NULL; END IF;",
+      "replacement": "NEW.role_id) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/program-app-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-rights.test.ts",
+          "name": "a role that is no longer for apps is lost",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-owner-chooses",
+      "claim": "Only the owner chooses what an app may read.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; role record;",
+      "replacement": "DECLARE p uuid := north_star_internal.connection_principal(); c platform.connections; role record;",
+      "test": {
+        "files": ["test/postgres/program-apps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps.test.ts",
+          "name": "the yes says what it may read; then the app reads that",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

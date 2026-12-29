@@ -10,10 +10,12 @@ import type { Pool } from 'pg';
 
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
+import { hiddenWith } from '../../../packages/canonical-model/src/role-reads.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import {
   ReadSnapshotPolicyChangedError,
   withReadSnapshot,
+  withTrustedRequestRead,
 } from '../../../packages/postgres-provider/src/request-context.js';
 import { PostgresRequestRuntimeViewService } from '../../../packages/postgres-provider/src/request-runtime-view-service.js';
 import {
@@ -36,6 +38,7 @@ import {
 import { requestDeadline } from '../../../packages/runtime/src/request-deadline.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
+  trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -134,7 +137,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   const calling = new AsyncLocalStorage<TrustedRequestContext>();
   const load = (releaseId: Parameters<typeof loadServingRelease>[2]) =>
     loadServingRelease(pool, calling.getStore()!, releaseId);
-  type Gateways = ReturnType<typeof composeServingGateways>;
+  type Gateways = ReturnType<typeof composeServingGateways> & {
+    readonly closedFields: (
+      view: RequestRuntimeView,
+      entityId: string,
+    ) => Promise<ReadonlySet<string>>;
+  };
   const composed = new Map<string, Promise<Gateways>>();
   // One set for each customer. What it keeps is releases, never a record or a
   // right; whose call it is comes with each request.
@@ -145,11 +153,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     const made = (async () => {
       const live = await readVerifiedServing(pool, context);
       if (!live) throw new Refused('notNow', 'failed');
-      return composeServingGateways(
+      const release = await load(live.releaseId);
+      const gateways = composeServingGateways(
         pool,
         evidencePool,
         context,
-        await load(live.releaseId),
+        release,
         metrics,
         {
           loadRelease: load,
@@ -159,6 +168,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
         },
       );
+      return { ...gateways, closedFields: closedFieldsOf(pool, load, release) };
     })();
     composed.set(key, made);
     made.catch(() => composed.delete(key));
@@ -179,10 +189,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     }));
     // The whole of the call, a release that has to be read for it included, is
     // done as this call.
-    const { result, most, notGiven } = await calling.run(
+    const { records, most, notGiven } = await calling.run(
       await entry.enter({}),
       async () => {
-        const { policy, queryGateway } = await gatewaysFor(calling.getStore()!);
+        const { policy, queryGateway, closedFields } = await gatewaysFor(
+          calling.getStore()!,
+        );
         return withReadSnapshot(pool, () =>
           new AuthenticatedRequestRuntimeEntryAdapter(entry, views, policy).run(
             {},
@@ -205,10 +217,14 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                     : { [definition.companyParameter]: call.company_id }),
                 },
               });
+              const closed = await closedFields(view, definition.entityId);
+              const records = result.records.map((record) =>
+                without(record, closed),
+              );
               return {
-                result,
+                records,
                 most,
-                notGiven: columnsNotGiven(view, asked.list, result.records),
+                notGiven: columnsNotGiven(view, asked.list, records, closed),
               };
             },
           ),
@@ -218,7 +234,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     return JSON.stringify({
       list: asked.list,
       // Named one by one: what a page of ours is told beside them is not here.
-      records: result.records.map((record) => ({
+      records: records.map((record) => ({
         id: record.recordId,
         revision: record.revision,
         values: record.values,
@@ -229,9 +245,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       // Never an empty value for one of these, and never a zero.
       ...(notGiven.length ? { notGiven } : {}),
       next:
-        result.records.length === most
-          ? result.records[result.records.length - 1]!.recordId
-          : null,
+        records.length === most ? records[records.length - 1]!.recordId : null,
     });
   };
 
@@ -307,6 +321,104 @@ function refusalOf(error: unknown): Refused {
   return new Refused('failed', 'failed');
 }
 
+interface Design {
+  readonly fields: readonly {
+    readonly fieldId: string;
+    readonly classification: string;
+    readonly entity: { readonly targetId: string };
+  }[];
+}
+interface FieldsSigned {
+  readonly named: readonly string[];
+  readonly hidden: readonly string[];
+  readonly shown: readonly string[];
+}
+/**
+ * The fields that the owner's last yes does not cover: of a confidential class
+ * and not named in it, or hidden from the app's role when it was signed, with
+ * everything that would tell them. Whatever the role shows by now, they wait for
+ * a new yes. The design of a release never changes, so it is read once.
+ */
+function closedFieldsOf(
+  pool: Pool,
+  load: (
+    releaseId: Parameters<typeof loadServingRelease>[2],
+  ) => ReturnType<typeof loadServingRelease>,
+  first: Awaited<ReturnType<typeof loadServingRelease>>,
+) {
+  const designOf = (release: typeof first) =>
+    JSON.parse(
+      new TextDecoder().decode(release.normalizedDefinitionBytes),
+    ) as Design;
+  let held = { releaseId: first.releaseId, design: designOf(first) };
+  return async (view: RequestRuntimeView, entityId: string) => {
+    const releaseId = view.release.releaseId as typeof first.releaseId;
+    let { design } = held;
+    if (held.releaseId !== releaseId) {
+      design = designOf(await load(releaseId));
+      held = { releaseId, design };
+    }
+    const signed = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<FieldsSigned>(
+            'SELECT named, hidden, shown FROM platform.program_fields_signed()',
+          )
+        ).rows[0],
+    );
+    if (!signed) throw new Refused('notHere', 'notAllowed');
+    return fieldsClosed(design, signed, entityId);
+  };
+}
+export function fieldsClosed(
+  design: Design,
+  signed: FieldsSigned,
+  entityId: string,
+): ReadonlySet<string> {
+  const named = new Set(signed.named);
+  const unnamed = design.fields.filter(
+    ({ fieldId, classification }) =>
+      (classification === 'confidential' || classification === 'restricted') &&
+      !named.has(fieldId),
+  );
+  return new Set([
+    ...unnamed.map(({ fieldId }) => fieldId),
+    ...hiddenWith(
+      design,
+      [
+        ...signed.hidden,
+        ...unnamed.flatMap(({ fieldId, entity }) =>
+          entity.targetId === entityId ? [fieldId] : [],
+        ),
+      ],
+      signed.shown,
+    ),
+  ]);
+}
+
+/** The record without the values of these fields, and which it had. */
+function without<
+  R extends {
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly withheldFieldIds?: readonly string[];
+  },
+>(record: R, closed: ReadonlySet<string>): R {
+  const held = Object.keys(record.values).filter((field) => closed.has(field));
+  return held.length
+    ? {
+        ...record,
+        values: Object.fromEntries(
+          Object.entries(record.values).filter(([field]) => !closed.has(field)),
+        ),
+        withheldFieldIds: [
+          ...new Set([...(record.withheldFieldIds ?? []), ...held]),
+        ].sort(),
+      }
+    : record;
+}
+
 /** The registered list, and the parameter that says of which company. */
 function listOf(view: RequestRuntimeView, queryId: string) {
   const { queries } = view.projections.query.payload as unknown as {
@@ -315,6 +427,7 @@ function listOf(view: RequestRuntimeView, queryId: string) {
       readonly queryType: string;
       readonly lifecycle: string;
       readonly maximumResultCount: number;
+      readonly sourceEntityId: string;
       readonly legalEntityScope?: {
         readonly operand: { readonly parameterId: string };
       };
@@ -323,6 +436,7 @@ function listOf(view: RequestRuntimeView, queryId: string) {
   const found = queries.find((query) => query.queryId === queryId);
   return found?.queryType === 'list' && found.lifecycle === 'active'
     ? {
+        entityId: found.sourceEntityId,
         maximumResultCount: found.maximumResultCount,
         companyParameter: found.legalEntityScope?.operand.parameterId ?? null,
       }
@@ -339,6 +453,7 @@ export function columnsNotGiven(
   view: Pick<RequestRuntimeView, 'projections'>,
   queryId: string,
   records: readonly { readonly values: object }[],
+  closed: ReadonlySet<string> = new Set(),
 ): string[] {
   const { queries } = view.projections.query.payload as unknown as {
     readonly queries: readonly {
@@ -362,10 +477,13 @@ export function columnsNotGiven(
     }[];
   };
   const query = queries.find((one) => one.queryId === queryId);
-  const given = new Set([
-    ...(query?.selections.map(({ fieldId }) => fieldId) ?? []),
-    ...records.flatMap(({ values }) => Object.keys(values)),
-  ]);
+  const selected = query?.selections.map(({ fieldId }) => fieldId) ?? [];
+  const given = new Set(
+    [
+      ...selected,
+      ...records.flatMap(({ values }) => Object.keys(values)),
+    ].filter((field) => !closed.has(field)),
+  );
   const columns = surfaces.flatMap((surface) =>
     surface.dataSourceQueryId === queryId ? (surface.list?.columns ?? []) : [],
   );
@@ -375,7 +493,10 @@ export function columnsNotGiven(
       ...columns
         .filter(({ field, relation }) => relation === true || !given.has(field))
         .map(({ label }) => label),
-      ...Object.values(query?.readModel?.resultFields ?? {})
+      ...[
+        ...Object.values(query?.readModel?.resultFields ?? {}),
+        ...selected.filter((field) => closed.has(field)),
+      ]
         .filter((field) => !shown.has(field))
         .map((field) => field.slice(field.lastIndexOf('.') + 1)),
     ]),

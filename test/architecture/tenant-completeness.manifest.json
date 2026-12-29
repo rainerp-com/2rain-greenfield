@@ -1899,6 +1899,12 @@
     },
     {
       "schema": "platform",
+      "table": "connection_program_rights",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "connection_programs",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
