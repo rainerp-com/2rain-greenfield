@@ -268,7 +268,9 @@ test('lines are not sorted by what the maker may not see', async () => {
     print(
       sheet({ fieldId: depth, direction: 'ascending' }),
       record,
-      rows.map(({ [depth]: _, ...shown }) => shown),
+      rows.map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([id]) => id !== depth)),
+      ),
     ),
     /sorted by .By., which you may not see/u,
   );
