@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import {
   createServer,
   type IncomingMessage,
@@ -45,8 +46,10 @@ import { requestDeadline } from '../../../packages/runtime/src/request-deadline.
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
   trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   NoSuchRegisteredQueryError,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -62,8 +65,10 @@ import { readBounded, sendJson, sendRefusal } from './program-door.js';
  * call it is, and asks the ordinary gateways as that program. Its login leaves no
  * trail row, no yes and no approval in a person's name (0404).
  *
- * Nothing starts it, as nothing starts the front. This slice reads one page of
- * one list; what a program may do beside that is refused by the gateways.
+ * Nothing starts it, as nothing starts the front. It reads one page of one list,
+ * and does one act that the design lets an app do alone (DOOR-2): the database
+ * says how the act stands, the ordinary gateway works it out, and the database
+ * asks everything again and writes.
  */
 export interface ProgramAnswerOptions {
   /** Logged in as `north_star_program`, at most eight of its ten connections. */
@@ -78,6 +83,8 @@ const CALLS_AT_ONCE = 4;
 const MOST_WAITING = 16;
 const PAGE = 200;
 const LIST_ID = /^[a-z0-9.:_-]{1,200}$/u;
+/** The app's own word for one act: sent again, it is the same act. */
+const ACT_KEY = /^[!-~]{8,200}$/u;
 const RECORD_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -95,6 +102,8 @@ class Refused extends Error {
   constructor(
     readonly refusal: ProgramRefusal,
     readonly code: 'malformed' | 'notAllowed' | 'failed' | 'off',
+    /** One that the app may write. */
+    readonly field?: string,
   ) {
     super(refusal);
   }
@@ -132,6 +141,77 @@ export function readListAsked(body: Uint8Array): ListAsked | null {
     most <= PAGE
     ? { list, after, most }
     : null;
+}
+
+interface ActAsked {
+  readonly act: string;
+  readonly key: string;
+  /** Absent: it makes one. */
+  readonly record: { readonly id: string; readonly revision: number } | null;
+  readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+  readonly links: Readonly<Record<string, string>>;
+}
+
+/** An act as an app sends it. Whose company, who it is and who says yes are never
+ * among it, and an unknown name is refused rather than dropped. */
+export function readActAsked(body: Uint8Array): ActAsked | null {
+  let asked: unknown;
+  try {
+    asked = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+  } catch {
+    return null;
+  }
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!isObject(asked)) return null;
+  const {
+    act,
+    key,
+    record,
+    revision,
+    values = {},
+    links = {},
+    ...more
+  } = asked;
+  return Object.keys(more).length === 0 &&
+    typeof act === 'string' &&
+    LIST_ID.test(act) &&
+    typeof key === 'string' &&
+    ACT_KEY.test(key) &&
+    isObject(values) &&
+    Object.values(values).every(
+      (value) =>
+        value === null ||
+        ['string', 'number', 'boolean'].includes(typeof value),
+    ) &&
+    isObject(links) &&
+    Object.values(links).every(
+      (id) => typeof id === 'string' && RECORD_ID.test(id),
+    ) &&
+    (record === undefined
+      ? revision === undefined
+      : typeof record === 'string' &&
+        RECORD_ID.test(record) &&
+        typeof revision === 'number' &&
+        Number.isSafeInteger(revision) &&
+        revision >= 1)
+    ? {
+        act,
+        key,
+        record:
+          record === undefined
+            ? null
+            : { id: record as string, revision: revision as number },
+        values: values as Record<string, ImmutableJsonValue>,
+        links: links as Record<string, string>,
+      }
+    : null;
+}
+
+/** An ID that is the same for the same words, and says nothing of them. */
+function idOf(...words: readonly string[]): string {
+  const hex = createHash('sha256').update(JSON.stringify(words)).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export function createProgramAnswer(options: ProgramAnswerOptions): Server {
@@ -181,8 +261,8 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     return made;
   };
 
-  const readList = async (call: Call, digest: Buffer, asked: ListAsked) => {
-    const entry = new AuthenticatedRequestEntryAdapter(async () => ({
+  const entryOf = (call: Call, digest: Buffer) =>
+    new AuthenticatedRequestEntryAdapter(async () => ({
       tenantId: call.tenant_id,
       environmentId: call.environment_id,
       principalId: call.principal_id,
@@ -193,6 +273,80 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         requestDigest: digest.toString('hex'),
       },
     }));
+  const doAct = async (call: Call, digest: Buffer, asked: ActAsked) => {
+    const entry = entryOf(call, digest);
+    const { act, key, record, values, links } = asked;
+    const result = await calling.run(await entry.enter({}), async () => {
+      const { policy, operationGateway, operationMediation } =
+        await gatewaysFor(calling.getStore()!);
+      return new AuthenticatedRequestRuntimeEntryAdapter(
+        entry,
+        views,
+        policy,
+      ).run({}, async (view) => {
+        // Asked before anything of the record or of the key.
+        const stand = await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) =>
+            (
+              await client.query<{ stand: ActStand | null }>(
+                'SELECT platform.program_act_stand($1) AS stand',
+                [act],
+              )
+            ).rows[0]?.stand ?? null,
+        );
+        if (!stand) throw new Refused('notHere', 'notAllowed');
+        if (
+          stand.stand !== 'does' ||
+          [...Object.keys(values), ...Object.keys(links)].some(
+            (id) => !stand.may.includes(id),
+          )
+        )
+          throw new Refused('needsAPerson', 'notAllowed');
+        if (stand.makes !== (record === null) || (record && hasAny(links)))
+          throw new Refused('malformed', 'malformed');
+        return operationGateway
+          .invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: act,
+              confirmationGrant: null,
+              // Of this app and this act alone: another app's key is another one.
+              idempotencyKey: idOf('key', call.connection_id, act, key),
+              input: record
+                ? {
+                    recordId: record.id,
+                    expectedRevision: record.revision,
+                    patch: values,
+                  }
+                : {
+                    recordId: idOf('record', call.connection_id, act, key),
+                    legalEntityId: call.company_id,
+                    values,
+                    relations: links,
+                  },
+            },
+            operationMediation.issueInvocation(view, 'API'),
+          )
+          .catch((error: unknown) => {
+            throw actRefusal(error, stand.may) ?? error;
+          });
+      });
+    });
+    const { readBack } = result;
+    if (result.outcome !== 'succeeded' || !readBack)
+      throw new Refused('failed', 'failed');
+    return JSON.stringify({
+      act,
+      record: readBack.recordId,
+      revision: readBack.revision,
+    });
+  };
+
+  const readList = async (call: Call, digest: Buffer, asked: ListAsked) => {
+    const entry = entryOf(call, digest);
     // The whole of the call, a release that has to be read for it included, is
     // done as this call.
     const { records, most, notGiven } = await calling.run(
@@ -278,13 +432,15 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       if (!call) return sendRefusal(response, 'notAccepted');
       let refused: Refused | null = null;
       let said = '';
-      const asked = readListAsked(body);
+      const list = request.url?.endsWith('/do') ? null : readListAsked(body);
+      const act = request.url?.endsWith('/do') ? readActAsked(body) : null;
       try {
-        if (!asked) throw new Refused('malformed', 'malformed');
+        if (!list && !act) throw new Refused('malformed', 'malformed');
         const end = performance.now() + call.milliseconds;
         said = await requestDeadline.run(
           () => Math.max(1, Math.floor(end - performance.now())),
-          () => readList(call, digest, asked),
+          () =>
+            act ? doAct(call, digest, act) : readList(call, digest, list!),
         );
         if (Buffer.byteLength(said) > PROGRAM_ANSWER_BYTES)
           throw new Refused('answerTooLarge', 'failed');
@@ -295,9 +451,10 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       await pool.query('SELECT platform.connection_call_close($1,$2,$3)', [
         call.handle,
         refused?.code ?? null,
-        asked?.list ?? null,
+        list?.list ?? act?.act ?? null,
       ]);
-      if (refused) sendRefusal(response, refused.refusal);
+      if (refused)
+        sendRefusal(response, refused.refusal, undefined, refused.field);
       else sendJson(response, 200, said);
     } finally {
       done();
@@ -310,6 +467,54 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     });
   });
 }
+
+const hasAny = (value: object): boolean => Object.keys(value).length > 0;
+
+interface ActStand {
+  readonly stand: 'does' | 'asks';
+  readonly makes: boolean;
+  readonly may: readonly string[];
+}
+
+/** What the gateway and the database say no to, in the words an app reads. A
+ * refusal of ours about a value names the field only where the app may write it. */
+function actRefusal(error: unknown, may: readonly string[]): Refused | null {
+  const { code, subjectId } = error as {
+    readonly code?: unknown;
+    readonly subjectId?: unknown;
+  };
+  if (typeof code !== 'string') return null;
+  const known = ACT_REFUSED[code];
+  if (known) return new Refused(...known);
+  return /^(?:MODULE|PRICE|QUANTITY)_/u.test(code) &&
+    !/_(?:CONTRACT|PROVIDER|STORAGE|ROLE|READ_BACK)_/u.test(code)
+    ? new Refused(
+        'wrongValue',
+        'malformed',
+        typeof subjectId === 'string' && may.includes(subjectId)
+          ? subjectId
+          : undefined,
+      )
+    : null;
+}
+const ACT_REFUSED: Readonly<
+  Record<
+    string,
+    readonly [ProgramRefusal, 'malformed' | 'notAllowed' | 'failed']
+  >
+> = {
+  PROGRAM_ACT_ASKS: ['needsAPerson', 'notAllowed'],
+  // It is not in its first stage any more.
+  MODULE_OPERATION_PRECONDITION_REFUSED: ['needsAPerson', 'notAllowed'],
+  MODULE_RECORD_NOT_FOUND: ['notHere', 'notAllowed'],
+  SEMANTIC_OPERATION_POLICY_DENIED: ['notHere', 'notAllowed'],
+  MODULE_REVISION_CONFLICT: ['changed', 'malformed'],
+  MODULE_MUTATION_PRECONDITION_FAILED: ['changed', 'malformed'],
+  SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT: ['sameKey', 'malformed'],
+  // The design is just being changed: nothing was saved.
+  MODULE_WRITE_RELEASE_MOVED: ['notNow', 'failed'],
+  MODULE_WRITE_RETRYABLE: ['notNow', 'failed'],
+};
 
 function refusalOf(error: unknown): Refused {
   if (error instanceof Refused) return error;

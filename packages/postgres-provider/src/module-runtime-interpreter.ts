@@ -113,6 +113,8 @@ import {
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
 import {
+  appActAsks,
+  AppActAsksError,
   changesNoRole,
   isRuntimeLogin,
   moduleRoleOf,
@@ -13944,7 +13946,8 @@ async function prepareMutationBody(
   }
   // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
   // documents) is held against a merge of it, and must not be merged away.
-  if (!verifying) {
+  // DOOR-2: for an app the function that writes asks it.
+  if (!verifying && !changesNoRole(client)) {
     const merged = await holdNamedRecords(
       client,
       storage,
@@ -16884,6 +16887,14 @@ async function nextNumber(
   field: AssignedField,
   company: string | null,
 ): Promise<string> {
+  if (changesNoRole(client)) {
+    // DOOR-2: an app does not see every record that has a number.
+    const { rows } = await client.query<{ next: string }>(
+      'SELECT platform.program_act_number($1) AS next',
+      [field.fieldId],
+    );
+    return fittingNumber(column, field, BigInt(rows[0]!.next));
+  }
   await lockSeries(client, field);
   return fittingNumber(
     column,
@@ -17327,6 +17338,27 @@ function expandAddressInputs(
   return { ...input, patch };
 }
 
+/** DOOR-2: the one record of an act of an app, by the function that holds it to
+ * its line in the design and to the yes. False: somebody was faster. */
+async function writeOfApp(
+  client: PoolClient,
+  recordId: string,
+  expectedRevision: number | null,
+  given: Readonly<Record<string, unknown>>,
+): Promise<boolean> {
+  const { rows } = await client
+    .query<{ done: boolean }>(
+      'SELECT platform.program_act_write($1, $2, $3) AS done',
+      [recordId, expectedRevision, JSON.stringify(given)],
+    )
+    .catch((error: Error) => {
+      if (error.message === 'program.namesAJoinedRecord')
+        throw failure('MODULE_NAMED_RECORD_MERGED', NAMED_RECORD_MERGED);
+      throw appActAsks(error) ?? error;
+    });
+  return rows[0]?.done === true;
+}
+
 async function insertRecord(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -17439,6 +17471,32 @@ async function insertRecord(
       'module create input produced more than one authority for a storage column',
       entity.entityId,
     );
+  }
+  // DOOR-2: written by the database, which asks it all again. Such an act is of
+  // no record that stands on an approval (`aloneActs`).
+  if (changesNoRole(client)) {
+    const [, , identity, ...own] = columns;
+    if (
+      !(await writeOfApp(client, input.recordId, null, {
+        ...Object.fromEntries(own.map((column, n) => [column, values[n + 1]])),
+      }))
+    )
+      throw failure(
+        'MODULE_MUTATION_PRECONDITION_FAILED',
+        'module mutation did not match one current record',
+        identity,
+      );
+    await requireStays(
+      client,
+      storage,
+      catalog,
+      entity.entityId,
+      input.recordId,
+      undefined,
+      undefined,
+      [],
+    );
+    return;
   }
   // APPROVED-AMOUNT-1: a line written into a record that was approved.
   const amountKept = await keepApprovedAmount(
@@ -17862,6 +17920,24 @@ async function updateRecord(
   }
   // APPROVED-AMOUNT-1: every writer of a stored value asks this here.
   // A line that goes to another record changes both of them.
+  if (changesNoRole(client)) {
+    const given: unknown[] = [];
+    // The names in the order of the values.
+    const named = columnAssignments(entity, input, given).map(
+      (one) => /^"([^"]+)"/u.exec(one)![1]!,
+    );
+    requireMutation(
+      (await writeOfApp(
+        client,
+        input.recordId,
+        input.expectedRevision,
+        Object.fromEntries(named.map((column, n) => [column, given[n]])),
+      ))
+        ? 1
+        : 0,
+    );
+    return;
+  }
   const amountKept = await keepApprovedAmount(client, scope, entity, {
     recordId: input.recordId,
     company: input.editCompany,
@@ -29999,6 +30075,8 @@ export function translateModuleProviderError(
 ): ModuleRuntimeInterpreterError {
   const entity = requiredEntity(storage, entityId);
   if (error instanceof ModuleRuntimeInterpreterError) return error;
+  if (error instanceof AppActAsksError)
+    return failure(error.code, 'this act needs the yes of a person');
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   const message = providerErrorProperty(error, 'message');

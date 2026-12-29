@@ -6,7 +6,7 @@ import {
   tickedFieldsOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
-import { aloneActs } from '../../canonical-model/src/app-alone.js';
+import { aloneActs, readsForAct } from '../../canonical-model/src/app-alone.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -248,7 +248,7 @@ export function roleChoiceOpens(
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
     app: 'This role is for an app of your company, never for a person. It gives nothing by itself. The owner chooses it for an app in the list of connected apps and signs with the passkey what the app reads and does; a wider version of this role gives the app nothing before the owner signs again, and a narrower one holds at once. For each act above that changes something the app asks, and a person of your company who may do it says yes or no in the list of what waits.',
-    appAlone: `The app does without asking: ${aloneWords(definition, permissionIds)} Money, stock, bookings, a move to another stage and anything sent still wait for the yes of a person. When a change of your design makes one of these count at once, the app asks for that one from then on.`,
+    appAlone: `The app does without asking: ${aloneWords(definition, permissionIds, choices)} Money, stock, bookings, a move to another stage and anything sent still wait for the yes of a person. When a change of your design makes one of these count at once, the app asks for that one from then on.`,
     appShared:
       'The app reads the lists above that all companies share as a whole: every record, also those of your other companies, and every field, also those your company added. Never what an item costs. Without this box the app is told that such a list is not there for it.',
     addParties:
@@ -262,6 +262,7 @@ export function roleChoiceOpens(
 function aloneWords(
   definition: unknown,
   permissionIds: readonly string[],
+  choices: readonly RoleChoice[],
 ): string {
   const chosen = new Set(permissionIds);
   const alone = aloneActs(definition);
@@ -279,7 +280,9 @@ function aloneWords(
       (operation.permission as { targetId?: unknown } | undefined)?.targetId,
     );
     const act = alone.get(String(operation.operationId));
-    return act && chosen.has(permission)
+    return act &&
+      chosen.has(permission) &&
+      readsForAct(act, chosen, choices.includes('appShared'))
       ? [
           `“${labels.get(permission) ?? permission}” (${[
             ...act.fields.map((id) => labels.get(id) ?? id),
@@ -292,7 +295,7 @@ function aloneWords(
   });
   return acts.length
     ? `${acts.join('; ')}.`
-    : 'nothing of what is ticked above, because each of it counts at once.';
+    : 'nothing of what is ticked above, because each of it counts at once, or needs a list that this role may not read.';
 }
 
 function ownResultOpens(definition: unknown): string {

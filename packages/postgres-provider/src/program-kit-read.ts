@@ -22,18 +22,27 @@ import {
 
 const MEANS: Readonly<Record<ProgramRefusal, string>> = {
   malformed:
-    'The call has something else in it than “list”, “most” (1 to 200) and “after” (the “next” of the page before).',
+    'The call has something else in it than the page for programmers says, or something in it is missing.',
   notAccepted:
     'The address or the key is not right, or the app is turned off. The answer does not say which. Ask the owner.',
   fromABrowser:
     'Call it from a program of your own, never from a web page: a key in a page is a key for everybody.',
   notHere:
     'There is no such list, or this app was not given it. The answer does not say which.',
+  needsAPerson:
+    'The act is not in what this app does by itself, or not with these fields, or the record is not in its first stage any more. A person of the company does it.',
+  changed:
+    'The “revision” you sent is older than the record. Read the record again, look whether your change still fits, and send it with a new “key”.',
+  sameKey:
+    'Send a “key” again only with exactly the same content: then you read the first answer, and nothing is done twice.',
+  wrongValue:
+    'A value is missing, is not of its kind, or a rule of the company refuses it. Where one field is meant, “field” names it.',
   tooLarge: 'What you sent is larger than a call may be.',
   answerTooLarge: 'Ask again with a smaller “most”.',
   tooMany:
     'More than 2 calls at once or 120 in a minute, or 3 at once for all apps of the company. Wait as many seconds as “Retry-After” says.',
-  failed: 'It went wrong on our side. Try again later.',
+  failed:
+    'It went wrong on our side. Try again later. After an act send the same “key”: whether it was done or not, it is then done once.',
   notNow:
     'The design is just being changed, or it is too busy. Try again in a moment.',
 };

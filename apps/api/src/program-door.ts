@@ -38,7 +38,7 @@ export interface ProgramDoorOptions {
 }
 
 const ADDRESS =
-  /^\/v1\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/list$/u;
+  /^\/v1\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(?:list|do)$/u;
 /** `Bearer` and 32 bytes as base64url. */
 const KEY = /^Bearer ([A-Za-z0-9_-]{43})$/u;
 const PASS = /^[0-9a-f]{64}$/u;
@@ -140,6 +140,7 @@ export function sendRefusal(
   response: ServerResponse,
   refusal: ProgramRefusal,
   waitSeconds?: number,
+  field?: string,
 ): void {
   const [status, words] = PROGRAM_REFUSALS[refusal];
   const said = waitSeconds
@@ -148,7 +149,7 @@ export function sendRefusal(
   sendJson(
     response,
     status,
-    JSON.stringify({ error: said }),
+    JSON.stringify({ error: said, ...(field && { field }) }),
     waitSeconds ? { 'retry-after': String(waitSeconds) } : {},
   );
 }

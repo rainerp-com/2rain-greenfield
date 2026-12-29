@@ -731,7 +731,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       if (program) {
         // DOOR-1: a program's role holds in its one company. The database lets
         // no membership of a program name none or another; one that does counts
-        // for nothing here either. It reads; what it may do is slice 2's.
+        // for nothing here either. DOOR-2: of acts its role holds only those that
+        // the design lets an app do alone (0404), always for its own company.
         const company = program.companyId.toLowerCase();
         const own =
           memberships.length > 0 && memberships.every((id) => id === company);
@@ -771,13 +772,16 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         const allowed =
           own &&
           (binding.scopeMode === 'membershipOnly'
-            ? binding.permissionId === QUERY_BOUNDARY_PERMISSION_ID
-            : binding.action === 'read' &&
-              (scope.legalEntityIds.length === 0
+            ? binding.permissionId === QUERY_BOUNDARY_PERMISSION_ID ||
+              binding.permissionId === OPERATION_BOUNDARY_PERMISSION_ID
+            : binding.action !== 'read'
+              ? scope.legalEntityIds.length > 0 &&
+                scope.legalEntityIds.every((id) => id.toLowerCase() === company)
+              : scope.legalEntityIds.length === 0
                 ? sharedRead
                 : scope.legalEntityIds.every(
                     (id) => id.toLowerCase() === company,
-                  )));
+                  ));
         return Object.freeze({
           decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,

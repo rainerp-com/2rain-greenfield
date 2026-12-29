@@ -31,6 +31,18 @@ export const PROGRAM_REFUSALS = {
   fromABrowser: [403, 'This address does not answer a web page.'],
   /** Not ticked, another company's, or not there. */
   notHere: [404, 'Nothing here that this app may use.'],
+  /** Nobody but a person does it, on this record as it is now. */
+  needsAPerson: [409, 'This needs a person’s yes. Ask for it instead.'],
+  /** The revision it named is not the one that is there. */
+  changed: [409, 'Somebody changed this record. Read it again.'],
+  sameKey: [
+    409,
+    'This key was used for something else. Send a new key with a new change.',
+  ],
+  wrongValue: [
+    422,
+    'One of these values cannot be saved. Nothing was changed.',
+  ],
   tooLarge: [413, 'This call is too large.'],
   answerTooLarge: [422, 'The answer is too large. Ask for fewer records.'],
   malformed: [400, 'This call cannot be read.'],

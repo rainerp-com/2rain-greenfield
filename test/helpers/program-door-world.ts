@@ -395,6 +395,10 @@ async function open(
       records?: { id: string; values: Record<string, unknown> }[];
       notGiven?: string[];
       next?: string | null;
+      act?: string;
+      record?: string;
+      revision?: number;
+      field?: string;
     };
     readonly headers: Readonly<Record<string, unknown>>;
   }
@@ -407,6 +411,7 @@ async function open(
       headers?: Record<string, string>;
       from?: string;
       raw?: string | Buffer;
+      path?: 'list' | 'do';
     } = {},
   ): Promise<Said> =>
     new Promise((resolve, reject) => {
@@ -416,7 +421,7 @@ async function open(
           port: doorPort,
           localAddress: more.from ?? '127.0.0.1',
           method: 'POST',
-          path: `/v1/${address}/list`,
+          path: `/v1/${address}/${more.path ?? 'list'}`,
           agent: false,
           headers: {
             ...(key ? { authorization: `Bearer ${key}` } : {}),

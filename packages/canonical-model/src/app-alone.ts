@@ -37,6 +37,11 @@ export interface FirstStage {
   readonly stateFieldId: string;
   readonly stateId: string;
 }
+export interface ReadForAct {
+  readonly entityId: string;
+  /** All companies share the list. */
+  readonly shared: boolean;
+}
 export interface AloneAct {
   readonly operationId: string;
   readonly entityId: string;
@@ -46,6 +51,13 @@ export interface AloneAct {
   readonly fields: readonly string[];
   /** The only links a new record may name. */
   readonly links: readonly string[];
+  /** What the platform fills in on a new record, and an app never says. */
+  readonly fills?: readonly string[];
+  /** The numbers it gives a new record. */
+  readonly numbers?: readonly string[];
+  /** The types whose records it reads to work the values out. Whoever may not read
+   * them all would get a wrong price in silence, so then a person is asked. */
+  readonly reads: readonly ReadForAct[];
   /** Only while the record is in this stage. */
   readonly while?: FirstStage;
   /** And only while the record above it is. */
@@ -79,7 +91,6 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'changeHistories',
   'createOnlyFields',
   'dateTimeFields',
-  'derivedTotals',
   'documentCategories',
   'documentFields',
   'documentTemplatePointers',
@@ -104,6 +115,17 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'surfaces',
   // Judged by what they set off, below.
   'workflows',
+]);
+/** Kept in one column, so that the database can hold each value to its field. */
+const ONE_COLUMN: ReadonlySet<string> = new Set([
+  'booleanFieldType',
+  'dateFieldType',
+  'dateTimeFieldType',
+  'enumFieldType',
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'textFieldType',
+  'timeFieldType',
 ]);
 /** What works with a draft only when a person presses it, or while a person
  * fills in another record: harmless for a record in its first stage. */
@@ -186,6 +208,21 @@ function proofFields(design: unknown): ReadonlySet<string> {
   return found;
 }
 
+/** Whether a role that names these permissions reads all that the act works with.
+ * The twin of the database's `program_role_selection`. */
+export const readsForAct = (
+  act: AloneAct,
+  permissionIds: ReadonlySet<string>,
+  sharedToo: boolean,
+): boolean =>
+  act.reads.every(
+    ({ entityId, shared }) =>
+      permissionIds.has(
+        `${entityId.replace(':entity.', ':permission.')}_read`,
+      ) &&
+      (sharedToo || !shared),
+  );
+
 /** What the release says beside each act: of those that a role for an app names
  * and that the company lets it do by itself. A design without one is as it was. */
 export function releasedAloneActs(
@@ -223,6 +260,11 @@ export const AloneActSchema = z.strictObject({
   makes: z.boolean(),
   fields: z.array(canonicalId),
   links: z.array(canonicalId),
+  fills: z.array(canonicalId).min(1).optional(),
+  numbers: z.array(canonicalId).min(1).optional(),
+  reads: z.array(
+    z.strictObject({ entityId: canonicalId, shared: z.boolean() }),
+  ),
   while: z.strictObject(stage).optional(),
   parents: z
     .array(z.strictObject({ relationId: canonicalId, ...stage }))
@@ -257,7 +299,59 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
       },
     ),
   );
+  /** Types of which a record can be in its first stage again and still stand on
+   * an approval that was given further on. */
+  const comesBackApproved = new Set(
+    rowsOf(design, 'stateMachines').flatMap(
+      ({ entity, initialState, transitions }) => {
+        const moves = Array.isArray(transitions)
+          ? transitions.filter(isRow)
+          : [];
+        const first = target(initialState);
+        return moves.some(({ toState }) => target(toState) === first) &&
+          moves.some(
+            ({ approval, fromState }) =>
+              approval !== undefined && target(fromState) !== first,
+          )
+          ? [target(entity)]
+          : [];
+      },
+    ),
+  );
   const uses = linkUses(design);
+  const severalColumns = new Set(
+    rowsOf(design, 'dateTimeFields').map(({ fieldId }) => String(fieldId)),
+  );
+  const listed = new Map(
+    queries.map(({ queryId, sourceEntity }) => [
+      String(queryId),
+      target(sourceEntity),
+    ]),
+  );
+  const leadsTo = new Map(
+    relations.map(({ relationId, targetEntity }) => [
+      String(relationId),
+      target(targetEntity),
+    ]),
+  );
+  /** The types behind the lists and links that these rules name. Its own company
+   * everybody reads. */
+  const typesRead = (rules: readonly Row[]): readonly string[] => {
+    const found = new Set<string>();
+    const own = new Set<unknown>();
+    const walk = (value: unknown): void => {
+      if (typeof value === 'string') {
+        const type = listed.get(value) ?? leadsTo.get(value);
+        if (type) found.add(type);
+      } else if (Array.isArray(value)) value.forEach(walk);
+      else if (isRow(value)) {
+        own.add(value.companyEntityId);
+        Object.values(value).forEach(walk);
+      }
+    };
+    walk(rules);
+    return [...found].filter((type) => !own.has(type));
+  };
   const proofs = proofFields(design);
   const sections = Object.keys(isRow(design) ? design : {});
   /** The sections that name this ID, but for those that only show it. */
@@ -275,6 +369,8 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
         all.includes(`"${id}"`) ? [section] : [],
       );
   })();
+  const kindOf = ({ fieldType }: Row) =>
+    isRow(fieldType) ? String(fieldType.kind) : '';
   const gates = JSON.stringify(
     operations.map(({ precondition }) => precondition),
   );
@@ -326,6 +422,13 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     });
     // A line under a record without stages is as binding as that record.
     if (above.length !== parents.length) return null;
+    if (
+      (!makes && comesBackApproved.has(entityId)) ||
+      above.some(({ targetEntity }) =>
+        comesBackApproved.has(target(targetEntity)),
+      )
+    )
+      return null;
     const draft = own !== undefined || parents.length > 0;
     const harmless = (section: string) => draft && AFTER_A_PRESS.has(section);
     if (!worksWith(entityId).every(harmless)) return null;
@@ -334,6 +437,8 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
       const id = String(field.fieldId);
       if (
         field.numbering !== undefined ||
+        severalColumns.has(id) ||
+        !ONE_COLUMN.has(kindOf(field)) ||
         id === own?.stateFieldId ||
         proofs.has(id)
       )
@@ -382,12 +487,52 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
         : !may.length
     )
       return null;
+    const ofType = (section: string) =>
+      rowsOf(design, section).filter(
+        (rule) =>
+          (typeof rule.entityId === 'string'
+            ? rule.entityId
+            : target(rule.entity) || entityId) === entityId &&
+          (!Array.isArray(rule.boundOperationIds) ||
+            rule.boundOperationIds.includes(operationId)),
+      );
+    const worksOut = ofType('derivedDecimals');
+    const reads = new Set([
+      entityId,
+      ...above.map(({ targetEntity }) => target(targetEntity)),
+      ...typesRead([
+        ...worksOut,
+        ...ofType('formulaRules'),
+        ...ofType('resolvedValues'),
+      ]),
+    ]);
+    const ids = (some: readonly Row[]) =>
+      some.map(({ fieldId }) => String(fieldId)).sort();
+    const numbers = ids(of.filter(({ numbering }) => numbering !== undefined));
+    const worked = new Set(worksOut.map(({ fieldId }) => fieldId));
+    const fills = ids(
+      of.filter(
+        ({ fieldId }) =>
+          !may.includes(String(fieldId)) &&
+          (proofs.has(String(fieldId)) || worked.has(fieldId)),
+      ),
+    );
     return {
       operationId,
       entityId,
       makes,
       fields: may.sort(),
       links: mayLink.sort(),
+      ...(makes && fills.length && { fills }),
+      ...(makes && numbers.length && { numbers }),
+      reads: [...reads].sort().map((id) => ({
+        entityId: id,
+        shared: queries.some(
+          (one) =>
+            target(one.sourceEntity) === id &&
+            one.legalEntityScope === undefined,
+        ),
+      })),
       ...(own && { while: own }),
       ...(parents.length && { parents }),
     };

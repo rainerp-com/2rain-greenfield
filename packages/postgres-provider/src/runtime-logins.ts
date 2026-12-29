@@ -24,8 +24,37 @@ export const worksAsRuntimeLogin = (
  * changes its role for nothing.
  */
 const programs = new WeakSet<object>();
-export const readsAsProgram = (client: object): void =>
-  void programs.add(client);
+/**
+ * DOOR-2: a program's login has no right to change a table, so PostgreSQL gives
+ * it no lock on a row either. The one function that writes for it locks the
+ * record, what it names and what stands above it, and asks it all again
+ * (`program_act_write`, 0404); the reads before that are only read.
+ */
+const ROW_LOCK =
+  /\bFOR (?:NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b(?: OF [\w", ]+)?(?: NOWAIT| SKIP LOCKED)?/gu;
+export const readsAsProgram = (client: {
+  query: (...asked: never[]) => unknown;
+}): void => {
+  if (programs.has(client)) return;
+  programs.add(client);
+  const query = client.query.bind(client) as (...asked: unknown[]) => unknown;
+  client.query = (text: unknown, ...more: unknown[]) =>
+    query(
+      typeof text === 'string' ? text.replace(ROW_LOCK, '') : text,
+      ...more,
+    );
+};
 export const changesNoRole = (client: object): boolean => programs.has(client);
 export const moduleRoleOf = (client: object): string =>
   programs.has(client) ? PROGRAM_LOGIN : 'north_star_module_runtime';
+
+/** What the database says no to because a person has to say yes; else null. */
+export class AppActAsksError extends Error {
+  override readonly name = 'AppActAsksError';
+  readonly code = 'PROGRAM_ACT_ASKS' as const;
+}
+export const appActAsks = (error: unknown): AppActAsksError | null =>
+  error instanceof Error &&
+  ['program.asks', 'program.beyondTheAct'].includes(error.message)
+    ? new AppActAsksError(error.message)
+    : null;

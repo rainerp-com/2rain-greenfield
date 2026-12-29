@@ -8560,6 +8560,15 @@ export class SemanticOperationGateway {
       if (!definition) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      // DOOR-2: an app does by itself what the design says beside the act. The
+      // database asks the same line again before it writes.
+      if (
+        whoActs(trustedContextForRequestRuntimeView(view)).kind === 'program' &&
+        (isRegisteredCapabilityOperation(definition) || !definition.alone)
+      ) {
+        policyDecision = 'DENY';
+        throw new SemanticOperationPolicyDeniedError(request.operationId, view);
+      }
       // READ-SCOPE-1: a person writes no field that is hidden from them. It is
       // refused before anything is compared with what is stored, so a value
       // tried by saving is answered the same whether it was right or wrong.

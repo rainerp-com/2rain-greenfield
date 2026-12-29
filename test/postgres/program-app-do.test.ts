@@ -1,0 +1,669 @@
+// postgres-suite: postgres-750 (estimate 420 s)
+/**
+ * DOOR-2, slice 2: an app does by itself what the design and the yes let it do
+ * alone, once for each key, and everything else is told to ask. Through the door,
+ * on types that no code names; and what the answering login could do past the
+ * gateway, which is nothing beside the one act that is open.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import type { PoolClient } from 'pg';
+
+import {
+  BUSINESS_CHANGE_DOCUMENT_VERSION,
+  TRUST_DOMAIN_EVENT_VERSION,
+  TRUST_OUTBOX_VERSION,
+} from '../../packages/platform-runtime/src/trust/contracts.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { NS, sharedRead } from '../helpers/program-door-world.js';
+import {
+  field,
+  withSignedApp,
+  ZIBBET,
+  type SignedApp,
+} from '../helpers/signed-app-world.js';
+
+const act = (name: string) => `${NS}operation.custom_zibbet_${name}`;
+const right = (name: string) => `${NS}permission.custom_zibbet_${name}`;
+const DESIGN = [
+  {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'yard-app',
+      label: 'Yard app',
+      applicationPermissions: ['create', 'read', 'update'].map(right),
+      choices: ['app', 'appAlone'],
+    },
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ZIBBET,
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Done' }],
+    transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+  },
+];
+
+const doing = (app: SignedApp) => {
+  const { connection, call, forgetCalls } = app;
+  const again = { key: app.key };
+  const send = async (asked: Record<string, unknown>) => {
+    await forgetCalls();
+    const { status, body } = await call(connection, again.key, asked, {
+      path: 'do',
+    });
+    return { status, body };
+  };
+  return {
+    /** Its key by now. */
+    again,
+    send,
+    make: (name: string, more: Record<string, unknown> = {}) =>
+      send({
+        act: act('create'),
+        key: `make-${name.slice(0, 20)}`,
+        values: { [field('name')]: name },
+        ...more,
+      }),
+    change: (record: string, revision: number, name: string) =>
+      send({
+        act: act('update'),
+        key: `change-${name.replaceAll(' ', '-')}-${String(revision)}`,
+        record,
+        revision,
+        values: { [field('name')]: name },
+      }),
+  };
+};
+
+test('an app does alone what was signed, once, and asks for the rest', async (t) => {
+  await withSignedApp(DESIGN, async (app) => {
+    const { pool, tenant, choose, sign, tableOf } = app;
+    const { again, send, make, change } = doing(app);
+    const table = await tableOf('custom_zibbet');
+    const count = async () =>
+      (
+        await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id=$1 AND archived_at IS NULL`,
+          [tenant],
+        )
+      ).rows[0]!.n;
+
+    await t.test('nothing before the yes', async () => {
+      assert.equal((await make('Early')).status, 401);
+      assert.equal(await choose(), 'needsPasskey');
+      await sign();
+    });
+
+    let made = '';
+    await t.test('a draft is made once, however often it is sent', async () => {
+      const before = await count();
+      const first = await make('Alder', {
+        values: { [field('name')]: 'Alder', [field('weight')]: '12.5' },
+      });
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      made = first.body.record!;
+      assert.equal(first.body.revision, 1);
+      const same = {
+        values: { [field('name')]: 'Alder', [field('weight')]: '12.5' },
+      };
+      assert.deepEqual(await make('Alder', same), first);
+      assert.equal(await count(), before + 1);
+      // The same key for something else is told, and does nothing.
+      const other = await make('Alder', { values: { [field('name')]: 'Elm' } });
+      assert.equal(other.status, 409);
+      assert.match(other.body.error!, /This key was used for something else/u);
+      assert.equal(await count(), before + 1);
+    });
+
+    await t.test('two at once make one', async () => {
+      await app.forgetCalls();
+      const before = await count();
+      const ask = () =>
+        app.call(
+          app.connection,
+          app.key,
+          {
+            act: act('create'),
+            key: 'make-Birch',
+            values: { [field('name')]: 'Birch' },
+          },
+          { path: 'do' },
+        );
+      const both = await Promise.all([ask(), ask()]);
+      assert.deepEqual(
+        both.map(({ status }) => status),
+        [200, 200],
+        JSON.stringify(both.map(({ body }) => body)),
+      );
+      assert.equal(both[0].body.record, both[1].body.record);
+      assert.equal(await count(), before + 1);
+    });
+
+    await t.test(
+      'its history names the app, no person, and what changed',
+      async () => {
+        const { rows } = await pool.query(
+          `SELECT i.outcome, i.channel, i.execution_principal_kind AS kind, i.execution_principal_id=$2 AS app, i.subject_principal_id AS person,
+                d.revision::int AS revision, e.event_type AS event, a.stands, a.before, a.after,
+                (SELECT array_agg(c->>'fieldId' ORDER BY c->>'fieldId') FROM jsonb_array_elements(d.changes) c) AS changed,
+                (SELECT count(*)::int FROM platform.record_creation_occurrences o WHERE o.record_id::text=d.record_id) AS told
+           FROM platform.trust_business_change_documents d JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+           JOIN platform.trust_domain_events e USING (tenant_id,environment_id,invocation_id) JOIN platform.connection_acts a USING (invocation_id)
+          WHERE d.record_id=$1`,
+          [made, app.principal],
+        );
+        assert.deepEqual(rows, [
+          {
+            outcome: 'SUCCEEDED',
+            channel: 'API',
+            kind: 'SERVICE',
+            app: true,
+            person: null,
+            revision: 1,
+            event: `${NS}event.custom_zibbet_create`,
+            stands: 'done',
+            before: null,
+            after: null,
+            changed: [
+              'legalEntityId',
+              field('name').replace(':', '.'),
+              field('weight').replace(':', '.'),
+              'recordLifecycle',
+            ],
+            told: 1,
+          },
+        ]);
+      },
+    );
+
+    await t.test('it changes a draft at the revision it read', async () => {
+      const first = await change(made, 1, 'Alder two');
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      assert.equal(first.body.revision, 2);
+      const late = await change(made, 1, 'Alder three');
+      assert.equal(late.status, 409);
+      assert.match(late.body.error!, /Somebody changed this record/u);
+      // Sent again, the first answer: not "somebody changed it".
+      assert.deepEqual(await change(made, 1, 'Alder two'), first);
+      // An amount of a record that is there is a person's.
+      const amount = await send({
+        act: act('update'),
+        key: 'change-weight',
+        record: made,
+        revision: 2,
+        values: { [field('weight')]: '99' },
+      });
+      assert.equal(amount.status, 409);
+      assert.match(amount.body.error!, /needs a person’s yes/u);
+      const wrong = await make('x'.repeat(5000));
+      assert.equal(wrong.status, 422, JSON.stringify(wrong.body));
+      assert.equal(wrong.body.field, field('name'));
+    });
+
+    await t.test('another company, no record, no act: one answer', async () => {
+      const theirs = await app.create(
+        'custom_zibbet',
+        { name: 'Cedar', weight: '1', rate: '1' },
+        {},
+        true,
+        randomUUID(),
+        app.secondCompany,
+      );
+      const said = [
+        await change(theirs.recordId, 1, 'Mine now'),
+        await change(randomUUID(), 1, 'Nobody'),
+        await send({ act: `${NS}operation.item_create`, key: 'an-item-1' }),
+        await send({
+          act: act('archive'),
+          key: 'archive-1',
+          record: made,
+          revision: 2,
+        }),
+      ];
+      for (const one of said) {
+        assert.equal(one.status, 404, JSON.stringify(said));
+        assert.deepEqual(one.body, said[0]!.body);
+      }
+      // A company, a person or a yes is no part of a call.
+      for (const more of ['company', 'legalEntityId', 'approvedBy'])
+        assert.equal(
+          (await make('Named', { [more]: app.secondCompany })).status,
+          400,
+        );
+    });
+
+    /** What the answering login says to the database itself, in a call of its own. */
+    const past = async <T>(
+      run: (client: PoolClient) => Promise<T>,
+    ): Promise<T> => {
+      await app.forgetCalls();
+      const held = await app.taken({
+        connection: app.connection,
+        company: app.company,
+        key: app.key,
+        principal: app.principal,
+      });
+      try {
+        return await withTrustedRequestTransaction(
+          app.pools.program,
+          await app.contextOf(held),
+          run,
+        );
+      } finally {
+        await app.close(held);
+      }
+    };
+    const { rows: columns } = await pool.query<{ id: string; c: string }>(
+      `SELECT c->>'canonicalFieldId' AS id, c->>'physicalName' AS c FROM jsonb_array_elements(north_star_internal.connection_release_storage($1,$2)->'entities') e,
+         LATERAL jsonb_array_elements(e->'columns') c WHERE e->>'entityId'=$3`,
+      [tenant, app.environment, ZIBBET],
+    );
+    const at = new Map(columns.map(({ id, c }) => [id, c]));
+    const live = async () =>
+      (
+        await pool.query<{ pointer: string; release: string; fence: string }>(
+          'SELECT pointer_id AS pointer, release_id AS release, fence::text FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
+          [tenant, app.environment],
+        )
+      ).rows[0]!;
+    const openAct = async (client: PoolClient, name: string) => {
+      const { pointer, release, fence } = await live();
+      await client.query('SELECT platform.program_act_open($1,$2,$3,$4,$5)', [
+        act(name),
+        randomUUID(),
+        pointer,
+        release,
+        fence,
+      ]);
+    };
+    const write = (
+      client: PoolClient,
+      record: string,
+      revision: number | null,
+      given: Record<string, unknown>,
+    ) =>
+      client.query<{ done: boolean }>(
+        'SELECT platform.program_act_write($1,$2,$3) AS done',
+        [record, revision, JSON.stringify(given)],
+      );
+
+    await t.test('the login itself writes nothing beside the act', async () => {
+      const name = at.get(field('name'))!;
+      const before = await count();
+      const refused = async (
+        why: RegExp,
+        run: (client: PoolClient) => Promise<unknown>,
+      ) => assert.rejects(past(run), (error: Error) => why.test(error.message));
+      await refused(/permission denied for table/u, (client) =>
+        client.query(`UPDATE ${table} SET "${name}"='x'`),
+      );
+      await refused(/permission denied for table/u, (client) =>
+        client.query('INSERT INTO platform.connection_acts DEFAULT VALUES'),
+      );
+      await refused(/program\.notCalling/u, (client) =>
+        write(client, randomUUID(), null, { [name]: 'x' }),
+      );
+      await refused(/program\.asks/u, (client) => openAct(client, 'archive'));
+      const inAct = (
+        why: RegExp,
+        kind: string,
+        run: (client: PoolClient) => Promise<unknown>,
+      ) =>
+        refused(why, async (client) => {
+          await openAct(client, kind);
+          await run(client);
+        });
+      // A field of a person, the stage, a column that is no field, another company.
+      const stage = [...at].find(([id]) => id.includes('derived_state'))![1];
+      for (const [column, value] of [
+        [at.get(field('weight'))!, '9'],
+        [stage, `${NS}state.custom_zibbet_done`],
+        ['archived_at', '2026-01-01'],
+      ] as const)
+        await inAct(/program\.beyondTheAct/u, 'update', (client) =>
+          write(client, made, 2, { [column]: value }),
+        );
+      await inAct(/program\.beyondTheAct/u, 'create', (client) =>
+        write(client, randomUUID(), null, {
+          [name]: 'x',
+          [stage]: `${NS}state.custom_zibbet_done`,
+        }),
+      );
+      await inAct(/program\.otherCompany/u, 'create', (client) =>
+        write(client, randomUUID(), null, {
+          [name]: 'x',
+          legal_entity_id: app.secondCompany,
+        }),
+      );
+      // One act in a call, one record in an act, and no act without its history.
+      await inAct(/duplicate key/u, 'update', (client) =>
+        openAct(client, 'update'),
+      );
+      await inAct(/program\.notCalling/u, 'create', async (client) => {
+        await write(client, randomUUID(), null, { [name]: 'one' });
+        await write(client, randomUUID(), null, { [name]: 'two' });
+      });
+      await inAct(
+        /program\.actNotWhole|without an audit row/u,
+        'create',
+        (client) => write(client, randomUUID(), null, { [name]: 'Unsaid' }),
+      );
+      assert.equal(await count(), before);
+    });
+
+    await t.test('nor a history that is not what happened', async () => {
+      const name = at.get(field('name'))!;
+      const before = await count();
+      const [{ rows: released }, { rows: trailBefore }] = await Promise.all([
+        pool.query<{ hash: string }>(
+          'SELECT r.content_hash AS hash FROM platform.tenant_releases r JOIN platform.active_release_pointers p USING (tenant_id,environment_id,release_id) WHERE (p.tenant_id,p.environment_id)=($1,$2)',
+          [tenant, app.environment],
+        ),
+        pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM platform.trust_action_invocations WHERE outcome='SUCCEEDED' AND execution_principal_id=$1",
+          [app.principal],
+        ),
+      ]);
+      /** A new record and its history by hand, with one thing wrong in it. */
+      const told = (
+        wrong: {
+          outcome?: string;
+          said?: string;
+          changes?: unknown[];
+          record?: string;
+        } = {},
+      ) =>
+        past(async (client) => {
+          const { pointer, release, fence } = await live();
+          const [key, record, invocation, document, event, outbox] = Array.from(
+            { length: 6 },
+            () => randomUUID(),
+          ) as [string, string, string, string, string, string];
+          await client.query(
+            'SELECT platform.program_act_open($1,$2,$3,$4,$5)',
+            [act('create'), key, pointer, release, fence],
+          );
+          await write(client, record, null, { [name]: 'Rowan' });
+          await client.query(
+            `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,outcome,correlation_id,release_id,release_content_hash,
+               execution_principal_kind,execution_principal_id,policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,metadata,failure_code,change_document_id,domain_event_id,outbox_id)
+             SELECT i.tenant_id,i.environment_id,$2,i.invocation_version,current_setting('north_star.request_id')::uuid,i.action_id,i.channel,$3,gen_random_uuid(),$4,$5,
+               i.execution_principal_kind,i.execution_principal_id,i.policy_evidence_version,CASE $3 WHEN 'DENIED' THEN 'DENY' ELSE 'ALLOW' END,i.policy_version,i.policy_evaluator_version,i.policy_inputs,i.metadata,
+               CASE $3 WHEN 'SUCCEEDED' THEN NULL ELSE 'NOT_ALLOWED' END,$6,$7,$8
+               FROM platform.trust_action_invocations i WHERE i.action_id=$1 AND i.outcome='SUCCEEDED' LIMIT 1`,
+            [
+              act('create'),
+              invocation,
+              wrong.outcome ?? 'SUCCEEDED',
+              release,
+              released[0]!.hash,
+              ...(wrong.outcome
+                ? [null, null, null]
+                : [document, event, outbox]),
+            ],
+          );
+          await client.query('SELECT platform.program_act_close($1)', [
+            JSON.stringify({
+              invocationId: invocation,
+              recordId: wrong.record ?? record,
+              key,
+              inputDigest: 'a'.repeat(64),
+              changes: wrong.changes ?? [
+                {
+                  classification: 'INTERNAL',
+                  fieldId: field('name').replace(':', '.'),
+                  oldState: { state: 'ABSENT' },
+                  newState: { state: 'VALUE', value: wrong.said ?? 'Rowan' },
+                },
+              ],
+              payload: {},
+              result: {},
+              documentVersion: BUSINESS_CHANGE_DOCUMENT_VERSION,
+              eventVersion: TRUST_DOMAIN_EVENT_VERSION,
+              eventSchema: 'x',
+              outboxVersion: TRUST_OUTBOX_VERSION,
+            }),
+          ]);
+        });
+      const falsely = (error: Error) =>
+        /program\.falseHistory/u.test(error.message);
+      await assert.rejects(told({ said: 'Another tree' }), falsely);
+      await assert.rejects(told({ changes: [] }), falsely, 'left out');
+      const honest = {
+        classification: 'INTERNAL',
+        fieldId: field('name').replace(':', '.'),
+        oldState: { state: 'ABSENT' },
+        newState: { state: 'VALUE', value: 'Rowan' },
+      };
+      // That it was joined with another record is no field of it.
+      const joined = { ...honest, fieldId: 'mergedInto' };
+      await assert.rejects(told({ changes: [honest, joined] }), falsely);
+      await assert.rejects(told({ changes: [honest, honest] }), falsely);
+      await assert.rejects(told({ record: made }), falsely);
+      await assert.rejects(told({ outcome: 'DENIED' }), falsely);
+      assert.equal(await count(), before);
+      assert.deepEqual(
+        (
+          await pool.query(
+            "SELECT count(*)::int AS n FROM platform.trust_action_invocations WHERE outcome='SUCCEEDED' AND execution_principal_id=$1",
+            [app.principal],
+          )
+        ).rows,
+        trailBefore,
+      );
+      // The same by hand with nothing wrong goes through, so it was each of these.
+      await told();
+      assert.equal(await count(), before + 1);
+    });
+
+    await t.test('a key that ends in the middle leaves nothing', async () => {
+      const before = await count();
+      let ended: Promise<unknown> = Promise.resolve();
+      await assert.rejects(
+        past(async (client) => {
+          await openAct(client, 'create');
+          await write(client, randomUUID(), null, {
+            [at.get(field('name'))!]: 'Late',
+          });
+          // Ending the keys waits two seconds for the act, and then goes on.
+          ended = app.byOwner('SELECT platform.connection_key_end_all($1,$2)', [
+            app.company,
+            app.connection,
+          ]);
+          await ended;
+          await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+        }),
+        /program\.actNotWhole/u,
+      );
+      assert.equal(await count(), before);
+      const { key } = await app.newKey(app);
+      assert.equal((await change(made, 2, 'Old key')).status, 401);
+      again.key = key;
+    });
+
+    await t.test('taken further by a person, it is theirs', async () => {
+      const finished = await app.invoke('custom_zibbet_action_finish', {
+        recordId: made,
+        expectedRevision: 2,
+      });
+      assert.equal(finished.outcome, 'succeeded');
+      const { status, body } = await change(made, 3, 'Too late');
+      assert.equal(status, 409, JSON.stringify(body));
+      assert.match(body.error!, /needs a person’s yes/u);
+    });
+
+    await t.test(
+      'an order with its number and its price, as ours have',
+      async () => {
+        const own = (name: string) => `${NS}permission.${name}`;
+        const types = [
+          'item',
+          'price_list',
+          'price_list_assignment',
+          'price_list_entry',
+          'sales_order',
+          'sales_order_line',
+        ];
+        const acts = ['sales_order_create', 'sales_order_line_create'];
+        const role = (choices: readonly string[]) => ({
+          kind: 'saveStaffRole',
+          role: {
+            roleKey: 'shop-app',
+            label: 'Shop app',
+            applicationPermissions: [
+              ...types.map((type) => own(`${type}_read`)),
+              ...acts.map(own),
+            ].sort(),
+            choices,
+          },
+        });
+        await app.member(
+          app.owner,
+          await app.role([
+            ...types.map(
+              (type) => [own(`${type}_read`), `${NS}entity.${type}`] as const,
+            ),
+            ...types.slice(0, 4).map(sharedRead),
+            ...acts.map(
+              (one) =>
+                [
+                  own(one),
+                  `${NS}entity.${one.replace('_create', '')}`,
+                ] as const,
+            ),
+          ]),
+          null,
+        );
+        const day = '2026-12-28T12:00:00.000Z';
+        const order = (key: string) =>
+          send({
+            act: `${NS}operation.sales_order_create`,
+            key,
+            values: {
+              [`${NS}field.sales_order_customer_party_id`]: app.customer,
+              [`${NS}field.sales_order_currency`]: 'CAD',
+              [`${NS}field.sales_order_order_date`]: day,
+            },
+          });
+        const line = (key: string, above: string, more: object = {}) =>
+          send({
+            act: `${NS}operation.sales_order_line_create`,
+            key,
+            values: {
+              [`${NS}field.sales_order_line_line_number`]: '1',
+              [`${NS}field.sales_order_line_item_id`]: app.item,
+              [`${NS}field.sales_order_line_ordered_quantity`]: '2',
+              [`${NS}field.sales_order_line_unit_id`]: 'EA',
+              ...more,
+            },
+            links: { [`${NS}relation.sales_order_line_order`]: above },
+          });
+
+        // Without the price lists a line would get another price in silence: it asks.
+        await app.goLive(role(['app', 'appAlone']));
+        assert.equal(await choose('Shop app'), 'needsPasskey');
+        const narrow = await sign();
+        assert.match(narrow, /"itAsksAPersonFor":"[^"]*line/iu);
+        const first = await order('order-0001');
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+        const asks = await line('line-00001', first.body.record!);
+        assert.equal(asks.status, 409, JSON.stringify(asks.body));
+
+        await app.goLive(role(['app', 'appAlone', 'appShared']));
+        assert.equal(await choose('Shop app'), 'needsPasskey');
+        await sign();
+        const second = await order('order-0002');
+        const priced = await line('line-00002', second.body.record!);
+        assert.equal(priced.status, 200, JSON.stringify(priced.body));
+        // What a colleague gets for the same order and the same line.
+        const byHand = await app.create('sales_order', {
+          order_date: day,
+          customer_party_id: app.customer,
+          currency: 'CAD',
+        });
+        const lineByHand = await app.create(
+          'sales_order_line',
+          {
+            line_number: '1',
+            item_id: app.item,
+            ordered_quantity: '2',
+            unit_id: 'EA',
+          },
+          { order: byHand.recordId },
+        );
+        const stored = async (type: string, id: string) => {
+          const { rows } = await pool.query<{ row: Record<string, unknown> }>(
+            `SELECT to_jsonb(r) AS row FROM ${await tableOf(type)} r WHERE record_id=$1`,
+            [id],
+          );
+          return rows[0]!.row;
+        };
+        const of = async (type: string, name: string) =>
+          (
+            await pool.query<{ c: string }>(
+              `SELECT c->>'physicalName' AS c FROM jsonb_array_elements(north_star_internal.connection_release_storage($1,$2)->'entities') e,
+               LATERAL jsonb_array_elements(e->'columns') c WHERE e->>'entityId'=$3 AND c->>'canonicalFieldId'=$4`,
+              [
+                tenant,
+                app.environment,
+                `${NS}entity.${type}`,
+                `${NS}field.${name}`,
+              ],
+            )
+          ).rows[0]!.c;
+        const number = await of('sales_order', 'sales_order_number');
+        const numbers = await Promise.all(
+          [first.body.record!, second.body.record!, byHand.recordId].map(
+            async (id) =>
+              Number(
+                /-(\d+)$/u.exec(
+                  String((await stored('sales_order', id))[number]),
+                )![1],
+              ),
+          ),
+        );
+        assert.deepEqual(numbers, [
+          numbers[0],
+          numbers[0]! + 1,
+          numbers[0]! + 2,
+        ]);
+        const mine = await stored('sales_order_line', priced.body.record!);
+        const theirs = await stored('sales_order_line', lineByHand.recordId);
+        for (const name of ['unit_price', 'list_price', 'price_basis']) {
+          const column = await of(
+            'sales_order_line',
+            `sales_order_line_${name}`,
+          );
+          assert.equal(mine[column], theirs[column], name);
+        }
+        // Another company's order, and a price that nobody let it give.
+        const other = await app.create(
+          'sales_order',
+          { order_date: day, customer_party_id: app.customer, currency: 'CAD' },
+          {},
+          true,
+          randomUUID(),
+          app.secondCompany,
+        );
+        const strange = await line('line-00003', other.recordId);
+        assert.equal(strange.status, 422, JSON.stringify(strange.body));
+        assert.deepEqual(await line('line-00006', randomUUID()), strange);
+        const cheap = await line('line-00004', second.body.record!, {
+          [`${NS}field.sales_order_line_unit_price`]: '0.01',
+        });
+        assert.equal(cheap.status, 422, JSON.stringify(cheap.body));
+        // Once a person released the order, its lines are theirs.
+        const released = await app.invoke('sales_order_release', {
+          recordId: second.body.record!,
+          expectedRevision: 1,
+        });
+        assert.equal(released.outcome, 'succeeded');
+        const late = await line('line-00005', second.body.record!);
+        assert.equal(late.status, 409, JSON.stringify(late.body));
+      },
+    );
+  });
+});
