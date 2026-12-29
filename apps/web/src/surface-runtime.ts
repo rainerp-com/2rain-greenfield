@@ -202,7 +202,7 @@ import {
   formerCostsShown,
   ID_TEXT_LEFT_OUT,
   ITSELF,
-  leftOutOf,
+  leftOutNote,
   LOOKS_LIKE_ID,
   outsideRecordParts,
   placeOf,
@@ -19940,7 +19940,9 @@ export async function renderOutsidePreview(
               ),
             ) ?? 'unread',
           more: read?.more ?? false,
-          ...(lines.whose && { note: leftOutOf(lines.whose) }),
+          ...(lines.whose && {
+            note: leftOutNote(lines.whose, lines.totals),
+          }),
         });
       }
     }

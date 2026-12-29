@@ -16,10 +16,12 @@ import {
   OTHERS_LINES_LEFT_OUT,
   OUTSIDE_VIEW_SURFACE_READER,
   normalizeApplicationPackage,
+  TOTAL_COUNTS_ALL,
   outsideTypes,
   outsideViewProblem,
   outsideViewsOf,
 } from '../../packages/canonical-model/src/index.js';
+import { bindOutsideViews } from '../../packages/canonical-model/src/outside-binding.js';
 import { outsideViewKind } from '../../packages/customization/src/change-kinds/index.js';
 import {
   outsideViewOffers,
@@ -1384,6 +1386,70 @@ test('that a line of another customer is left out is said in the form and to the
     if (query.queryId === 'northstar.app:query.party_list')
       query.lifecycle = 'retired';
   assert.deepEqual(names(said(design)), [0, 3]);
+});
+
+test('that a total counts lines that are left out is said only where both are so', () => {
+  const asked = {
+    ...usedMachine,
+    entity: entity(TASK),
+    label: 'Asked by',
+    target: 'northstar.app:entity.party',
+  };
+  const view = (fields: readonly string[], lines: readonly string[]) => {
+    return (now: Json) => ({ ...jobs(now), fields, lines });
+  };
+  const [name, what] = [field(`${JOB}_name`), field(`${TASK}_what`)];
+  /** Hours of the tasks, worked out; and a button that keeps them in a field. */
+  const HOURS_DONE = field(`${JOB}_hours_done`);
+  const button = (from: string) => ({
+    popupActions: [
+      {
+        status: 'active',
+        label: { text: 'Bill' },
+        inputs: [
+          { binding: VALUE, source: { kind: 'recordField', fieldId: from } },
+        ],
+      },
+    ],
+  });
+  const told = (design: Json, from: string | null = HOURS_DONE) => {
+    const of = structuredClone(design);
+    if (from) (of.surfaces as Json[]).push(button(from));
+    const times = (text: string) => text.split(TOTAL_COUNTS_ALL).length - 1;
+    return [
+      times(outsideViewSentences({}, of).join(' ')),
+      ...outsideViewOffers(of)
+        .filter((one) => one.entity === entity(JOB))
+        .map((one) => times(outsideViewKind.builder.note!(one))),
+      bindOutsideViews(of)[0]!.lines?.totals ?? null,
+    ];
+  };
+  const both = made(asked, view([name, VALUE], [what]));
+  // The approver; everyone, a new view and this one in the form; the reader.
+  assert.deepEqual(told(both), [1, 0, 1, 1, [VALUE]]);
+  // A number that people type, or that is filled from another number.
+  assert.deepEqual(told(both, null), [0, 0, 0, 0, null]);
+  assert.deepEqual(told(both, field(`${JOB}_estimate`)), [0, 0, 0, 0, null]);
+  // The view does not show it: the form alone names it, for it can be chosen.
+  const without = made(asked, view([name], [what]));
+  assert.deepEqual(told(without), [0, 0, 1, 1, null]);
+  // No line can name a customer, so none is left out.
+  assert.deepEqual(told(made(view([name, VALUE], [what]))), [0, 0, 0, 0, null]);
+  // Worked out from such a total and passed on once more it is one as well.
+  const passed = structuredClone(both);
+  (passed.surfaces as Json[]).push(button(ESTIMATE));
+  passed.documentGenerations = [
+    { target: { copies: [{ from: HOURS_DONE, to: ESTIMATE }] } },
+  ];
+  assert.deepEqual(told(passed, null), [1, 0, 1, 1, [VALUE]]);
+  assert.match(
+    outsideViewKind.builder.note!(
+      outsideViewOffers(passed).find(
+        (one) => one.entity === entity(JOB) && one.audience === 'customer',
+      )!,
+    ),
+    /When “Value”, “Estimate” is shown beside them: The total also counts/u,
+  );
 });
 
 test('a cost that is copied on is offered nowhere, however often it is passed on', () => {

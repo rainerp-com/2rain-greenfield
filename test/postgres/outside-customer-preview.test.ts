@@ -12,9 +12,7 @@ import test, { after, before } from 'node:test';
 import { OTHERS_LINES_LEFT_OUT } from '../../packages/canonical-model/src/outside-view.js';
 import {
   ASKED,
-  CHANGES_FOR_CUSTOMERS,
-  column,
-  customerShop,
+  FOR,
   HOUSE,
   JOB,
   JOBS,
@@ -26,7 +24,6 @@ import {
   PAID,
   PLACE,
   RATE,
-  table,
   TASK,
   USED,
   WHAT,
@@ -34,6 +31,20 @@ import {
   WITH,
 } from '../helpers/outside-customer-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
+import { photo } from '../helpers/made-pictures.js';
+import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
+import { putPicture } from '../helpers/outside-pictures-world.js';
+import {
+  CHANGES_OF_WHOLE,
+  HOURS_BILLED,
+  JOB_AT,
+  MACHINE_AT,
+  RESULT,
+  WHOLE,
+  wholeColumn as column,
+  wholeShop,
+  wholeTable as table,
+} from '../helpers/outside-whole-world.js';
 import type { OneRecord } from '../helpers/outside-lines-world.js';
 import {
   asRead,
@@ -52,13 +63,14 @@ let w: Awaited<ReturnType<typeof previewWorld>>;
 before(async () => {
   w = await previewWorld(
     'outside-customer-preview',
-    roleReadsRelease(...CHANGES_FOR_CUSTOMERS),
-    customerShop.design,
+    roleReadsRelease(...CHANGES_OF_WHOLE),
+    wholeShop.design,
     'customer',
   );
 });
 after(async () => {
   await w?.app.close();
+  await w?.cleaner.end();
 });
 
 /** Somebody who was let in for this customer and is signed in. */
@@ -133,7 +145,7 @@ const shared = async (local: string, name: string) => {
   return recordId;
 };
 const finish = async (id: string) => {
-  const operation = (customerShop.design.operations as Json[]).find(
+  const operation = (wholeShop.design.operations as Json[]).find(
     (one) => one.label === 'Finish' && String(one.operationId).includes(JOB),
   )!;
   const moved = await w.act(
@@ -320,4 +332,116 @@ test('“Archive” of the application ends the access in that commit, and “Re
     assert.equal(await reason(), 'archived', verb);
     assert.equal(await asks(), null, verb);
   }
+});
+
+test('a picture, an address, lines and links of one view read the same for staff as for that customer', async () => {
+  const [a, b] = [
+    await shared(HOUSE, 'Family D'),
+    await shared(HOUSE, 'Family E'),
+  ];
+  const { key } = await signedIn(a);
+  const { key: other } = await signedIn(b);
+  const at = (text: string) => ({
+    schemaVersion: 'northstar.address-value/v1',
+    text,
+  });
+  const made = async (
+    local: string,
+    values: Record<string, unknown>,
+    links: Record<string, string> = {},
+  ) => {
+    const recordId = randomUUID();
+    const result = await w.invokeAs(w.ana, `${local}_create`, {
+      recordId,
+      legalEntityId: COMPANY,
+      values,
+      relations: links,
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return recordId;
+  };
+  const ids: Record<string, string> = {};
+  for (const [name, customer, owner] of [
+    ['of A', a, a],
+    ['of A with a machine of B', a, b],
+    ['of B', b, b],
+  ] as const) {
+    const machine = await made(MACHINE, {
+      [field(`${MACHINE}_name`)]: 'Crane',
+      [MACHINE_AT]: at('Yard 3, Northtown'),
+    });
+    await put(MACHINE, machine, OWNER, owner);
+    const id = await made(
+      JOB,
+      {
+        [field(`${JOB}_name`)]: 'Mast',
+        [field(`${JOB}_value`)]: '80',
+        [HOURS_BILLED]: '7.5',
+        [JOB_AT]: at('1 Test Street, Northtown'),
+      },
+      { [FOR]: customer, [WITH]: machine },
+    );
+    for (const [n, asked] of [null, a, b].entries()) {
+      const line = await w.made(
+        TASK,
+        { line_number: String(n + 1), what: `Task ${String(n)}`, hours: '1' },
+        { parent: id },
+      );
+      await put(TASK, line, USED, machine);
+      if (asked) await put(TASK, line, ASKED, asked);
+    }
+    await finish(id);
+    await putPicture(
+      w.admin,
+      { tenantId: w.tenant, environmentId: w.environment },
+      RESULT,
+      {
+        record: id,
+        bytes: photo(80, 60),
+        scope: COMPANY,
+        by: w.ana.principal,
+      },
+    );
+    ids[name] = id;
+  }
+  const looks = outsidePictureLooks(w.cleaner);
+  for (let n = 0; n < 8; n += 1) assert.deepEqual((await looks()).failed, []);
+  const small = async (session: Buffer, record: string) =>
+    (
+      await w.reader.query<{ copy: Buffer | null }>(
+        'SELECT platform.customer_picture($1,$2,$3,$4,$5) AS copy',
+        [w.door, session, WHOLE, record, RESULT.name],
+      )
+    ).rows[0]!.copy;
+  for (const name of ['of A', 'of A with a machine of B']) {
+    const id = ids[name]!;
+    const { html, ...preview } = await previewed(w.app.baseUrl, WHOLE, id, a);
+    const seen = await reads(key, WHOLE, id);
+    assert.ok(seen, name);
+    assert.deepEqual(
+      {
+        ...preview,
+        values: preview.values.filter(([label]) => label !== 'Result'),
+      },
+      asRead(seen),
+      name,
+    );
+    assert.deepEqual([preview.lines.length, preview.more], [2, true]);
+    assert.equal(
+      Object.fromEntries(preview.values)['Machine · Stands at'],
+      name === 'of A' ? 'Yard 3, Northtown' : NONE,
+    );
+    assert.doesNotMatch(html, /Not shown to you|Family E|Task 2/u);
+    const pictured = /<img[^>]*src="([^"]*)"/u.exec(html);
+    const copy = await small(key, id);
+    assert.ok(pictured && copy, name);
+    const image = await fetch(
+      w.app.baseUrl + pictured[1]!.replaceAll('&amp;', '&'),
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+    );
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), copy);
+    assert.equal(await small(other, id), null);
+  }
+  assert.ok(await small(other, ids['of B']!));
+  assert.equal(await small(key, ids['of B']!), null);
 });

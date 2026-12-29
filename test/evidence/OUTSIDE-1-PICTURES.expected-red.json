@@ -5,7 +5,7 @@
     {
       "name": "outside-pictures-this-view-shows-this-field",
       "claim": "A visitor gets a picture only by a view that shows that very field.",
-      "file": "db/migrations/0398_outside_pictures.sql",
+      "file": "db/migrations/0399_outside_customer.sql",
       "original": "SELECT p INTO picture FROM jsonb_array_elements(place->'pictures') p WHERE",
       "replacement": "SELECT p INTO picture FROM (SELECT q AS p FROM jsonb_each(kept) v, jsonb_array_elements(v.value->'pictures') q) x WHERE",
       "test": {
@@ -23,9 +23,9 @@
     {
       "name": "outside-pictures-record-is-shown",
       "claim": "A visitor gets no picture of a record that is not shown, also if a copy were kept.",
-      "file": "db/migrations/0398_outside_pictures.sql",
-      "original": "NULL, one, false) #> '{records,0}' IS NULL",
-      "replacement": "NULL, one, false) IS NULL",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;\n    SELECT c.copy INTO answer FROM north_star_internal.outside_copies(d.tenant_id, d.environment_id, d.company_id, place, picture, ARRAY[one]) c;\n    -- The record can go to somebody else between these two, and get a new picture.\n    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;\n",
+      "replacement": "    SELECT c.copy INTO answer FROM north_star_internal.outside_copies(d.tenant_id, d.environment_id, d.company_id, place, picture, ARRAY[one]) c;\n",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:whatever is not shown is answered with the same: nothing)$"
@@ -42,8 +42,8 @@
       "name": "outside-pictures-record-of-the-company",
       "claim": "A visitor gets no picture of a record of another company.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "format(' AND r.%I = $3', place->>'company')",
-      "replacement": "''",
+      "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
@@ -77,9 +77,9 @@
     {
       "name": "outside-pictures-worker-company",
       "claim": "The worker makes no copy for one company of a record of another.",
-      "file": "db/migrations/0398_outside_pictures.sql",
-      "original": " ELSE format(' AND r.%I = $3', place->>'company') END",
-      "replacement": " ELSE '' END",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": " ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = ANY($7)', place #>> '{customer,by}') END;",
+      "replacement": " ELSE '' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = ANY($7)', place #>> '{customer,by}') END;",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
@@ -95,9 +95,9 @@
     {
       "name": "outside-pictures-asked-after-the-read",
       "claim": "A door that is closed while a picture is read gives none.",
-      "file": "db/migrations/0398_outside_pictures.sql",
-      "original": "ARRAY[one]) c;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
-      "replacement": "ARRAY[one]) c;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "THEN RETURN NULL; END IF;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
+      "replacement": "THEN RETURN NULL; END IF;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:a door that is closed while a picture is read gives none)$"
@@ -113,9 +113,9 @@
     {
       "name": "outside-pictures-isolation",
       "claim": "A read of a picture that could not see a door being closed is refused.",
-      "file": "db/migrations/0398_outside_pictures.sql",
-      "original": "picture jsonb; answer bytea; BEGIN\n  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n",
-      "replacement": "picture jsonb; answer bytea; BEGIN\n",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "picture jsonb; answer bytea; whose uuid; BEGIN\n  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n",
+      "replacement": "picture jsonb; answer bytea; whose uuid; BEGIN\n",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:a door that is closed while a picture is read gives none)$"
@@ -257,8 +257,8 @@
     {
       "name": "outside-pictures-place-shows-nothing-more",
       "claim": "A place that is handed in gives no picture that no door shows.",
-      "file": "db/migrations/0398_outside_pictures.sql",
-      "original": "north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records)) o",
+      "file": "db/migrations/0399_outside_customer.sql",
+      "original": "north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records,\n        CASE WHEN d.audience <> 'everyone' THEN north_star_internal.outside_customers_in(d, x.value #>> '{place,customer,type}') END)) o",
       "replacement": "records) o",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],

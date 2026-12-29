@@ -6,8 +6,8 @@
       "name": "outside-lines-of-a-shown-record",
       "claim": "A record that is not shown gives none of its lines.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "format(' AND r.%I = ANY($4)', place->>'state')",
-      "replacement": "''",
+      "original": "format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
         "files": ["test/postgres/outside-lines.test.ts"],
         "namePattern": "^(?:a record that is not shown gives no lines)$"

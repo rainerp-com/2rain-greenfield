@@ -13,6 +13,8 @@ import {
   outsideTypes,
   outsideViewsOf,
   placeOf,
+  TOTAL_COUNTS_ALL,
+  totalsCountingAll,
   type OutsideAudience,
   type OutsideType,
 } from '../../../canonical-model/src/outside-view.js';
@@ -105,9 +107,20 @@ export function outsideViewOffers(
                     table.relationId,
                     owner.typeId,
                   );
+                  const totals = totalsCountingAll(
+                    definition,
+                    table.relationId,
+                    by,
+                    type.fields.map(({ id }) => id),
+                  );
                   return by
                     ? [
                         `When “${owner.label}” says whose a record is, of the lines “${table.label}”: ${leftOutOf(by)}`,
+                        ...(totals.length > 0
+                          ? [
+                              `When ${quoted(type.fields.filter(({ id }) => totals.includes(id)))} is shown beside them: ${TOTAL_COUNTS_ALL}`,
+                            ]
+                          : []),
                       ]
                     : [];
                 }),

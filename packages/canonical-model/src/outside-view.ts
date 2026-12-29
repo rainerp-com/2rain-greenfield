@@ -11,6 +11,7 @@ import {
   costPartsOf,
   costsAfter,
   costsAndWhatTellsThem,
+  fillsOf,
   NO_FORMER_COSTS,
   type FormerCosts,
 } from './outside-costs.js';
@@ -77,6 +78,11 @@ export const OTHERS_LINES_LEFT_OUT =
   'A line that names another customer is left out, and the customer reads that there are more lines.';
 export const LINES_NOBODY_TELLS =
   'No list says which customer a line names, so no line is shown, and the customer reads that there are more lines.';
+
+/** Beside a total of the record on such a page, where some of its lines may be
+ * left out (migration `outside_customer` says the same). */
+export const TOTAL_COUNTS_ALL =
+  'The total also counts lines that this customer does not see.';
 
 export interface OutsideChoice {
   readonly id: string;
@@ -308,6 +314,57 @@ export const leftOutOf = (
   by: Readonly<Record<string, string | null>>,
 ): string =>
   Object.values(by).includes(null) ? LINES_NOBODY_TELLS : OTHERS_LINES_LEFT_OUT;
+
+/** The fields that total the lines of a record, by the link that makes them its
+ * lines: worked out over them, worked out of such a total, or filled from one by
+ * the design. What a person types there is not known. */
+export function totalsOf(
+  def: unknown,
+  relationId: string,
+): ReadonlySet<string> {
+  const made = [
+    ...WORKED_OUT.flatMap((section) => rows(def, section)).map(
+      (row) => [String(row.fieldId), row] as const,
+    ),
+    ...fillsOf(def).map(({ to, by }) => [to, by] as const),
+  ];
+  const totals = new Set(
+    rows(def, 'rollups')
+      .filter((row) => row.relationId === relationId)
+      .map((row) => String(row.fieldId)),
+  );
+  const told = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? totals.has(value)
+      : typeof value === 'object' &&
+        value !== null &&
+        Object.values(value).some(told);
+  for (let before = -1; before !== totals.size;) {
+    before = totals.size;
+    for (const [to, by] of made)
+      if (!totals.has(to) && told(by)) totals.add(to);
+  }
+  return totals;
+}
+/** Of a view for customers, which of these fields total lines that can be left
+ * out; none for lines of a kind that names no customer. */
+export const totalsCountingAll = (
+  def: unknown,
+  relationId: string,
+  naming: Readonly<Record<string, string | null>> | null | undefined | false,
+  fieldIds: readonly string[],
+): readonly string[] => {
+  if (!naming) return [];
+  const totals = totalsOf(def, relationId);
+  return fieldIds.filter((id) => totals.has(id));
+};
+
+/** Both, beside the lines or in a sentence about them. */
+export const leftOutNote = (
+  naming: Readonly<Record<string, string | null>>,
+  totals: readonly string[] | undefined,
+): string =>
+  [leftOutOf(naming), ...(totals?.length ? [TOTAL_COUNTS_ALL] : [])].join(' ');
 
 /** Every record type that can be shown outside, and what may be chosen of it.
  * `former`: what held a cost in the releases that were live before. */

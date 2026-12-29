@@ -1,12 +1,13 @@
 import {
   amountsShown,
-  leftOutOf,
+  leftOutNote,
   linesNaming,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
   outsideViewsOf,
   placeOf,
+  totalsCountingAll,
   type OutsideLinkedChoice,
   type OutsideRecordPart,
   type OutsideView,
@@ -73,7 +74,19 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
         ? '; a linked record of another customer is not shown'
         : '',
       '.',
-      naming ? ` ${leftOutOf(naming)}` : '',
+      naming
+        ? ` ${leftOutNote(
+            naming,
+            totalsCountingAll(
+              def,
+              lines.relationId,
+              naming,
+              outsideRecordParts(one).flatMap((part) =>
+                part.kind === 'field' ? [part.fieldId] : [],
+              ),
+            ),
+          )}`
+        : '',
     ].join('');
   };
   const of = (def: unknown) =>

@@ -59,7 +59,7 @@
     {
       "name": "outside-parts-off-before-the-yes",
       "claim": "Whoever signs without a right reads before the yes what stays off.",
-      "file": "db/migrations/0397_outside_lines.sql",
+      "file": "db/migrations/0399_outside_customer.sql",
       "original": "jsonb_build_object('views', views, 'off', (SELECT coalesce(",
       "replacement": "jsonb_build_object('views', views, 'off', '[]'::jsonb, 'none', (SELECT coalesce(",
       "test": {

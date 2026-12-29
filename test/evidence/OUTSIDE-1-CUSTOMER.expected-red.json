@@ -258,8 +258,8 @@
       "name": "outside-customer-company-of-the-records",
       "claim": "A customer of two companies reads of each only its own records.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "format(' AND r.%I = $3', place->>'company')",
-      "replacement": "''",
+      "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
         "namePattern": "^(?:one person in two companies: each session at its own door alone)$"
@@ -330,8 +330,8 @@
       "name": "outside-customer-asked-after-the-read",
       "claim": "What ends while a customer reads gives nothing.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose)",
-      "replacement": "",
+      "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
         "namePattern": "^(?:what ends while a customer reads gives nothing)$"
@@ -348,8 +348,8 @@
       "name": "outside-customer-no-door-without-a-customer",
       "claim": "A door for customers shows nothing where it is not said whose records they are.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "\n    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN",
-      "replacement": " THEN",
+      "original": "\n    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN RETURN NULL; END IF;",
+      "replacement": " THEN RETURN NULL; END IF;",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
         "namePattern": "^(?:a door for customers without a customer shows nothing, not everything)$"
@@ -366,8 +366,8 @@
       "name": "outside-customer-closed-list",
       "claim": "The login for customers may run its two functions and nothing else.",
       "file": "db/migrations/0399_outside_customer.sql",
-      "original": "platform.customer_record(uuid, bytea, text, uuid) TO north_star_customer;",
-      "replacement": "platform.customer_record(uuid, bytea, text, uuid), platform.customer_session_start(text) TO north_star_customer;",
+      "original": "platform.customer_picture(uuid, bytea, text, uuid, text) TO north_star_customer;",
+      "replacement": "platform.customer_picture(uuid, bytea, text, uuid, text), platform.customer_session_start(text) TO north_star_customer;",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
         "namePattern": "^(?:the login for customers may do what its closed list says and nothing else)$"

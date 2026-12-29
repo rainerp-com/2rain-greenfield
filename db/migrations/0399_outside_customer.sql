@@ -1,5 +1,5 @@
 -- OUTSIDE-1, the customer (docs/design-notes/OUTSIDE-1-WINDOW.md, sections 3, 4,
--- 7 and 10): a login for a company's customers, who sees whose records, and the
+-- 7, 9 and 10): a login for a company's customers, who sees whose records, and the
 -- same one reader of records with one condition more. Nothing here opens
 -- anything: the login has no password, no process uses it, no login may let
 -- somebody in or begin a session, and what goes out is still only what
@@ -440,7 +440,8 @@ DECLARE d platform.outside_doors; goes jsonb; kept jsonb; place jsonb; answer js
       WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))
     OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;
   RETURN answer; END $$;
--- What a customer may ask: a page of one view, and one record with its lines.
+-- What a customer may ask: a page of one view, one record with its lines, and
+-- one picture of a record (below).
 -- Only door, session, view, record and where to go on; never whose or of which
 -- company. One answer for every reason: none.
 CREATE FUNCTION platform.customer_records(door uuid, session bytea, view text, after uuid) RETURNS jsonb
@@ -452,7 +453,111 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET
   SELECT CASE WHEN record IS NOT NULL THEN north_star_internal.outside_window(door, view, NULL, record, 'customer', session) #> '{records,0}' END
 $$;
 
--- 9. The words an owner signs: outside_lines whole, and of a view for customers
+-- 9. A customer's pictures. The one window of a picture: outside_pictures whole,
+-- and for customers whose the session is, before the door and again after the
+-- read, by the same condition of the same reader. A picture of a linked record
+-- or of a line is none of this record, and is not found.
+DROP FUNCTION north_star_internal.outside_picture_window(uuid, text, uuid, text);
+CREATE FUNCTION north_star_internal.outside_picture_window(door uuid, view text, one uuid, wanted text, for_audience text DEFAULT 'everyone', session bytea DEFAULT NULL) RETURNS bytea
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE d platform.outside_doors; goes jsonb; kept jsonb; place jsonb; bare jsonb; picture jsonb; answer bytea; whose uuid; BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;
+  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door AND x.audience = for_audience;
+  IF NOT FOUND OR one IS NULL THEN RETURN NULL; END IF;
+  PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);
+  SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
+  IF for_audience <> 'everyone' THEN
+    whose := north_star_internal.outside_customer(session, d, kept #> ARRAY['view ' || view, 'customer']);
+    IF whose IS NULL THEN RETURN NULL; END IF; END IF;
+  goes := north_star_internal.outside_out(d);
+  place := north_star_internal.outside_place(goes, kept, 'view ' || view);
+  SELECT p INTO picture FROM jsonb_array_elements(place->'pictures') p WHERE p->>'name' = wanted;
+  IF picture IS NULL THEN RETURN NULL; END IF; BEGIN
+    bare := place || '{"fields":[],"lines":null,"linked":[]}';
+    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;
+    SELECT c.copy INTO answer FROM north_star_internal.outside_copies(d.tenant_id, d.environment_id, d.company_id, place, picture, ARRAY[one]) c;
+    -- The record can go to somebody else between these two, and get a new picture.
+    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;
+  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;
+  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x
+      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))
+    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;
+  RETURN answer; END $$;
+CREATE FUNCTION platform.customer_picture(door uuid, session bytea, view text, record uuid, mark text) RETURNS bytea
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
+  SELECT north_star_internal.outside_picture_window(door, view, record, mark, 'customer', session)
+$$;
+-- Which of these records a view shows, for the worker alone: letter for letter
+-- the condition of `outside_read` above, but that of a view for customers it
+-- asks for any of several customers. Change both or neither.
+DROP FUNCTION north_star_internal.outside_which(uuid, uuid, uuid, jsonb, uuid[]);
+CREATE FUNCTION north_star_internal.outside_which(t uuid, e uuid, company uuid, place jsonb, records uuid[], whose uuid[] DEFAULT NULL)
+RETURNS uuid[] LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp SET row_security = on AS $$
+DECLARE found_rows text; answer uuid[]; BEGIN
+  IF t IS NULL OR e IS NULL OR company IS NULL OR (place->>'only' IS NULL AND place->>'state' IS NULL AND place->'customer' IS NULL)
+    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN RETURN '{}'; END IF;
+  found_rows := format('FROM north_star_module.%I r WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.%I IS NULL', place->>'table', place->>'archived')
+    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END
+    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END
+    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END
+    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = ANY($7)', place #>> '{customer,by}') END;
+  EXECUTE format('SELECT coalesce(array_agg(r.%I), ''{}'') ', place->>'id') || found_rows || format(' AND r.%I = ANY($5)', place->>'id')
+    INTO answer USING t, e, company, ARRAY(SELECT jsonb_array_elements_text(place->'stages')), records, NULL::uuid, whose;
+  RETURN answer; END $$;
+ALTER FUNCTION north_star_internal.outside_which(uuid, uuid, uuid, jsonb, uuid[], uuid[]) OWNER TO north_star_outside_reader;
+-- The customers of one type for whom somebody is let in at the company of this
+-- door now. Only their pictures get a small copy: nobody could ask for another,
+-- so the worker reads no such file, and a copy goes when nobody is left. It does
+-- not hang on a session.
+CREATE FUNCTION north_star_internal.outside_customers_in(d platform.outside_doors, customer_type text) RETURNS uuid[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(DISTINCT a.customer_id), '{}') FROM platform.outside_accesses a JOIN platform.contact_realms r USING (tenant_id, environment_id)
+   WHERE (a.tenant_id, a.environment_id, a.company_id, a.customer_type) = (d.tenant_id, d.environment_id, d.company_id, $2)
+     AND a.ended_at IS NULL AND a.restore_generation = r.restore_generation
+$$;
+-- outside_pictures whole, but for a door for customers as well.
+CREATE OR REPLACE FUNCTION north_star_internal.outside_picture_door(d platform.outside_doors) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT d.state = 'live' OR d.state = 'prepared' AND d.prepared_at > clock_timestamp() - interval '1 hour'
+$$;
+-- outside_pictures whole, and before the yes too with the link that says whose a
+-- record is, as the plan has it.
+CREATE OR REPLACE FUNCTION north_star_internal.outside_picture_places(d platform.outside_doors) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE goes jsonb; kept jsonb; storage jsonb; beside jsonb; BEGIN
+  PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);
+  IF d.state = 'live' THEN
+    goes := north_star_internal.outside_out(d);
+    IF goes IS NULL AND north_star_internal.outside_dark(d) = 'checking' THEN RETURN NULL; END IF;
+    SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
+  ELSE
+    storage := platform.document_storage(d.tenant_id, d.environment_id);
+    goes := CASE WHEN north_star_internal.outside_word(d.tenant_id, d.environment_id) AND north_star_internal.outside_holder_lapse(d) IS NULL
+      AND EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)
+        = (d.tenant_id, d.environment_id, d.release_id, d.fence))
+      AND north_star_internal.outside_company_live(north_star_internal.outside_company(storage), d.tenant_id, d.environment_id, d.company_id, false) THEN d.signed END;
+    IF goes IS NOT NULL THEN
+      beside := north_star_internal.outside_reads_beside(goes, storage);
+      kept := (SELECT jsonb_object_agg(v.key, v.value || (beside->v.key)) FROM jsonb_each(north_star_internal.outside_reads(goes, storage)) v); END IF; END IF;
+  IF goes IS NULL OR kept IS NULL THEN RETURN '[]'; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('place', p.place, 'picture', f.value) ORDER BY k, f.ordinality), '[]')
+    FROM jsonb_object_keys(kept) k CROSS JOIN LATERAL (SELECT north_star_internal.outside_place(goes, kept, k) AS place OFFSET 0) p
+      CROSS JOIN LATERAL jsonb_array_elements(p.place->'pictures') WITH ORDINALITY f WHERE p.place IS NOT NULL); END $$;
+-- outside_pictures whole, and by a door for customers only of those let in. By
+-- the door and not by the place: a place that says nothing of whose its records
+-- are has none.
+CREATE OR REPLACE FUNCTION north_star_internal.outside_pictures_wanted(d platform.outside_doors, places jsonb, field text, records uuid[])
+RETURNS TABLE (record uuid, original text) LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT o.record, o.original FROM jsonb_array_elements(places) x
+    CROSS JOIN LATERAL north_star_internal.outside_originals(d.tenant_id, d.environment_id, d.company_id, x.value->'place', x.value->'picture',
+      north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records,
+        CASE WHEN d.audience <> 'everyone' THEN north_star_internal.outside_customers_in(d, x.value #>> '{place,customer,type}') END)) o
+   WHERE x.value #>> '{picture,field}' = field
+$$;
+
+-- 10. The words an owner signs: outside_lines whole, and of a view for customers
 -- who sees what.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_said_beside(items jsonb, above text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -469,11 +574,34 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
             WHEN l.value->'theirs' = '[]' THEN '. No list says which customer a line names, so no line is shown, and the customer reads that there are more lines'
             ELSE ', with their lines. A line that names another customer is left out, and the customer reads that there are more lines' END
           FROM jsonb_each(items) l WHERE l.value->>'above' = $2 AND l.value->>'kind' = 'lines'), '')
+        || CASE WHEN EXISTS (SELECT FROM jsonb_each(items) l WHERE l.value->>'above' = $2 AND l.value->>'kind' = 'lines' AND l.value ? 'theirs')
+            AND EXISTS (SELECT FROM jsonb_each(items) f WHERE f.value->>'above' = $2 AND f.value ? 'total')
+          THEN '. The total also counts lines that this customer does not see' ELSE '' END
         || CASE WHEN EXISTS (SELECT FROM parts p WHERE p.kind = 'linked' AND (p.above = $2 OR items #>> ARRAY[p.above, 'above'] = $2))
           THEN '. Of a linked record that names a customer, or is one, these fields go only to that same customer; one of a kind that names no customer goes along as it is. Else it reads “not available”' ELSE '' END END
 $$;
 
--- 10. The same job ends sessions of both logins for people outside.
+-- 11. Identity: outside_lines whole, and for a door for customers which parts stay
+-- off. How many records go out is told for everyone's pages alone: no customer
+-- sees the sum of all customers' records, it would count those nobody was let in
+-- for, and the reader would have to read without a customer.
+CREATE OR REPLACE FUNCTION platform.outside_door_counted(t uuid, e uuid, identity_key bytea, company uuid, door uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE s platform.staff_sessions := north_star_internal.staff_decision_session(t, e, identity_key); d platform.outside_doors; stay_off text[]; views jsonb; BEGIN
+  SELECT x.* INTO d FROM platform.outside_doors x JOIN platform.active_release_pointers a USING (tenant_id, environment_id, release_id, fence)
+    WHERE (x.tenant_id, x.environment_id, x.door_id, x.state) = (t, e, door, 'prepared')
+      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)
+      AND (t, e) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());
+  IF d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN RETURN NULL; END IF;
+  stay_off := north_star_internal.outside_unheld(d, (SELECT coalesce(jsonb_object_agg(i.key, i.value->'asks'), '{}') FROM jsonb_each(d.signed) i WHERE i.value ? 'asks')); BEGIN
+    views := CASE WHEN d.audience <> 'everyone' THEN '[]' ELSE north_star_internal.outside_counted(t, e, d.company_id, d.signed,
+      north_star_internal.outside_reads(d.signed, platform.document_storage(t, e))) END;
+  EXCEPTION WHEN lock_not_available THEN views := NULL; END;
+  -- What stands on a part that stays off is not named again.
+  RETURN jsonb_build_object('views', views, 'off', (SELECT coalesce(jsonb_agg((i.value->>'label') || ' in “' || (d.signed #>> ARRAY[i.value->>'above', 'label']) || '”' ORDER BY i.key), '[]')
+    FROM jsonb_each(d.signed) i WHERE i.key = ANY (stay_off) AND (i.value->>'above') <> ALL (stay_off))); END $$;
+
+-- 12. The same job ends sessions of both logins for people outside.
 GRANT north_star_customer TO north_star_visitor_sessions WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;
 CREATE OR REPLACE FUNCTION platform.outside_sessions_end() RETURNS integer
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -487,8 +615,10 @@ $$;
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'north_star_internal'::regnamespace
         AND p.proname IN ('outside_customer_place','outside_customer_place_once','outside_customer_now','outside_access_only_ends','outside_session_only_ends','outside_access_lapsed',
-          'outside_access_by','outside_access_of','outside_customer','outside_read','outside_window')
+          'outside_access_by','outside_access_of','outside_customer','outside_read','outside_window',
+          'outside_picture_window','outside_which','outside_customers_in')
       OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('customer_session_start','customer_session_seen','customer_session_end',
-          'customer_records','customer_record') LOOP
+          'customer_records','customer_record','customer_picture') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
-GRANT EXECUTE ON FUNCTION platform.customer_records(uuid, bytea, text, uuid), platform.customer_record(uuid, bytea, text, uuid) TO north_star_customer;
+GRANT EXECUTE ON FUNCTION platform.customer_records(uuid, bytea, text, uuid), platform.customer_record(uuid, bytea, text, uuid),
+  platform.customer_picture(uuid, bytea, text, uuid, text) TO north_star_customer;

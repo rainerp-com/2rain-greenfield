@@ -179,26 +179,31 @@ export const noListDesign = (): Json => {
 
 type Stored = NonNullable<Parameters<typeof makeRecordTables>[1]>;
 const TYPES = [HOUSE, CREW, PLACE, MACHINE, JOB, TASK];
-export const table = (local: string) =>
-  (customerShop.storage.entities as Stored).find(
-    (one) => one.entityId === entity(local),
-  )!;
-/** The column of a field, or of a link. */
-export const column = (local: string, id: string): string => {
-  const found =
-    table(local).columns.find((one) => one.canonicalFieldId === id)
-      ?.physicalName ??
-    (
-      customerShop.storage.relations as {
-        relationId: string;
-        relationColumn: { physicalName: string };
-      }[]
-    ).find((one) => one.relationId === id)?.relationColumn.physicalName;
-  assert.ok(found, id);
-  return found;
+/** Where this shop, or one with more, keeps its records. */
+export const storedIn = ({ storage }: Pick<typeof customerShop, 'storage'>) => {
+  const table = (local: string) =>
+    (storage.entities as Stored).find((one) => one.entityId === entity(local))!;
+  /** The column of a field, or of a link. */
+  const column = (local: string, id: string): string => {
+    const found =
+      table(local).columns.find((one) => one.canonicalFieldId === id)
+        ?.physicalName ??
+      (
+        storage.relations as {
+          relationId: string;
+          relationColumn: { physicalName: string };
+        }[]
+      ).find((one) => one.relationId === id)?.relationColumn.physicalName;
+    assert.ok(found, id);
+    return found;
+  };
+  return { table, column };
 };
-export const makeCustomerTables = (admin: pg.Pool | pg.PoolClient) =>
-  makeRecordTables(admin, TYPES.map(table));
+export const { table, column } = storedIn(customerShop);
+export const makeCustomerTables = (
+  admin: pg.Pool | pg.PoolClient,
+  made: Pick<typeof customerShop, 'storage'> = customerShop,
+) => makeRecordTables(admin, TYPES.map(storedIn(made).table));
 
 export const NONE = 'not available';
 export const words = (fields: readonly Part[] = []) =>
@@ -226,11 +231,11 @@ export async function customerWorld(
   admin: pg.Pool,
   connection: pg.PoolConfig,
   design: Json = customerShop.design,
+  /** Of a shop with more than the one above. */
+  storage: Json = customerShop.storage,
 ) {
-  const w = await visitorWorld(admin, connection, {
-    design,
-    storage: customerShop.storage,
-  });
+  const { table, column } = storedIn({ storage });
+  const w = await visitorWorld(admin, connection, { design, storage });
   const customer = new pg.Pool({
     ...connection,
     user: 'north_star_customer',

@@ -56,6 +56,9 @@ export interface OutsideItem {
   /** A cost is asked of each. */
   readonly shows?: readonly string[];
   readonly amount?: true;
+  /** Of a field that totals the lines beside it, on a page for customers from
+   * which some of them can be left out. */
+  readonly total?: true;
   /** Of a view, of lines and of a linked record: the record type, and what that
    * is called. */
   readonly entityId?: string;
@@ -408,6 +411,11 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         ...counted,
         shows: [part.fieldId],
         ...(amount && { amount }),
+        ...(kind === 'field' &&
+          !line &&
+          view.lines?.totals?.includes(part.fieldId) && {
+            total: true as const,
+          }),
         ...(part.kind === 'linked' && { relationId: part.relationId }),
         ...to,
         ...(whose !== undefined && {

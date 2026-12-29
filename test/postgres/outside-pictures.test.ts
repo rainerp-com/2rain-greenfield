@@ -737,16 +737,18 @@ pictureTest(
     const { rows: may } = await w.admin.query<{ one: string }>(
       `SELECT r.rolname || ' ' || p.proname AS one FROM pg_proc p CROSS JOIN pg_roles r
         WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace) AND NOT r.rolsuper
-          AND (p.proname LIKE 'outside\\_picture%' OR p.proname IN ('outside_which','outside_originals','outside_copies'))
+          AND (p.proname LIKE 'outside\\_picture%' OR p.proname IN ('outside_which','outside_originals','outside_copies','outside_customers_in','customer_picture'))
           AND r.rolname LIKE 'north\\_star\\_%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 1`,
     );
     assert.deepEqual(
       may.map(({ one }) => one),
       [
+        'north_star_customer customer_picture',
         'north_star_outside_reader outside_which',
         'north_star_runtime outside_picture_preview',
         'north_star_visitor outside_picture',
         // It cannot sign in; it holds what the visitor's login holds (0396).
+        'north_star_visitor_sessions customer_picture',
         'north_star_visitor_sessions outside_picture',
         'north_star_workflow_worker outside_picture_due',
         'north_star_workflow_worker outside_picture_gone',
