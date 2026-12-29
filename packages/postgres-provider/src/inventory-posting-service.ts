@@ -95,6 +95,7 @@ import {
 } from './line-stock-hold.js';
 import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { countedLaterError, settledLater } from './later-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -2696,6 +2697,14 @@ export class PostgresInventoryPostingService {
         await assertStockCountCompensationAvailable(
           client,
           this.#binding,
+          context,
+          posting,
+        );
+        // COUNT-ORDER-1: read under the same stock locks, so of two counts of
+        // one stock posted at once the second one sees the first.
+        await assertNoLaterCount(
+          client,
+          this.registration.storageTarget,
           context,
           posting,
         );
@@ -11038,6 +11047,35 @@ async function assertStockCountCompensationAvailable(
     }
     assertSameNumberBack(binding, priorLine!, line);
   }
+}
+
+/**
+ * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
+ * is posted and stands, books no difference: the later one has seen it already.
+ * Outside the books the ledger check below cannot tell, because it adds up only
+ * what is dated up to this count's own moment.
+ */
+async function assertNoLaterCount(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  context: TrustedRequestContext,
+  posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
+): Promise<void> {
+  const { command } = posting;
+  const takesBack = command.kind === 'reversal';
+  const found = await settledLater(client, target, context, {
+    company: command.legalEntityId,
+    locationId: command.locationId,
+    countedAt: command.countedAt ?? command.effectiveAt,
+    takesBack: takesBack ? command.supersedesStockCountId : null,
+    lines: command.lines.map((line) => ({
+      line: line.sourceLine,
+      itemId: line.itemId,
+      trackingNumber: trackingNumberOf(line),
+      difference: line.varianceQuantity,
+    })),
+  });
+  if (found.length) throw countedLaterError(found, takesBack);
 }
 
 /**

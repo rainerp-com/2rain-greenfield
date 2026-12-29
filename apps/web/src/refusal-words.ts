@@ -1286,6 +1286,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_COUNT_EXPECTED_STALE:
     'Stock moved here since it was counted. Count again.',
   INVENTORY_COUNT_REASON_REQUIRED: 'Say why the count differs.',
+  INVENTORY_COUNTED_LATER:
+    'A later count of the same stock is posted already. Put this one away; if something is still wrong, count again.',
   INVENTORY_DOCUMENT_APPROVAL_REQUIRED:
     'This needs the yes of a person. Open the review and confirm it.',
   INVENTORY_DOCUMENT_COST_CURRENCY:

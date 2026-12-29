@@ -26,6 +26,7 @@ import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
 import { fulfillmentQuantity } from './fulfillment.js';
 import { givingWayWords, helpingWords } from './giving-way-review.js';
+import { countedLaterWords } from './later-count.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
 import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
@@ -758,6 +759,19 @@ export class DocumentStockExecutor {
           (await companyAccountHorizon(client, request.company)).zone,
       ),
     );
+    // COUNT-ORDER-1: goods written down later than the place was counted.
+    const later = await countedLaterWords(
+      this.service,
+      request.view,
+      this.storage,
+      request.company,
+      image.effectiveAt,
+      image.lines.map((l) => ({
+        itemId: image.leads?.get(l.itemId) ?? l.itemId,
+        locationId: l.locationId,
+        trackingNumber: l.trackingNumber,
+      })),
+    );
     return {
       input: {
         recordId: request.recordId,
@@ -778,39 +792,42 @@ export class DocumentStockExecutor {
             : {}),
         },
       },
-      summary: gathered
-        ? (gathered.act === 'finish'
-            ? finishSentence(gathered, {
-                item: items.get(image.lines[0]!.itemId)!,
-                place: locations.get(image.lines[0]!.locationId)!,
-                record: costs.get(image.lines[0]!.costId)!,
-                lots: image.lines.some((l) => l.quantity !== '1'),
-              })
-            : finishUndoSentence(
-                gathered,
-                costs.get(image.lines[0]!.costId)!,
-              )) +
-          ` Dated ${gathered.date}.` +
-          (await carriedSummary())
-        : (binding.block.effect === 'receive'
-            ? (binding.block.costing === 'actual'
-                ? 'Receive stock at actual cost effective '
-                : 'Receive stock without a cost effective ') + effective
-            : image.original
-              ? binding.block.effect === 'sendBack'
-                ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${effective}`
-                : binding.block.effect === 'takeBack'
-                  ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${effective}`
-                  : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${effective}`
-              : 'Issue stock effective ' + effective) +
-          withSentence(
-            image.part
-              ? partSummary().replace(/([^.])$/u, '$1.') +
-                  answers() +
-                  (giving?.words ?? '')
-              : withSentence(journalSummary(), helped),
-            await carriedSummary(),
-          ),
+      summary: withSentence(
+        gathered
+          ? (gathered.act === 'finish'
+              ? finishSentence(gathered, {
+                  item: items.get(image.lines[0]!.itemId)!,
+                  place: locations.get(image.lines[0]!.locationId)!,
+                  record: costs.get(image.lines[0]!.costId)!,
+                  lots: image.lines.some((l) => l.quantity !== '1'),
+                })
+              : finishUndoSentence(
+                  gathered,
+                  costs.get(image.lines[0]!.costId)!,
+                )) +
+              ` Dated ${gathered.date}.` +
+              (await carriedSummary())
+          : (binding.block.effect === 'receive'
+              ? (binding.block.costing === 'actual'
+                  ? 'Receive stock at actual cost effective '
+                  : 'Receive stock without a cost effective ') + effective
+              : image.original
+                ? binding.block.effect === 'sendBack'
+                  ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${effective}`
+                  : binding.block.effect === 'takeBack'
+                    ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${effective}`
+                    : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${effective}`
+                : 'Issue stock effective ' + effective) +
+              withSentence(
+                image.part
+                  ? partSummary().replace(/([^.])$/u, '$1.') +
+                      answers() +
+                      (giving?.words ?? '')
+                  : withSentence(journalSummary(), helped),
+                await carriedSummary(),
+              ),
+        later,
+      ),
       columns: [
         'Item',
         'Location',
