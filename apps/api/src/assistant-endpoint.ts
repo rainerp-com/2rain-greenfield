@@ -1048,6 +1048,7 @@ export function createAssistantEndpoint(
         // The company the yes acts in, by name (X9).
         company: conversation.company.label,
         reasons: plan.reasons ?? [],
+        more: plan.more ?? [],
         // Exactly what the yes covers: the operation, the record it acts on
         // (as the host read it), and every bound input, arguments included.
         steps: plan.steps.map((step) => ({

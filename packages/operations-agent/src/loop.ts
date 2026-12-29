@@ -341,6 +341,8 @@ export async function runOperationsAgent(
   // The person's own words: currencies they name are theirs to use.
   if (typeof options.session.noteRequest === 'function')
     options.session.noteRequest(options.request);
+  // What the host can do decides what the model is told that it can do.
+  const tools = options.session.tools ?? OPERATIONS_AGENT_TOOLS;
   // Remove complete old exchanges if their replay would crowd out this request.
   let trimmed = false;
   while (
@@ -348,7 +350,7 @@ export async function runOperationsAgent(
     options.meter.outputBudget(
       estimateInputTokens({
         system,
-        tools: OPERATIONS_AGENT_TOOLS,
+        tools,
         conversation,
       }),
     ) === 0
@@ -424,7 +426,7 @@ export async function runOperationsAgent(
         options.meter,
         {
           system,
-          tools: OPERATIONS_AGENT_TOOLS,
+          tools,
           conversation,
           ...(options.signal ? { signal: options.signal } : {}),
           ...(options.onEvent

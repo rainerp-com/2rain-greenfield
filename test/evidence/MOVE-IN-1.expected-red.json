@@ -246,9 +246,9 @@
     {
       "name": "mi1-bill-second-page",
       "claim": "A second customer of the same name is found on whatever page it stands. The mutant reads the first page only.",
-      "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "      cursor = result.listCoverage?.nextCursor ?? null;",
-      "replacement": "      cursor = null;",
+      "file": "packages/postgres-provider/src/record-by-name.ts",
+      "original": "    cursor = result.listCoverage?.nextCursor ?? null;",
+      "replacement": "    cursor = null;",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]
       },
