@@ -34,4 +34,4 @@ One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the ma
 - **AI-BASE-1**: its button "Update the choices below" (`ask.decides`) goes into the `under` of `drawnAsk` in `step-button.ts`, not after the field; `optional` on a group needs nothing of the layout, but `problemOf` now gives `{ at, says }`. Its question (a): `buttonLink` is the way.
 - **MAIL-1**: its type `secret` has to be `false` in `MAY_STAND` and `short`/`middle` in `widthOf`; both stop the type check until it is there.
 - **SCAN-1** is in the base: its field and script are unchanged, its files run below.
-- Shard 854 is provisional.
+- Shard 855 is provisional.

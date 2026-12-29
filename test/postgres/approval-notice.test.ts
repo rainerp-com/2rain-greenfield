@@ -1,4 +1,4 @@
-// postgres-suite: postgres-751 (estimate 120 s)
+// postgres-suite: postgres-751 (estimate 550 s)
 /**
  * Batch 286, where SOURCES-MORE-1 meets FIND-AND-NOTICE-1, on PostgreSQL: a view
  * that asks for what waits for the person looking tells that person, with no

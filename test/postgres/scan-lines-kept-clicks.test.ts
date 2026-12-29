@@ -393,7 +393,7 @@ test(
               for (const ends of [
                 ['Enter', 'Enter'],
                 ['Tab', 'Enter'],
-              ]) {
+              ] as const) {
                 await form(LOANS);
                 sent.length = 0;
                 await page.getByLabel(/^Name/u).fill('');
