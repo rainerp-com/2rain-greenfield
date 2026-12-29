@@ -3191,10 +3191,16 @@ async function readFormSubmission(
     for await (const part of request) {
       const chunk = Buffer.from(part);
       bytes += chunk.length;
-      if (bytes > most + 8192)
+      if (bytes <= most + 8192) chunks.push(chunk);
+      // A person's file is heard to its end, so that the page can say it.
+      else if (
+        maximumBytes !== FILE_IMPORT_FORM_BYTES ||
+        bytes > 8 * FILE_IMPORT_UPLOAD_BYTES
+      )
         throw new Error('Import upload exceeds the request limit.');
-      chunks.push(chunk);
     }
+    if (bytes > most + 8192)
+      return { importAction: 'upload', artifact: '', tooLarge: 'yes' };
     const form = await new Response(Buffer.concat(chunks), {
       headers: { 'content-type': contentType },
     }).formData();

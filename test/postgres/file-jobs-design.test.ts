@@ -331,6 +331,15 @@ test('what a company says of its rows, and a person of a file', async (t) => {
         },
       );
 
+      await t.test('a file above 16 MB is told in words', async () => {
+        const page = await w.upload(LIST, Buffer.alloc(17 * 1024 * 1024, 'a'));
+        assert.equal(page.status, 413);
+        assert.match(
+          said(page.html),
+          /The file is larger than 16 MB\. Split it/u,
+        );
+      });
+
       await t.test(
         'rows that are the same in every cell are asked about',
         async () => {

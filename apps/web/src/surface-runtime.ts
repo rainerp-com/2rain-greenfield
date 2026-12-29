@@ -8556,6 +8556,18 @@ export async function renderFileImport(
         earlier: await gateway.imports(view, target),
       });
     if (bytes.toString('base64') !== artifact) return missing();
+    if (form.tooLarge)
+      return shown(
+        {
+          ...opened,
+          state: {
+            stage: 'file',
+            problem:
+              'The file is larger than 16 MB. Split it and bring each part; a row that is in already is not added again.',
+          },
+        },
+        413,
+      );
     switch (importAction) {
       case 'job': {
         const press = FILE_JOB_PRESSES.find((one) => one === form.press);

@@ -9,13 +9,17 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { commitRecordWrites } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
-import { withRecordWriterChildRequest } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import {
+  commitRecordWrites,
+  rehearseRecordWrites,
+  withRecordWriterChildRequest,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import { NS } from '../helpers/change-history-fixture.js';
 import {
   jobRelease,
   LANTERN,
@@ -60,6 +64,38 @@ test('a file is one person’s, in one company, with the rights of each moment',
           run as never,
         ) as Promise<T>;
       const live = async () => (await w.live(LANTERN)).length;
+      /** A create as an import does it, in the transaction that is open. */
+      const create = (
+        view: RequestRuntimeView,
+        entity: string,
+        record: string,
+      ) =>
+        withRecordWriterChildRequest(view, (child) =>
+          runtime.operationGateway.invoke(
+            child as never,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: `${entity.replace(':entity.', ':operation.')}_create`,
+              input: {
+                recordId: record,
+                legalEntityId: w.f.scope,
+                values: {
+                  [of(entity, 'field', 'name')]: 'Made here',
+                  ...(entity === LANTERN && {
+                    [of(entity, 'field', 'code')]: randomUUID(),
+                  }),
+                },
+                ...(entity === LANTERN ? { relations: {} } : {}),
+              } as never,
+              idempotencyKey: randomUUID(),
+              confirmationGrant: null,
+            },
+            runtime.operationMediation.issueInvocation(
+              child as never,
+              'IMPORT',
+            ),
+          ),
+        );
 
       await t.test(
         'another person and another company see nothing of it',
@@ -143,32 +179,7 @@ test('a file is one person’s, in one company, with the rights of each moment',
                   trustedContextForRequestRuntimeView(view),
                   randomUUID(),
                   async (client) => {
-                    await withRecordWriterChildRequest(view, (child) =>
-                      runtime.operationGateway.invoke(
-                        child as never,
-                        {
-                          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                          operationId: `${entity.replace(':entity.', ':operation.')}_create`,
-                          input: {
-                            recordId: record,
-                            legalEntityId: w.f.scope,
-                            values: {
-                              [of(entity, 'field', 'name')]: 'Made here',
-                              ...(entity === LANTERN && {
-                                [of(entity, 'field', 'code')]: randomUUID(),
-                              }),
-                            },
-                            ...(entity === LANTERN ? { relations: {} } : {}),
-                          } as never,
-                          idempotencyKey: randomUUID(),
-                          confirmationGrant: null,
-                        },
-                        runtime.operationMediation.issueInvocation(
-                          child as never,
-                          'IMPORT',
-                        ),
-                      ),
-                    );
+                    await create(view, entity, record);
                     await client.query(
                       'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,NULL,NULL)',
                       [
@@ -295,6 +306,46 @@ test('a file is one person’s, in one company, with the rights of each moment',
           );
           assert.equal(saved[0]! + saved[1]!, 120, saved.join(' and '));
           assert.equal(await live(), before + 120);
+        },
+      );
+
+      await t.test(
+        'a check holds nobody up; a create that stays keeps its company as it is',
+        async () => {
+          class Undone extends Error {}
+          const held = async (write: typeof commitRecordWrites) => {
+            let free = false;
+            await as('manager', (view) =>
+              write(
+                pool,
+                trustedContextForRequestRuntimeView(view),
+                randomUUID(),
+                async () => {
+                  await create(view, LANTERN, randomUUID());
+                  free = await w.f.pool
+                    .query(
+                      `SELECT FROM north_star_module."${physicalNameFor('table', `${NS}:entity.legal_entity`)}" WHERE record_id=$1 FOR NO KEY UPDATE NOWAIT`,
+                      [w.f.scope],
+                    )
+                    .then(
+                      ({ rowCount }) => rowCount === 1,
+                      (error: { code?: string }) => {
+                        assert.equal(error.code, '55P03');
+                        return false;
+                      },
+                    );
+                  throw new Undone();
+                },
+              ),
+            ).catch((error: unknown) => {
+              if (!(error instanceof Undone)) throw error;
+            });
+            return !free;
+          };
+          assert.deepEqual(
+            [await held(rehearseRecordWrites), await held(commitRecordWrites)],
+            [false, true],
+          );
         },
       );
 

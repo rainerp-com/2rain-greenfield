@@ -116,7 +116,9 @@ test(
           into,
           reading: {
             sheet: 'Voyages',
-            ...(/They are in CAD/u.test(said) ? { currencies: { Fee: 'CAD' } } : {}),
+            ...(/They are in CAD/u.test(said)
+              ? { currencies: { Fee: 'CAD' } }
+              : {}),
           },
         });
       }
