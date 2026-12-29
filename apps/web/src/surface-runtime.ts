@@ -517,6 +517,7 @@ import {
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
+  workspaceEligible,
   workspaceGet,
   workspaceList,
   workspaceSearch,
@@ -913,6 +914,7 @@ import { rowsTold } from './list-told.js';
 import { reachWords as rowsGoBack } from '../../../packages/canonical-model/src/source-list.js';
 import { untoldWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { openedRecordKey } from '../../../packages/runtime/src/opened-record-run.js';
 import { declaresNewBeside } from '../../../packages/canonical-model/src/new-beside.js';
 import {
   BESIDE,
@@ -921,14 +923,19 @@ import {
   BESIDE_KEPT,
   BESIDE_NEW,
   BESIDE_USE,
+  besideEligibility,
+  besideLeft,
   besideMade,
   besideMark,
   besideMarking,
   besideOffer,
   besidePage,
   besideSaid,
+  besideSavedAlready,
   besideSentAgain,
   besideSurface,
+  besideTooLong,
+  besideTurned,
   isBeside,
   loadBeside,
   readBesideKept,
@@ -2263,6 +2270,12 @@ async function withBeside(
         ...sent,
       ]),
       kept: kept ?? again?.besideKept ?? null,
+      whole: Boolean(
+        again?.message &&
+        !again.fieldIds.length &&
+        !again.suggested &&
+        !again.sameName,
+      ),
       surfaces,
       nameFieldId:
         pickerListSurfaceFor(view, surfaces, entityId)?.binding
@@ -2279,11 +2292,6 @@ async function withBeside(
       };
 }
 
-/** An ID that is the same whenever the same form is sent again. */
-const sameAgain = (key: string, what: string): string => {
-  const hex = createHash('sha256').update(`${what} ${key}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
 /** NEW-BESIDE-1: what the link asks of the records it takes, added by the
  * ordinary operation under the person's own right. The same form sent again
  * adds it once, and finishes what an earlier try left. */
@@ -2307,14 +2315,14 @@ async function markBeside(
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         operationId: create.operationId,
         input: {
-          recordId: sameAgain(key, 'beside.record'),
+          recordId: openedRecordKey(key, 'beside mark'),
           values: { ...mark.values },
           relations: { [mark.relationId]: recordId },
           ...(create.systemInputArgumentKey && {
             [create.systemInputArgumentKey]: company,
           }),
         },
-        idempotencyKey: sameAgain(key, 'beside.key'),
+        idempotencyKey: openedRecordKey(key, 'beside mark key'),
         confirmationGrant: null,
       },
       gateways.operationMediation.issueInvocation(view, 'UI'),
@@ -2759,6 +2767,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             'record',
           ),
         );
+  const unmarked = new URL(requestUrl, 'http://surface.local');
+  const marked =
+    isBeside(unmarked) && !feedback ? besideTurned(unmarked) : null;
+  if (marked) return { statusCode: 303, location: marked, html: '' };
   const selection =
     'statusCode' in pressed
       ? pressed
@@ -2856,7 +2868,7 @@ async function renderSurfaceRuntimeWithDataInContext(
 
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const legalEntitySelection = legalEntitySelectionForSurface(binding, url);
-  if (selection.selected.surfaceRole === 'form')
+  if (selection.selected.surfaceRole === 'form' && !selection.selected.beside)
     await loadBeside(
       view,
       selection.surfaces,
@@ -9600,6 +9612,25 @@ async function submitSurfaceRuntimeIntentInContext(
       return renderApplicationDiagnostic(400, {
         code: 'UNTRUSTED_CONTEXT_REJECTED',
       });
+    const kept = JSON.stringify(asked.kept);
+    // Longer than a page may send, it would come back empty.
+    if (besideTooLong(kept)) {
+      const first = await submitSurfaceRuntimeIntentInContext(
+        view,
+        requestUrl,
+        besideSentAgain(asked.kept, null),
+        gateways,
+        'page',
+        sameOrigin,
+      );
+      return {
+        ...first,
+        html: besideSaid(
+          first.html,
+          'This form is too long to add a record from here. Save it first.',
+        ),
+      };
+    }
     return {
       ...(await renderSurfaceRuntimeWithData(
         view,
@@ -9607,7 +9638,7 @@ async function submitSurfaceRuntimeIntentInContext(
         gateways,
         null,
         null,
-        JSON.stringify(asked.kept),
+        kept,
       )),
       besideReturned: true,
     };
@@ -9688,6 +9719,31 @@ async function submitSurfaceRuntimeIntentInContext(
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
   const { beside } = selection.selected;
+  // The mark of its opening says which record it makes and under which key,
+  // whatever is sent.
+  if (beside)
+    submission = {
+      ...submission,
+      recordId: beside.recordId,
+      idempotencyKey: beside.key,
+    };
+  // The first form of a small one is only drawn again. A form that does not
+  // know how does nothing at all.
+  if (
+    Object.hasOwn(submission, BESIDE_BACK) &&
+    !(submission.stepButton
+      ? submission.stepStage === 'edit'
+      : submission.compositionAction
+        ? submission.taskStage === 'draw'
+        : submission.draftSession
+          ? /^(?:refresh$|take:)/u.test(submission.draftAction ?? '')
+          : selection.selected.surfaceRole === 'form' &&
+            submission.operationId &&
+            !submission.paymentAction)
+  )
+    return renderApplicationDiagnostic(400, {
+      code: 'UNTRUSTED_CONTEXT_REJECTED',
+    });
   const besideCompany =
     legalEntitySelectionForSurface(
       binding,
@@ -9724,7 +9780,7 @@ async function submitSurfaceRuntimeIntentInContext(
       const back = asBeside(view, kept.url, first);
       return {
         ...back,
-        html: besideSaid(back.html, said),
+        html: besideSaid(back.html, `${said}${besideLeft(kept)}`.trim()),
         besideReturned: true,
       };
     }
@@ -9736,8 +9792,9 @@ async function submitSurfaceRuntimeIntentInContext(
     );
     return {
       statusCode: 200,
-      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(label || 'Saved')} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone">${besideMade(
-        {
+      html: standalonePage(
+        label || 'Saved',
+        besideMade({
           recordId,
           label,
           said,
@@ -9748,23 +9805,46 @@ async function submitSurfaceRuntimeIntentInContext(
                   legalEntitySelection: besideCompany ? [besideCompany] : [],
                 })
               : null,
-        },
-      )}</body></html>`,
+        }),
+      ),
     };
   };
   if (beside && Object.hasOwn(submission, BESIDE_CANCEL))
     return besideDone(null, '', '');
-  if (beside && Object.hasOwn(submission, BESIDE_USE)) {
-    const found = await namedRecord(
+  const besideUrl = new URL(requestUrl, 'http://surface-runtime.local');
+  const besideLink = besideUrl.searchParams.get(BESIDE) || null;
+  const besideRead = (recordId: string) =>
+    namedRecord(
       view,
       gateways,
       selection.surfaces,
       binding.query.sourceEntityId,
       besideCompany,
-      submission[BESIDE_USE] ?? '',
+      recordId,
     );
+  /** Null: the link may hold it. Else why not, by the rule its box goes by. */
+  const besideStops = async (
+    recordId: string,
+    label: string,
+  ): Promise<string | null> => {
+    const takes = besideEligibility(selection.surfaces, besideLink);
+    if (
+      !takes ||
+      (await workspaceEligible(
+        view,
+        gateways.queryGateway,
+        takes,
+        recordId,
+      ).catch(() => false))
+    )
+      return null;
+    return `“${label}” cannot be chosen here: this link takes only what is noted as ${beside!.marks.map((one) => `“${one}”`).join(', ')}. Do that on its own page first.`;
+  };
+  if (beside && Object.hasOwn(submission, BESIDE_USE)) {
+    const found = await besideRead(submission[BESIDE_USE] ?? '');
+    const stops = found && (await besideStops(found.recordId, found.label));
     return found
-      ? besideDone(found.recordId, found.label, '')
+      ? besideDone(stops ? null : found.recordId, found.label, stops ?? '')
       : {
           statusCode: 422,
           html: plainRefusalPage(
@@ -12099,26 +12179,14 @@ async function submitSurfaceRuntimeIntentInContext(
             name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
           ),
         );
-      input = { values: named('value:'), relations: named('relation:') };
+      const left = leftEmptyOf(submission);
+      input = {
+        values: named('value:'),
+        relations: named('relation:'),
+        ...(left.length ? { [LEFT_EMPTY_INPUT]: left } : {}),
+      };
     }
   }
-  // NEW-BESIDE-1: the first form comes back as it was sent; nothing is saved.
-  if (
-    Object.hasOwn(submission, BESIDE_BACK) &&
-    selection.selected.surfaceRole === 'form'
-  )
-    return {
-      ...(await refusedForm(
-        view,
-        requestUrl,
-        gateways,
-        intent,
-        submission,
-        { ...formFieldRefusal([], input), message: '' },
-        selection,
-      )),
-      statusCode: 200,
-    };
   // LOST-UNIT-1B: what an action without steps asked goes with it.
   if (asks && !linked) {
     const given = askedArguments(asks, submission);
@@ -12146,6 +12214,12 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       selection,
     );
+  // NEW-BESIDE-1: the first form comes back as it was sent; nothing is saved.
+  if (Object.hasOwn(submission, BESIDE_BACK))
+    return {
+      ...(await drawnAgain({ ...formFieldRefusal([], input), message: '' })),
+      statusCode: 200,
+    };
   if (pressed && 'problem' in pressed)
     return drawnAgain({
       ...formFieldRefusal([], input),
@@ -12494,6 +12568,17 @@ async function submitSurfaceRuntimeIntentInContext(
           throw error;
         });
   } catch (error) {
+    // NEW-BESIDE-1: this opening made its record before, and is sent again
+    // with something else in it.
+    const there = beside && (await besideRead(beside.recordId));
+    if (there)
+      return {
+        statusCode: 409,
+        html: standalonePage(
+          there.label,
+          besideSavedAlready(there, besideUrl, beside.kept),
+        ),
+      };
     // RECORD-FOLLOWS-1: nothing is saved until the person read all of it. A
     // board has no form to come back to: its card says where to do it.
     if (error instanceof RecordFollowsReview && !boardOperation)
@@ -12524,6 +12609,8 @@ async function submitSurfaceRuntimeIntentInContext(
       );
     // COMPANY-RULES-1: the press itself changed what the rule had read.
     const stopped = companyRuleStop(error);
+    if (stopped && beside)
+      return drawnAgain({ ...formFieldRefusal([], input), message: stopped });
     if (stopped)
       return {
         statusCode: 422,
@@ -12671,6 +12758,11 @@ async function submitSurfaceRuntimeIntentInContext(
         ...formFieldRefusal([], input),
         message: moveRefusal.message,
       });
+    if (moveRefusal && beside)
+      return drawnAgain({
+        ...formFieldRefusal([], input),
+        message: moveRefusal.message,
+      });
     if (moveRefusal) {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
       if (boardOperation) url.searchParams.delete('cards');
@@ -12735,6 +12827,12 @@ async function submitSurfaceRuntimeIntentInContext(
       plainRefusalSentence(error) ??
       blockedBySentence(inTheWay) ??
       dependentsSentence(error, named === 'unit' ? null : named);
+    // A small form keeps what was typed, whatever refuses it.
+    if (plainSentence && beside)
+      return drawnAgain({
+        ...formFieldRefusal([], input),
+        message: plainSentence,
+      });
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
         ? 'Not posted'
@@ -12826,6 +12924,15 @@ async function submitSurfaceRuntimeIntentInContext(
           ref.subject,
         ),
       };
+    if (beside && ref.code !== 'OPERATION_PERMISSION_DENIED')
+      return drawnAgain({
+        ...formFieldRefusal([], input),
+        message:
+          `${saidForGeneral(ref, refusalWords(error)?.sentence) ?? surfaceMessage(ref.code).sentence}.`.replace(
+            /\.\.$/u,
+            '.',
+          ),
+      });
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -12886,18 +12993,24 @@ async function submitSurfaceRuntimeIntentInContext(
       view,
       gateways,
       selection.surfaces,
-      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
-        BESIDE,
-      ) || null,
+      besideLink,
       besideCompany,
       result.readBack.recordId,
       submission.idempotencyKey ?? '',
     );
-    if (!marked)
+    if (!(await besideRead(result.readBack.recordId)))
       return besideDone(
         null,
         label,
-        `“${label}” was added, but not noted as ${beside.marks.map((one) => `“${one}”`).join(', ')}, so this link does not take it yet. Do that on its own page, then choose it.`,
+        `“${label}” was added, but it cannot be chosen here.`,
+      );
+    const stops =
+      !marked || (await besideStops(result.readBack.recordId, label));
+    if (stops)
+      return besideDone(
+        null,
+        label,
+        `“${label}” was added, but it cannot be chosen here: this link takes only what is noted as ${beside.marks.map((one) => `“${one}”`).join(', ')}. Do that on its own page, then choose it.`,
       );
     return besideDone(
       result.readBack.recordId,
@@ -19395,6 +19508,10 @@ async function stageStop(
 }
 
 /** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */
+/** A page that says one thing, with no menu around it. */
+const standalonePage = (title: string, main: string): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone">${main}</body></html>`;
+
 function plainRefusalPage(
   title: string,
   sentence: string,

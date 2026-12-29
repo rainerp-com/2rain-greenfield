@@ -37,7 +37,7 @@ export const TICKED = 'fillTicked';
  * no key and no proof. The key of the form is made from the person, the address
  * and this mark, so the browser's Back key finds the same form again, and that
  * says whether it was done; the link itself, opened anew, is another turn. */
-const TURN = 'fillTurn';
+export const TURN = 'fillTurn';
 /** Longer than this no address is made, and none is read. */
 export const BUTTON_LINK_LIMIT = 4_000;
 
@@ -251,8 +251,7 @@ export function readButtonLink(url: URL): ReadButtonLink | null {
     ReadButtonLink['mark'] | undefined;
   if (!mark) return null;
   const rest = plainPage(url);
-  const turn =
-    url.searchParams.getAll(TURN).findLast((one) => UUID.test(one)) ?? null;
+  const turn = turnOf(url);
   const bare = new URL(url);
   if (bare.searchParams.has(TURN)) bare.searchParams.delete(TURN);
   const address = bare.pathname + bare.search;
@@ -286,6 +285,9 @@ export function readButtonLink(url: URL): ReadButtonLink | null {
   };
 }
 /** The link as one opening of it (`ReadButtonLink.address`). */
+/** The turn an address stands for, whatever form it opens. */
+export const turnOf = (url: URL): string | null =>
+  url.searchParams.getAll(TURN).findLast((one) => UUID.test(one)) ?? null;
 export const turnedLink = (address: string, turn: string): string =>
   `${address}&${TURN}=${turn}`;
 /** The same link over these of its rows alone, with what it says of them. */

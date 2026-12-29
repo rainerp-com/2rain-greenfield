@@ -117,7 +117,12 @@ test(
               assert.deepEqual(await names(GLAZES), ['Ash white']);
               await add.click();
               await small(page).getByLabel(/^Name/u).fill('Copper red');
-              // Escape gives it up too.
+              // Escape says first that what was typed goes, and then gives it up.
+              await small(page).getByLabel(/^Name/u).press('Escape');
+              assert.match(
+                await page.locator('[data-beside-state]').innerText(),
+                /What you typed here goes/u,
+              );
               await small(page).getByLabel(/^Name/u).press('Escape');
               await gone(page);
               await add.click();
@@ -298,7 +303,7 @@ test(
               .boundingBox();
             assert.equal(frame!.x, 0);
             assert.equal(frame!.width, 390);
-            assert.ok(frame!.height >= 800);
+            assert.ok(frame!.height >= 700);
             for (const where of [
               phone,
               phone.frames().find((one) => one.url().includes('beside='))!,

@@ -140,6 +140,22 @@ test('who may add one, in which company, and at which link', async (t) => {
           });
           return { status: answer.status, html: await answer.text() };
         };
+        /** Presses "+ New" at a link: one opening, its form as it is sent. */
+        const opening = async (path: string) => {
+          const { html } = await get(path);
+          const [, action] =
+            /<form id="surface-record-form" method="post" action="([^"]*)"/u.exec(
+              html,
+            ) ?? [];
+          assert.match(action ?? '', /fillTurn=/u);
+          const at = plain(action!);
+          return {
+            html,
+            at,
+            save: (fields: Record<string, string>, form = sent(html)) =>
+              post(at, { ...form, ...fields }),
+          };
+        };
         const NAME = (of: string) => `value:${N}field.${of}_name`;
         const names = async (of: string, at = world) =>
           (await at.list(`${N}query.${of}_list`))
@@ -166,11 +182,14 @@ test('who may add one, in which company, and at which link', async (t) => {
             no.html,
             /“Glazes” can no longer be added from this form. Nothing was saved./u,
           );
-          const open = await get(small(GLAZES, link(BATCHES, 'glaze')));
-          const saved = await post(small(GLAZES, link(DRYINGS, 'glaze')), {
-            ...sent(open.html),
-            [NAME(GLAZES)]: 'Past the design',
-          });
+          const open = await opening(small(GLAZES, link(BATCHES, 'glaze')));
+          const saved = await post(
+            open.at.replace(
+              /&beside=[^&]*/u,
+              `&beside=${link(DRYINGS, 'glaze')}`,
+            ),
+            { ...sent(open.html), [NAME(GLAZES)]: 'Past the design' },
+          );
           assert.equal(saved.status, 422);
           assert.deepEqual(await names(GLAZES), []);
         });
@@ -194,39 +213,74 @@ test('who may add one, in which company, and at which link', async (t) => {
         );
 
         await t.test('the same form sent twice makes one', async () => {
-          const at = small(GLAZES, link(BATCHES, 'glaze'));
-          const form = {
-            ...sent((await get(at)).html),
-            [NAME(GLAZES)]: 'Copper red',
-          };
-          const [one, two] = await Promise.all([
-            post(at, form),
-            post(at, form),
-          ]);
+          const { save } = await opening(small(GLAZES, link(BATCHES, 'glaze')));
+          const form = { [NAME(GLAZES)]: 'Copper red' };
+          const [one, two] = await Promise.all([save(form), save(form)]);
           for (const answer of [one, two])
             assert.match(answer.html, /data-beside-made/u);
           assert.deepEqual(await names(GLAZES), ['Copper red']);
         });
 
         await t.test(
+          'Back and Save with something else in it: one record, and it can be used',
+          async () => {
+            for (const [of, at] of [
+              [GLAZES, link(BATCHES, 'glaze')],
+              // Saved step by step with its lines: no name is asked about.
+              [SLIPS, link(DRYINGS, 'slip')],
+            ] as const) {
+              const before = await names(of);
+              const { save, html } = await opening(small(of, at));
+              // Refused first: the opening is the same one.
+              const refused = await save({ [NAME(of)]: '' });
+              assert.equal(refused.status, 422);
+              assert.equal(sent(refused.html).recordId, sent(html).recordId);
+              const made = await save({ [NAME(of)]: `First of ${of}` });
+              assert.match(made.html, /data-beside-made/u);
+              const again = await save({ [NAME(of)]: `Second of ${of}` });
+              assert.equal(again.status, 409);
+              assert.match(
+                plain(again.html),
+                new RegExp(`“First of ${of}” was saved already`, 'u'),
+              );
+              const [, use] =
+                /name="besideUse" value="([^"]*)"/u.exec(again.html) ?? [];
+              const used = await save({ besideUse: use! });
+              assert.match(used.html, new RegExp(`data-record="${use!}"`, 'u'));
+              assert.deepEqual(
+                await names(of),
+                [...before, `First of ${of}`].sort(),
+              );
+              // Another ID or key that is sent counts for nothing.
+              const { save: forged } = await opening(small(of, at));
+              const one = await forged({
+                [NAME(of)]: `Third of ${of}`,
+                recordId: use!,
+                idempotencyKey: randomUUID(),
+              });
+              assert.match(one.html, /data-beside-made/u);
+              assert.doesNotMatch(one.html, new RegExp(use!, 'u'));
+            }
+          },
+        );
+
+        await t.test(
           'a type with an approval says that the new one waits; one with lines is made without them',
           async () => {
             const at = small(KILNS, link(DRYINGS, 'kiln'));
-            const made = await post(at, {
-              ...sent((await get(at)).html),
-              [NAME(KILNS)]: 'North kiln',
-            });
+            const made = await (
+              await opening(at)
+            ).save({ [NAME(KILNS)]: 'North kiln' });
             assert.match(
               plain(made.html),
               /“North kiln” was added. It is “Noted” and still waits for a yes before “Take into use”./u,
             );
             const slip = small(SLIPS, link(DRYINGS, 'slip'));
-            const done = await post(slip, {
-              ...sent((await get(slip)).html),
-              [NAME(SLIPS)]: 'White slip',
-            });
+            const done = await (
+              await opening(slip)
+            ).save({ [NAME(SLIPS)]: 'White slip' });
             assert.match(plain(done.html), /“White slip” was added.</u);
-            assert.deepEqual(await names(SLIPS), ['White slip']);
+            assert.ok((await names(SLIPS)).includes('White slip'));
           },
         );
 
@@ -262,7 +316,11 @@ test('who may add one, in which company, and at which link', async (t) => {
             const open = await post(address(BATCHES), typed);
             const kept = sent(open.html);
             assert.ok(kept.besideKept);
-            const back = await post(small(GLAZES, link(BATCHES, 'glaze')), {
+            const [, action] =
+              /<form id="surface-record-form" method="post" action="([^"]*)"/u.exec(
+                open.html,
+              ) ?? [];
+            const back = await post(plain(action!), {
               ...kept,
               besideCancel: 'yes',
             });
@@ -274,12 +332,9 @@ test('who may add one, in which company, and at which link', async (t) => {
 
         await t.test('the second company sees and gets nothing', async () => {
           const at = small(GLAZES, link(BATCHES, 'glaze'), second);
-          await post(at, {
-            ...sent((await get(at)).html),
-            [NAME(GLAZES)]: 'Their glaze',
-          });
+          await (await opening(at)).save({ [NAME(GLAZES)]: 'Their glaze' });
           assert.deepEqual(await names(GLAZES, other), ['Their glaze']);
-          assert.deepEqual(await names(GLAZES), ['Copper red']);
+          assert.ok(!(await names(GLAZES)).includes('Their glaze'));
           assert.doesNotMatch(
             (await get(address(BATCHES))).html,
             /Their glaze/u,
@@ -287,16 +342,14 @@ test('who may add one, in which company, and at which link', async (t) => {
           // Nor is one of theirs taken here, or told to be there.
           const [theirs] = await other.list(`${N}query.${GLAZES}_list`);
           const here = small(GLAZES, link(BATCHES, 'glaze'));
-          const use = await post(here, {
-            ...sent((await get(here)).html),
-            besideUse: theirs!.recordId,
-          });
+          const use = await (
+            await opening(here)
+          ).save({ besideUse: theirs!.recordId });
           assert.equal(use.status, 422);
           assert.doesNotMatch(use.html, /Their glaze/u);
-          const same = await post(here, {
-            ...sent((await get(here)).html),
-            [NAME(GLAZES)]: 'Their glaze',
-          });
+          const same = await (
+            await opening(here)
+          ).save({ [NAME(GLAZES)]: 'Their glaze' });
           assert.match(same.html, /data-beside-made/u);
         });
 
@@ -313,17 +366,16 @@ test('who may add one, in which company, and at which link', async (t) => {
               principalId,
             );
             const before = await names(GLAZES);
-            const at = small(GLAZES, link(BATCHES, 'glaze'));
-            const form = {
-              ...sent((await get(at)).html),
-              [NAME(GLAZES)]: 'Past the right',
-            };
+            const { save } = await opening(
+              small(GLAZES, link(BATCHES, 'glaze')),
+            );
+            const form = { [NAME(GLAZES)]: 'Past the right' };
             await people({ company: null, without: [`${GLAZES}_create`] });
             const page = await get(address(BATCHES));
             assert.equal(page.status, 200);
             assert.deepEqual(offers(page.html), []);
             assert.deepEqual(offers((await get(address(SLIPS))).html), []);
-            assert.equal((await post(at, form)).status, 403);
+            assert.equal((await save(form)).status, 403);
             assert.deepEqual(await names(GLAZES), before);
 
             // The right in one company is none in the other.
@@ -336,7 +388,7 @@ test('who may add one, in which company, and at which link', async (t) => {
               offers((await get(address(BATCHES, second))).html),
               [glazeAt],
             );
-            assert.equal((await post(at, form)).status, 403);
+            assert.equal((await save(form)).status, 403);
             assert.deepEqual(await names(GLAZES), before);
           },
         );

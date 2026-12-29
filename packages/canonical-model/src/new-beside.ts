@@ -55,6 +55,26 @@ export const newBesideOf = (def: unknown): readonly NewBeside[] =>
     asks: (row.asks as readonly string[] | undefined) ?? [],
     ...(row.at !== undefined && { at: row.at as readonly string[] }),
   }));
+export interface BoundNewBeside extends NewBeside {
+  /** What the company calls the type. */
+  readonly label: string;
+}
+export const bindNewBeside = (def: unknown): readonly BoundNewBeside[] => {
+  const labels = new Map(
+    rows(def, 'entities').map((one) => [
+      String(one.entityId),
+      String(one.label ?? ''),
+    ]),
+  );
+  return newBesideOf(def).map((one) => ({
+    ...one,
+    label: labels.get(one.entityId) ?? '',
+  }));
+};
+/** Of a pinned surface payload. */
+export const pinnedNewBeside = (payload: unknown): readonly BoundNewBeside[] =>
+  (payload as { readonly newBeside?: readonly BoundNewBeside[] } | null)
+    ?.newBeside ?? [];
 export const declaresNewBeside = (def: unknown): boolean =>
   newBesideOf(def).length > 0;
 

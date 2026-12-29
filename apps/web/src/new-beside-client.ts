@@ -76,39 +76,105 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
     dialog.setAttribute('aria-label', name);
     frame.title = name;
     frame.src = button.dataset.besideNew + (typed ? '&' + new URLSearchParams({ besideName: typed }) : '');
-    dialog.append(frame);
+    // The way out stands outside the frame: whatever the frame shows, or does
+    // not, this page is still here.
+    const bar = document.createElement('div');
+    const told = document.createElement('p');
+    const shut = document.createElement('button');
+    bar.className = 'beside-dialog__bar';
+    told.setAttribute('role', 'status');
+    told.setAttribute('data-beside-state', '');
+    shut.type = 'button';
+    shut.className = 'secondary-action';
+    shut.textContent = 'Close';
+    shut.setAttribute('data-beside-close', '');
+    bar.append(told, shut);
+    dialog.append(bar, frame);
     const fieldId = field?.id ?? '';
     const back = () => (field && search?.isConnected ? search : button.isConnected ? button : null)?.focus({ preventScroll: true });
-    const close = () => {
+    // Something was typed in the small form; a Save is on its way; somebody
+    // wants to leave.
+    let typedThere = false;
+    let saving = 0;
+    let leaving = false;
+    let warned = false;
+    const MAYBE = 'It may have been saved. Look for it before you add it again.';
+    const close = (words) => {
       open = false;
+      clearTimeout(saving);
       dialog.close();
       dialog.remove();
+      back();
+      if (words) say(fieldId ? document.getElementById(fieldId) ?? button : button, words);
     };
+    const lost = () => {
+      saving = 0;
+      frame.hidden = true;
+      told.textContent = MAYBE;
+      leaving = false;
+      shut.focus();
+    };
+    const leave = () => {
+      if (saving) {
+        leaving = true;
+        told.textContent = 'It is being saved. This closes as soon as there is an answer.';
+        return;
+      }
+      if (frame.hidden) return close(told.textContent === MAYBE ? MAYBE : '');
+      if (typedThere && !warned) {
+        warned = true;
+        told.textContent = 'What you typed here goes when you close this. Close it once more to leave.';
+        return;
+      }
+      close();
+    };
+    shut.onclick = leave;
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
-      close();
-      back();
+      leave();
     });
     frame.addEventListener('load', () => {
-      const page = frame.contentDocument;
-      if (!page || !open) return;
+      if (!open) return;
+      let page = null;
+      try {
+        if (frame.contentWindow.location.href === 'about:blank') return;
+        page = frame.contentDocument;
+      } catch {}
+      const sent = saving;
+      clearTimeout(saving);
+      saving = 0;
+      if (!page?.body?.hasAttribute('data-beside')) {
+        if (sent) return lost();
+        frame.hidden = true;
+        told.textContent = 'This could not be opened. What you typed is still here.';
+        shut.focus();
+        return;
+      }
       const made = page.querySelector('[data-beside-made]');
       if (made) {
         close();
-        back();
         take(button, fieldId, made);
         return;
       }
+      // Nothing was saved, and somebody wanted to leave before that was known.
+      if (leaving) return close();
+      told.textContent = '';
+      warned = false;
+      typedThere = !!page.querySelector('[data-form-validation-refusal], [data-beside-already]');
+      page.addEventListener('input', () => { typedThere = true; });
+      page.addEventListener('submit', (event) => {
+        if (event.defaultPrevented || event.target.method !== 'post') return;
+        saving = setTimeout(lost, 30000);
+      });
       page.addEventListener('click', (event) => {
         if (!event.target.closest?.('[data-beside-cancel]')) return;
         event.preventDefault();
-        close();
-        back();
+        typedThere = false;
+        leave();
       });
       page.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || page.querySelector('dialog[open]')) return;
-        close();
-        back();
+        leave();
       });
       // As high as what stands in it, also when a refusal adds to that.
       new ResizeObserver(() => { frame.style.height = page.body.scrollHeight + 2 + 'px'; }).observe(page.body);

@@ -492,6 +492,8 @@ export interface StepAskShown {
   readonly value: string;
   readonly choices?: readonly StepChoice[];
   readonly of?: StepAskedRecord;
+  /** What is typed here stands on no other page and in no address. */
+  readonly private?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -1255,6 +1257,7 @@ export function createStepButtonGateway(options: {
         choices: choices ?? [],
       }),
       ...(asking.of?.[key] && { of: asking.of[key] }),
+      ...(ask.private && { private: true as const }),
     });
     return {
       kind: 'ask',

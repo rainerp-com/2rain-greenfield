@@ -419,23 +419,23 @@ export function renderReferenceLookup(
     continues && !limited
       ? `<li role="presentation"><button class="link-action reference-more" role="option" id="${h(id)}-option-more" aria-selected="false" ${action('more')} data-reference-more>More results</button></li>`
       : '';
-  const create =
-    context.createOffered && field.reference?.create
+  // Where the type has a small form of its own, that one stands (NEW-BESIDE-1).
+  const create = context.beside
+    ? `<li role="presentation">${besideButton(
+        context.beside,
+        draftInputName(row.id, field.fieldId),
+        {
+          chosen: {
+            draftAction: `take:${row.id}:${field.fieldId}:${BESIDE_CHOSEN}`,
+          },
+          cancelled: { draftAction: 'refresh' },
+          search: `draftSearch:${row.id}:${field.fieldId}`,
+        },
+        { form: 'draft-editor-form', option: `${id}-option-create` },
+      )}</li>`
+    : context.createOffered && field.reference?.create
       ? `<li role="presentation"><button class="reference-create" role="option" id="${h(id)}-option-create" aria-selected="false" ${action('create')} data-reference-create>+ ${h(field.reference.create.label)}</button></li>`
-      : context.beside
-        ? `<li role="presentation">${besideButton(
-            context.beside,
-            draftInputName(row.id, field.fieldId),
-            {
-              chosen: {
-                draftAction: `take:${row.id}:${field.fieldId}:${BESIDE_CHOSEN}`,
-              },
-              cancelled: { draftAction: 'refresh' },
-              search: `draftSearch:${row.id}:${field.fieldId}`,
-            },
-            { form: 'draft-editor-form', option: `${id}-option-create` },
-          )}</li>`
-        : '';
+      : '';
   const popup =
     options || more || create
       ? `<div class="reference-popup" id="${h(id)}-popup" data-reference-popup><ul class="reference-results" id="${h(resultsId)}" role="listbox" aria-label="${h(`${noun} results`)}">${options}${more}${create}</ul></div>`

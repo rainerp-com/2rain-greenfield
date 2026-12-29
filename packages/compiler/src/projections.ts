@@ -59,9 +59,9 @@ import {
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
 import {
+  bindNewBeside,
   declaresNewBeside,
   NEW_BESIDE_SURFACE_READER,
-  newBesideOf,
 } from '../../canonical-model/src/new-beside.js';
 import {
   COMPANY_LOOK_SURFACE_READER,
@@ -1465,7 +1465,7 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      newBeside: newBesideOf(verificationPackageRevision),
+      newBeside: bindNewBeside(verificationPackageRevision),
     };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the

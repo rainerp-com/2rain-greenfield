@@ -559,12 +559,17 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 .beside-new{justify-self:start;min-height:32px}
 .beside-dialog{width:calc(100% - 32px);max-width:44rem;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet);overflow:hidden}
 .beside-dialog::backdrop{background:var(--scrim)}
-.beside-dialog iframe{display:block;width:100%;height:24rem;max-height:calc(100dvh - 34px);border:0;background:var(--sheet)}
+.beside-dialog[open]{display:flex;flex-direction:column}
+.beside-dialog__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule)}
+.beside-dialog__bar p{margin:0;font-size:var(--t-small);color:var(--ink-2)}
+.beside-dialog__bar button{flex:none;margin-left:auto}
+.beside-dialog iframe[hidden]{display:none}
+.beside-dialog iframe{display:block;flex:0 1 auto;min-height:0;width:100%;height:24rem;max-height:calc(100dvh - 84px);border:0;background:var(--sheet)}
 body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
 body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
 body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
 body[data-beside] :is([data-beside-note],[data-beside-marks]).form-field__hint{margin:12px 0 0}
-@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{height:100%!important;max-height:none}.beside-new{min-height:44px}}
+@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{flex:1 1 auto;height:auto!important;max-height:none}.beside-dialog__bar button{min-height:44px}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}
 .reference-control{display:grid;gap:6px}
