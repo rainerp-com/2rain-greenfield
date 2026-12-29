@@ -498,6 +498,8 @@ test(
           await runtime.close();
         }
       },
+      // It installs a release and then the next one, as the test above.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
