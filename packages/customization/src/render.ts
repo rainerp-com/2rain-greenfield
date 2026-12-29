@@ -170,6 +170,7 @@ import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
+  childrenOf,
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
@@ -321,7 +322,8 @@ import {
 } from './timeline-view-revision.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import type {
-  ValidationOperand,
+  RuleOperand,
+  RulePredicate,
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
@@ -4049,21 +4051,50 @@ const COMPARISON_WORDS: Record<string, string> = {
   greaterThanOrEqual: 'is at least',
 };
 
+/** FORMULAS-1: a formula of a rule as a person would type it. */
+function workedWords(
+  expression: DerivedTerm,
+  label: (fieldId: string) => string,
+  choice: (value: unknown) => string | undefined,
+): string {
+  const options = (term: DerivedTerm): { id: string; label: string }[] => [
+    ...(term.kind === 'textLiteral' && choice(term.value) !== undefined
+      ? [{ id: term.value, label: choice(term.value)! }]
+      : []),
+    ...childrenOf(term).flatMap(options),
+  ];
+  return formulaText(expression as unknown as DerivedValueTerm, [
+    ...[...termHeaderReads(expression)].map(({ relationId, fieldId }) => ({
+      fieldId,
+      label: label(fieldId),
+      relationId,
+      link: label(relationId),
+    })),
+    ...[...derivedOperandIds(expression)].map((fieldId) => ({
+      fieldId,
+      label: label(fieldId),
+      options: options(expression),
+    })),
+  ]);
+}
+
 /** A tone rule's condition in words, for the approval diff (any kernel shape). */
 function describeCondition(
-  when: ValidationPredicate,
+  when: RulePredicate,
   label: (fieldId: string) => string,
   /** The words of a choice, for a value that is one. */
   choice: (value: unknown) => string | undefined,
 ): string {
-  const operand = (o: ValidationOperand): string =>
+  const operand = (o: RuleOperand): string =>
     o.kind === 'literal'
       ? JSON.stringify(choice(o.scalar.value) ?? o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
         : o.kind === 'link'
           ? label(o.relationId)
-          : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
+          : o.kind === 'worked'
+            ? workedWords(o.expression, label, choice)
+            : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
   switch (when.kind) {
     case 'comparison':
       return `${operand(when.left)} ${COMPARISON_WORDS[when.operator] ?? when.operator} ${operand(when.right)}`;

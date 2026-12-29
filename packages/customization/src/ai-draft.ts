@@ -159,6 +159,7 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  formulaValidationDraft,
   whenThenValidationDraft,
 } from './validation-draft.js';
 import { offeredFacts, WhenThen } from './when-then.js';
@@ -3330,6 +3331,13 @@ function validationMember(
   }
   if (!message)
     throw new Error('Write the message a person reads when it is refused.');
+  if (choice.check === 'formula')
+    return formulaValidationDraft(target, {
+      formula: String(choice.formula ?? ''),
+      message,
+      passes: (choice.passes ?? {}) as Record<string, string>,
+      refused: (choice.refused ?? {}) as Record<string, string>,
+    });
   if (choice.check === 'atLeastOne')
     return oneOfSeveralValidationDraft(target, {
       fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),

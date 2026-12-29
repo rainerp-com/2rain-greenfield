@@ -141,7 +141,7 @@ import {
   MAXIMUM_WINDOW_SHIFT,
 } from './line-totals-schema.js';
 import {
-  FormulaValidationRuleDefinitionSchema,
+  ValidationPredicateDefinitionSchema,
   type VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
@@ -1358,10 +1358,9 @@ const FILTER_FIELD_KINDS = new Set([
 function parseAggregateFilter(value: unknown): CompiledAggregateFilter | null {
   if (!isRecord(value) || !exactKeys(value, ['fields', 'predicate']))
     return null;
-  const predicate =
-    FormulaValidationRuleDefinitionSchema.shape.predicate.safeParse(
-      value.predicate,
-    );
+  const predicate = ValidationPredicateDefinitionSchema.safeParse(
+    value.predicate,
+  );
   if (!predicate.success || !isRecord(value.fields)) return null;
   const fields: Record<string, FormulaValidationFieldType> = {};
   for (const [fieldId, type] of Object.entries(value.fields)) {
@@ -2757,6 +2756,66 @@ function arithmeticType(
     displayArithmeticType(term.operator, left, right) ??
     arithmeticRefusal(term.operator, left, right)
   );
+}
+
+/**
+ * FORMULAS-1: the type of a number a rule works out, by the rules of a stored
+ * value: one currency, one unit, 76 digits. `kindOf` types what stands in it.
+ */
+export function numberTypeOf(
+  term: DerivedTerm,
+  reads: {
+    readonly kindOf: (term: DerivedTerm) => FormulaType | string;
+    readonly dateOf: (term: DerivedTerm) => FormulaType | string;
+    readonly asks: (condition: DerivedCondition<DerivedTerm>) => string | null;
+  },
+): DisplayDecimalType | string {
+  let refusal: string | null = null;
+  const typeOf = (one: DerivedTerm): DisplayDecimalType | null => {
+    const type = reads.kindOf(one);
+    if (typeof type === 'string') refusal ??= type;
+    else if (type.kind === 'number') return type.type;
+    else refusal ??= NOT_A_NUMBER[type.kind];
+    return null;
+  };
+  switch (term.kind) {
+    case 'decimalLiteral':
+      return literalType(term.value);
+    case 'least':
+    case 'greatest':
+    case 'round':
+    case 'conditional': {
+      const type = calculationType(term, typeOf, reads.asks);
+      return type ?? refusal ?? 'Invalid derivation.';
+    }
+    case 'duration':
+    case 'dayCount':
+    case 'calendarCount': {
+      for (const end of [term.from, term.to]) {
+        const type = reads.dateOf(end);
+        if (typeof type === 'string') return type;
+        if (type.kind !== 'date') return 'Days are counted between two dates.';
+      }
+      if (term.kind !== 'duration') return DAY_COUNT_TYPE;
+      return term.unit === 'days'
+        ? {
+            precision: DURATION_INTEGER_DIGITS.days + term.scale,
+            scale: term.scale,
+            currency: null,
+            unit: null,
+          }
+        : 'A date has no time of day: measure between dates in days.';
+    }
+    case 'arithmetic': {
+      const left = typeOf(term.left);
+      const right = left && typeOf(term.right);
+      return left && right
+        ? arithmeticType(term, left, right)
+        : (refusal ?? 'Invalid derivation.');
+    }
+    default:
+      return 'Invalid derivation.';
+  }
 }
 
 /** FAB-GAPS-2: the term divides somewhere. */
@@ -5028,6 +5087,12 @@ export function bindLineTotals(
       return refuse(path, id, 'A priced line is a money amount, not a date.');
     if (targetOther && declaration.pricing)
       return refuse(path, id, 'A priced line is a money amount.');
+    if (targetOther && target.businessKey)
+      return refuse(
+        path,
+        id,
+        'A value no two records may share is typed by a person, not worked out.',
+      );
     const operands = termFields(declaration.expression);
     // X12: a stored derived value reads stored inputs and other derived
     // values of its row (in evaluation order), never a total: a total changes

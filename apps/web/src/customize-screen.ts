@@ -421,6 +421,7 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  formulaValidationDraft,
   whenThenValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
@@ -4779,10 +4780,24 @@ function validationForm(
     several.length > 1
       ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
       : '';
+  // FORMULAS-1: whatever a formula can say.
+  const { picker } = formulaFields(target);
+  const readable = picker.filter(({ collection }) => collection === undefined);
+  const examples = (side: string, words: string) =>
+    `<fieldset><legend>${words}</legend>${readable
+      .filter(({ relationId, total }) => relationId === undefined && !total)
+      .map(
+        (field) =>
+          `<label>${escapeHtml(field.label)} <input name="${escapeHtml(`${side}:${field.fieldId}`)}" maxlength="400"></label>`,
+      )
+      .join(' ')}</fieldset>`;
+  const byFormula = readable.length
+    ? `<form method="post" data-customize-form="formulaRule">${subject}<input type="hidden" name="check" value="formula"><fieldset class="panel"><legend>A rule with a formula</legend><p class="hint">A record is saved only where the formula answers yes. Use the names of Excel, for example and([Start] &lt; [End], len([Code]) = 8). An empty value answers no; ask isblank([Field]) where it may be empty. today() is the day of the company.</p><label>Formula <textarea name="formula" rows="3" maxlength="2000" required></textarea></label><details><summary>Fields you can use</summary><ul class="formula-fields">${readable.map((field) => `<li><code>${escapeHtml(formulaName(field))}</code></li>`).join('')}</ul></details><label>Message when it is refused <input name="message" maxlength="240" required></label><details><summary>Two examples, only when you are asked for them</summary><p class="hint">Fill in the fields the formula reads, once for a record that may be saved and once for one that may not.</p>${examples('passes', 'May be saved')}${examples('refused', 'Is refused')}</details><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+    : '';
   const whenThen = target.facts
     ? `<form method="post" data-customize-form="whenThen">${subject}<input type="hidden" name="check" value="whenThen"><fieldset class="panel"><legend>When …, then …</legend><p class="hint">For example: a field or a link that is required only when a choice has one option, and a link that must be empty when it has another.</p>${whenThenFields(target.facts, 'save')}<p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
     : '';
-  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${backLink()}`;
+  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${byFormula}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -5375,6 +5390,22 @@ export function patchFromForm(
           otherFieldId: second ?? first,
           ...(second ? { relationId: first } : {}),
           message: String(form.message ?? ''),
+        });
+      }
+      if (form.check === 'formula') {
+        const side = (name: string) =>
+          Object.fromEntries(
+            Object.entries(form).flatMap(([key, value]) =>
+              key.startsWith(`${name}:`) && typeof value === 'string'
+                ? [[key.slice(name.length + 1), value]]
+                : [],
+            ),
+          );
+        return formulaValidationDraft(validationTarget, {
+          formula: String(form.formula ?? ''),
+          message: String(form.message ?? ''),
+          passes: side('passes'),
+          refused: side('refused'),
         });
       }
       if (form.check === 'whenThen')
@@ -11103,6 +11134,21 @@ function drawingEditor(
       : ''
   }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9\\-]{0,63}" value="${field('id')}"></label>${area('description', 'What it shows', 3)}${area('body', 'Code: rows.map(...) to parts { tag, class, style, attributes, record, children }; a part with the record of its row opens it. HTML and SVG parts; rules give classes a style, also on hover, dark, narrow, wide and print. A place without a row reads “nothing you can see here”, never “free”.', 24)}${area('examples', 'Examples (one per line: Label | {inputs} | {"drawing": {"links": [records in order], "texts": [words in it]}})', 6)}${area('inputs', 'What it gets (one per line: key | text, integer, date or boolean, with ? where it may be empty | Label)', 10)}${area('outputs', 'What it gives', 1)}${area('draws', 'The view it draws, which column fills what, and how tall it stands (small, medium, large, long, veryLong). “hidden” names the yes-or-no column that says a value is not shown to the person; without it, that person is shown the table.', 16)}<p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft drawing</button></p></form>`;
 }
+
+/** How a person writes this field in a formula. */
+const formulaName = ({
+  label,
+  link,
+  relationId,
+}: Pick<
+  ReturnType<typeof formulaFields>['picker'][number],
+  'label' | 'link' | 'relationId'
+>): string =>
+  link !== undefined
+    ? `[${link}].[${label}]`
+    : relationId
+      ? `header[${label}]`
+      : `[${label}]`;
 
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */
 type FormulaInput = Readonly<Record<string, string>>;

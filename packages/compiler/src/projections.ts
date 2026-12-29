@@ -4251,6 +4251,11 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const workedOutFieldIds = new Set<string>(
+    packageRevision.languageVersion === 'v6'
+      ? (packageRevision.derivedDecimals ?? []).map(({ fieldId }) => fieldId)
+      : [],
+  );
   const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
@@ -4270,7 +4275,12 @@ function verificationPlanPayload(
       !ownNumberingOf(entry)?.onMoves &&
       !coreWrittenEntityIds.has(entry.entity.targetId),
   )) {
-    if (field.fieldType.kind === 'enumFieldType') {
+    // FORMULAS-1: nor is a choice a formula fills anybody's input: no write
+    // can name another option.
+    if (
+      field.fieldType.kind === 'enumFieldType' &&
+      !workedOutFieldIds.has(field.fieldId)
+    ) {
       addScenario({
         entityId: field.entity.targetId,
         kind: 'enumReject',

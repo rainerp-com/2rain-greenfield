@@ -81,19 +81,10 @@ export type DerivedCondition<T> =
       readonly kind: 'all' | 'any';
       readonly terms: readonly DerivedCondition<T>[];
     }
-  | NotCondition<T>
-  | YesCondition<T>;
-/** FORMULAS-1: the condition does not hold. */
-export interface NotCondition<T> {
-  readonly kind: 'not';
-  readonly term: DerivedCondition<T>;
-}
-/** FORMULAS-1: this yes/no is yes; an empty one is not. */
-export interface YesCondition<T> {
-  readonly kind: 'yes';
-  readonly of: T;
-}
-
+  /** FORMULAS-1: the condition does not hold. */
+  | { readonly kind: 'not'; readonly term: DerivedCondition<T> }
+  /** FORMULAS-1: this yes/no is yes; an empty one is not. */
+  | { readonly kind: 'yes'; readonly of: T };
 /**
  * FORMULAS-1: what a formula says beyond numbers and dates, over its own
  * operand term `T`. A number still goes through the terms above.
@@ -233,12 +224,26 @@ export type NumberTerm =
 
 /** ADR-0094 declarations (see line-totals.ts). */
 export type DerivedTerm =
-  | CallTerm<DerivedTerm>
-  | ChooseTerm<DerivedTerm>
-  | TestTerm<DerivedTerm>
-  | WrittenTextTerm
-  | WrittenDateTerm
-  | WrittenYesNoTerm
+  // FORMULAS-1: `FormulaTerm`, written out (an alias cannot name itself).
+  | {
+      readonly kind: 'call';
+      readonly name: FormulaFunction;
+      readonly args: readonly DerivedTerm[];
+      readonly scale?: number | undefined;
+    }
+  | {
+      readonly kind: 'choose';
+      readonly cases: readonly {
+        readonly when: DerivedCondition<DerivedTerm>;
+        readonly then: DerivedTerm;
+      }[];
+      readonly else?: DerivedTerm | undefined;
+      readonly emptyIs?: 'no' | undefined;
+    }
+  | { readonly kind: 'test'; readonly when: DerivedCondition<DerivedTerm> }
+  | { readonly kind: 'textLiteral'; readonly value: string }
+  | { readonly kind: 'dateLiteral'; readonly value: string }
+  | { readonly kind: 'yesNoLiteral'; readonly value: boolean }
   | {
       readonly kind: 'least';
       readonly left: DerivedTerm;
@@ -825,34 +830,15 @@ export function collectPriceTermSchema(
   return priceTerm;
 }
 
-export function lineTotalsSchemas(
+/** The one formula language of a stored value, of one worked out at the look
+ * and of a rule. */
+export function derivedTermSchema(
   canonicalId: z.ZodType<string>,
-  label: z.ZodType<string>,
   decimal: z.ZodType<string>,
-  predicate: z.ZodType<ValidationPredicate>,
-) {
-  // G13: one end of a window over a child date or date-time.
-  const windowBound = z.strictObject({
-    fieldId: canonicalId,
-    shift: z
-      .strictObject({
-        unit: z.enum(DATE_MATHS_UNITS),
-        amount: z.int().min(-MAXIMUM_WINDOW_SHIFT).max(MAXIMUM_WINDOW_SHIFT),
-      })
-      .optional(),
-    inclusive: z.boolean(),
-  });
-  const window = z
-    .strictObject({
-      fieldId: canonicalId,
-      from: windowBound.optional(),
-      to: windowBound.optional(),
-    })
-    .refine((value) => value.from !== undefined || value.to !== undefined);
+): z.ZodType<DerivedTerm> {
   // X7: a stored derived value's term also reads and moves dates.
   // FORMULAS-1: and text, yes/no and choices.
   const as = z.enum(READ_AS).optional();
-  const typed = z.string().min(1).max(2_000).optional();
   const term: z.ZodType<DerivedTerm> = z.lazy(() =>
     z.union([
       ...calculation(term, true),
@@ -895,6 +881,35 @@ export function lineTotalsSchemas(
       ]),
     ]),
   ) as z.ZodType<DerivedTerm>;
+  return term;
+}
+
+export function lineTotalsSchemas(
+  canonicalId: z.ZodType<string>,
+  label: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+  predicate: z.ZodType<ValidationPredicate>,
+) {
+  // G13: one end of a window over a child date or date-time.
+  const windowBound = z.strictObject({
+    fieldId: canonicalId,
+    shift: z
+      .strictObject({
+        unit: z.enum(DATE_MATHS_UNITS),
+        amount: z.int().min(-MAXIMUM_WINDOW_SHIFT).max(MAXIMUM_WINDOW_SHIFT),
+      })
+      .optional(),
+    inclusive: z.boolean(),
+  });
+  const window = z
+    .strictObject({
+      fieldId: canonicalId,
+      from: windowBound.optional(),
+      to: windowBound.optional(),
+    })
+    .refine((value) => value.from !== undefined || value.to !== undefined);
+  const typed = z.string().min(1).max(2_000).optional();
+  const term = derivedTermSchema(canonicalId, decimal);
   const derivedDecimal: z.ZodType<DerivedDecimalDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,

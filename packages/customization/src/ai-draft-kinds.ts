@@ -193,6 +193,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'compareFields',
         'atLeastOne',
         'whenThen',
+        'formula',
       ]),
       /** With whenThen: listed facts of the record; without when, always. */
       when: RecordFact.optional(),

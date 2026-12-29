@@ -3124,7 +3124,15 @@ class SemanticVerificationExecutor {
       { text: String(excludedValue) },
       record,
     );
-    if (!hasNoRecords(excluded)) {
+    if (
+      !hasNoRecords(excluded) &&
+      !this.#foundByAnotherField(
+        scenario,
+        witness.search,
+        excluded,
+        excludedValue,
+      )
+    ) {
       throw failure(
         'VERIFICATION_SEARCH_EXCLUSION_FAILED',
         `excluded field value was searchable: ${scenario.subjectId}`,
@@ -3157,6 +3165,49 @@ class SemanticVerificationExecutor {
    * or a capped result filled by other records -- is passed over; when every
    * pair is, no search can witness the probe.
    */
+  /**
+   * FORMULAS-1: a value worked out from other fields may stand in one of them
+   * (the first two letters of a searchable code), so a search for it finds the
+   * record by that field, as it should. Such a hit counts only where the value
+   * really stands in a searchable field of every record that was found; any
+   * other hit still says that the excluded field was searched.
+   */
+  #foundByAnotherField(
+    scenario: VerificationScenario,
+    search: VerificationQueryContract,
+    found: unknown,
+    value: unknown,
+  ): boolean {
+    const { inputContract } = this.#createOperation(scenario.entityId);
+    if (
+      !inputContract.derivedFields?.some(
+        ({ fieldId }) => fieldId === scenario.subjectId,
+      ) ||
+      !isRecord(found) ||
+      !Array.isArray(found.records)
+    )
+      return false;
+    const excluded = this.#excludedFieldsByEntity.get(scenario.entityId);
+    const searched = search.selections
+      .map(({ fieldId }) => fieldId)
+      .filter(
+        (fieldId) =>
+          fieldId !== scenario.subjectId && excluded?.has(fieldId) !== true,
+      );
+    const wanted = unicodeCaseFold(String(value));
+    return found.records.every(
+      (record) =>
+        isRecord(record) &&
+        isRecord(record.values) &&
+        searched.some((fieldId) => {
+          const held = (record.values as Record<string, unknown>)[fieldId];
+          return (
+            typeof held === 'string' && unicodeCaseFold(held).includes(wanted)
+          );
+        }),
+    );
+  }
+
   async #searchWitness(
     entityId: string,
     record: VerificationRecord,

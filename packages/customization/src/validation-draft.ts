@@ -1,5 +1,12 @@
 import type { ReadAs } from '../../canonical-model/src/line-totals-schema.js';
-import type { FormulaField } from './formula-text.js';
+import {
+  derivedOperandIds,
+  type DerivedTerm,
+} from '../../canonical-model/src/line-totals.js';
+import { placeDerivedTerm } from './apply/derived-value.js';
+import { DEFAULT_NESTED_QUOTIENT_SCALE } from './derived-value.js';
+import { formulaFields } from './formula-fields.js';
+import { parseFormula, sampleOf, type FormulaField } from './formula-text.js';
 import { createHash } from 'node:crypto';
 
 import {
@@ -8,6 +15,7 @@ import {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   VALIDATION_NODE_VERSION as schemaVersion,
+  type RulePredicate,
   type ValidationOperand,
   type ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
@@ -262,6 +270,105 @@ export function whenThenValidationDraft(
   };
 }
 
+/** FORMULAS-1: the values a person gives for one example, by field label key. */
+export type ExampleValues = Readonly<Record<string, string>>;
+/**
+ * FORMULAS-1: the record is saved only where this formula answers yes. Where no
+ * example is found by itself, the person gives one that passes and one that is
+ * refused: the values the formula reads, no more.
+ */
+export function formulaValidationDraft(
+  target: LiteralValidationTarget,
+  input: {
+    readonly formula: string;
+    readonly message: string;
+    readonly passes?: ExampleValues;
+    readonly refused?: ExampleValues;
+  },
+): ValidationPatch {
+  const { picker } = formulaFields(target);
+  const parsed = parseFormula(input.formula, picker, undefined, true);
+  if (parsed.status === 'refused') throw new Error(parsed.message);
+  if (parsed.aggregates?.length)
+    throw new Error(
+      'Add this total to the record first, then use its name in the rule.',
+    );
+  if (parsed.gives !== 'yesNo')
+    throw new Error(
+      'A rule asks a formula that answers yes or no, such as [Amount] > 0.',
+    );
+  const totals = new Map(
+    (target.totals ?? []).map(({ label, fieldId }) => [label, fieldId]),
+  );
+  const { expression, missing } = placeDerivedTerm(
+    parsed.term,
+    DEFAULT_NESTED_QUOTIENT_SCALE,
+    (label) => totals.get(label) ?? null,
+  );
+  if (missing !== null)
+    throw new Error(`No total of this record is named “${missing}”.`);
+  const term = expression as unknown as DerivedTerm;
+  const read = picker.filter(
+    ({ fieldId, relationId, collection }) =>
+      relationId === undefined &&
+      collection === undefined &&
+      derivedOperandIds(term).has(fieldId),
+  );
+  const anchor = read.find(({ total }) => !total);
+  if (!anchor)
+    throw new Error('A rule reads at least one field of the record itself.');
+  const example = (given: ExampleValues = {}) =>
+    Object.fromEntries(
+      read.flatMap((field) => {
+        const value = given[field.fieldId]?.trim();
+        return field.total
+          ? []
+          : [
+              [
+                field.fieldId,
+                value ? (sampleOf(value, field) as string | boolean) : null,
+              ],
+            ];
+      }),
+    );
+  const given = [input.passes, input.refused].some((one) =>
+    Object.values(one ?? {}).some((value) => value.trim()),
+  );
+  const these = createHash('sha256')
+    .update(JSON.stringify(expression))
+    .digest('hex')
+    .slice(0, 12);
+  const patch = validationPatch(
+    target,
+    anchor.fieldId,
+    `formula_${these}`,
+    input.message,
+    {
+      schemaVersion,
+      kind: 'comparison',
+      operator: 'equal',
+      left: { schemaVersion, kind: 'worked', expression: term },
+      right: {
+        schemaVersion,
+        kind: 'literal',
+        scalar: { kind: 'boolean', value: true },
+      },
+    },
+  );
+  return given
+    ? {
+        ...patch,
+        rule: {
+          ...patch.rule,
+          examples: {
+            passes: example(input.passes),
+            refused: example(input.refused),
+          },
+        },
+      }
+    : patch;
+}
+
 export function fieldComparisonValidationDraft(
   target: LiteralValidationTarget,
   input: {
@@ -330,7 +437,7 @@ function validationPatch(
   fieldId: string,
   idSuffix: string,
   message: string,
-  predicate: ValidationPredicate,
+  predicate: RulePredicate,
 ): ValidationPatch {
   const [namespace = '', localField = ''] = fieldId.split(
     /:(?:field|relation)\./u,

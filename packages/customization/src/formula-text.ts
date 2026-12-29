@@ -1606,14 +1606,20 @@ const hundredth = (text: string): string => {
     false,
   );
 };
-/** The name of a total with conditions, within the 80 letters of a name. */
+/**
+ * The name of a total with conditions: what it is, a number made of all of it,
+ * and its conditions as far as the 80 letters of a name go. The number stands
+ * in front, because an ID is made of the first letters of a name and leaves
+ * out the signs.
+ */
 const named80 = (plain: string, said: string): string => {
-  const label = `${plain}: ${said}`;
-  if (label.length <= 80) return label;
   let sum = 0;
-  for (const letter of label)
+  for (const letter of `${plain}: ${said}`)
     sum = (sum * 31 + letter.codePointAt(0)!) % 99_991;
-  return `${label.slice(0, 73)} #${String(sum)}`;
+  const [word = '', ...rest] = plain.split(' ');
+  return `${word} #${String(sum)} ${rest.join(' ')}: ${said}`
+    .slice(0, 80)
+    .trim();
 };
 /** Written options in the place of the answer become the choice's own. */
 function filling(
