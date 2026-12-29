@@ -1,0 +1,173 @@
+import { onlySuite, readCiJobs, readSteps } from './ci-job-names.mjs';
+import { grep, shardTags } from './pr-narrow-reuse.mjs';
+
+// CI-ONCE-5: a small run in which GitHub's clock stopped a job, and no test had
+// failed, is "not finished" and not red. proven-reuse.mjs then takes the later
+// green run of the same files. Whatever is not certain here stays red.
+//
+// What tells it, and why a branch cannot make its own red look like this:
+//   - The time a job took and how it and its steps ended are GitHub's own. The
+//     limit is the one in ci.yml. The annotation "exceeded the maximum execution
+//     time" is not read: any step can print one (`::error::`).
+//   - A test that fails and then waits for the clock has its "not ok" in the
+//     log. The runner puts "# " before every line that a test prints, so a test
+//     can neither take that line away nor write the runner's closing lines.
+//   - Node leaves a failure out when it stops before that file's turn or beside
+//     another test of the same file. So either the runner told its closing
+//     count, or the step runs one file after another and none of its files runs
+//     tests side by side.
+// The names of jobs and steps come from ci.yml. It is the same file in both
+// runs and in the commit under test: only documents changed between them.
+
+const GATE = 'CI gate';
+const ROLL_UP = 'Executed-file reachability (quick ';
+const STOP_LINE = '##[error]The operation was canceled.';
+const QUICK_NODE = '.github/scripts/run-quick-node.mjs';
+const POSTGRES_SUITE = 'test/helpers/run-postgres-suite.ts';
+// A test that sets its own concurrency, in any spelling of the option.
+const SIDE_BY_SIDE = '(^|[^-[:alnum:]_])concurrency[\'"]?[[:space:]]*[:,}]';
+const CLOSING = [
+  /^1\.\.\d+$/u,
+  /^# tests \d+$/u,
+  /^# suites \d+$/u,
+  /^# pass \d+$/u,
+  /^# fail 0$/u,
+  /^# cancelled 0$/u,
+  /^# skipped \d+$/u,
+  /^# todo \d+$/u,
+  /^# duration_ms [\d.]+$/u,
+];
+
+const endedWell = ({ conclusion }) =>
+  ['success', 'skipped'].includes(conclusion);
+
+const namesOf = ({ name, matrix }) =>
+  (matrix?.values ?? [null]).map((value) =>
+    name.replaceAll(`\${{ matrix.${matrix?.key} }}`, value),
+  );
+
+/** The seconds that ci.yml gives a job of a small run, or null. */
+function limitOf(job) {
+  const [, plain, quick] =
+    /^ {4}timeout-minutes: (?:(\d+)|\$\{\{ needs\.select\.outputs\.tier == 'quick' && (\d+) \|\| \d+ \}\})$/mu.exec(
+      job.body,
+    ) ?? [];
+  return plain || quick ? Number(plain ?? quick) * 60 : null;
+}
+
+// The files of a step that runs one after another, or null when that is not known.
+function filesInTurn(git, job, { run }, lines) {
+  const inTurn = (path) =>
+    git('show', `HEAD:${path}`).includes("'--test-concurrency=1'");
+  if (run === `node --import tsx ${QUICK_NODE}` && inTurn(QUICK_NODE)) {
+    const from = lines.indexOf(`##[group]Run ${run}`);
+    const to = lines.indexOf('##[endgroup]', from);
+    const given = lines
+      .slice(from, to)
+      .find((line) => line.startsWith('  CI_FILES: '));
+    return from >= 0 && to >= 0 && given
+      ? JSON.parse(given.slice('  CI_FILES: '.length))
+      : null;
+  }
+  const { script } = onlySuite(job);
+  if (!script || run !== `corepack pnpm ${script}`) return null;
+  const { scripts } = JSON.parse(git('show', 'HEAD:package.json'));
+  const suite =
+    / test\/helpers\/run-postgres-suite\.ts (postgres-[\w-]+)$/u.exec(
+      scripts[script] ?? '',
+    )?.[1];
+  if (!suite || !inTurn(POSTGRES_SUITE)) return null;
+  return [...shardTags(git)]
+    .filter(([, tag]) => tag.suite === suite)
+    .map(([path]) => path);
+}
+
+// Why this job's end is not certainly the clock's alone, or null.
+async function doubtOf({ git, shown, job, readLog }) {
+  const limit = job && limitOf(job);
+  const took =
+    (Date.parse(shown.completed_at) - Date.parse(shown.started_at)) / 1000;
+  if (!['cancelled', 'timed_out'].includes(shown.conclusion) || !limit)
+    return 'was red';
+  if (!(took >= limit)) return 'ended before its time limit';
+  let lines;
+  try {
+    lines = (await readLog(shown.id))
+      .split(/\r?\n/u)
+      .map((line) => line.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /u, ''));
+  } catch (error) {
+    return `has a log that cannot be read (${error.message})`;
+  }
+  const steps = shown.steps ?? [];
+  const cut = steps.filter((step) => !endedWell(step));
+  const step =
+    cut.length === 1 &&
+    cut[0].conclusion === 'cancelled' &&
+    readSteps(job).find(({ name }) => name === cut[0].name);
+  if (!step) return 'was not stopped in one step';
+  if (lines.some((line) => /^\s*(?:not ok\b|Bail out!)/u.test(line)))
+    return 'had a failed test';
+  const at = lines.indexOf(STOP_LINE);
+  if (at < 0 || lines.filter((line) => line.startsWith('##[error]')).length > 1)
+    return 'tells another error than the stop';
+  const last = lines.slice(Math.max(0, at - CLOSING.length), at);
+  if (
+    last.length === CLOSING.length &&
+    CLOSING.every((shape, i) => shape.test(last[i]))
+  )
+    return null;
+  const files = filesInTurn(git, job, step, lines);
+  const besides = new Set(
+    grep(git, '-lE', '-e', SIDE_BY_SIDE, '--', 'test', 'apps'),
+  );
+  return files?.length && !files.some((path) => besides.has(path))
+    ? null
+    : 'may hide a failed test: its files or tests ran side by side';
+}
+
+/**
+ * The jobs that the clock stopped in a small run that was red for nothing else:
+ * `{ stopped: [name] }`, or `{ doubt }` with the reason why it stays red.
+ */
+export async function stoppedByClock({ git, jobs, readLog }) {
+  const known = readCiJobs(git('show', 'HEAD:.github/workflows/ci.yml'));
+  const stopped = [];
+  for (const shown of jobs) {
+    if (endedWell(shown) || shown.name === GATE) continue;
+    if (shown.name.startsWith(ROLL_UP)) {
+      // It asks first how the jobs ended, and says no to one that was stopped.
+      const red = (shown.steps ?? []).filter((step) => !endedWell(step));
+      if (red.length === 1 && red[0].name === 'Check required job conclusions')
+        continue;
+      return { doubt: 'the roll-up was red for something else' };
+    }
+    const job = known.find((one) => namesOf(one).includes(shown.name));
+    const doubt = await doubtOf({ git, shown, job, readLog });
+    if (doubt) return { doubt: `"${shown.name}" ${doubt}` };
+    stopped.push(shown.name);
+  }
+  return stopped.length ? { stopped } : { doubt: 'no job was stopped' };
+}
+
+/** Did the later run begin after the earlier one, and end green all that it ran? */
+export function ranToTheEnd(earlier, later, created) {
+  const nameOf = ({ name }) => (name.startsWith(ROLL_UP) ? ROLL_UP : name);
+  return earlier
+    .filter(({ conclusion }) => conclusion !== 'skipped')
+    .every((job) => {
+      const same = later.filter((other) => nameOf(other) === nameOf(job));
+      return (
+        same.length === 1 &&
+        same[0].conclusion === 'success' &&
+        Date.parse(created) > Date.parse(job.completed_at) &&
+        (job.name === GATE ||
+          (job.steps ?? [])
+            .filter(({ conclusion }) => conclusion !== 'skipped')
+            .every(({ name }) =>
+              same[0].steps?.some(
+                (step) => step.name === name && step.conclusion === 'success',
+              ),
+            ))
+      );
+    });
+}

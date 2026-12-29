@@ -142,7 +142,7 @@ export function smallSteps(git, head, limit = WALK_LIMIT) {
   return steps;
 }
 
-function grep(git, ...args) {
+export function grep(git, ...args) {
   try {
     return git('grep', ...args)
       .split('\n')

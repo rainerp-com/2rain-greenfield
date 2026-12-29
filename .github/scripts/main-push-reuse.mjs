@@ -51,7 +51,10 @@ export async function readAttemptJobs(run, get) {
   return jobs;
 }
 
-export function repositoryGet(env = process.env) {
+export function repositoryGet(
+  env = process.env,
+  read = (response) => response.json(),
+) {
   const api = env.GITHUB_API_URL ?? 'https://api.github.com';
   return async (path) => {
     const response = await fetch(
@@ -65,7 +68,7 @@ export function repositoryGet(env = process.env) {
       },
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
+    return read(response);
   };
 }
 

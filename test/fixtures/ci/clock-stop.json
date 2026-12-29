@@ -1,0 +1,833 @@
+{
+  "_": "GitHub's own answers of 29 December 2026 about runs 52515399524 and 52528358046, without the jobs that were skipped and the roll-up's downloads of evidence; and the end of the log of job 161534874049 (28 December), which the clock stopped after 25 minutes.",
+  "52515399524": {
+    "id": 52515399524,
+    "run_attempt": 1,
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "display_title": "CI quick · 859d01c2a809d052f866885e921a8f52ead4ea12",
+    "created_at": "2026-12-29T11:56:41Z",
+    "updated_at": "2026-12-29T12:53:12Z",
+    "jobs": [
+      {
+        "id": 162471227288,
+        "name": "Select CI tier and covered tests",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:56:44Z",
+        "completed_at": "2026-12-29T11:57:30Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/ci-selection.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/main-push-reuse.mjs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run node .github/scripts/proven-reuse.mjs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run node .github/scripts/pr-records-reuse.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/pr-narrow-reuse.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "An earlier full run is reused",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 162471651484,
+        "name": "Clean install, quality, and build",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:32Z",
+        "completed_at": "2026-12-29T12:07:48Z"
+      },
+      {
+        "id": 162471651522,
+        "name": "Unit upgrade replays",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:05:56Z"
+      },
+      {
+        "id": 162471651720,
+        "name": "Architecture and hygiene tests",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:04:30Z"
+      },
+      {
+        "id": 162471652087,
+        "name": "Unit walkthroughs",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:10:20Z"
+      },
+      {
+        "id": 162471652090,
+        "name": "Unit tests (part 3)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:12:28Z"
+      },
+      {
+        "id": 162471652130,
+        "name": "Unit tests (part 11)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:12:10Z"
+      },
+      {
+        "id": 162471652136,
+        "name": "Unit tests (part 7)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:32Z",
+        "completed_at": "2026-12-29T12:07:05Z"
+      },
+      {
+        "id": 162471652155,
+        "name": "Long architecture tests (preflight, records, locks)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:22:04Z"
+      },
+      {
+        "id": 162471652161,
+        "name": "Unit tests (part 4)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:11:33Z"
+      },
+      {
+        "id": 162471652162,
+        "name": "Unit tests (part 2)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:13:36Z"
+      },
+      {
+        "id": 162471652191,
+        "name": "Compiler, integration, agent and selected tests",
+        "conclusion": "cancelled",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:52:33Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Enable Corepack",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install frozen dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build",
+            "conclusion": "success"
+          },
+          {
+            "name": "Begin executed-file evidence run",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch the older commits these tests read",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run compiler tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run integration tests",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run agent tests",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run web surface contracts",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run the selected node tests",
+            "conclusion": null
+          },
+          {
+            "name": "Install Chromium for selected specs",
+            "conclusion": null
+          },
+          {
+            "name": "Run the selected browser specs",
+            "conclusion": null
+          },
+          {
+            "name": "Retain node-suites executed-file evidence",
+            "conclusion": null
+          },
+          {
+            "name": "Retain language coverage receipts (node-suites)",
+            "conclusion": null
+          },
+          {
+            "name": "Check repository cleanliness after the tests",
+            "conclusion": null
+          },
+          {
+            "name": "Post Set up pinned Node.js",
+            "conclusion": null
+          },
+          {
+            "name": "Post Check out repository",
+            "conclusion": null
+          }
+        ]
+      },
+      {
+        "id": 162471652192,
+        "name": "Unit tests (part 5)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:08:43Z"
+      },
+      {
+        "id": 162471652202,
+        "name": "Unit tests (part 6)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:13:30Z"
+      },
+      {
+        "id": 162471652206,
+        "name": "Unit tests (part 10)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:07:46Z"
+      },
+      {
+        "id": 162471652243,
+        "name": "Unit tests (part 1)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:11:43Z"
+      },
+      {
+        "id": 162471652255,
+        "name": "Unit tests (part 8)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:11:51Z"
+      },
+      {
+        "id": 162471652295,
+        "name": "Unit tests (part 9)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:13:27Z"
+      },
+      {
+        "id": 162471652385,
+        "name": "Dependency and secret scans (remainder-4)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:05:44Z"
+      },
+      {
+        "id": 162471652455,
+        "name": "Dependency and secret scans (remainder-1)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:04:47Z"
+      },
+      {
+        "id": 162471652547,
+        "name": "Dependency and secret scans (ancestry)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:32Z",
+        "completed_at": "2026-12-29T12:06:36Z"
+      },
+      {
+        "id": 162471652597,
+        "name": "Dependency and secret scans (remainder-3)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:02:40Z"
+      },
+      {
+        "id": 162471652640,
+        "name": "Dependency and secret scans (remainder-2)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T11:57:33Z",
+        "completed_at": "2026-12-29T12:01:38Z"
+      },
+      {
+        "id": 162502534549,
+        "name": "Executed-file reachability (quick 859d01c2a809d052f866885e921a8f52ead4ea12)",
+        "conclusion": "failure",
+        "started_at": "2026-12-29T12:52:35Z",
+        "completed_at": "2026-12-29T12:52:56Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Enable Corepack",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install frozen dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check required job conclusions",
+            "conclusion": "failure"
+          },
+          {
+            "name": "Verify the tested commit",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Begin executed-file evidence run",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare executed files with repository discovery",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Summarize test file timings",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Set up pinned Node.js",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 162502748170,
+        "name": "CI gate",
+        "conclusion": "failure",
+        "started_at": "2026-12-29T12:52:58Z",
+        "completed_at": "2026-12-29T12:53:12Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/ci-gate.mjs",
+            "conclusion": "failure"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "52528358046": {
+    "id": 52528358046,
+    "run_attempt": 1,
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "display_title": "CI quick · d58b57bc14d7094d273bfd0343b1d4ff1194c3b8",
+    "created_at": "2026-12-29T13:14:22Z",
+    "updated_at": "2026-12-29T13:57:10Z",
+    "jobs": [
+      {
+        "id": 162515107551,
+        "name": "Select CI tier and covered tests",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:14:25Z",
+        "completed_at": "2026-12-29T13:15:13Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/ci-selection.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/main-push-reuse.mjs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run node .github/scripts/proven-reuse.mjs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run node .github/scripts/pr-records-reuse.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/pr-narrow-reuse.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "An earlier full run is reused",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 162515608192,
+        "name": "Clean install, quality, and build",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:26:01Z"
+      },
+      {
+        "id": 162515608649,
+        "name": "Unit tests (part 3)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:50Z"
+      },
+      {
+        "id": 162515608691,
+        "name": "Unit tests (part 4)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:29:27Z"
+      },
+      {
+        "id": 162515608711,
+        "name": "Unit tests (part 7)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:27:50Z"
+      },
+      {
+        "id": 162515608717,
+        "name": "Unit tests (part 5)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:16Z",
+        "completed_at": "2026-12-29T13:28:50Z"
+      },
+      {
+        "id": 162515608719,
+        "name": "Unit tests (part 11)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:29:49Z"
+      },
+      {
+        "id": 162515608737,
+        "name": "Unit tests (part 2)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:31:20Z"
+      },
+      {
+        "id": 162515608738,
+        "name": "Unit tests (part 1)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:32:30Z"
+      },
+      {
+        "id": 162515608744,
+        "name": "Unit tests (part 8)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:33Z"
+      },
+      {
+        "id": 162515608753,
+        "name": "Unit tests (part 9)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:27:43Z"
+      },
+      {
+        "id": 162515608854,
+        "name": "Unit tests (part 10)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:26:30Z"
+      },
+      {
+        "id": 162515608863,
+        "name": "Unit tests (part 6)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:49Z"
+      },
+      {
+        "id": 162515609127,
+        "name": "Architecture and hygiene tests",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:16Z",
+        "completed_at": "2026-12-29T13:23:31Z"
+      },
+      {
+        "id": 162515609151,
+        "name": "Unit walkthroughs",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:32:34Z"
+      },
+      {
+        "id": 162515609203,
+        "name": "Unit upgrade replays",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:48Z"
+      },
+      {
+        "id": 162515609265,
+        "name": "Long architecture tests (preflight, records, locks)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:38:28Z"
+      },
+      {
+        "id": 162515609325,
+        "name": "Dependency and secret scans (remainder-2)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:21:25Z"
+      },
+      {
+        "id": 162515609374,
+        "name": "Compiler, integration, agent and selected tests",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:39:25Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Enable Corepack",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install frozen dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build",
+            "conclusion": "success"
+          },
+          {
+            "name": "Begin executed-file evidence run",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch the older commits these tests read",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run compiler tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run integration tests",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run agent tests",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run web surface contracts",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run the selected node tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install Chromium for selected specs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run the selected browser specs",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Retain node-suites executed-file evidence",
+            "conclusion": "success"
+          },
+          {
+            "name": "Retain language coverage receipts (node-suites)",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check repository cleanliness after the tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 162515609426,
+        "name": "Dependency and secret scans (remainder-4)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:36Z"
+      },
+      {
+        "id": 162515609430,
+        "name": "Dependency and secret scans (remainder-1)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:22:22Z"
+      },
+      {
+        "id": 162515609451,
+        "name": "Dependency and secret scans (remainder-3)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:21:48Z"
+      },
+      {
+        "id": 162515610036,
+        "name": "Dependency and secret scans (ancestry)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:15:15Z",
+        "completed_at": "2026-12-29T13:25:41Z"
+      },
+      {
+        "id": 162529938729,
+        "name": "Executed-file reachability (quick d58b57bc14d7094d273bfd0343b1d4ff1194c3b8)",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:55:24Z",
+        "completed_at": "2026-12-29T13:56:29Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Enable Corepack",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install frozen dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check required job conclusions",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the tested commit",
+            "conclusion": "success"
+          },
+          {
+            "name": "Begin executed-file evidence run",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare executed files with repository discovery",
+            "conclusion": "success"
+          },
+          {
+            "name": "Summarize test file timings",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Set up pinned Node.js",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Check out repository",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 162540156248,
+        "name": "CI gate",
+        "conclusion": "success",
+        "started_at": "2026-12-29T13:56:57Z",
+        "completed_at": "2026-12-29T13:57:10Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Download the commit under test",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run node .github/scripts/ci-gate.mjs",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "161534874049": [
+    "2026-12-28T06:27:36.6818896Z   ...",
+    "2026-12-28T06:27:36.6819377Z # Subtest: the role catalog mirror leaves an Overbook permission out of \"all\" and keeps it for a role that names it (ruling 3)",
+    "2026-12-28T06:27:36.6819834Z ok 185 - the role catalog mirror leaves an Overbook permission out of \"all\" and keeps it for a role that names it (ruling 3)",
+    "2026-12-28T06:27:36.6819911Z   ---",
+    "2026-12-28T06:27:36.6819998Z   duration_ms: 1422.014326",
+    "2026-12-28T06:27:36.6820080Z   type: 'test'",
+    "2026-12-28T06:27:36.6820155Z   ...",
+    "2026-12-28T06:27:36.6820227Z 1..185",
+    "2026-12-28T06:27:36.6820314Z # tests 515",
+    "2026-12-28T06:27:36.6820399Z # suites 0",
+    "2026-12-28T06:27:36.6820475Z # pass 515",
+    "2026-12-28T06:27:36.6820554Z # fail 0",
+    "2026-12-28T06:27:36.6820635Z # cancelled 0",
+    "2026-12-28T06:27:36.6820720Z # skipped 0",
+    "2026-12-28T06:27:36.6820800Z # todo 0",
+    "2026-12-28T06:27:36.6820908Z # duration_ms 1128379.57974",
+    "2026-12-28T06:27:36.6921330Z ##[error]The operation was canceled.",
+    "2026-12-28T06:27:36.7040360Z Post job cleanup."
+  ]
+}

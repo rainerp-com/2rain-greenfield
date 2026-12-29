@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
+import { ranToTheEnd, stoppedByClock } from './clock-stop.mjs';
 import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
 import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
@@ -54,6 +55,7 @@ async function lookupQueue({
   runId,
   critical,
   now,
+  readLog,
 }) {
   const [commit, ...parents] = git('rev-list', '--parents', '-n', '1', 'HEAD')
     .trim()
@@ -181,6 +183,9 @@ async function lookupQueue({
     // green one was that repeat, so now everything runs. A push of records or
     // documents, or an empty one, is no cure and does not start the count again;
     // a changed test, helper or control is, and ends the walk.
+    // CI-ONCE-5: a run that only the clock stopped is not finished, not red. Once
+    // for each job: the second stop is a red.
+    const clock = new Set();
     for (const { candidate, changed } of smallSteps(git, head)) {
       if (!changed.every((path) => path.endsWith('.md'))) break;
       for (const other of await listed(
@@ -200,10 +205,26 @@ async function lookupQueue({
                 name !== 'CI gate' &&
                 ['failure', 'timed_out'].includes(conclusion),
             ))
-        )
-          return no(
-            `small run ${other.id} was red before without a cure since`,
-          );
+        ) {
+          const say = (why) =>
+            no(
+              `small run ${other.id} was red before without a cure since: ${why}`,
+            );
+          if (other.run_attempt !== 1) return say('it was run again');
+          const { stopped, doubt } = await stoppedByClock({
+            git,
+            jobs: shown,
+            readLog,
+          });
+          if (doubt) return say(doubt);
+          for (const name of stopped) {
+            if (clock.has(name))
+              return say(`the clock stopped "${name}" a second time`);
+            clock.add(name);
+          }
+          if (!ranToTheEnd(shown, jobs, run.created_at))
+            return say(`run ${run.id} did not run all of it to the end`);
+        }
       }
     }
     return yes(run);
@@ -276,6 +297,7 @@ export async function decideProven({
   get,
   critical = criticalDiff,
   now = Date.now(),
+  readLog,
 }) {
   try {
     const queue = env.GITHUB_EVENT_NAME === 'merge_group';
@@ -311,6 +333,7 @@ export async function decideProven({
           runId: Number(env.GITHUB_RUN_ID),
           critical,
           now,
+          readLog,
         })
       : await lookupMain({ git, get, sha });
   } catch (error) {
@@ -333,6 +356,10 @@ async function main() {
     env: process.env,
     git: runGit(process.cwd()),
     get: patiently(repositoryGet()),
+    readLog: (job) =>
+      patiently(repositoryGet(process.env, (response) => response.text()))(
+        `actions/jobs/${job}/logs`,
+      ),
   });
   console.log(JSON.stringify(decision));
   if (!decision.proven) return;
