@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 
+import { todayIn } from '../../packages/canonical-model/src/far-dates.js';
 import {
   draftSlotDates,
   draftSlotLate,
@@ -29,6 +30,7 @@ import {
   N,
   withProofWorld,
   words,
+  ZONE,
   type Json,
   type ProofWorld,
 } from '../helpers/proof-world.js';
@@ -67,7 +69,8 @@ async function story(t: TestContext, w: ProofWorld): Promise<void> {
   await w.books();
   const alder = await w.party('Alder');
   const birk = await w.party('Birk');
-  const today = later(new Date().toISOString().slice(0, 10) + 'T09:00', 0);
+  // The day of the company, which is not the day in UTC for some hours.
+  const today = later(todayIn(ZONE, Date.now()) + 'T09:00', 0);
   const day = (n: number, time = '09:00') =>
     later(today, n).slice(0, 11) + time;
   const iso = (civil: string) => new Date(at(civil)).toISOString();
