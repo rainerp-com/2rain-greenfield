@@ -268,12 +268,12 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     'packages/postgres-provider/src/tick-run.ts',
-    // BOOKS-GAPS-1: the one yes to a write-off covers the Issue and the use of
-    // its credit note; the press is compared with what was read before it stands.
-    'packages/postgres-provider/src/write-off-step.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their
     // yes, whose digest is what they read. Never for the workflow's robot.
     'packages/postgres-provider/src/workflow-answers.ts',
+    // BOOKS-GAPS-1: the one yes to a write-off covers the Issue and the use of
+    // its credit note; the press is compared with what was read before it stands.
+    'packages/postgres-provider/src/write-off-step.ts',
   ]);
 });

@@ -77,7 +77,7 @@ test(
           const [done, , asked] = await choose(y.second);
           // Each test made a “Main” and a “Second”: their codes tell them apart.
           const place = (name: string, id: string) =>
-            `<td><a [^>]*>${name} · L-${id.slice(0, 8)}</a>`;
+            `<td><a [^>]*>${name} \\(L-${id.slice(0, 8)}\\)</a>`;
           assert.match(
             asked,
             new RegExp(
