@@ -4,7 +4,7 @@ Status: BUILT
 CI tier: pull request
 Branch `packet/APPROVAL-STEPS-1` from `packet/BATCH-286`. Critical: rights, money, migration 0404 (number provisional: the stream has no gaps, so not 0484).
 
-**Grants: none new for a person, role or table.** Four functions are made again with the grant they had: `move_approval_worklist` and `move_approval_rows` for `north_star_module_runtime` alone; `move_approval_standing`, `_request`, `_decide`, `_consume`, `_next_step` for `north_star_runtime` and `north_star_module_runtime`. `_other_step`, `_had_part`, `_step_free`, `_gives_way`, `_instead`, `_stands` and the two new ones (`_withdraw`, `_passage_over`) are granted to nobody.
+**Grants: none new for a person, role or table.** Restated functions keep the callers they had: `move_approval_worklist` and `_rows` `north_star_module_runtime` alone; `_standing`, `_request`, `_decide`, `_consume` and `_next_step` `north_star_runtime` and `north_star_module_runtime`. `_other_step`, `_had_part`, `_step_free`, `_gives_way`, `_instead`, `_stands` and the three new ones (`_answers`, `_withdraw`, `_passage_over`) are granted to nobody. The schema snapshot shows it.
 **RULE ZERO.** Which block? The approval of an action (`requireApproval`), widened; no second one, no page. Can a company build it without us? Yes, in Customize or by the assistant's draft, on every record type with actions. No code names a type, a field or a trade.
 
 ## What a company can do now
@@ -33,11 +33,12 @@ On a made-up company that burns pots (`approval-steps-design.ts`):
 - `approval-steps-people`: two at the same moment; the tick; another linked record; an old yes after a change of stage; after the action; a second company has none of it; a go-live while records wait.
 - `owner-clicks-approval-steps`: by hand in Customize. `approval-steps-assistant`: through the assistant's draft (scripted model), then taken off while a record waits.
 - `approval-steps-closed`: closed in SQL; withdrawn once; a list of every function that reads the requests, so the next one is not forgotten.
-- 11 controls in `test/evidence/APPROVAL-STEPS-1.expected-red.json`: @@CONTROLS@@
-- **Speed**, 10,000 waiting requests with steps beside 100,000 old: @@SPEED@@ The first build took over 50 s: the steps were compared with each other. Records whose steps stand alike now get one answer; the new text gave the same rows as the old one for five people on mixed data.
+- 11 controls in `test/evidence/APPROVAL-STEPS-1.expected-red.json`: what cannot be told skips; an old yes after a change; another linked record; an old yes after a change of stage; a skipped step raised after the action; the same person twice; the asker approves by the tick; the line limit lost; closed in the worker; closed in SQL; a withdrawn request decided.
+- **Speed**, 10,000 waiting requests with steps beside 100,000 old: a page of the list 0.8 to 1.2 s (limit of a page: 2 s), 1.0 s for a person with two roles; one approval of three steps with its press 2.9 s. The first build took over 50 s: every request was compared with every other. Records whose steps stand alike now get one answer. The new text gave the same rows as the old one for five people on mixed data, also where nobody holds a role.
 
 ## Found on the way
 A person of another step was told "not asked yet" about a step that waited for somebody else. Cured; `approval-steps-people` holds it.
+To decide one request the server read every record that waited for that person, one by one: minutes with 10,000. It now reads the one. This was so before this packet, for every kind of approval.
 
 ## Limits, and the small points of the read
 - An amount below zero counts as it is written, not by its size; the form says it.
