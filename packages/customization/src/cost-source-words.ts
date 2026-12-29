@@ -74,7 +74,7 @@ export function costSourceRollbackSentence(
   // FINISH-COST-1: the right to read a type stays on the roles people hold, and
   // is asked for as it was the day before.
   const costs = then.size
-    ? `Average costs and stock values are then shown only to who may read ${them} today: a role given while ${was} ${labels.length > 1 ? 'are' : 'is'} out does not bring that right.${finishes ? ' Who sees them can still put finished goods into stock and undo a finish; nobody else can.' : ''}`
+    ? `If goods came in by ${them}, average costs and stock values are then shown only to who may read ${them} today: a role given while ${was} ${labels.length > 1 ? 'are' : 'is'} out does not bring that right.${finishes ? ' Who sees them can still put finished goods into stock and undo a finish; nobody else can.' : ''} If nothing came in by ${them}, nothing changes in who sees costs${finishes ? ' or finishes goods' : ''}.`
     : 'No record type then brings goods in at a cost: average costs and stock values are shown to nobody until the change is activated again. Only the owner can still type and read the amounts of a stock count and of opening stock.';
   return `This takes out ${listed(labels)}. ${costs} Goods still move, and stock and books stay right to the cent.`;
 }

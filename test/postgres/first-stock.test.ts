@@ -111,6 +111,14 @@ test(
                 shown.notice!,
                 /Not open here yet: counts with a difference, scrap and damage; moving stock between places by hand\./u,
               );
+              assert.match(
+                shown.notice!,
+                /counts pieces only is refused in this company from then on, and it cannot be switched to “with cost” later: its record type has to be made again\./u,
+              );
+              assert.match(
+                shown.notice!,
+                /Opening stock is booked on \d{4}-\d{2}-\d{2}, the day before your books start\. If the month of that day is closed, open it again first: .* books the goods as a stock difference, so as profit\./u,
+              );
               // The checks of the accounts stay as they are.
               for (const typed of [
                 { ...CHOSEN, inventoryAccount: '2100' },
@@ -189,6 +197,13 @@ test(
             },
           );
 
+          await t.test('before the first type nobody is told one', async () => {
+            const told = await valueOf(w.runtime, PEOPLE.MANAGER, pump);
+            assert.ok(
+              typeof told !== 'object' || told.inventory_value === null,
+              JSON.stringify(told),
+            );
+          });
           const value = async (item: string) => {
             const told = await valueOf(w.runtime, PEOPLE.MANAGER, item);
             assert.ok(typeof told === 'object', String(told));

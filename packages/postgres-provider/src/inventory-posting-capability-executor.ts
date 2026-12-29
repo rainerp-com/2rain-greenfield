@@ -10,6 +10,7 @@ import {
   companyKeepsStockInBooks,
   differenceApproval,
   differenceRefusal,
+  firstStockWords,
   previewDifference,
   stockOpeningAt,
   placeNames,
@@ -756,8 +757,27 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           request,
           draft.legalEntityId,
         ))
-      )
-        return null;
+      ) {
+        if (
+          !isOpening(draft) ||
+          draft.legalEntityId !== request.company ||
+          draft.currentRevision !== request.expectedRevision
+        )
+          return null;
+        // A mistake on it is named by Post itself.
+        try {
+          assertDocumentLines(draft);
+        } catch (error) {
+          if (error instanceof InventoryPostingError) return null;
+          throw error;
+        }
+        const opening = this.#adjusted(draft, request.recordId);
+        return this.#told(
+          request,
+          opening,
+          await this.#firstStock(request, opening),
+        );
+      }
       try {
         assertDocumentLines(draft);
       } catch (error) {
@@ -795,12 +815,38 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             leaving.map((one) => ({ ...one, quantity: -one.quantity })),
           )
         : '');
-    if (!giving) return preview;
-    if (preview) return { ...preview, summary: preview.summary + giving };
+    if (preview)
+      return giving
+        ? { ...preview, summary: preview.summary + giving }
+        : preview;
+    const first = document.reversal
+      ? null
+      : await this.#firstStock(request, document);
+    return this.#told(
+      request,
+      document,
+      `${first ?? ''}${giving && first ? ' ' : ''}${giving.trim()}`,
+    );
+  }
+
+  #firstStock(
+    request: TaskStepPreviewRequest,
+    { company }: DifferenceDocument,
+  ) {
+    return firstStockWords(this.context, request, this.storage, company);
+  }
+
+  /** What has to be said before a yes that books nothing; null: nothing. */
+  async #told(
+    request: TaskStepPreviewRequest,
+    document: DifferenceDocument,
+    words: string | null,
+  ): Promise<TaskStepPreview | null> {
+    if (!words) return null;
     const nameOf = productNames(this.context, request.view, document.entityId);
     return {
       kind: 'preview',
-      summary: giving.trim(),
+      summary: words,
       columns: ['Line', 'Product', 'Difference'],
       rows: await Promise.all(
         document.lines.map(async (line) => [

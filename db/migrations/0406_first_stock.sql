@@ -1,14 +1,39 @@
 -- FIRST-STOCK-1: a company chooses its stock accounts before any record type brings
 -- goods in at a cost, so that what already lies on its shelves gets one. And after a
--- rollback no average is told to who did not see it the day before. No role,
+-- rollback no average that rests on the type taken out is told to who could not read it. No role,
 -- permission, table grant or EXECUTE grant.
 
+-- The record types, header and lines, by which goods came in at a cost in any company
+-- of this environment: goods go from one own company to another with their cost.
+CREATE FUNCTION north_star_internal.stock_cost_brought() RETURNS TABLE(resource text)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH RECURSIVE at AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e),
+  brought(company,source) AS (
+    SELECT o.legal_entity_id,(SELECT min(m.source_entity_id COLLATE "C") FROM platform.inventory_movement_facts m
+        WHERE (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,o.legal_entity_id)
+          AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL)
+      FROM at JOIN platform.inventory_posting_configurations o ON (o.tenant_id,o.environment_id)=(at.t,at.e)
+    UNION ALL SELECT b.company,(SELECT min(m.source_entity_id COLLATE "C") FROM platform.inventory_movement_facts m
+        WHERE (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,b.company)
+          AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL
+          AND m.source_entity_id COLLATE "C">b.source)
+      FROM brought b,at WHERE b.source IS NOT NULL)
+  SELECT DISTINCT types.entity FROM at JOIN brought b ON b.source IS NOT NULL
+    CROSS JOIN LATERAL (SELECT * FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,b.company)
+        AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL
+        AND m.source_entity_id COLLATE "C"=b.source LIMIT 1) m
+    CROSS JOIN LATERAL (VALUES (m.source_entity_id),(m.source_line_entity_id)) types(entity)
+$$;
+
 -- What was asked for the day before a rollback: the reads of the types by which goods
--- came into this company, and of those that brought nothing in yet.
+-- came in. A trial by which nothing ever came in takes nothing away: a figure that
+-- rests on nothing of that type gives nothing of it away.
 CREATE FUNCTION north_star_internal.stock_cost_before(c uuid,known text[]) RETURNS TABLE(permission text,resource text)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT * FROM north_star_internal.stock_cost_gone_needs(c,known)
-  UNION SELECT r.permission,r.resource FROM north_star_internal.stock_cost_rolled_back() r WHERE NOT coalesce(r.resource=ANY(known),false)
+  UNION SELECT r.permission,r.resource FROM north_star_internal.stock_cost_rolled_back() r
+    WHERE NOT coalesce(r.resource=ANY(known),false) AND r.resource IN (SELECT b.resource FROM north_star_internal.stock_cost_brought() b)
 $$;
 
 -- 0405 whole, asking for both.
@@ -273,6 +298,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        FROM enrol),
     'cost_account', (SELECT cost_account FROM cost),
     'first_stock', jsonb_build_object('moved', north_star_internal.stock_moved(released, company),
+      -- The day opening stock is booked on, and whether that day is closed.
+      'day', (SELECT (l.books_start - 1)::text FROM platform.ledger_companies l
+         WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)),
+      'closed', coalesce((SELECT l.books_start - 1 <= l.closed_through FROM platform.ledger_companies l
+         WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)), false),
       'open', (SELECT coalesce(jsonb_agg(k ORDER BY k), '[]'::jsonb) FROM unnest(north_star_internal.staff_open_change_kinds(t, e)) k
          WHERE k IN ('openingStock', 'stockDifferences', 'stockTransfers'))),
     'routes', coalesce((SELECT jsonb_agg(r.operation_id ORDER BY r.operation_id) FROM platform.stock_document_routes r
@@ -309,4 +339,4 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     INTO result;
   RETURN result; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.stock_cost_before(uuid,text[]),north_star_internal.stock_moved(uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.stock_cost_brought(),north_star_internal.stock_cost_before(uuid,text[]),north_star_internal.stock_moved(uuid,uuid) FROM PUBLIC;

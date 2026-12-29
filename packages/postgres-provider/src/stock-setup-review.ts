@@ -246,6 +246,12 @@ export function firstStockNotice(
   return [
     'This cannot be undone. From now on every movement of stock in this company is booked. Neither of the two accounts can be changed later, and keeping stock in the books cannot be switched off.',
     'Choose the stock accounts before you enter what you have: stock that moved before can never be put in the books.',
+    'A stock action of your design that counts pieces only is refused in this company from then on, and it cannot be switched to “with cost” later: its record type has to be made again.',
+    ...(first?.day
+      ? [
+          `Opening stock is booked on ${first.day}, the day before your books start. ${first.closed ? 'That day is closed now, so open that month again first' : 'If the month of that day is closed, open it again first'}: until then opening stock is refused. An ordinary count would work, but it books the goods as a stock difference, so as profit.`,
+        ]
+      : []),
     ...(accountsOnly
       ? [
           'Next, enter what lies on your shelves as a stock count of the type “Opening inventory”: it asks what each item cost. Once a record type brings goods in at a cost, come back here and enable its action with the same accounts.',

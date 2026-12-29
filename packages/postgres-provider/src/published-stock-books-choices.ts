@@ -187,10 +187,15 @@ export interface StockBooksSource {
 export interface FirstStock {
   readonly moved: boolean;
   readonly open: readonly string[];
+  /** The day opening stock is booked on; null: the books have no start yet. */
+  readonly day: string | null;
+  readonly closed: boolean;
 }
 const firstStockRow = z.strictObject({
   moved: z.boolean(),
   open: z.array(z.string()),
+  day: z.string().nullable(),
+  closed: z.boolean(),
 });
 
 export interface ChosenAccount {
