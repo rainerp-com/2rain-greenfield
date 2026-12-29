@@ -1370,7 +1370,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
                   [companyA],
                 ),
               ),
-              /connection\.denied/u,
+              /connection\.ownerOnly/u,
             );
           }
           await pool.query('DROP FUNCTION public.door_day(uuid)');

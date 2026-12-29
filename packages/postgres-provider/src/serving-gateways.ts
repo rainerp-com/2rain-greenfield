@@ -70,6 +70,7 @@ import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { programAppEngines } from './program-app-acts.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
@@ -1207,6 +1208,7 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
+    ...programAppEngines({ pool: runtimePool }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),

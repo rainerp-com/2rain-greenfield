@@ -532,6 +532,57 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "door-1b-owner-turns-on",
+      "claim": "Who manages connections turns one off; only the owner turns one on again.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "IF may.owner OR (may.manages AND next_status <> 'active') THEN RETURN; END IF;",
+      "replacement": "IF may.owner OR may.manages THEN RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "the worker claims due items of active connections in its tenant only",
+          "expected": "who is not the owner turned a connection on again"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-apps-told-to",
+      "claim": "The list of apps is told to the owner and to who manages connections.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "   WHERE may.owner OR may.manages\n",
+      "replacement": "   WHERE true\n",
+      "test": {
+        "files": ["test/postgres/program-apps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps.test.ts",
+          "name": "nobody else connects one, or sees that there is one",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-refusals-told-to",
+      "claim": "The list of refused calls is told to the owner alone.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "   WHERE may.owner\n",
+      "replacement": "   WHERE true\n",
+      "test": {
+        "files": ["test/postgres/program-apps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps.test.ts",
+          "name": "what was refused stands in the other list, for the owner",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

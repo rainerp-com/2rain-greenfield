@@ -151,9 +151,24 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await member(t1, managerB, companyB, true);
         await member(t1, reader, companyA, false);
         await member(t2, foreign, companyA, true);
-        // A tenant-wide manager.
+        // The owner of tenant 1, a tenant-wide manager too. DOOR-1: a connection of
+        // any kind is made, signed and turned on again from the owner's seat alone.
         const wide = randomUUID();
         await member(t1, wide, null, true);
+        for (const [tenant, principal] of [
+          [t1, wide],
+          [t2, foreign],
+        ]) {
+          const seat = randomUUID();
+          await admin.query(
+            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'staff-owner')",
+            [tenant, env, seat],
+          );
+          await admin.query(
+            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+            [tenant, env, principal, seat],
+          );
+        }
 
         // One released storage per tenant: a company master (the legal-entity
         // registry) and a company-owned customer record type.
@@ -298,6 +313,10 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           params: unknown[] = [],
         ) => (await q<R>(login, scope, text, params))[0]!;
 
+        const ownerOf = (scope: Scope): Scope => ({
+          ...scope,
+          p: scope.t === t1 ? wide : foreign,
+        });
         const add = async (
           scope: Scope,
           company: string,
@@ -307,7 +326,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           (
             await one<{ id: string }>(
               runtime,
-              scope,
+              ownerOf(scope),
               'SELECT platform.connection_add($1,$2,1,$3) AS id',
               [company, connector, account],
             )
@@ -412,7 +431,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         // decision proof (ADR-0080), offered only in a store claimed for the demo.
         const unproved = await q(
           runtime,
-          A,
+          ownerOf(A),
           'SELECT platform.connection_set_status($1,$2,$3,1)',
           [companyA, conn, 'active'],
         ).then(
@@ -598,17 +617,28 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         );
 
         await t.test(
-          'managing a connection needs the configure permission',
+          'making a connection needs the owner’s seat, managing one the configure permission',
           async () => {
+            for (const p of [reader, manager])
+              await refused(
+                q(
+                  runtime,
+                  { t: t1, e: env, p },
+                  'SELECT platform.connection_add($1,$2,1,NULL)',
+                  [companyA, 'fake-files'],
+                ),
+                /connection\.ownerOnly/,
+                'who is not the owner added a connection',
+              );
             await refused(
               q(
                 runtime,
                 { t: t1, e: env, p: reader },
-                'SELECT platform.connection_add($1,$2,1,NULL)',
-                [companyA, 'fake-files'],
+                'SELECT platform.connection_set_status($1,$2,$3,2)',
+                [companyA, conn, 'paused'],
               ),
               /connection\.denied/,
-              'a member without the configure permission added a connection',
+              'a member without the configure permission turned one off',
             );
             const listed = await q(
               runtime,
@@ -1233,9 +1263,20 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               [],
               'an item of a paused connection was claimed',
             );
+            // Whoever manages connections turned it off; the owner turns it on.
+            await refused(
+              q(
+                runtime,
+                B,
+                'SELECT platform.connection_set_status($1,$2,$3,3)',
+                [companyB, connB, 'active'],
+              ),
+              /connection\.ownerOnly/,
+              'who is not the owner turned a connection on again',
+            );
             await q(
               runtime,
-              B,
+              ownerOf(B),
               'SELECT platform.connection_set_status($1,$2,$3,3)',
               [companyB, connB, 'active'],
             );
@@ -1676,8 +1717,12 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                   [t1, env, principal, company],
                 )
               ).rows[0]!.v;
-            assert.equal(await may(manager, companyA), true);
             assert.equal(await may(wide, companyA), true);
+            assert.equal(
+              await may(manager, companyA),
+              false,
+              'who manages connections and is not the owner may decide one',
+            );
             assert.equal(
               await may(viewer, companyA),
               false,
@@ -1727,7 +1772,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                   [t1, env, principal, companyA],
                 )
               ).rows[0]!.v;
-            assert.equal(await may(manager), true);
+            assert.equal(await may(wide), true);
             assert.equal(
               await may(elsewhere),
               false,

@@ -1439,6 +1439,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The account of a connection never changes. Make a new connection.',
   'connection.changeOver':
     'The old key can work beside the new one for at most 7 days. Choose an earlier day.',
+  'connection.nameTaken':
+    'Your company has an app of this name already. Give this one another name.',
+  'connection.tooManyApps':
+    'Your company has 20 apps. End one that is not used any more first.',
+  'connection.notOpen':
+    'Connecting an app is not open yet. Nothing was changed.',
   'connection.noProgram':
     'This connection is not for a program, so it takes no key. Make a new connection for the program.',
   // DOOR-1: a company's own program. The program reads none of these; whoever

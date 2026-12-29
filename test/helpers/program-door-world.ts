@@ -32,6 +32,7 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { withOrderEntryFixture } from './order-entry-fixture.js';
+import { readyList } from './source-lists.js';
 
 export const NS = 'northstar.app:';
 export const ZIBBETS = `${NS}query.custom_zibbet_list`;
@@ -47,8 +48,8 @@ const CONFIGURE = [
   'northstar.runtime:connector.connections',
 ] as const;
 
-async function application() {
-  const result = applyCustomizationPatches(
+async function application(sources: readonly string[]) {
+  let result = applyCustomizationPatches(
     JSON.parse(await readFile('apps/web/release/app.authored.json', 'utf8')),
     [
       {
@@ -68,6 +69,14 @@ async function application() {
     ].map((change) => CustomizationPatchSchema.parse(change)),
   );
   assert.ok(result.status === 'applied', JSON.stringify(result));
+  // The ready lists over these sources, as one press each in Customize makes them.
+  for (const source of sources) {
+    const made = readyList(source)(result.authored as Record<string, unknown>);
+    result = applyCustomizationPatches(result.authored, [
+      CustomizationPatchSchema.parse(made),
+    ]);
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+  }
   return rentalApplication(result.authored, result.permissionBindings);
 }
 
@@ -242,6 +251,8 @@ async function open(
       decision_kind: kind,
       company_id: company,
     });
+    // What the page of the yes said.
+    return reviewed;
   };
   const newKey = async (
     program: Pick<Program, 'company' | 'connection'>,
@@ -474,6 +485,7 @@ async function open(
     member,
     connect,
     newKey,
+    activate,
     setStatus,
     byOwner,
     as,
@@ -509,6 +521,8 @@ export type ProgramDoorWorld = Awaited<ReturnType<typeof open>>;
 
 export async function withProgramDoorWorld(
   run: (world: ProgramDoorWorld) => Promise<void>,
+  /** Engine sources over which the company made its list in Customize. */
+  sources: readonly string[] = [],
 ) {
   await withOrderEntryFixture(
     async (fixture) => {
@@ -522,6 +536,6 @@ export async function withProgramDoorWorld(
     'demo',
     0,
     0,
-    await application(),
+    await application(sources),
   );
 }
