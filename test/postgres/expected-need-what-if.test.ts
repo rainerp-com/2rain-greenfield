@@ -233,6 +233,33 @@ test(
             );
           });
 
+          await t.test(
+            'who may not open the items, or not see their name, is told none by the press',
+            async () => {
+              const { queryGateway } = w.runtime;
+              const refused = async (who: string) => {
+                const asked = await dreams.ask(await dreams.open(), [
+                  fair.recordId,
+                ]);
+                assert.match(asked.text, /You may not read all of/u, who);
+                assert.doesNotMatch(asked.text, /VASE/u, who);
+              };
+              const ask = queryGateway.previewEligibility.bind(queryGateway);
+              queryGateway.previewEligibility = async (...asked) =>
+                asked[1] === `${ns}query.item_list`
+                  ? ('denied' as never)
+                  : ask(...asked);
+              try {
+                await refused('without the list of items');
+              } finally {
+                queryGateway.previewEligibility = ask;
+              }
+              await oneFieldHidden(queryGateway, field('item_name'), () =>
+                refused('without the name of an item'),
+              );
+            },
+          );
+
           await t.test('it comes true by one yes of one person', async () => {
             const read = async () => {
               const page = await dreams.open();

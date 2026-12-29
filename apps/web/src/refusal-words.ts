@@ -1270,6 +1270,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This list of parts has too many lines. Make a part of it on its own.',
   LOGIC_BLOCK_LIMIT_EXCEEDED:
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
+  LOGIC_BLOCK_NO_ROOM:
+    'Programs of a company cannot run right now. Nothing was changed. Try again in a moment.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
   'workflow.changedMeanwhile':

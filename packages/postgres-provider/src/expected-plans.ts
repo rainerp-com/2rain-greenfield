@@ -46,6 +46,7 @@ import {
   whoseWords,
   type ExpectedQueries,
 } from './expected-read.js';
+import { recordLabelFields } from './record-labels.js';
 import {
   withConfirmedStepRequest,
   withRecordWrite,
@@ -149,8 +150,12 @@ export function takeOverEngine(
         view,
         target,
         company,
-        [numbers.entityId, numbers.planEntityId!],
+        // The review says what each number is of.
+        [numbers.entityId, numbers.planEntityId!, numbers.thingEntityId],
         [
+          ...Object.values(
+            recordLabelFields(view as never, numbers.thingEntityId),
+          ),
           numbers.thing,
           numbers.day,
           numbers.likely,
@@ -164,7 +169,7 @@ export function takeOverEngine(
       ))
     )
       throw new TickRefusal(
-        'You may not read all of the numbers this is about, so it would take over a part. Ask an owner of the business.',
+        'You may not read all of the numbers this is about, or not what they are of, so it would take over a part. Ask an owner of the business.',
       );
     return { target, numbers, company };
   };

@@ -18,6 +18,23 @@
           "expected": "a row was lost in silence"
         }
       ]
+    },
+    {
+      "name": "b291-name-of-a-thing-not-to-be-read",
+      "claim": "Taking a plan over names what its numbers are of only to who may open those records and see their name. The mutant asks only for the numbers and the plans.",
+      "file": "packages/postgres-provider/src/expected-plans.ts",
+      "original": "        [numbers.entityId, numbers.planEntityId!, numbers.thingEntityId],\n        [\n          ...Object.values(\n            recordLabelFields(view as never, numbers.thingEntityId),\n          ),\n",
+      "replacement": "        [numbers.entityId, numbers.planEntityId!],\n        [\n          ...(recordLabelFields ? [] : []),\n",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not open the items, or not see their name, is told none by the press",
+          "expected": "without the list of items"
+        }
+      ]
     }
   ]
 }
