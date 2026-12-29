@@ -5,6 +5,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
+import { FIRED } from '../helpers/invented-engine.js';
+
 import type {
   EngineColumnDeclaration,
   EngineSourceDeclaration,
@@ -812,4 +815,28 @@ void test('a figure kept from a person is said, never 0 and in no sum', () => {
     });
     assert.equal(row.cells[0]![0]!.amounts[0]!.value, '7');
   }
+});
+
+void test('an engine that only a report reads is among those a release uses', () => {
+  const design = (lifecycle: string, sourceId: string) => ({
+    surfaces: [
+      {
+        surfaceId: 'a.b:surface.custom_report_x',
+        lifecycle,
+        report: { body: { engine: { sourceId } } },
+      },
+    ],
+  });
+  // Without it a reader that looks its own declaration up there finds nothing,
+  // and the report stops unless the company also has a list over the engine.
+  assert.deepEqual(
+    enginesInUse(design('active', FIRED))?.sources.map((one) => one.sourceId),
+    [FIRED],
+  );
+  assert.equal(enginesInUse(design('retired', FIRED)), null);
+  // The records of a list are read from the list itself.
+  assert.equal(
+    enginesInUse(design('active', 'a.b:source.records_of_custom_x_list')),
+    null,
+  );
 });
