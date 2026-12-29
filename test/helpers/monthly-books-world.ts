@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  startComposedApplication,
+  type ComposedApplicationServerOptions,
+} from '../../apps/api/src/composition-root.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -82,7 +85,10 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
-  more: { readonly assistantRunsAtOnce?: number } = {},
+  more: Pick<
+    ComposedApplicationServerOptions,
+    'assistantModel' | 'assistantRunsAtOnce'
+  > = {},
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(

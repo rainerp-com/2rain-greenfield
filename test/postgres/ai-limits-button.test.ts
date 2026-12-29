@@ -161,7 +161,7 @@ test(
           // What is not added together is said before the yes.
           assert.match(
             words,
-            /A second chat, a routine that begins a new chat each day, and each job over many records are counted by themselves/u,
+            /A change to many records counts whole from its beginning, also when it was stopped\. A second chat, and a routine that begins a new chat each day, are counted by themselves/u,
           );
           assert.match(words, /for the AI of everybody in this company/u);
           const done = await owner.yes(review.html);
