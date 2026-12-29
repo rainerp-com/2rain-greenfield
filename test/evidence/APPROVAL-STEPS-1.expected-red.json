@@ -107,6 +107,11 @@
           "file": "test/postgres/approval-steps-people.test.ts",
           "name": "one person gives one step",
           "expected": "APPROVAL-STEPS-1 person"
+        },
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "where the company allows it one person gives several steps, but never of what they asked",
+          "expected": "APPROVAL-STEPS-1 asker"
         }
       ]
     },
