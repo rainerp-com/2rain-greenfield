@@ -922,6 +922,15 @@ test('one change to many records', async (t) => {
           deedOn(BILL, { amount: { currency: 'CAD', total: '5000' } }),
           true,
         ],
+        // A yes answers no limit with an amount that was set after it.
+        [
+          'above',
+          deedOn(BILL, {
+            amount: { currency: 'CAD', total: '6000' },
+            byPerson: true,
+          }),
+          false,
+        ],
       ] as const) {
         const some = await start(deed);
         const limitId = await limits.add({
