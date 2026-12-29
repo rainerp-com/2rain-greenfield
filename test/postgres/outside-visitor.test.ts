@@ -329,6 +329,65 @@ visitorTest(
 );
 
 visitorTest(
+  'the rights of a holder are those in the company of the door, also for what all companies share',
+  async (w) => {
+    await w.add(PLACE, {
+      [placeField('name')]: 'Yard',
+      [placeField('open_to_visitors')]: true,
+    });
+    // An owner everywhere, whose right to places comes from one role in the
+    // west; in the east they have another role, and it does not say so.
+    const roleIn = (company: string, key: string, kinds: readonly string[]) =>
+      w.policy(
+        `WITH made AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+             VALUES ($1,$2,gen_random_uuid(),$5) RETURNING role_id),
+           held AS (INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+             SELECT $1,$2,gen_random_uuid(),$3,role_id,$4 FROM made)
+         INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           SELECT $1,$2,role_id,'northstar.app:permission.'||k||'_read','northstar.app:entity.'||k FROM made, unnest($6::text[]) k`,
+        w.ana.principalId,
+        company,
+        key,
+        kinds,
+      );
+    await roleIn(w.west, 'west-places', [PLACE]);
+    await roleIn(w.east, 'east-machines', [MACHINE]);
+    const west = await w.open();
+    const east = await w.open(w.ana, w.east);
+    const shown = (door: string) => w.names(door, VIEWS.places);
+    assert.deepEqual(
+      [await shown(west), await shown(east)],
+      [['Yard'], ['Yard']],
+    );
+    await w.policy(
+      `UPDATE platform.current_policy_permission_grants g SET revoked_at=now() FROM platform.current_policy_roles r
+        WHERE (g.tenant_id,g.environment_id,g.permission_id)=($1,$2,$3)
+          AND r.role_id=g.role_id AND r.role_key='staff-owner'`,
+      `northstar.app:permission.${PLACE}_read`,
+    );
+    // What is missing in the east closes the door of the east and no other.
+    assert.deepEqual([await shown(west), await shown(east)], [['Yard'], null]);
+    assert.equal((await w.door(west)).state, 'live');
+    const closed = await w.door(east);
+    assert.deepEqual([closed.state, closed.reason], ['suspended', 'company']);
+    const counted = async (company: string) =>
+      (
+        await w.ask<{ views: { label: string; records: number }[] } | null>(
+          w.ana,
+          'counts',
+          company,
+          'everyone',
+        )
+      )?.views.find(({ label }) => label === 'Where we are')?.records;
+    assert.deepEqual(
+      [await counted(w.west), await counted(w.east)],
+      [1, undefined],
+    );
+    assert.equal(await outcomeOf(w.prepare(w.ana, w.east)), 'outside.notHeld');
+  },
+);
+
+visitorTest(
   'whatever is not shown is answered with the same: nothing',
   async (w) => {
     const door = await w.open();
