@@ -38,7 +38,7 @@ None: no function, login, right or table is new. The sample's day is read by the
 2. **In a bulk change: on PostgreSQL, but not in this branch.** Tried on BULK-1 at cc67407b22 with this packet's changes laid over it: 41 names, three cases each, through the preview, the yes and the real gateway (`bulk-formulas`, 11 of 11), and BULK-1's own unit file (10 of 10). `docs/design-notes/FORMULAS-1-bulk-change.patch` now holds all of it: `bulk-change.ts`, `bulk-jobs.ts` (one day of the company for the whole job; what went wrong in words) and both tests. It applies to BULK-1 as it is.
 3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, a text that asks TODAY, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
 4. **Every formula of the repository** (140 in 75 files, 40 rows each), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
-5. **10,000 records** worked out, the evaluator alone: BENCH. Far below a record's read and its save.
+5. **10,000 records** worked out, the evaluator alone: a product of two fields 16 ms before and 25 ms now, a discount 36 and 52, an if 31 and 51 (the middle of thirteen runs); INT of a division 53, an average times a number 64. At most two thousandths of a millisecond more for each record. Far below a record's read and its save.
 
 ## Controls
 Six, for amounts and approvals, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Pointed at a line that moved and run red again: `old-formula-keeps-its-value`, `quotient-inside-a-rounded-calculation-refused`. Taken out earlier, their tests stay: `line-totals-s1-depth`, `totals-shown-assistant-same-change`.
@@ -49,6 +49,8 @@ Six, for amounts and approvals, red and restored (`test/evidence/FORMULAS-1.expe
 - The reader number 299 and the shards 855 and 856 are provisional.
 
 ## Limits
+- A root, or a power whose exponent is no whole number, never ends: right under a rounding it is worked out to twenty places more than are kept, and a whole power of more than 4,000 digits likewise.
+- A bulk change does not ask the compiler's rule on roundings, so there `ROUND(SQRT(x) * 3; 2)` is worked out with the places it was given.
 - A standing formula cannot be changed in Customize today, only added; so the sentence "an empty value now counts as no" has no review to stand in. The assistant is told to say it.
 - Conditions of buttons, workflows and lists, and report columns, take no formula of their own: they read a field that a formula fills.
 - The page does not say why a value is empty when the formula reads a linked record, a total or today: that needs more than the page's own read (one read more for each such record).
@@ -57,8 +59,7 @@ Six, for amounts and approvals, red and restored (`test/evidence/FORMULAS-1.expe
 - The assistant's short catalog line does not name texts and yes/no; it says "a value the system computes".
 
 ## Not checked
-- A bulk change on PostgreSQL with these formulas (see above): owed at the join.
-- The full run on GitHub. Here ran: every unit file that reaches the changed code, 29 PostgreSQL files, types, lint, boundaries, the shipped design's own check.
+- The full run on GitHub. Here ran on the code of this round: 293 unit files that name what changed, all green (61 of them before the last small step, the reader number of the typed text); on PostgreSQL `formula-functions` 7, `formula-clicks` 1, `clocks-fabrication` 5, `universal-calculations` 7, `line-totals-derive-and-total` 2, `staff-customize-page` 3; types of the whole project, lint, `regen-shared --check`, `check-expected-red`. `check-records.sh` needs the whole history, which this machine does not hold.
 - No live assistant: its words are tried with a written answer.
 - Red here for the machine alone, not for the packet: tests that need a real Docker or a user that is not root (`dependency-boundaries`, `test-lock-observability`, one of `repository-hygiene`). The check of the language coverage wants the marks of a full run and was not run to its end.
 
