@@ -23,6 +23,27 @@ export async function clockAskScenarios(t: Steps, desk: ClockDesk) {
   await desk.automate(asksFirst(WORKFLOW));
   const bea = await desk.somebody('Bea', { may: [], opens: true }, {});
   await desk.give(ada, WORKFLOW, bea);
+  await t.test(
+    'who alone could give the yes is told so before they set the clock',
+    async () => {
+      const form = {
+        days: 'worked',
+        at: '18:30',
+        late: 'start',
+        overlap: 'skip',
+      };
+      const alone = /nobody here but you could give it/u;
+      assert.match(
+        (await desk.press(ada, 'setClock', WORKFLOW, form)).parts,
+        alone,
+      );
+      // Ada could say yes to hers.
+      assert.doesNotMatch(
+        (await desk.press(bea, 'setClock', WORKFLOW, form)).parts,
+        alone,
+      );
+    },
+  );
   // Bea may say yes to other people's: this alone must not be hers.
   await desk.approves(bea);
   let day = 0;

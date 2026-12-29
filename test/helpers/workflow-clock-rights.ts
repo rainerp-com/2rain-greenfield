@@ -9,7 +9,14 @@ import type { TestContext } from 'node:test';
 
 import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
 import type { WorkflowRunPin } from '../../packages/postgres-provider/src/workflow-execution.js';
-import { J, ROUND, type ClockDesk } from './workflow-clock-desk.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import {
+  ERRAND,
+  ERRAND_VIEW,
+  J,
+  ROUND,
+  type ClockDesk,
+} from './workflow-clock-desk.js';
 import { companyOf, field, query } from './workflow-flow-world.js';
 
 type Steps = Pick<TestContext, 'test'>;
@@ -141,6 +148,43 @@ export async function clockReadScenarios(t: Steps, desk: ClockDesk) {
         "UPDATE platform.current_policy_roles SET role_key='flow-approver', revoked_at=NULL WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)",
         [role],
       );
+    },
+  );
+
+  await t.test(
+    'a role of somebody else that changes while a view is looked through is no lost right',
+    async () => {
+      const [all, ivo] = [
+        await desk.somebody('Look', {}),
+        await desk.somebody('Ivo', {}),
+      ];
+      let loads = 0;
+      /** The rights are loaded for a look, and then somebody loses one. */
+      class Moving extends PostgresWorkflowGateway {
+        override async loadView(
+          person: Parameters<PostgresWorkflowGateway['loadView']>[0],
+        ) {
+          const view = await super.loadView(person);
+          loads += 1;
+          if (loads === 3) await desk.right(ivo, ['tally', 'create'], false);
+          return view;
+        }
+      }
+      const looks = (person: TrustedRequestContext) =>
+        new Moving(desk.runtimePool, []).found(
+          { ...pinned, trigger_principal_id: person.principalId },
+          {
+            recordTypeId: ERRAND,
+            viewId: ERRAND_VIEW,
+            again: 'once',
+          } as never,
+          () => Promise.resolve(),
+        );
+      assert.deepEqual(await looks(all), { found: 0 });
+      assert.ok(loads > 3, 'it looked anew');
+      await desk.right(all, ['errand', 'read'], false);
+      loads = 0;
+      assert.deepEqual(await looks(all), { why: 'noRight' });
     },
   );
 

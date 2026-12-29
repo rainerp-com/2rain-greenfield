@@ -1156,21 +1156,39 @@ $$;
 REVOKE ALL ON FUNCTION platform.workflow_run_rows(uuid,uuid,uuid,integer,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_run_rows(uuid,uuid,uuid,integer,boolean) TO north_star_runtime;
 
+-- Whether a workflow asks a yes for something that nobody in the company could give but this very person, whose clock it would
+-- be: of what it asks for, as it was found when it was checked. An act that only the program works out is not known here.
+CREATE FUNCTION north_star_internal.workflow_only_they_answer(t uuid, e uuid, release uuid, drawn jsonb, company uuid, person uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT DISTINCT s->>'target' AS act FROM jsonb_array_elements(drawn->'sites') s
+      WHERE s->>'method'='requestApproval' AND s->>'target' IS NOT NULL) asked
+    WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.workflow_release_projection(t,e,release,'operation-catalog')->'operations') o
+        JOIN platform.current_policy_permission_grants g ON g.permission_id=o->>'permissionId'
+        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+        JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+       WHERE o->>'operationId'=asked.act AND (g.tenant_id,g.environment_id)=(t,e) AND g.revoked_at IS NULL AND r.revoked_at IS NULL
+         AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company) AND m.principal_id<>person
+         AND NOT coalesce(o->'excludedRoleKeys' ? r.role_key,false) AND NOT north_star_internal.is_not_a_person(t,e,m.principal_id)
+         AND north_star_internal.workflow_person_stands(t,e,m.principal_id,company)
+         AND (SELECT x.eligible FROM platform.release_approver_eligibility_events x WHERE (x.tenant_id,x.principal_id)=(t,m.principal_id)
+           ORDER BY x.policy_version DESC LIMIT 1)))
+$$;
 -- What there is to look after in one company: every workflow of the live release, whose it is, its clock if it has one, and
--- what became of the last time, a press of "Start now" with it; and how many of its runs by the clock wait for somebody's yes. All of it to who may stop a run, with
+-- what became of the last time, a press of "Start now" with it; and how many of its runs by the clock wait for somebody's yes, and
+-- whether nobody but the person who asks could give one. All of it to who may stop a run, with
 -- the names of whom they may give a workflow to; else what is theirs.
 CREATE FUNCTION platform.workflow_standing(company uuid)
 RETURNS TABLE (workflow_id text, by_clock boolean, each_type text, owner_id uuid, owner_name text, clock_id uuid, clock_owner uuid,
   clock_owner_name text, state text, suspended_reason text, recurrence jsonb, overlap text, leaves_out boolean, next_due_at timestamptz,
   last_day date, last_due_at timestamptz, last_state text, last_reason text, last_late boolean, started integer, waiting integer, dropped integer, asking integer,
-  may_set boolean, may_own jsonb)
+  only_they boolean, may_set boolean, may_own jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH me AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e,
       nullif(current_setting('north_star.principal_id',true),'')::uuid AS person)
-  , live AS (SELECT d.workflow_id, d.clock IS NOT NULL AS by_clock, d.clock #>> '{each,recordTypeId}' AS each_type
+  , live AS (SELECT d.workflow_id, d.clock IS NOT NULL AS by_clock, d.clock #>> '{each,recordTypeId}' AS each_type, d.release_id, d.drawn
       FROM me JOIN platform.active_release_pointers p ON (p.tenant_id,p.environment_id)=(me.t,me.e)
       JOIN platform.workflow_definitions d USING (tenant_id,environment_id,release_id))
-  , found AS (SELECT coalesce(l.workflow_id, s.payload #>> '{starts,id}') AS workflow_id, coalesce(l.by_clock,false) AS by_clock, l.each_type, s.*
+  , found AS (SELECT coalesce(l.workflow_id, s.payload #>> '{starts,id}') AS workflow_id, coalesce(l.by_clock,false) AS by_clock, l.each_type, l.release_id, l.drawn, s.*
       FROM live l FULL JOIN (SELECT x.* FROM platform.schedules x, me WHERE (x.tenant_id,x.environment_id,x.company_id)=(me.t,me.e,company)
         AND x.kind='start.workflow' AND x.state<>'ended' AND NOT x.payload ? 'press') s ON l.workflow_id = s.payload #>> '{starts,id}')
   , people AS (SELECT CASE WHEN north_star_internal.workflow_person_may_stop(me.t,me.person) THEN (
@@ -1185,7 +1203,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id,workflow_id)
        WHERE (i.tenant_id,i.environment_id,i.legal_entity_id,i.workflow_id,r.status)=(me.t,me.e,company,f.workflow_id,'WAITING') AND i.schedule_id IS NOT NULL
          AND EXISTS (SELECT FROM platform.workflow_pending_approvals a WHERE (a.tenant_id,a.environment_id,a.run_id,a.fence,a.status)
-           =(r.tenant_id,r.environment_id,r.run_id,r.execution_fence,'PENDING'))), may.set, people.named
+           =(r.tenant_id,r.environment_id,r.run_id,r.execution_fence,'PENDING'))),
+      f.by_clock AND f.drawn IS NOT NULL AND north_star_internal.workflow_only_they_answer(me.t,me.e,f.release_id,f.drawn,company,me.person), may.set, people.named
     FROM me CROSS JOIN people CROSS JOIN found f
     CROSS JOIN LATERAL (SELECT w.id, north_star_internal.workflow_person_name(me.t,me.e,w.id) AS name
       FROM (SELECT north_star_internal.workflow_owner_of(me.t,me.e,company,f.workflow_id) AS id) w) own
@@ -1223,7 +1242,7 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_clock_event(uuid,date,uuid),
   north_star_internal.workflow_person_may_stop(uuid,uuid),north_star_internal.workflow_person_may_open(uuid,uuid,uuid),
   north_star_internal.workflow_clock_may(uuid,uuid,uuid,uuid,text),north_star_internal.workflow_person_name(uuid,uuid,uuid),
   north_star_internal.workflow_clock_instance(),north_star_internal.workflow_clock_turn(),north_star_internal.workflow_clock_set(),
-  north_star_internal.workflow_clock_held(uuid,uuid),
+  north_star_internal.workflow_clock_held(uuid,uuid),north_star_internal.workflow_only_they_answer(uuid,uuid,uuid,jsonb,uuid,uuid),
   north_star_internal.workflow_owner_of(uuid,uuid,uuid,text),north_star_internal.workflow_run_owners(platform.workflow_instances),
   north_star_internal.workflow_begun_for_gone(platform.workflow_instances),north_star_internal.workflow_may_go_on(text,text),north_star_internal.workflow_has_failed(text,text),platform.workflow_standing(uuid),platform.workflow_own(uuid,text,uuid),
   platform.workflow_approved_roles(uuid,bigint) FROM PUBLIC;

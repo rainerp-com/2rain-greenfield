@@ -87,6 +87,9 @@ type Asked =
       readonly start: (recordIds: readonly string[]) => Promise<void>;
     };
 
+/** How often one look at a view begins anew when a right moved under it. */
+const LOOKS = 5;
+
 /** The worker gets only the same Semantic gateways a request would use. */
 export class PostgresWorkflowGateway implements WorkflowGateway {
   readonly #loader: PostgresRequestRuntimeViewService;
@@ -160,8 +163,22 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
    */
   async found(
     run: WorkflowRunPin,
-    { recordTypeId, viewId }: ClockEach,
+    each: ClockEach,
     /** Each page as it is read: a long view is gone through to its end. */
+    start: (recordIds: readonly string[]) => Promise<void>,
+  ): Promise<ClockFound> {
+    // What has started already is not started again: a look may begin anew.
+    for (let look = 1; ; look += 1)
+      try {
+        return await this.#found(run, each, start);
+      } catch (error) {
+        if (!(error instanceof WorkflowTryLater) || look === LOOKS) throw error;
+      }
+  }
+
+  async #found(
+    run: WorkflowRunPin,
+    { recordTypeId, viewId }: ClockEach,
     start: (recordIds: readonly string[]) => Promise<void>,
   ): Promise<ClockFound> {
     const view = await this.loadView({
@@ -207,17 +224,33 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     call: Asked,
     idempotencyKey: string,
   ): Promise<ImmutableJsonValue> {
+    const loaded: { version?: string } = {};
     try {
-      return await this.#ask(run, call, idempotencyKey);
+      return await this.#ask(run, call, idempotencyKey, loaded);
     } catch (error) {
       if (
         run.kind === 'clock' &&
         error instanceof WorkflowEffectRefusal &&
         error.message === 'current-policy-refused'
-      )
+      ) {
+        // Whatever moved a right since the rights were loaded also gives no: it
+        // is asked anew, and only an answer of no as they stand now stops it.
+        const now = await this.loadView({
+          tenantId: run.tenant_id,
+          environmentId: run.environment_id,
+          principalId: run.trigger_principal_id,
+        });
+        if (
+          loaded.version !== undefined &&
+          now.entryPolicyVersion !== loaded.version
+        )
+          throw new WorkflowTryLater('a right moved while it was asked', {
+            cause: error,
+          });
         throw new WorkflowEffectRefusal('clock-person-no-right', {
           cause: error,
         });
+      }
       throw error;
     }
   }
@@ -226,6 +259,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     run: WorkflowRunPin,
     call: Asked,
     idempotencyKey: string,
+    /** Which state of everybody's rights it was asked with. */
+    loaded: { version?: string },
   ): Promise<ImmutableJsonValue> {
     const declared =
       call.kind === 'operation'
@@ -262,6 +297,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     }
 
     const reader = byClock ? approver : actor;
+    loaded.version = reader.entryPolicyVersion;
 
     const definition = await this.#loadDefinition(actor, scope);
     const bindings = currentPolicyBindingsFromPermissions(

@@ -170,6 +170,12 @@ const asksWords = ({ asking }: ClockStanding): string =>
     : asking === 1
       ? ' One of its runs waits for a yes, which whose clock it is cannot give.'
       : ` ${String(asking)} of its runs wait for a yes, which whose clock it is cannot give.`;
+const nobodyWords = ({ onlyThey }: ClockStanding): readonly string[] =>
+  onlyThey
+    ? [
+        'It asks for a yes, and nobody here but you could give it. You cannot say yes to what your own clock asks, so its run would wait until somebody else may.',
+      ]
+    : [];
 const STOPPED: Readonly<Record<string, string>> = {
   holder: `It stopped, because ${WHY.holder!}. Set it again, and it is yours.`,
   calendar: 'It stopped, because the company has no time zone.',
@@ -384,6 +390,7 @@ export function workflowClockEngines(
               sentences: [
                 `${today.next(rule)} (${today.zone}).`,
                 'It is your clock from now on: what it starts has your rights of that day, within what was approved for the workflow. If you lose one it needs, it stops and says so.',
+                ...nobodyWords(row),
                 ...(others
                   ? [`The clock of ${clock.ownerName ?? 'somebody else'} ends.`]
                   : clock
@@ -434,6 +441,7 @@ export function workflowClockEngines(
               kind: 'follows',
               sentences: [
                 'It starts once, now, with your rights within what was approved for the workflow.',
+                ...nobodyWords(row),
                 ...(row.eachType
                   ? ['It starts one run for each record its view finds.']
                   : []),
