@@ -37,6 +37,7 @@ import {
   writableBulkValue,
   type BulkDescription,
 } from '../../canonical-model/src/bulk-change.js';
+import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   localName,
@@ -245,7 +246,7 @@ export const BULK_SAYS = {
     'It was changed after the preview was made, so it was left as it is.',
   busy: 'Other goods kept being booked just when it was its turn, so nothing was done to it. Do it again.',
   noReview:
-    'Its review could not be read, so nothing was done to it: it has no lines, or somebody did this to it meanwhile.',
+    'Its review could not be read, so nothing was done to it: it has no lines, or it is no longer in the state for this.',
   noRight: 'You may not do this to this record.',
   needsAPerson: 'A person has to read a warning first, on its own page.',
   notInList:
@@ -302,14 +303,17 @@ const amountOf = ({ effect }: RegisteredOperationDefinition) =>
 
 /**
  * The field of the record that an operation declares its posting to be dated
- * by: that of a posted document, or that of an item that is owed. `null`: it
- * declares none, so its records go in the order of their ids.
+ * by: that of a posted document, that of an item that is owed, or that which a
+ * posting engine says of an operation of its own. `null`: it declares none, so
+ * its records go in the order of their ids.
  */
 export function postsBy(
-  operation: Pick<
-    RegisteredCapabilityOperationDefinition,
-    'documentPosting' | 'openItem'
-  >,
+  operation: RegisteredOperationDefinition &
+    Pick<
+      RegisteredCapabilityOperationDefinition,
+      'documentPosting' | 'openItem'
+    >,
+  entityId: string,
 ): string | null {
   const roles: Readonly<Record<string, string | undefined>> =
     operation.documentPosting?.roles ?? {};
@@ -321,6 +325,12 @@ export function postsBy(
     (isOpenItemIssue(issue)
       ? issue.item.posting?.documentDateFieldId
       : undefined) ??
+    DOCUMENT_POSTING_ENGINES.map((engine) =>
+      operation.effect.kind === 'registeredCapabilityEffect' &&
+      operation.effect.capability.targetId === engine.capabilityId
+        ? engine.legacyPostsBy?.(operation, entityId)
+        : undefined,
+    ).find((fieldId) => fieldId !== undefined) ??
     null
   );
 }
@@ -572,7 +582,7 @@ export class BulkJobs {
       // Many together only change fields of the record by its own fields, which
       // its revision tells; a list has no total that is worked out from lines.
       !mayGoTogether(operation) && hasLines(storage, list.sourceEntityId);
-    const moment = postsBy(operation as Parameters<typeof postsBy>[0]);
+    const moment = postsBy(operation, list.sourceEntityId);
 
     const jobId = randomUUID();
     const make = () =>

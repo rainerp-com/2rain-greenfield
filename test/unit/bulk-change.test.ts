@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -290,7 +291,11 @@ test('of a job that ended early the AI hears two ways on, and that choosing agai
 
 test('the moment that an operation posts by is read from its own declaration', () => {
   const item = { posting: { documentDateFieldId: DUE } };
-  const by = (declared: unknown) => postsBy(declared as never);
+  const by = (declared: object, entity = 'some.app:entity.part') =>
+    postsBy(
+      { effect: { kind: 'updateRecordEffect' }, ...declared } as never,
+      entity,
+    );
   assert.equal(by({ documentPosting: { roles: { effectiveAt: DUE } } }), DUE);
   assert.equal(by({ documentPosting: { roles: { date: DUE } } }), DUE);
   for (const issue of ['openItem.issue/v1', 'openItem.issue/v2']) {
@@ -315,4 +320,39 @@ test('the moment that an operation posts by is read from its own declaration', (
   );
   assert.equal(by({ documentPosting: { roles: { item: DUE } } }), null);
   assert.equal(by({}), null);
+});
+
+test('the shipped stock operations say by which moment they post', () => {
+  const release = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as { operations: Record<string, never>[] };
+  const target = (of: unknown) => (of as { targetId: string }).targetId;
+  const said = release.operations.flatMap((one) => {
+    const readBackQueryId = target(one.readBack);
+    const moment = postsBy(
+      {
+        ...one,
+        readBackQueryId,
+        permissionId: target(one.permission),
+      } as never,
+      readBackQueryId.replace(':query.', ':entity.').replace(/_get$/u, ''),
+    );
+    return moment === null ? [] : [[String(one.operationId), moment]];
+  });
+  const at = (kind: string, name: string) => `northstar.app:${kind}.${name}`;
+  assert.deepEqual(Object.fromEntries(said), {
+    [at('operation', 'inventory_transaction_post')]: at(
+      'field',
+      'inventory_transaction_effective_at',
+    ),
+    // Its review and its cancelling book nothing, so they have no moment.
+    [at('operation', 'stock_count_post')]: at(
+      'field',
+      'stock_count_counted_at',
+    ),
+    [at('operation', 'bookkeeping_draft_post')]: at(
+      'field',
+      'bookkeeping_draft_date',
+    ),
+  });
 });

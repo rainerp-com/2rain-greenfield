@@ -84,6 +84,8 @@ CREATE TABLE platform.bulk_job_records (
   FOREIGN KEY (tenant_id,environment_id,job_id) REFERENCES platform.bulk_jobs(tenant_id,environment_id,job_id)
 );
 CREATE INDEX bulk_job_records_left ON platform.bulk_job_records(tenant_id,environment_id,job_id,wave,ordinal) WHERE state IN ('open','alone','begun');
+-- Asked at each piece: whether one of an earlier moment is still under way.
+CREATE INDEX bulk_job_records_begun ON platform.bulk_job_records(tenant_id,environment_id,job_id,wave) WHERE state='begun';
 CREATE INDEX bulk_job_records_not_done ON platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal) WHERE state IN ('skipped','failed');
 
 -- What was meant never changes, and what has become of a record stays. Only when their time is over do the values go,
@@ -151,6 +153,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'state',j.state,'why',j.why,'total',j.total,'done',j.done,'skipped',j.skipped,'failed',j.failed,
     'madeAt',j.made_at,'beganAt',j.began_at,'endedAt',j.ended_at) $$;
 REVOKE ALL ON FUNCTION north_star_internal.bulk_job_said(platform.bulk_jobs) FROM PUBLIC;
+
+-- Whether its person no longer works in its company, as it is now. `stock_part_person` asks the same of whoever is signed in.
+CREATE FUNCTION north_star_internal.bulk_job_left(j platform.bulk_jobs) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT NOT EXISTS(SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
+    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(j.tenant_id,j.environment_id,j.owner_principal_id) AND m.revoked_at IS NULL AND ro.revoked_at IS NULL
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id=j.company_id)) $$;
+REVOKE ALL ON FUNCTION north_star_internal.bulk_job_left(platform.bulk_jobs) FROM PUBLIC;
 
 -- A new job, still without records. It does nothing until it is begun. `rest`: the stopped job whose rest it does.
 CREATE FUNCTION platform.bulk_job_make(c uuid,job uuid,what jsonb,asked text,at_once boolean,rest uuid) RETURNS void
@@ -338,13 +348,13 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); BEGI
       AND r.state IN ('skipped','failed') GROUP BY r.state,r.why ORDER BY n DESC,r.why LIMIT 50) x); END $$;
 
 -- For an owner of the business: which jobs run or wait in this company, whose, with what operation and how far. No value,
--- no search, no record. `agent_limit_owner` is the one place that asks who is an owner; an AI, an automation and a robot never are.
+-- no search, no record. That its person left is told only while it is so. `agent_limit_owner` is the one place that asks who is an owner; an AI, an automation and a robot never are.
 CREATE FUNCTION platform.bulk_jobs_company(c uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM north_star_internal.agent_limit_owner(c);
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId',x.owner_principal_id,'name',(SELECT a.display_name FROM platform.staff_accounts a
       WHERE (a.tenant_id,a.environment_id,a.principal_id)=(x.tenant_id,x.environment_id,x.owner_principal_id)),'operationId',x.description->>'operationId',
-      'byAi',x.deed IS NOT NULL,'state',x.state,'why',x.why,'total',x.total,'done',x.done,'skipped',x.skipped,'failed',x.failed,'beganAt',x.began_at)
+      'byAi',x.deed IS NOT NULL,'state',x.state,'why',CASE WHEN x.why='left' AND NOT north_star_internal.bulk_job_left(x) THEN NULL ELSE x.why END,'total',x.total,'done',x.done,'skipped',x.skipped,'failed',x.failed,'beganAt',x.began_at)
       ORDER BY x.began_at DESC,x.job_id),'[]') FROM (SELECT b.* FROM platform.bulk_jobs b
         WHERE (b.tenant_id,b.environment_id,b.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
           AND b.state IN ('running','paused') ORDER BY b.began_at DESC,b.job_id LIMIT 1000) x); END $$;
@@ -366,12 +376,9 @@ CREATE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
-  -- As `stock_part_person` asks it of whoever is signed in; here nobody is.
   UPDATE platform.bulk_jobs b SET state='paused',why='left' WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.job_id IN
-    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'running') AND NOT EXISTS(
-      SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
-        WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,x.owner_principal_id) AND m.revoked_at IS NULL AND ro.revoked_at IS NULL
-          AND (m.legal_entity_id IS NULL OR m.legal_entity_id=x.company_id)) FOR UPDATE SKIP LOCKED);
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'running') AND north_star_internal.bulk_job_left(x)
+      FOR UPDATE SKIP LOCKED);
   UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
     (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
       AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));

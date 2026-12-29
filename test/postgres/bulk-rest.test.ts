@@ -1006,18 +1006,24 @@ test(
                 why: 'left',
                 days: 90,
               });
-              const page = await w.visit(
-                new URL(
-                  `/?${new URLSearchParams({ surface: COMPANY_PAGE, record: COMPANY }).toString()}`,
-                  w.app.baseUrl,
-                ).toString(),
-              );
-              assert.match(
-                page.text,
-                /whoever began it no longer works in this company/u,
-              );
-              // Whoever comes back goes on where it was.
+              const told = async () =>
+                (
+                  await w.visit(
+                    new URL(
+                      `/?${new URLSearchParams({ surface: COMPANY_PAGE, record: COMPANY }).toString()}`,
+                      w.app.baseUrl,
+                    ).toString(),
+                  )
+                ).text;
+              const gonePerson =
+                /whoever began it no longer works in this company/u;
+              assert.match(await told(), gonePerson);
+              // Whoever comes back goes on where it was, and until then it waits
+              // without a word that is not true any more.
               await seat(back);
+              const text = await told();
+              assert.doesNotMatch(text, gonePerson);
+              assert.match(text, /Waits/u);
               const on = await theirs((view) =>
                 bulkJobs.turn(view, COMPANY, job.jobId, 'goOn'),
               );
