@@ -400,7 +400,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND NOT (ARRAY[p.entry_id, p.undo_id] <@ (coalesce(together, '{}') || ARRAY(SELECT (q->>'entryId')::uuid FROM jsonb_array_elements(parts) q)))
         AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches y WHERE (y.tenant_id, y.environment_id) = (t, e)
           AND y.entry_id IN (p.entry_id, p.undo_id) AND y.live) LOOP
-    IF m.nets THEN RAISE EXCEPTION '%', CASE WHEN m.deposit THEN 'bank.depositVoided' ELSE 'bank.entryReversed' END; END IF; END LOOP;
+    IF m.nets AND m.deposit THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;
+    IF m.nets THEN RAISE EXCEPTION 'bank.entryReversed'; END IF; END LOOP;
   INSERT INTO platform.bank_match_sets (tenant_id, environment_id, company_id, match_set, account_id, currency_code, difference, difference_entry,
       principal_id, invocation_id)
     VALUES (t, e, company, gen_random_uuid(), account, currency, coalesce(gap, 0), entry,
@@ -584,18 +585,18 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; m jsonb; s platform.bank_statement_lines;
   l record; matched integer := 0; unmatched integer := 0; n integer;
-  reversal uuid; ticked boolean; made platform.bank_match_sets; account uuid; currency text; line uuid; parts jsonb; BEGIN
+  reversal uuid; ticked boolean; made platform.bank_match_sets; parts jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_match',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId','currency','act','parts','matchSet']);
   ticked := north_star_internal.role_press_only('prepareMonth', head.company,
     'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank');
   IF args ? 'act' THEN
+    IF args->>'act' = 'match' THEN parts := north_star_internal.bank_match_parts(released, head.company, args, ticked, head.invocation);
+    ELSIF args->>'act' = 'undo' THEN parts := north_star_internal.bank_match_take_back(released, head.company, args, ticked, head.invocation);
+    ELSE RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
     RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
-      'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(CASE args->>'act'
-        WHEN 'match' THEN north_star_internal.bank_match_parts(released, head.company, args, ticked, head.invocation)
-        WHEN 'undo' THEN north_star_internal.bank_match_take_back(released, head.company, args, ticked, head.invocation)
-        ELSE north_star_internal.bank_refuse('ledger.invalidOperation') END))); END IF;
+      'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(parts))); END IF;
   IF args ?| ARRAY['parts','matchSet'] THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   PERFORM north_star_internal.bank_known_entries(head.company, input->'arguments'->'match', 'bank.entryUnknown');
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'match');
