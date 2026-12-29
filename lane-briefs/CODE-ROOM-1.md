@@ -16,3 +16,12 @@ It stays closed: the switch `companyCodeHere` is not turned on for a real compan
 DESIGN first with the threats line by line: who can reach what, before and after.
 
 THE OWNER, 28 December 2026 (evening): asked "May one locked account run all the code a company writes?", answered "Yes, all of it". So ONE locked-down account on each server, without logins and without a way to the database, runs a company's rules, lookups, calculations, drawings and workflows. Write it into ADR-0073 (A6) and ADR-0096 (point 10) with this date. It is a yes to the account, not to opening: `companyCodeHere` and the closed kinds stay as they are until the owner has seen the one list of what opens.
+
+THE READ OF THE DESIGN: REVISE at 4ec79337c (29 December, 02:20Z). Full text: `git show origin/claude/review-CODE-ROOM-1-design`. The direction is right. Take all seven cures and all "take along"; write them into the design in short words and build. NO second read of the design; the read of the code asks for each by its test. RULINGS:
+- 1 comes first: compile in a room that runs nothing; the examples go through the ordinary run; the caller judges and stores what the compile gave.
+- 7. On GitHub's runners the tests load the AppArmor profile that we ship, for this one program, inside the throw-away machine of that job only. No repository setting is touched and no other job changes. A missing wall is red there, never skipped. Name this change to ci.yml at the top of the record.
+- 5. "The room is not there" is an error of its own and never the program's fault.
+- 6. Places are kept for saves; the figures stand in the record with the measurement.
+- The owner's list gets what the read says is missing, each step in plain words: the shared group, the unit file, the two kinds of server where it will not start, the named owner and deputy, and what stays open.
+- The owner's yes of 28 December goes into both ADRs as told before.
+Then CODE FINAL CODE-ROOM-1 when the gates of what you touched are green.
