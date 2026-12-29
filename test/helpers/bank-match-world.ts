@@ -97,7 +97,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     }
   };
 
-  const reconciler = randomUUID();
+  const reconciler: string = randomUUID();
   const role = randomUUID();
   await pool.query(
     'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
@@ -274,7 +274,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     books: Books,
     what: keyof typeof STEPS,
     args: Record<string, unknown>,
-    who = reconciler,
+    who: string = reconciler,
   ): Promise<Outcome> => {
     const { release, fence, policy } = await pointer();
     const [grant, key] = [randomUUID(), randomUUID()];

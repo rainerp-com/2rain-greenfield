@@ -478,6 +478,7 @@ export const reachabilityProducers = [
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
     'test/unit/agent-run-state.test.ts',
+    'test/unit/declare-matching-customize.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

@@ -748,6 +748,22 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
   'bank.entryAfterPeriod':
     'That entry is later than the statement. Match it with a later one.',
+  'bank.entryLeft':
+    'Less than that is left of one of the entries. Look at what is left and choose again.',
+  'bank.entryMatched':
+    'It is matched with the bank. Undo the match first.',
+  'bank.lineTaken': 'Somebody matched this line just now. Look again.',
+  'bank.lineUnavailable':
+    'That line of the bank is not there any more. Look again.',
+  'bank.matchUnavailable': 'That match is not there. Look again.',
+  'bank.matchUndone': 'That match was undone already.',
+  'bank.partsDoNotAddUp':
+    'What was chosen does not add up to the line, and the difference is more than your company allows.',
+  'bank.differenceOneLine':
+    'Only one line of a match can have a difference. Match the others by themselves.',
+  'bank.differenceNeedsRight': `A difference is written into the books. ${BOOKKEEPER} to match this line.`,
+  'bank.differenceAccount':
+    'The account your company named for differences is not in use, or is no account for income or costs. Say another one in Customize.',
   'bank.entryAlreadyMatched':
     'That entry is matched already. Choose another one.',
   'bank.entryReversed':

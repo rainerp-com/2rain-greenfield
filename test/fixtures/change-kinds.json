@@ -4888,5 +4888,16 @@
       "types": {},
       "versions": ["gatheredCost/v1"]
     }
+  },
+  "declareMatching": {
+    "change": {
+      "kind": "declareMatching",
+      "days": "3"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }
