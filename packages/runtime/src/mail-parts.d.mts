@@ -40,7 +40,8 @@ export interface MailParts {
   readonly moreFiles: number;
   /** IDs of ours it says it answers, the nearest first. */
   readonly answers: readonly string[];
-  /** What the topmost check line says of the sender; `none`: nothing. */
+  /** What the receiving service's own line says of the domain in From; `none`:
+   * nothing, or of another domain, or it cannot be read. */
   readonly check: 'failed' | 'passed' | 'none';
   /** The name that line is signed with. A sender can write such a line too. */
   readonly checkBy: string | null;

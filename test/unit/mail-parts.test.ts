@@ -315,6 +315,7 @@ test('a pass counts only for the very domain that stands in From', () => {
     'dkim=pass header.d=badclinic.example',
     'dkim=pass header.d=evil.example header.i=@clinic.example',
     'dmarc=pass header.from=evil.example',
+    'dkim=pass header.d=clinic.example; dmarc=none header.from=evil.example',
     // The address of the envelope is the stranger's to write.
     'spf=pass smtp.mailfrom=a=clinic.example@evil.example',
     'spf=pass smtp.mailfrom=ada@clinic.example@evil.example',

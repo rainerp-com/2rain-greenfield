@@ -235,15 +235,17 @@ function withParameters(value, notes) {
 
 const ADDRESS =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?=.{3,253}$)[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+$/u;
-/** The one mailbox of a From field, or null: several are no sender. Commas and
+/** The one mailbox of a From field, or null: several are no sender, and neither
+ * is a field that does not close or goes on behind the address. Commas and
  * brackets inside quotes and comments are none. */
 function mailboxOf(value, notes) {
+  if (value.length > 5_000) return null;
   let quoted = false;
   let comment = 0;
   let inside = null;
   let words = '';
   const addresses = [];
-  for (let at = 0; at < value.length && at < 5_000; at += 1) {
+  for (let at = 0; at < value.length; at += 1) {
     const sign = value[at];
     if (sign === '\\' && (quoted || comment)) {
       at += 1;
@@ -258,8 +260,10 @@ function mailboxOf(value, notes) {
       inside = null;
     } else if (inside !== null) inside += sign;
     else if (sign === ',' || sign === ';') return null;
+    else if (addresses.length && !/\s/u.test(sign)) return null;
     else words += sign;
   }
+  if (quoted || comment || inside !== null) return null;
   const bare = words.trim();
   if (addresses.length === 0 && ADDRESS.test(bare))
     return { address: bare, name: null };
@@ -268,35 +272,159 @@ function mailboxOf(value, notes) {
   return { address: addresses[0], name: name || null };
 }
 
-/** What the topmost check line says of the sender, and whose line it says it is.
- * Everything below it may be the sender's own, and so may this one where the
- * receiving service writes none: a "passed" counts only for whoever knows the
- * name their service signs with. */
-function checkOf(fields) {
-  const top = all(fields, 'authentication-results')[0];
-  if (top === undefined) return { check: 'none', checkBy: null };
-  let depth = 0;
-  let text = '';
-  for (const sign of top.slice(0, 10_000).toLowerCase())
-    if (sign === '(') depth += 1;
-    else if (sign === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0) text += sign;
-  const first = text.split(';')[0].trim().split(/\s/u)[0];
-  const checkBy = /^[a-z0-9._-]{1,253}$/u.test(first) ? first : null;
-  const results = (method) =>
-    [...text.matchAll(/(?:^|[;\s])(dmarc|spf|dkim)\s*=\s*([a-z]+)/gu)]
-      .filter((found) => found[1] === method)
-      .map((found) => found[2]);
-  const dmarc = results('dmarc');
-  const others = [...results('spf'), ...results('dkim')];
-  const check = dmarc.includes('fail')
+/** One Authentication-Results line as its grammar has it (RFC 8601): parts
+ * between semicolons, each of words, a word with its first bare `=`. Quotes and
+ * comments are read, never searched. Null: it does not close, or is no such line. */
+function partsOfCheck(value) {
+  if (value.length > 10_000) return null;
+  const parts = [[]];
+  let word = null;
+  /** Between two words; a sign `=` still joins what stands around it. */
+  let gap = true;
+  let quoted = false;
+  let comment = 0;
+  for (let at = 0; at < value.length; at += 1) {
+    let sign = value[at];
+    let bare = !quoted;
+    if (quoted || comment) {
+      if (sign === '\\') {
+        at += 1;
+        if (at >= value.length) return null;
+        sign = value[at];
+      } else if (quoted && sign === '"') {
+        quoted = false;
+        continue;
+      } else if (comment) comment += sign === '(' ? 1 : sign === ')' ? -1 : 0;
+      if (!quoted) continue;
+      bare = false;
+    } else if (sign === '(') {
+      comment = 1;
+      gap = true;
+      continue;
+    } else if (sign === ')' || sign === '\\') return null;
+    else if (/\s/u.test(sign)) {
+      gap = true;
+      continue;
+    } else if (sign === ';') {
+      parts.push([]);
+      word = null;
+      continue;
+    }
+    if (bare && sign === '=' && word && word.value === null) {
+      word.value = '';
+      gap = true;
+      continue;
+    }
+    if (!word || (gap && word.value !== '')) {
+      word = { key: '', value: null };
+      parts.at(-1).push(word);
+    }
+    gap = false;
+    if (bare && sign === '"') quoted = true;
+    else if (word.value === null) word.key += sign;
+    else word.value += sign;
+  }
+  return quoted || comment ? null : parts;
+}
+
+/** The domain of an address or a domain: everything after its last @. */
+const domainOf = (address) =>
+  address
+    .slice(address.lastIndexOf('@') + 1)
+    .toLowerCase()
+    .replace(/\.$/u, '');
+
+/** What one line says of the domain in From. */
+function sayingOf(value, domain) {
+  const parts = partsOfCheck(value);
+  // What cannot be read vouches for nobody; that somebody failed still counts.
+  if (!parts)
+    return {
+      by: null,
+      check: /\bdmarc\b[^;=]{0,200}=\s*fail/iu.test(value) ? 'failed' : 'none',
+    };
+  const [first] = parts;
+  // Some services leave their name out and begin with a result.
+  const named = first[0]?.value === null ? first[0].key.toLowerCase() : null;
+  const by = named && /^[a-z0-9._-]{1,253}$/u.test(named) ? named : null;
+  const results = (named === null ? parts : parts.slice(1)).flatMap(
+    ([head, ...rest]) => {
+      if (!head || head.value === null) return [];
+      const told = (key) =>
+        rest.filter((one) => one.key.toLowerCase() === key && one.value);
+      const method = head.key.split('/')[0].toLowerCase();
+      const whose =
+        method === 'dmarc'
+          ? told('header.from')
+          : method === 'spf'
+            ? told('smtp.mailfrom')
+            : told('header.d').length
+              ? told('header.d')
+              : told('header.i');
+      return [
+        {
+          method,
+          result: head.value.toLowerCase(),
+          named: whose.length > 0,
+          // This very domain: where a public ending begins is nobody's guess here.
+          own:
+            domain !== null &&
+            whose.length === 1 &&
+            domainOf(whose[0].value) === domain &&
+            rest.every((one) => one.value !== null),
+        },
+      ];
+    },
+  );
+  const dmarc = results.filter((one) => one.method === 'dmarc');
+  const others = results.filter(({ method }) => /^(?:spf|dkim)$/u.test(method));
+  const passes = others.filter((one) => one.result === 'pass');
+  const fails = others.filter(({ result }) => /^(?:soft)?fail$/u.test(result));
+  // Judged twice, or for another sender than the one read here: no pass.
+  const sure =
+    domain !== null &&
+    dmarc.length <= 1 &&
+    dmarc.every((one) => one.own || !one.named);
+  const check = dmarc.some((one) => one.result === 'fail')
     ? 'failed'
-    : dmarc.includes('pass') || others.includes('pass')
+    : sure && dmarc[0]?.result === 'pass'
       ? 'passed'
-      : others.some((one) => one === 'fail' || one === 'softfail')
+      : fails.some((one) => one.own)
         ? 'failed'
-        : 'none';
-  return { check, checkBy };
+        : sure && passes.some((one) => one.own)
+          ? 'passed'
+          : fails.length && !passes.length
+            ? 'failed'
+            : 'none';
+  return { by, check };
+}
+
+/** What the receiving service says of the sender, and whose line it says it is.
+ * The topmost line alone vouches: everything below it may be the sender's own,
+ * and so may this one where the service writes none, so a "passed" counts only
+ * for whoever knows the name their service signs with. It counts for the very
+ * domain in From (the rule of DMARC, at its strictest), and only in a head that
+ * was read whole and says each thing once: a signature holds for one of two. */
+function checkOf(head, fields, from) {
+  const lines = all(fields, 'authentication-results');
+  if (!lines.length) return { check: 'none', checkBy: null };
+  const domain = from === null ? null : domainOf(from);
+  const { by, check } = sayingOf(lines[0], domain);
+  const failed =
+    check === 'failed' ||
+    (by !== null &&
+      lines.slice(1, 20).some((line) => {
+        const lower = sayingOf(line, domain);
+        return lower.by === by && lower.check === 'failed';
+      }));
+  const whole = head.length <= HEAD_BYTES && fields.length < HEAD_FIELDS;
+  const once = ['from', 'subject', 'date', 'message-id', 'content-type'].every(
+    (name) => all(fields, name).length <= 1,
+  );
+  return {
+    check: failed ? 'failed' : whole && once ? check : 'none',
+    checkBy: by,
+  };
 }
 
 /** An answer a machine wrote, or mail that came back (RFC 3834, RFC 5321). */
@@ -602,7 +730,8 @@ export function readMailParts(
     Math.min(bytes.byteLength, limits.messageBytes),
   ).toString('latin1');
   const notes = new Set(headOnly ? ['headOnly'] : []);
-  const fields = fieldsOf(halves(message)[0]);
+  const [head] = halves(message);
+  const fields = fieldsOf(head);
   const senders = all(fields, 'from');
   const sender = senders.length === 1 ? mailboxOf(senders[0], notes) : null;
   if (senders.length > 1 || (senders.length === 1 && !sender))
@@ -626,7 +755,7 @@ export function readMailParts(
     files,
     moreFiles,
     answers: answersOf(fields),
-    ...checkOf(fields),
+    ...checkOf(head, fields, sender?.address ?? null),
     automatic: isAutomatic(fields),
     writtenAt: writtenAt(fields),
     messageId: line(all(fields, 'message-id')[0] ?? '', 1_000) || null,
