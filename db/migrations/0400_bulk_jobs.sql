@@ -11,7 +11,8 @@
 -- for an owner of the business alone, who sees which jobs run in the company, without a value, and may stop one; and
 -- `bulk_jobs_due` by the worker's (north_star_workflow_worker), which says which jobs wait and nothing else.
 -- Values are kept as long as a job can be put back, at most 90 days after it ended. Then they go, and the counts stay.
--- A job that was paused for 90 days is stopped, so that its time begins to run.
+-- A job that was paused for 90 days is stopped, so that its time begins to run. One of a person who has left the company is
+-- paused.
 
 CREATE TABLE platform.bulk_jobs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, job_id uuid NOT NULL,
@@ -358,12 +359,19 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
   RETURN FOUND; END $$;
 
 -- For the worker of this installation: jobs that run, and whose they are. No word of what they do. Each time it is asked,
+-- the jobs of whoever no longer works in the company are paused, so that nobody tries them again and their time runs;
 -- one job that was paused for 90 days is stopped, and the values of one job whose time is over go; what was counted stays,
 -- and which records they were.
 CREATE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
+  -- As `stock_part_person` asks it of whoever is signed in; here nobody is.
+  UPDATE platform.bulk_jobs b SET state='paused',why='left' WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.job_id IN
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'running') AND NOT EXISTS(
+      SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
+        WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,x.owner_principal_id) AND m.revoked_at IS NULL AND ro.revoked_at IS NULL
+          AND (m.legal_entity_id IS NULL OR m.legal_entity_id=x.company_id)) FOR UPDATE SKIP LOCKED);
   UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
     (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
       AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));

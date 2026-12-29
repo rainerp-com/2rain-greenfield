@@ -53,7 +53,11 @@ export function companyJobWords(
       : 'A kind of record that is not used any more',
     count(job.total),
     `${count(job.done + job.skipped + job.failed)} of ${count(job.total)}`,
-    job.state === 'running' ? 'Runs' : 'Waits',
+    job.state === 'running'
+      ? 'Runs'
+      : job.why === 'left'
+        ? 'Waits: whoever began it no longer works in this company'
+        : 'Waits',
   ];
 }
 

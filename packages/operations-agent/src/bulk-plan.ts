@@ -291,7 +291,9 @@ export function bulkStanding(
                     ? 'an owner of the business stopped it'
                     : job.why === 'waited'
                       ? 'it was paused for 90 days, so it was stopped'
-                      : job.why,
+                      : job.why === 'left'
+                        ? 'for a time the person did not work in this company'
+                        : job.why,
         }
       : {}),
     // What was done matches the same words as before.

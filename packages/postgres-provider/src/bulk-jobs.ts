@@ -244,6 +244,8 @@ export const BULK_SAYS = {
   changed:
     'It was changed after the preview was made, so it was left as it is.',
   busy: 'Other goods kept being booked just when it was its turn, so nothing was done to it. Do it again.',
+  noReview:
+    'Its review could not be read, so nothing was done to it: it has no lines, or somebody did this to it meanwhile.',
   noRight: 'You may not do this to this record.',
   needsAPerson: 'A person has to read a warning first, on its own page.',
   notInList:
@@ -1492,6 +1494,7 @@ export class BulkJobs {
       if (before) return { ordinal, state: 'done', revision: before.revision };
     }
     let changed = false;
+    let unread = false;
     try {
       const amount = amountOf(operation);
       const about =
@@ -1531,12 +1534,14 @@ export class BulkJobs {
           };
       }
       if (requiresIssueReview(view, operationId)) {
+        unread = true;
         const issue = await this.operations.prepareIssueConfirmation(
           view as never,
           operationId,
           one.recordId,
           job.companyId,
         );
+        unread = false;
         if (issue.review.input.expectedRevision !== one.revision)
           return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
         review = withoutBookDigests(issue.review.input);
@@ -1592,7 +1597,11 @@ export class BulkJobs {
       if (done) return { ordinal, state: 'done', revision: done.revision };
       if (changed) return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
       if (releaseMoved(error)) return { ordinal, state: 'alone' };
-      if (reviewMoved(error)) return 'anew';
+      // Only a review that was read can be read anew: this one would refuse again.
+      if (reviewMoved(error))
+        return unread
+          ? { ordinal, state: 'failed', why: BULK_SAYS.noReview }
+          : 'anew';
       return { ordinal, ...refusalOf(error) };
     }
   }

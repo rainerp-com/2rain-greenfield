@@ -1,6 +1,6 @@
 # BULK-1: one change to many records, said once
 
-Status: CODE FINAL, 29 December 2026: both reads are cured. In the local demo only; behind the real sign-in it is closed.
+Status: CODE FINAL, 29 December 2026: accepted at 8cfc6830b5; the two small steps after it are done. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
@@ -33,7 +33,29 @@ CI tier: pull request
 | Small: the owner's table | the chat and the history of a record are named | |
 | Small: a line that belongs to a line | **nothing was built, because there is none.** No release can hold one: `normalize.ts` refuses it (`CANON_RELATION_PARENT_TOPOLOGY_INVALID`), and Customize says "A line table cannot have its own line table". A lock for it could never run or be tested. Whoever allows such lines one day lets their writer hold the record too | |
 
-**Seen on the way, older than this packet:** the stock engine refuses a slip that is dated before one that was already posted, because its cost is fixed. A job goes by record id, not by date. So slips of one part with different moments are partly refused, each named with that reason. To do them in the order of their dates is a step of its own.
+## The two small steps after the third read (ACCEPT at 8cfc6830b5)
+
+**1. One by one, in the order of the moment that is posted by.** The stock engine refuses a slip dated before one of the same part that was already posted. So a job goes by that moment, then by id.
+
+- **Where the moment comes from:** the operation's own declaration (`postsBy`): the role `effectiveAt` or `date` of a posted document, or the document date of an item that is issued. No type and no field is named. Any other operation declares none and stays in the order of the ids: also the built-in receipt, shipment, count and stock movement, whose engine knows the date but whose operation does not say it.
+- **Fixed when the job is gathered**, as a number of its own beside each record. The order of the ids stays for all that is shown. The server reads the date itself, because who may post a slip may not always see it; the number is in no answer. What cannot be hidden: whoever watches a running job sees which records are done first.
+- **Where three go beside each other:** only records of the *same* moment do. The next moment begins when all of the earlier one have ended. When two do the same job at once (a page and the worker), the database gives nothing out while a record of an earlier moment is with somebody else. If an answer was lost, nothing later goes until it is known, two minutes at most.
+- **The rest** is gathered anew and has the same order. **Undo** goes the other way round; no operation that posts can be undone by a job today, so that is tested on the database function alone.
+- A record without the date goes last. One that is refused for another reason does not hold up those after it.
+
+| Real PostgreSQL, stock with costs | Before | After |
+|---|---|---|
+| 20 slips of one part on 20 days, worst order of ids | 1 done, 19 refused | 20 done, in the order of their days |
+| 200 slips of 40 parts on 5 days, worst order of ids | 40 done, 160 refused, 11 s | 200 done, 44 s |
+| the same 200, where the ids happen to be in the right order | 200 done, 35 and 38 s | 200 done, 41 s |
+
+So it is about a tenth slower than three beside each other with luck: slips stood in each other's way before too, by the company's one book of costs. Invoices of many different days now go one after another; that was not measured.
+
+**2. The two true reasons.** A slip whose review cannot be read is tried once and says "Its review could not be read, so nothing was done to it: it has no lines, or somebody did this to it meanwhile." A running job of somebody who no longer works in the company is paused by the worker's function with that reason, so its 90 days run; the owner's list says it, and whoever comes back goes on where it was.
+
+**Tests:** `document-stock-valued` (twenty slips; the review that cannot be read), `bulk-rest` (bills by their day, the rest, two at once, a lost answer, no day, one day beside each other; undo; somebody who left), `bulk-change` (the declaration). Seen red: the twenty slips before the cure; two at once with the condition of the database taken out; both reasons with their cure taken out. The 200 slips were measured by hand and are no test.
+
+**What ran:** whole files on real PostgreSQL: `document-stock-valued` 8, `bulk-rest` 15, `bulk-jobs` 16 (3,000 records: 7.9 ms each; one by one 19 ms, as before), `bulk-agent` 12, `bulk-list` 4; unit `bulk-change` 9. Types of the whole project, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red`; the database picture was made anew. Not run: the controls, the other files.
 
 ## For the owner: everything new in the database (migration `0400_bulk_jobs.sql`)
 
@@ -42,7 +64,7 @@ Two new tables. No login can read or write them directly. No new login, role, pe
 | Table | What is really in it |
 |---|---|
 | `bulk_jobs` | one row for each job: whose, which company, the operation, the search and filters, the ticked records, the new values or the sum they come from, how far it is, why it waits, and what an AI said when it began |
-| `bulk_job_records` | one row for each record: its name, the revision seen, old values, new values, a digest of its lines and amount, what became of it and why. Nobody but that person can read it, the owner neither. **The values go when the job can no longer be put back, at most 90 days after it ended.** A job that stays paused is stopped after 90 days, and then its time begins to run |
+| `bulk_job_records` | one row for each record: its name, the revision seen, its place in the order of posting (a number, no date), old values, new values, a digest of its lines and amount, what became of it and why. Nobody but that person can read it, the owner neither. **The values go when the job can no longer be put back, at most 90 days after it ended.** A job that stays paused is stopped after 90 days, and then its time begins to run |
 
 **Two other places keep values as they always do:** a chat with the AI keeps its five examples, with old and new values, as long as the chat is there; and the history of each record keeps the old and the new value of every change.
 
@@ -52,12 +74,12 @@ Fourteen functions can be called, thirteen by the pages and one by the worker. A
 |---|---|
 | `bulk_job_make`, `bulk_job_gather`, `bulk_job_show` | puts a job together, also the rest of a stopped one; it changes nothing yet |
 | `bulk_job_turn` | the one yes (the same yes twice counts once), pause, go on, stop |
-| `bulk_job_take`, `bulk_job_mark` | gives out the next records, and writes down what became of them |
+| `bulk_job_take`, `bulk_job_mark` | gives out the next records, **since the third read** in the order of posting, and writes down what became of them |
 | `bulk_job_undo` | makes the job that puts another one back; it refuses while the last piece is ending |
 | `bulk_job_look`, `bulk_jobs_mine`, `bulk_job_rows`, `bulk_job_reasons` | how far it is, my jobs, examples and what was not done, counted reasons |
 | **new:** `bulk_jobs_company` | for an owner of the business alone: which jobs run in the company, whose, with what operation, how many and how far. No value, no search, no record |
 | **new:** `bulk_job_company_stop` | for an owner of the business alone: stops one of them. What was done stays done |
-| `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. **Changed after the second read:** each time it also stops one job that was paused for 90 days, and empties one job whose time is over |
+| `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. **Changed after the second read:** each time it also stops one job that was paused for 90 days, and empties one job whose time is over. **Changed after the third read:** and it pauses the jobs of whoever no longer works in the company |
 
 They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Three more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number 0400 is provisional.
 
@@ -82,7 +104,7 @@ A **description** (`packages/canonical-model/src/bulk-change.ts`) is `{operation
 ## Rules I chose
 
 1. **What was shown is what is done.** The records are fixed at the preview, each with its revision. One that anybody changed since, for whatever reason, is left as it is and named, also when it would still fit the filter. One that no longer fits because of its own values has changed. One that no longer fits because of something else (a linked record, a new day) is done: it was shown.
-2. **Many together** only for a plain edit of a record's own fields: no yes, no money, no stock, no status. Up to 50 in one transaction, at most a second long, two beside each other. All else goes one by one, three beside each other, each under its own key. What the many do not take goes one by one too, so the ordinary door says why.
+2. **Many together** only for a plain edit of a record's own fields: no yes, no money, no stock, no status. Up to 50 in one transaction, at most a second long, two beside each other. All else goes one by one, three beside each other (of one moment, where the operation posts by one), each under its own key. What the many do not take goes one by one too, so the ordinary door says why.
 3. **Rights** are read from the database again before every record, not only for each piece. Ten refusals in a row pause the job: the right is gone.
 4. **The AI's limits** are asked with "many at once", the kind of the operation and all amounts together, which is one deed of the sum of its chat. In two currencies, or where neither the operation nor its review says an amount, a limit above an amount asks: too often, never too seldom. A job begun by a person's own button asks no limit of the AI and is not in the sum. **A limit set while the job runs stops the rest of it**: it is asked before every piece, after a pause and after a restart. One for "when nobody is there" is asked when the job begins. A limit on a type holds for its lines.
 5. **What the yes was given to is looked at again** at each record's turn, in the transaction that writes. What changed is left as it is and named.

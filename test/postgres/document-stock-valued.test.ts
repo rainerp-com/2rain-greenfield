@@ -31,6 +31,7 @@ test(
         item,
         location,
         master,
+        createHeader,
         createReturn,
         table,
         lineTable,
@@ -536,6 +537,37 @@ test(
               await booked(slips),
               slips.map(({ id }) => id).reverse(),
             );
+          },
+        );
+        await t.test(
+          'a slip whose review cannot be read says so, and is tried once',
+          async () => {
+            const bare = await createHeader();
+            await world.invoke(`${f.name}_ready`, {
+              recordId: bare,
+              expectedRevision: 1,
+            });
+            const slip = await draft('1');
+            const { jobId, total, skipped } = await shown([bare, slip.id]);
+            assert.deepEqual([total, skipped], [2, 0]);
+            await begin(jobId);
+            await post(await review(slip.id));
+            const gateway = bulk['operations'];
+            const read = gateway.prepareIssueConfirmation;
+            let reviews = 0;
+            gateway.prepareIssueConfirmation = (...input) => {
+              reviews += 1;
+              return read.apply(gateway, input);
+            };
+            const now = await advance(jobId).finally(() => {
+              gateway.prepareIssueConfirmation = read;
+            });
+            assert.deepEqual(
+              [reviews, now.state, now.done, now.skipped, now.failed],
+              [2, 'done', 0, 0, 2],
+            );
+            for (const { why } of await left(jobId))
+              assert.equal(why, BULK_SAYS.noReview);
           },
         );
       },

@@ -440,6 +440,7 @@ const WAITS: Readonly<Record<string, string>> = {
     'It waits: you no longer have the right to do this. What was done stays done.',
   changed:
     'It cannot go on as it is: the application was changed since you read it. Go on with the rest, which you read first and which leaves out what was done; or put back what was done.',
+  left: 'It waits: for a time you did not work in this company. What was done stays done.',
   limit:
     'It waits: your company has since limited what the AI may do. An owner can lift that.',
 };

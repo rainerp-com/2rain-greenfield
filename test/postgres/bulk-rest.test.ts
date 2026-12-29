@@ -952,6 +952,108 @@ test(
       );
 
       await t.test(
+        'a job of somebody who left the company waits, and its days run',
+        async () => {
+          const worker = rolePool(
+            w.databaseUrl,
+            'north_star_workflow_worker',
+            1,
+          );
+          const due = () => bulkJobsDue(worker, runtime.agentRuns!.scope);
+          const kept = async (jobId: string) =>
+            (
+              await w.pool.query<{ state: string; why: string; days: number }>(
+                `SELECT state, why, round(extract(epoch FROM keep_until - now()) / 86400)::int AS days
+                   FROM platform.bulk_jobs WHERE job_id = $1`,
+                [jobId],
+              )
+            ).rows[0]!;
+          try {
+            const buyer = await theirs((view) =>
+              Promise.resolve(view.principalId),
+            );
+            await crates('Oat', 130);
+            const { job } = await prepare(
+              describe(CRATE, 'update', 'Oat ', tenUp),
+              theirs,
+            );
+            await begin(job.jobId, theirs);
+            const some = await advance(job.jobId, 0, theirs);
+            const own = await prepare(describe(CRATE, 'update', 'Oat ', tenUp));
+            await begin(own.job.jobId);
+            const runs = async () => (await due()).map(({ jobId }) => jobId);
+            const running = [job.jobId, own.job.jobId].sort();
+            assert.deepEqual((await runs()).sort(), running);
+
+            const { rows: seats } = await w.pool.query<{ id: string }>(
+              'SELECT membership_id AS id FROM platform.current_policy_memberships WHERE principal_id=$1 AND revoked_at IS NULL',
+              [buyer],
+            );
+            const seat = (sets: string) =>
+              setBack(
+                `UPDATE platform.current_policy_memberships SET ${sets} WHERE membership_id=ANY($1::uuid[])`,
+                [seats.map(({ id }) => id)],
+              );
+            // Only in another company from now on; then in none at all.
+            for (const [gone, back] of [
+              ['legal_entity_id=gen_random_uuid()', 'legal_entity_id=NULL'],
+              ['revoked_at=now()', 'revoked_at=NULL'],
+            ] as const) {
+              await seat(gone);
+              assert.deepEqual(await runs(), [own.job.jobId]);
+              assert.deepEqual(await kept(job.jobId), {
+                state: 'paused',
+                why: 'left',
+                days: 90,
+              });
+              const page = await w.visit(
+                new URL(
+                  `/?${new URLSearchParams({ surface: COMPANY_PAGE, record: COMPANY }).toString()}`,
+                  w.app.baseUrl,
+                ).toString(),
+              );
+              assert.match(
+                page.text,
+                /whoever began it no longer works in this company/u,
+              );
+              // Whoever comes back goes on where it was.
+              await seat(back);
+              const on = await theirs((view) =>
+                bulkJobs.turn(view, COMPANY, job.jobId, 'goOn'),
+              );
+              assert.deepEqual([on.state, on.done], ['running', some.done]);
+            }
+
+            await seat('revoked_at=now()');
+            await due();
+            const waits = () =>
+              setBack(
+                'UPDATE platform.bulk_jobs SET keep_until = keep_until - make_interval(days => 90) WHERE job_id = $1',
+                [job.jobId],
+              );
+            await waits();
+            await due();
+            assert.deepEqual(await kept(job.jobId), {
+              state: 'stopped',
+              why: 'waited',
+              days: 90,
+            });
+            await waits();
+            await due();
+            const { rows: values } = await w.pool.query(
+              "SELECT FROM platform.bulk_job_records WHERE job_id = $1 AND (before <> '{}' OR after <> '{}')",
+              [job.jobId],
+            );
+            assert.equal(values.length, 0);
+            await seat('revoked_at=NULL');
+            await turn(own.job.jobId, 'stop');
+          } finally {
+            await worker.end();
+          }
+        },
+      );
+
+      await t.test(
         'values go when a job can no longer be put back, counts stay',
         async () => {
           const worker = rolePool(
