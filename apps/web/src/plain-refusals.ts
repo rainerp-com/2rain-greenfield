@@ -266,6 +266,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'LINE_STOCK_PARTS_OUT' ||
+      // SETS-1: names the set, and a list only to a person who may read it.
+      code === 'LINE_STOCK_SET_PARTS' ||
       // PARTS-BY-SECTION-1: names the line and two kinds of record, no figure.
       code === 'LINE_COST_OTHER_RECORD' ||
       // LINES-FOLLOW-1: fixed sentences of an item that is chosen later, and

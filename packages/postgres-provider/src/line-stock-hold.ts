@@ -39,7 +39,7 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
-import { partWrites } from './set-parts.js';
+import { partWrites, setWithoutParts } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
@@ -1551,6 +1551,9 @@ export async function applyLineStockHold(
   if (!bindings.length) return [];
   const letGo: LetGoStock[] = [];
   const storage = new LineStockStorage(target);
+  // SETS-1: two lines tables of a record hold by the same moves. Whether it
+  // holds again after an approval is one question, asked before either does.
+  let reholds: boolean | undefined;
   for (const { operationId: take, binding, approvedMoves } of bindings) {
     const role = roleOf(binding, approvedMoves, write);
     if (role === null) continue;
@@ -1682,12 +1685,12 @@ export async function applyLineStockHold(
     // Rule C, read under the record's row lock: an approved move holds
     // again only when the record holds nothing and a decline released its
     // own hold, with no declared move placing or releasing since.
-    if (
-      role === 'approved' &&
-      ((await liveHolds(client, cols, scope, company, hostId)).length > 0 ||
-        !(await declinePending(client, cols, scope, company, hostId)))
-    )
-      continue;
+    if (role === 'approved') {
+      reholds ??=
+        (await liveHolds(client, cols, scope, company, hostId)).length === 0 &&
+        (await declinePending(client, cols, scope, company, hostId));
+      if (!reholds) continue;
+    }
     const { label, lines } = await readLines(
       client,
       target,
@@ -1697,6 +1700,17 @@ export async function applyLineStockHold(
       company,
     );
     await lockIdentities(client, scope, company, lines);
+    // SETS-1: a set whose parts are not here would be held as nothing.
+    const { refused } = await setWithoutParts(
+      client,
+      target,
+      catalog,
+      binding,
+      hostId,
+      company,
+    );
+    if (refused)
+      throw refuse(LINE_STOCK_HOLD_REFUSED, `${refused} Nothing was held.`);
     const machines = lineStockMachines(catalog, take, binding);
     const slipLines = await slipLinesOf(
       client,

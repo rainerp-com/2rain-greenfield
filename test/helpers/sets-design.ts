@@ -163,3 +163,138 @@ export const holdChange = {
     linesFollow: { held: true, putBack: false, help: false },
   },
 };
+
+/** The offers take plain goods from the shelf themselves (`thing`). */
+export const shelfChange = stockChange({
+  lines: rel(`${OFFERS}_parent`),
+  noun: 'goods',
+  item: rel(`${OFFERS}_thing`),
+  quantity: fld(`${OFFERS}_how_many`),
+});
+export const SHELF = `${OFFERS}_stock`;
+/** What the engine says of whole sets, on a list of the company's own. */
+export const WHOLE = 'northstar.stock:source.whole_sets';
+export const wholeSetsList = {
+  kind: 'saveListView',
+  surface: WHOLE,
+  listLabel: 'Whole quibs',
+  label: 'All',
+  columns: ['parts_list_name', 'place', 'whole_sets', 'stops'].map(
+    (column) => `northstar.stock:column.${column}`,
+  ),
+  sort: [],
+  filters: [],
+};
+
+/**
+ * Doors: a "Grumble" is a quote whose lines name quibs too. A button raises a
+ * Wimble from it, and a Wimble can be filled from one.
+ */
+export const GRUMBLE = 'grumble';
+export const doorsChange = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Grumble',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Times', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: ent(GRUMBLE),
+      label: 'Asks',
+      fields: [
+        { label: 'Words', type: 'text' },
+        { label: 'How many', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: ent(`${GRUMBLE}_lines`),
+      label: 'Quib',
+      target: ent(QUIB),
+    },
+    {
+      kind: 'addLink',
+      entity: ent(GRUMBLE),
+      label: 'Take from',
+      target: `${NS}entity.location`,
+    },
+    {
+      kind: 'addField',
+      entity: ent(ORDER),
+      field: { label: 'Times', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addLink',
+      entity: ent(ORDER),
+      label: 'Grumble',
+      target: ent(GRUMBLE),
+    },
+  ],
+};
+const asked = [
+  { from: 'words', to: 'words' },
+  { from: 'how_many', to: 'how_many' },
+];
+export const doorButtons = [
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Make a wimble',
+    source: ent(GRUMBLE),
+    target: {
+      kind: 'create',
+      entity: ent(ORDER),
+      backLink: rel(`${ORDER}_grumble`),
+      header: [
+        { from: fld(`${GRUMBLE}_name`), to: fld(`${ORDER}_name`) },
+        { from: fld(`${GRUMBLE}_times`), to: fld(`${ORDER}_times`) },
+        { from: rel(`${GRUMBLE}_take_from`), to: rel(`${ORDER}_take_from`) },
+      ],
+      lines: {
+        from: rel(`${GRUMBLE}_lines_parent`),
+        to: rel(`${OFFERS}_parent`),
+        map: [
+          ...asked.map(({ from, to }) => ({
+            from: fld(`${GRUMBLE}_lines_${from}`),
+            to: fld(`${OFFERS}_${to}`),
+          })),
+          { from: rel(`${GRUMBLE}_lines_quib`), to: rel(`${OFFERS}_quib`) },
+        ],
+      },
+      repeat: 'eachPress',
+    },
+  },
+  {
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: ent(ORDER),
+    lines: rel(`${OFFERS}_parent`),
+    sourceLink: rel(`${ORDER}_grumble`),
+    sourceLines: rel(`${GRUMBLE}_lines_parent`),
+    quantity: fld(`${ORDER}_times`),
+    map: [
+      ...asked.map(({ from, to }) => ({
+        from: fld(`${GRUMBLE}_lines_${from}`),
+        to: fld(`${OFFERS}_${to}`),
+        scaled: false,
+      })),
+      {
+        from: fld(`${GRUMBLE}_lines_line_number`),
+        to: fld(`${OFFERS}_line_number`),
+        scaled: false,
+      },
+      {
+        from: rel(`${GRUMBLE}_lines_quib`),
+        to: rel(`${OFFERS}_quib`),
+        scaled: false,
+      },
+    ],
+    states: [`${NS}state.custom_${ORDER}_open`],
+  },
+];

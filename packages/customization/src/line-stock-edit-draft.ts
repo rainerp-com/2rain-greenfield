@@ -589,8 +589,9 @@ export function setsSentences(
     ];
   const way = ways.find(({ value }) => value === chosen)?.label ?? chosen;
   return [
-    `A line of ${label} can stand for a set. ${way}. When such a line is saved, its parts are written on ${linesLabel} in the same save, each as many as the set needs times that number; an item kept in stock is its own only part, and one that nothing makes has none. Holding, taking, delivering and putting back then work on the parts. The line keeps its one price and its one row.`,
-    `The parts stay as the list said when the line was added: a later version of the list changes no saved line. They follow the number on their line, go and come back with it, and nobody changes one alone. ${linesLabel} gets a link “Part of” and a number “For one” for it. Whoever saves such a line needs the right to write lines on ${linesLabel}; no permission is added. Lines saved before this get their parts when they are saved again, and Take names each one that has none.`,
+    `A line of ${label} can stand for a set. ${way}. When such a line is saved, its parts are written on ${linesLabel} in the same save, each as many as the set needs times that number. Goods kept in stock are their own only part, or leave from their own line where those lines take stock; what nothing makes has none. Holding, taking, delivering and putting back then work on the parts. The line keeps its one price and its one row.`,
+    `The parts stay as the list said when the line was added: a later version of the list changes no saved line; remove the line and add it again for that. They follow the number on their line, and go and come back with it. A person may take another number of one part, take it off or add one, and that stays so. A line and its parts do not move to another record.`,
+    `${linesLabel} gets a link “Part of” and a number “For one” for it. Whoever saves such a line needs the right to do the same on ${linesLabel}, and whoever reads ${linesLabel} reads what is in a set; no permission is added. A line saved before this gets its parts when its number changes or it is saved again as it is, but not where ${linesLabel} names goods by hand already: those are taken as they are. Holding stock and Take name each line that has no parts.`,
   ];
 }
 

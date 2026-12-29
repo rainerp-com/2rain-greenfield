@@ -88,8 +88,15 @@ import {
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
-import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
-import { SetPartsRefusal, setWithoutParts } from './set-parts.js';
+import {
+  freeOnShelves,
+  heldForLines,
+  holdColumns,
+  lineStockHoldIdentityKey,
+  lineStockHoldsLive,
+  lineStockRecordHolds,
+} from './line-stock-hold.js';
+import { setWithoutParts } from './set-parts.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
@@ -240,6 +247,8 @@ interface Drafted {
    * back is held for it again.
    */
   readonly holdNotice?: string;
+  /** SETS-1: what the page says beside the slip, of the sets on the record. */
+  readonly notes?: readonly string[];
 }
 
 interface DraftInput {
@@ -472,6 +481,55 @@ export async function readTakePosition(
   return { lines, position, tracking };
 }
 
+/** What is there for these lines, free or held for them, is less than they
+ * take: each item once, by name; null when nothing is short. */
+async function shortParts(
+  client: PoolClient,
+  input: DraftInput,
+  rows: readonly {
+    readonly lineId: string;
+    readonly item: string;
+    readonly sku: string;
+    readonly location: string;
+    readonly quantity: string;
+  }[],
+): Promise<string | null> {
+  if (!holdColumns(input.target)) return null;
+  const { target, company, tenantId, environmentId } = input;
+  const scope = { tenantId, environmentId };
+  const free = await freeOnShelves(client, target, scope, company, rows);
+  const held = await heldForLines(
+    client,
+    target,
+    scope,
+    company,
+    rows.map(({ lineId }) => lineId),
+  );
+  const short = [
+    ...Map.groupBy(rows, ({ item, location }) =>
+      lineStockHoldIdentityKey(item, location),
+    ),
+  ].flatMap(([key, lines]) => {
+    const sum = (texts: readonly string[]) =>
+      texts.reduce((all, one) => all + decimalUnits(one), 0n);
+    const wanted = sum(lines.map(({ quantity }) => quantity));
+    const shelf = free.get(key) ?? '0';
+    const there =
+      (shelf.startsWith('-') ? 0n : decimalUnits(shelf)) +
+      sum(
+        [...new Set(lines.map(({ lineId }) => lineId))].flatMap((id) =>
+          (held.get(id) ?? []).map(({ quantity }) => quantity),
+        ),
+      );
+    return there < wanted
+      ? [`${lines[0]!.sku} (${unitsDecimal(there)} of ${unitsDecimal(wanted)})`]
+      : [];
+  });
+  return short.length
+    ? `Short here: ${short.join(', ')}. Nothing of it leaves until all of it is there, or less is taken.`
+    : null;
+}
+
 /** Steps 1-5 inside the receipt's transaction. */
 async function draftTake(
   client: PoolClient,
@@ -635,19 +693,21 @@ async function draftTake(
 
   // SETS-1: a line that stands for a set leaves with all its parts or is named.
   // What a supplier delivers names its own lines, one by one.
+  const notes: string[] = [];
   if (!input.delivered) {
-    const without = await setWithoutParts(
+    const asked = await setWithoutParts(
       client,
       input.target,
       input.view.projections.operation.payload,
       binding,
       hostId,
       company,
-    ).catch((error: unknown) => {
-      if (error instanceof SetPartsRefusal) return refuse(error.message);
-      throw error;
-    });
-    if (without) refuse(without);
+    );
+    if (asked.refused) refuse(asked.refused);
+    if (asked.byHand.length)
+      notes.push(
+        `Line ${asked.byHand.join(', ')} ${asked.byHand.length === 1 ? 'stands for a set and was' : 'stand for sets and were'} there before its parts were written for it: what this record names by hand is taken as it is.`,
+      );
   }
 
   // 4. The lines and what Taken slips hold (§4.3).
@@ -790,6 +850,23 @@ async function draftTake(
     }
   }
 
+  // SETS-1: a set leaves whole or not at all, so what is short of it is said
+  // by name now; the confirmation refuses the whole slip.
+  if (binding.host.sets && !input.delivered) {
+    const short = await shortParts(
+      client,
+      input,
+      toTake.map((row) => ({
+        lineId: row.id,
+        item: row.item!,
+        sku: row.sku ?? 'an item',
+        location: (row.location ?? record.location)!,
+        quantity: row.outstanding,
+      })),
+    );
+    if (short) notes.push(short);
+  }
+
   // 5. The slip, in Draft, then Ready.
   const count = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM ${storage.table(slip)}
@@ -909,6 +986,7 @@ async function draftTake(
     slipName,
     discarded,
     ...(holdNotice !== undefined && { holdNotice }),
+    ...(notes.length && { notes }),
   };
 }
 
@@ -1670,6 +1748,7 @@ function draftExecutor(
               ...(drafted.holdNotice !== undefined && {
                 holdNotice: drafted.holdNotice,
               }),
+              ...(drafted.notes && { notes: [...drafted.notes] }),
             },
             command: {
               actionId: r.definition.operationId,
@@ -1759,13 +1838,19 @@ function draftExecutor(
         // record holds stock; the person is told the hold stays (a replay
         // says it again from its receipt).
         ...(() => {
-          const notice =
-            drafted?.holdNotice ??
-            (trust.mutationResult as { holdNotice?: string } | undefined)
-              ?.holdNotice;
-          return notice === undefined
+          const said =
+            drafted ??
+            (trust.mutationResult as
+              Pick<Drafted, 'holdNotice' | 'notes'> | undefined);
+          const { holdNotice, notes } = said ?? {};
+          return holdNotice === undefined && !notes?.length
             ? {}
-            : { capabilityResult: { holdNotice: notice } };
+            : {
+                capabilityResult: {
+                  ...(holdNotice !== undefined && { holdNotice }),
+                  ...(notes?.length && { notes }),
+                },
+              };
         })(),
         trust: {
           changeDocumentId: trust.changeDocumentId,

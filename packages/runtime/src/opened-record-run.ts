@@ -391,6 +391,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_DRAFT_REFUSED',
   // TAKEN-LINE-1: parts are out for the line; says how many and the way back.
   'LINE_STOCK_PARTS_OUT',
+  // SETS-1: the parts of a set cannot be worked out; says which and why.
+  'LINE_STOCK_SET_PARTS',
   // PARTS-BY-SECTION-1: the line names what belongs to another record.
   'LINE_COST_OTHER_RECORD',
   // LINES-FOLLOW-1: another person made the line; what stands in the way of an

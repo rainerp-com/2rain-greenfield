@@ -86,35 +86,26 @@ test(
           );
 
           await t.test(
-            'a part is not changed, added or removed alone',
+            'another number of one part by hand stays so, as the number for one set',
             async () => {
-              const [part] = (
-                await pool.query<{ id: string }>(
-                  `SELECT record_id::text AS id FROM ${w.table(ent(PIECES))}
-                  WHERE ${w.relation(rel(`${PIECES}_part_of`))} = $1 AND ${w.relation(rel(`${PIECES}_item`))} = $2`,
-                  [line, wheel],
-                )
-              ).rows;
-              for (const press of [
-                () => w.change(PIECES, part!.id, { pieces: '9' }),
-                () => w.act(PIECES, 'archive', part!.id),
-              ])
-                assert.match(
-                  await w.refused(press()),
-                  /Line 2 is a part of line 1 and follows it/u,
-                );
+              const wheels = await w.partId(line, wheel);
+              w.succeeded(await w.change(PIECES, wheels, { pieces: '12' }));
+              w.succeeded(await w.change(OFFERS, line, { how_many: '10' }));
+              assert.deepEqual(await w.pieces(order), [
+                [frame, '10', line],
+                [wheel, '24', line],
+              ]);
+              // Two figures that do not agree are refused.
               assert.match(
                 await w.refused(
-                  w.makes(
-                    PIECES,
-                    { line_number: '9', pieces: '1' },
-                    { parent: order, item: wheel, part_of: line },
-                  ),
+                  w.change(PIECES, wheels, { pieces: '7', for_one: '2' }),
                 ),
-                /written with the line that names it/u,
+                /do not fit the 10 of line 1/u,
               );
+              w.succeeded(await w.change(PIECES, wheels, { for_one: '2' }));
+              w.succeeded(await w.change(OFFERS, line, { how_many: '5' }));
               // Its words are its own.
-              w.succeeded(await w.change(PIECES, part!.id, { remark: 'Left' }));
+              w.succeeded(await w.change(PIECES, wheels, { remark: 'Left' }));
               assert.deepEqual(await w.pieces(order), [
                 [frame, '5', line],
                 [wheel, '10', line],
@@ -122,32 +113,65 @@ test(
             },
           );
 
+          await t.test('a part removed by hand stays removed', async () => {
+            const other = await w.wimble('W-1c');
+            const small = await w.quib('Small', [
+              { qty: '1', item: frame },
+              { qty: '1', item: wheel },
+            ]);
+            const one = await w.offer(other, 1, '2', { quib: small });
+            const frames = await w.partId(one, frame);
+            w.succeeded(await w.act(PIECES, 'archive', frames));
+            w.succeeded(await w.act(OFFERS, 'archive', one));
+            w.succeeded(await w.act(OFFERS, 'restore', one));
+            assert.deepEqual(await w.pieces(other), [[wheel, '2', one]]);
+            // Brought back by hand it says what the line says by then.
+            w.succeeded(await w.change(OFFERS, one, { how_many: '3' }));
+            w.succeeded(await w.act(PIECES, 'restore', frames));
+            assert.deepEqual(await w.pieces(other), [
+              [frame, '3', one],
+              [wheel, '3', one],
+            ]);
+            // Nothing below zero, and nothing left open, stands for a set.
+            assert.match(
+              await w.refused(w.change(OFFERS, one, { how_many: '-1' })),
+              /not below zero/u,
+            );
+            w.succeeded(await w.change(OFFERS, one, { how_many: '0' }));
+            w.succeeded(await w.change(OFFERS, one, { how_many: '1' }));
+            assert.deepEqual(await w.pieces(other), [
+              [frame, '1', one],
+              [wheel, '1', one],
+            ]);
+          });
+
+          await t.test('3 made from 1 sheet: 30 sets take 10', async () => {
+            const thirds = await w.quib('Thirds', [{ qty: '1', item: frame }], {
+              makes: '3',
+            });
+            const other = await w.wimble('W-1d');
+            const one = await w.offer(other, 1, '30', { quib: thirds });
+            assert.deepEqual(await w.pieces(other), [[frame, '10', one]]);
+            // A third of a sheet is no figure of two places.
+            assert.match(
+              await w.refused(w.change(OFFERS, one, { how_many: '1' })),
+              /Line 1: 1 of it need FRAME in a part of its unit/u,
+            );
+            assert.deepEqual(await w.pieces(other), [[frame, '10', one]]);
+          });
+
           await t.test(
             'agreed, the parts are held, and follow the line',
             async () => {
               w.succeeded(await w.act(ORDER, 'action_agree', order));
-              const held = async () =>
-                (await w.world.list(`${NS}query.reservation_list`)).flatMap(
-                  ({ values }) =>
-                    String(values[`${NS}field.reservation_state`]).endsWith(
-                      '_active',
-                    )
-                      ? [
-                          [
-                            values[`${NS}field.reservation_item_id`],
-                            Number(values[`${NS}field.reservation_quantity`]),
-                          ],
-                        ]
-                      : [],
-                );
               const both = (f: number, wh: number) =>
                 [
                   [frame, f],
                   [wheel, wh],
-                ].sort();
-              assert.deepEqual((await held()).sort(), both(5, 10));
+                ].sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+              assert.deepEqual(await w.held(), both(5, 10));
               w.succeeded(await w.change(OFFERS, line, { how_many: '4' }));
-              assert.deepEqual((await held()).sort(), both(4, 8));
+              assert.deepEqual(await w.held(), both(4, 8));
               w.succeeded(await w.change(OFFERS, line, { how_many: '5' }));
             },
           );
@@ -201,25 +225,33 @@ test(
           );
 
           await t.test('one wheel comes back alone', async () => {
-            const wheels = (
-              await pool.query<{ id: string }>(
-                `SELECT record_id::text AS id FROM ${w.table(ent(`${STOCK}_slip_lines`))}
-                  WHERE ${w.relation(rel(`${STOCK}_slip_lines_parent`))} = $1
-                    AND ${w.relation(rel(`${STOCK}_slip_lines_item`))} = $2`,
-                [slip, wheel],
-              )
-            ).rows[0]!.id;
-            const back = w.succeeded(
-              await w.invoke(`custom_${STOCK}_draft_put_back`, {
-                recordId: slip,
-                quantities: [{ lineId: wheels, quantity: '1' }],
-                sendAgain: false,
-              }),
-            ).recordId;
-            w.succeeded(await w.post(await w.review(back, RETURN), RETURN));
+            await w.putBack(slip, { [wheel]: '1' });
             assert.deepEqual(
               [await w.onHand(frame), await w.onHand(wheel)],
               [9, 21],
+            );
+            // 9 wheels and 5 frames are out: 4 sets ask for 8 and 4.
+            assert.match(
+              await w.refused(w.change(OFFERS, line, { how_many: '4' })),
+              /Line 1 stands for a set, and a part of it is still out/u,
+            );
+            await w.putBack(slip, { [wheel]: '1', [frame]: '1' });
+            w.succeeded(await w.change(OFFERS, line, { how_many: '4' }));
+            assert.match(
+              await w.refused(w.takeSlip(order)),
+              /Nothing on this record is left to take/u,
+            );
+            // 7 owe 3 frames and 6 wheels more; none of it is short.
+            w.succeeded(await w.change(OFFERS, line, { how_many: '7' }));
+            const more = await w.takeAll(order);
+            assert.deepEqual(
+              [await w.onHand(frame), await w.onHand(wheel)],
+              [7, 16],
+            );
+            await w.putBack(more, { [wheel]: '6', [frame]: '3' });
+            assert.deepEqual(
+              [await w.onHand(frame), await w.onHand(wheel)],
+              [10, 22],
             );
           });
 
@@ -231,14 +263,20 @@ test(
                 { qty: '1', item: frame },
                 { qty: '3', item: wheel },
               ]);
-              await w.offer(big, 1, '8', { quib: cart });
+              await w.offer(big, 1, '9', { quib: cart });
+              // The first order still holds the 3 frames and 6 wheels it owes.
+              const drafted = await w.takeSlip(big);
               assert.match(
-                await w.refused(w.takeAll(big)),
-                /WHEEL|negative|on hand/iu,
+                JSON.stringify(drafted),
+                /Short here: FRAME \(7 of 9\), WHEEL \(16 of 27\)\./u,
+              );
+              const { recordId } = w.succeeded(drafted);
+              await w.refused(
+                w.review(recordId, ISSUE).then((read) => w.post(read, ISSUE)),
               );
               assert.deepEqual(
                 [await w.onHand(frame), await w.onHand(wheel)],
-                [9, 21],
+                [10, 22],
               );
             },
           );
@@ -269,11 +307,21 @@ test(
                 WHERE ${w.relation(rel(`${PIECES}_part_of`))} = $1`,
                 [one],
               );
-              assert.match(
-                await w.refused(w.takeSlip(old)),
-                /Line 1 stands for .* not on this record as it says/u,
-              );
-              w.succeeded(await w.change(OFFERS, one, { words: 'Set again' }));
+              for (const press of [
+                () => w.act(ORDER, 'action_agree', old),
+                () => w.takeSlip(old),
+              ])
+                assert.match(
+                  await w.refused(press()),
+                  /Line 1 stands for a set, and its .* are not on this record as it says/u,
+                );
+              // A new price alone adds nothing to an order that stood before.
+              w.succeeded(await w.change(OFFERS, one, { price: '90' }));
+              assert.equal((await w.pieces(old)).length, 1);
+              // Saved again just as it is, it has them.
+              w.succeeded(await w.change(OFFERS, one, { how_many: '1' }));
+              assert.equal((await w.pieces(old)).length, 2);
+              w.succeeded(await w.act(ORDER, 'action_agree', old));
               w.succeeded(await w.takeSlip(old));
             },
           );

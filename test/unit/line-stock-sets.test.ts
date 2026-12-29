@@ -25,10 +25,13 @@ import {
   lineStockEditForms,
   lineStockEditSubmission,
 } from '../../apps/web/src/customize-screen.js';
+import { neededOf } from '../../packages/postgres-provider/src/set-parts.js';
 import { base } from '../helpers/line-stock-fixture.js';
 import {
   ent,
   fld,
+  holdChange,
+  NS,
   OFFERS,
   ORDER,
   orderChange,
@@ -126,19 +129,26 @@ test('SETS-1: refused in words where it could go wrong', () => {
     }),
     /Choose a number on the same lines/u,
   );
-  // Both tables take stock: the goods would leave twice.
-  const both = changed(
-    plain,
-    stockChange({
-      lines: offers,
-      item: rel(`${OFFERS}_thing`),
-      quantity: fld(`${OFFERS}_how_many`),
-    }),
-  );
+  // Counted as needed in Buying, and so are their parts: bought twice.
+  const demand = (table: string, item: string, quantity: string) => ({
+    kind: 'declareItemFlow',
+    schemaVersion: 'v6',
+    label: `Wanted ${table}`,
+    recordType: ent(ORDER),
+    lines: rel(`${table}_parent`),
+    item: rel(`${table}_${item}`),
+    quantity: fld(`${table}_${quantity}`),
+    direction: 'demand',
+    states: [`${NS}state.custom_${ORDER}_agreed`],
+    settled: { kind: 'none' },
+  });
+  const wanted = demand(OFFERS, 'thing', 'how_many');
   assert.match(
-    refusal(both, setsChange('quib')),
-    /take stock themselves, so goods would leave twice/u,
+    refusal(changed(plain, wanted), setsChange('thing')),
+    /bought twice/u,
   );
+  assert.match(refusal(chosen, wanted), /bought twice/u);
+  changed(chosen, demand(PIECES, 'item', 'pieces'));
 });
 
 test('SETS-1: a design written by hand is refused by compile as well', () => {
@@ -170,7 +180,7 @@ test('SETS-1: a design written by hand is refused by compile as well', () => {
     'lineStock.sets.thing',
   );
   assert.equal(
-    reason((sets) => (sets.each = fld(`${OFFERS}_price`))),
+    reason((sets) => (sets.each = fld(`${PIECES}_pieces`))),
     'lineStock.sets.each',
   );
   // Nothing the platform does not know may be required on a part.
@@ -186,6 +196,68 @@ test('SETS-1: a design written by hand is refused by compile as well', () => {
     }),
     'lineStock.sets.required',
   );
+});
+
+/** An order whose priced lines take plain goods from the shelf themselves. */
+const shelf = [
+  stockChange({
+    lines: rel(`${OFFERS}_parent`),
+    item: rel(`${OFFERS}_thing`),
+    quantity: fld(`${OFFERS}_how_many`),
+  }),
+  {
+    ...holdChange,
+    stock: { ...holdChange.stock, lines: rel(`${OFFERS}_parent`) },
+  },
+].reduce<Json>(changed, plain);
+const hostOf = (authored: Json, lines: string) =>
+  lineStockBindings(authored).find(
+    ({ binding }) => binding.host.lines === rel(`${lines}_parent`),
+  )!.binding.host;
+
+test('SETS-1: an order whose priced lines take stock can turn it on, and both hold by the same moves', () => {
+  for (const by of ['thing', 'quib'] as const) {
+    const both = changed(shelf, setsChange(by));
+    const [offers, pieces] = [hostOf(both, OFFERS), hostOf(both, PIECES)];
+    assert.ok(offers.hold && pieces.sets && !offers.sets);
+    assert.deepEqual(pieces.hold, offers.hold);
+    // What is said of one is said of the other.
+    const more = changed(both, {
+      kind: 'extendLifecycle',
+      entity: ent(ORDER),
+      states: [{ label: 'Parked' }],
+      transitions: [
+        { label: 'Park', from: 'Agreed', to: 'Parked' },
+        { label: 'Go on', from: 'Parked', to: 'Agreed' },
+      ],
+      stock: {
+        lines: rel(`${OFFERS}_parent`),
+        moves: [
+          { action: 'Park', does: 'releases' },
+          { action: 'Go on', does: 'holds' },
+        ],
+      },
+    });
+    assert.equal(hostOf(more, PIECES).hold!.placeMoves.length, 2);
+    assert.deepEqual(hostOf(more, PIECES).hold, hostOf(more, OFFERS).hold);
+    // Taken off again, the parts still let go when the record does.
+    const off = changed(both, setsChange(null));
+    assert.equal(hostOf(off, PIECES).sets, undefined);
+    assert.deepEqual(hostOf(off, PIECES).hold, offers.hold);
+  }
+});
+
+test('SETS-1: what one set needs is said to the last place, once', () => {
+  const at = { quantity: 2, each: 9 };
+  // 3 made from 1 sheet: 30 take 10, not 9.90 and not 10.01.
+  assert.equal(neededOf('0.333333333', '30', at), '10');
+  assert.equal(neededOf('0.333333333', '3000000', at), '1000000');
+  assert.equal(neededOf('2', '5', at), '10');
+  assert.equal(neededOf('2', '0', at), '0');
+  assert.equal(neededOf('2.4', '5', { quantity: 0, each: 4 }), '12');
+  // Two and a half of whole ones is no number of them.
+  assert.equal(neededOf('0.5', '5', { quantity: 0, each: 4 }), null);
+  assert.equal(neededOf('0.333333333', '1', at), null);
 });
 
 test('SETS-1: an older runtime does not serve it', () => {

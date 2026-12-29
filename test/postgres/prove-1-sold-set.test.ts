@@ -9,10 +9,10 @@
  * parts from stock; a part return brings them back. A second company sees and
  * gets nothing.
  *
- * WHAT DOES NOT, asserted as it is today: the priced line itself names no
- * parts. The list and the number of sets stand on the order, so the parts are
- * filled by a second press and belong to the order, not to the line: two
- * different sets on one order cannot each drive their own parts.
+ * CURED BY SETS-1: the priced line itself names its set and how many, and its
+ * parts are written, held and taken with it. Two different sets on one order
+ * each drive their own parts. Before, only the order could name one list, and
+ * its parts were filled by a second press; that way still works beside it.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -117,12 +117,46 @@ const CHANGES = [
         fields: [
           { label: 'Words', type: 'text' },
           { label: 'Price', type: 'decimal', scale: 2 },
+          { label: 'How many', type: 'decimal', scale: 2 },
         ],
+      },
+      {
+        kind: 'addLink',
+        entity: ent(GOODS),
+        label: 'Set',
+        target: ent(LIST),
+      },
+      {
+        kind: 'addLink',
+        entity: ent(`${LIST}_lines`),
+        label: 'Inside',
+        target: ent(LIST),
+      },
+      {
+        kind: 'declareStructure',
+        schemaVersion: 'v6',
+        recordType: ent(LIST),
+        lines: rel(`${LIST}_lines_parent`),
+        child: rel(`${LIST}_lines_inside`),
+        quantity: fld(`${LIST}_lines_qty`),
+        item: rel(`${LIST}_lines_item`),
       },
     ],
   },
   fill(ORDER, PARTS),
 ];
+
+/** The priced lines stand for the sets they name (SETS-1). */
+const STANDS = {
+  kind: 'extendLifecycle',
+  entity: ent(ORDER),
+  states: [],
+  transitions: [],
+  stock: {
+    lines: rel(`${PARTS}_parent`),
+    sets: { thing: rel(`${GOODS}_set`), quantity: fld(`${GOODS}_how_many`) },
+  },
+};
 
 test(
   'PROVE-1: a set sold as one line, from Customize changes alone',
@@ -191,7 +225,7 @@ test(
             { line_number: '1', words: 'Breakfast hamper', price: '45' },
             { parent: order },
           );
-          const partsOf = async () =>
+          const partsOf = async (of = order) =>
             (
               await pool.query<{ item: string; qty: string }>(
                 `SELECT ${w.relation(rel(`${PARTS}_item`))}::text AS item,
@@ -199,22 +233,56 @@ test(
                    FROM ${w.table(ent(PARTS))}
                   WHERE ${w.relation(rel(`${PARTS}_parent`))} = $1 AND archived_at IS NULL
                   ORDER BY ${w.column(ent(PARTS), fld(`${PARTS}_line_number`))}`,
-                [order],
+                [of],
               )
             ).rows.map((r) => [r.item, r.qty]);
 
           await t.test(
-            'GAP: the priced line cannot name its parts',
+            'the priced line names its parts: two sets on one order, each its own',
             async () => {
-              const drafted = await w.opened.service.draft(
-                fill(GOODS, PARTS),
-                'visualBuilder',
+              await w.ship(STANDS);
+              await w.reloadPlan();
+              const pair = await made(LIST, { name: 'Tea for two' });
+              await made(
+                `${LIST}_lines`,
+                { line_number: '1', description: 'Tea', qty: '2' },
+                { parent: pair, item: tea },
               );
-              assert.notEqual(drafted.status, 'drafted');
-              assert.match(
-                JSON.stringify(drafted),
-                /Choose the record type itself, not its lines/u,
+              const two = await made(
+                ORDER,
+                { name: 'Sale 2' },
+                { take_from: w.van },
               );
+              for (const [n, words, price, many, set] of [
+                ['1', 'Breakfast hamper', '45', '2', hamper],
+                ['2', 'Tea for two', '9', '1', pair],
+              ] as const)
+                await made(
+                  GOODS,
+                  { line_number: n, words, price, how_many: many },
+                  { parent: two, set },
+                );
+              assert.deepEqual(await partsOf(two), [
+                [jam, '4'],
+                [tea, '2'],
+                [tea, '2'],
+              ]);
+              const before = [await w.onHand(jam), await w.onHand(tea)];
+              w.succeeded(await w.take(two));
+              const own = (await w.slips(two))[0]!.id;
+              w.succeeded(await w.post(await w.review(own)));
+              assert.deepEqual(
+                [await w.onHand(jam), await w.onHand(tea)],
+                [before[0]! - 4, before[1]! - 4],
+              );
+              // They come back whole, so that what follows counts from 20.
+              const back = w.succeeded(
+                await w.world.invoke(PUT_BACK, {
+                  recordId: own,
+                  sendAgain: false,
+                } as unknown as Record<string, ImmutableJsonValue>),
+              ).recordId;
+              w.succeeded(await w.post(await w.review(back, RETURN), RETURN));
             },
           );
 

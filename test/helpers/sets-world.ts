@@ -33,6 +33,9 @@ export const RETURN = `${NS}operation.custom_${STOCK}_return_put_back`;
 export const SLIP = ent(`${STOCK}_slip`);
 
 const { stock: held } = holdChange;
+export const MANAGER_COOKIE = {
+  headers: { cookie: 'northstar-demo-actor=manager' },
+};
 /** Held when it is agreed, changeable then, and by which link a line stands. */
 export const following = (by: 'quib' | 'thing') => ({
   ...editableChange,
@@ -44,7 +47,15 @@ export async function setsWorld(
   connection: Parameters<typeof prepareLineStockWorld>[0],
   pool: Pool,
   slug: string,
-  by: 'quib' | 'thing' = 'quib',
+  {
+    first = [stockChange(), following('quib')],
+    then = [],
+  }: {
+    /** Changes published with the types. */
+    readonly first?: readonly unknown[];
+    /** Changes published after them, one release each. */
+    readonly then?: readonly unknown[];
+  } = {},
 ) {
   const w = await prepareLineStockWorld(connection, pool, slug, {
     host: false,
@@ -52,13 +63,9 @@ export async function setsWorld(
     before: [
       {
         kind: 'changeSet',
-        patches: [
-          ...quibChange.patches,
-          ...orderChange.patches,
-          stockChange(),
-          following(by),
-        ],
+        patches: [...quibChange.patches, ...orderChange.patches, ...first],
       },
+      ...then,
     ],
   });
   await w.reloadPlan();
@@ -187,13 +194,58 @@ export async function setsWorld(
   const take = (order: string, on = w.world) =>
     invoke(`custom_${STOCK}_draft_take`, { recordId: order }, on);
   /** Take, read and say yes: what leaves the stock. */
-  const takeAll = async (order: string) => {
-    w.succeeded(await take(order));
-    const slip = (await slips(order)).find(({ state }) =>
-      state.endsWith('_ready'),
-    )!.id;
-    w.succeeded(await w.post(await w.review(slip, ISSUE), ISSUE));
-    return slip;
+  const takeAll = async (order: string, stock = STOCK) => {
+    const made = w.succeeded(
+      await invoke(`custom_${stock}_draft_take`, { recordId: order }),
+    );
+    const issue = `${NS}operation.custom_${stock}_slip_take`;
+    w.succeeded(await w.post(await w.review(made.recordId, issue), issue));
+    return made.recordId;
+  };
+  /** What is held now: `[item, how many]`. */
+  const held = async () =>
+    (await w.world.list(`${NS}query.reservation_list`))
+      .flatMap(({ values }) =>
+        String(values[`${NS}field.reservation_state`]).endsWith('_active')
+          ? [
+              [
+                String(values[`${NS}field.reservation_item_id`]),
+                Number(values[`${NS}field.reservation_quantity`]),
+              ] as const,
+            ]
+          : [],
+      )
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+  const partId = async (line: string | null, item: string, live = true) =>
+    (
+      await pool.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${w.table(ent(PIECES))}
+          WHERE ${w.relation(rel(`${PIECES}_part_of`))} IS NOT DISTINCT FROM $1
+            AND ${w.relation(rel(`${PIECES}_item`))} = $2 AND (archived_at IS NULL) = $3`,
+        [line, item, live],
+      )
+    ).rows[0]!.id;
+  /** So many of one item of a slip back, and not sent again. */
+  const putBack = async (
+    slip: string,
+    counts: Readonly<Record<string, string>>,
+  ) => {
+    const lines = await pool.query<{ id: string; item: string }>(
+      `SELECT record_id::text AS id, ${w.relation(rel(`${STOCK}_slip_lines_item`))}::text AS item
+         FROM ${w.table(ent(`${STOCK}_slip_lines`))}
+        WHERE ${w.relation(rel(`${STOCK}_slip_lines_parent`))} = $1`,
+      [slip],
+    );
+    const back = w.succeeded(
+      await invoke(`custom_${STOCK}_draft_put_back`, {
+        recordId: slip,
+        quantities: lines.rows.flatMap(({ id, item }) =>
+          counts[item] ? [{ lineId: id, quantity: counts[item] }] : [],
+        ),
+        sendAgain: true,
+      }),
+    ).recordId;
+    w.succeeded(await w.post(await w.review(back, RETURN), RETURN));
   };
   /** The sentence a press was refused with. */
   const refused = async (press: Promise<unknown>): Promise<string> => {
@@ -207,6 +259,18 @@ export async function setsWorld(
         words.push(String((e as Error).message ?? e));
       return words.join(' | ');
     }
+  };
+  /** The right goes from everybody, or comes back. */
+  const mayAll = async (permission: string, on: boolean) => {
+    const { rowCount } = await pool.query(
+      on
+        ? `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+            WHERE permission_id = $1`
+        : `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+            WHERE permission_id = $1 AND revoked_at IS NULL`,
+      [permission],
+    );
+    assert.ok(rowCount, `no grant of ${permission}`);
   };
   const elsewhere = async () => {
     const company = randomUUID();
@@ -235,6 +299,9 @@ export async function setsWorld(
   };
   return {
     ...w,
+    company: COMPANY,
+    revision,
+    mayAll,
     invoke,
     makes,
     quib,
@@ -246,6 +313,9 @@ export async function setsWorld(
     slips,
     takeSlip: take,
     takeAll,
+    held,
+    partId,
+    putBack,
     refused,
     elsewhere,
   };

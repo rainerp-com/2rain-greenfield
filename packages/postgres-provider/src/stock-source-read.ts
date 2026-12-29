@@ -34,10 +34,9 @@ import { itemWorths, lotValue } from './item-worth.js';
 import {
   decimalFraction,
   structureBindings,
-  StructureRefusal,
 } from '../../canonical-model/src/structure.js';
 import { LineStockStorage } from './line-stock-guard.js';
-import { partsOfThing, SetPartsRefusal } from './set-parts.js';
+import { partsOfThing, readOpened, SetPartsRefusal } from './set-parts.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
 import { toTake } from './to-take-source.js';
@@ -345,29 +344,26 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
     );
     if (lists.length > MOST_LISTS) return { kind: 'tooMany' };
   }
-  const opened = [];
-  for (const list of lists)
-    opened.push({
-      ...list,
-      ...(await partsOfThing(
-        client,
-        storage,
-        catalog,
-        { entity: itemType },
-        list,
-        company,
-      ).then(
-        (parts) => ({ parts, why: null }),
-        (error: unknown) => {
-          if (
-            error instanceof SetPartsRefusal ||
-            error instanceof StructureRefusal
-          )
-            return { parts: [], why: error.message };
-          throw error;
-        },
-      )),
-    });
+  const read = await readOpened(
+    client,
+    storage,
+    catalog,
+    { entity: itemType },
+    lists,
+    company,
+  );
+  const opened = lists.map((list) => {
+    try {
+      return {
+        ...list,
+        parts: partsOfThing(read, list, { entity: itemType }),
+        why: null,
+      };
+    } catch (error) {
+      if (!(error instanceof SetPartsRefusal)) throw error;
+      return { ...list, parts: [], why: error.message };
+    }
+  });
   const s = base(at);
   const wanted = [
     ...new Set(opened.flatMap(({ parts }) => parts.map((p) => p.itemId))),
@@ -437,7 +433,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
     text: `SELECT f.row_id,f.list,f.list_name,CASE WHEN ${named.id} IS NULL THEN NULL ELSE '${itemType} '||${named.id} END AS item,
         CASE WHEN ${named.id} IS NULL THEN NULL ELSE ${named.sql} END AS item_name,${named.code ?? 'NULL::text'} AS item_code,f.place,f.sets,f.stops
       FROM jsonb_to_recordset($2::jsonb) AS f(row_id text,list text,list_name text,makes text,place text,sets numeric,stops text)
-      ${named.on('f.makes', '$1')}`,
+      ${named.on('f.makes', '$1')} WHERE $1::uuid IS NOT NULL`,
     values: [company, JSON.stringify(rows)],
     columns: {
       list: C.list,

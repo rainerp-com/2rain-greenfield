@@ -384,8 +384,8 @@ export function stockSources(
           {
             ...shared,
             sourceId: STOCK_SETS_SOURCE,
-            label: 'Whole sets the free stock makes now',
-            row: 'one parts list at one place where a part of it is free',
+            label: 'Whole sets that can be put together now',
+            row: 'one parts list at one place where a part of it is free, if only this set is sold',
             columns: [
               {
                 columnId: C.list,

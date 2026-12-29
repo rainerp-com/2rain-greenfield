@@ -461,6 +461,7 @@ function operationFor(
 /** Refusals of a line that say themselves what stands in the way. */
 const LINE_REFUSALS: ReadonlySet<string> = new Set([
   'LINE_STOCK_PARTS_OUT',
+  'LINE_STOCK_SET_PARTS',
   'LINE_COST_OTHER_RECORD',
   'MODULE_LINK_SET_LINE',
   'MODULE_LINK_SET_STATE',

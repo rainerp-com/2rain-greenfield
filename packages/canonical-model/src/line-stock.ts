@@ -1140,9 +1140,12 @@ const partsLists = (revision: unknown) =>
 /**
  * SETS-1: what the parts of a set need of the design, by name, or null. Asked
  * by Customize, at compile and at load. The platform writes these lines, so
- * nothing on them may be required that it does not know, and the lines that
- * name the set take no stock themselves: goods would leave twice.
+ * nothing on them may be required that it does not know. Lines that take stock
+ * themselves may name a set as well: goods from the shelf leave from their own
+ * line and are never among the parts (`partsOfLine`).
  */
+/** How many more places "how many for one" has than the quantity of a part. */
+export const SET_PLACES = 4;
 export type SetsProblem =
   | 'lines'
   | 'thing'
@@ -1229,9 +1232,18 @@ export function lineStockSetsProblem(
   )
     return 'of';
   const each = typed(sets.each, host.lineEntity, ['exactDecimalFieldType']);
+  const places = (f: Row | undefined) =>
+    record(f?.fieldType) && f.fieldType.kind === 'exactDecimalFieldType'
+      ? Number(f.fieldType.scale)
+      : 0;
+  const held = fields.find((f) => f.fieldId === host.quantity);
+  // 3 made from 1 sheet: a third kept as 0.33 would take 9.90 for 30.
   if (
     !offered &&
-    (!each || each.presence === 'required' || worked.has(sets.each))
+    (!each ||
+      each.presence === 'required' ||
+      worked.has(sets.each) ||
+      places(each) < places(held) + SET_PLACES)
   )
     return 'each';
   // One place for all parts of a record: a set names none for each of them.
@@ -1247,6 +1259,8 @@ export function lineStockSetsProblem(
         target(f.entity) === host.lineEntity &&
         f.presence === 'required' &&
         !f.numbering &&
+        // A required text says the item's name (`partDeeds`).
+        (f.fieldType as Row | undefined)?.kind !== 'textFieldType' &&
         !known.has(String(f.fieldId)),
     ) ||
     relations.some(
@@ -1265,12 +1279,15 @@ export function lineStockSetsProblem(
     )
   )
     return 'measured';
+  // One table of parts for the lines that name a set.
   return rows(revision, 'operations').some(
     ({ lifecycle, lineStock }) =>
       lifecycle !== 'retired' &&
       record(lineStock) &&
       record(lineStock.host) &&
-      lineStock.host.lineEntity === from,
+      lineStock.host.lineEntity !== host.lineEntity &&
+      record(lineStock.host.sets) &&
+      lineStock.host.sets.lines === sets.lines,
   )
     ? 'twice'
     : null;
@@ -1579,7 +1596,7 @@ export function hasLineStockLimit(value: unknown): boolean {
  */
 export const LINE_STOCK_SECOND_HOLD = 'lineStock.secondHold';
 export const LINE_STOCK_SECOND_HOLD_ALTERNATIVE =
-  'hold stock for one lines table of a record type only; leave out the hold on its other lines tables';
+  'hold stock for one lines table of a record type only, or for both by exactly the same moves; leave out the hold on its other lines tables';
 
 /**
  * MOVE-KIND-1: a hold whose release moves leave out a move declared as
@@ -1702,7 +1719,8 @@ export function lineStockDeclarationProblem(
   };
   const namespace = (entityId: string) => entityId.split(':')[0] ?? '';
   const seenLines = new Set<string>();
-  const holdingRecords = new Set<string>();
+  /** The moves by which a record holds, for the first of its lines tables. */
+  const holdingRecords = new Map<string, string | null>();
   for (const operation of operations) {
     if (!Object.hasOwn(operation, 'lineStock')) continue;
     const operationId = String(operation.operationId);
@@ -1989,10 +2007,17 @@ export function lineStockDeclarationProblem(
     // record's own lifecycle. A place move never enters the initial state
     // (a reopen releases), and no move both places and releases.
     if (b.host.hold !== undefined) {
-      if (holdingRecords.has(b.host.entity))
-        return fail(LINE_STOCK_SECOND_HOLD);
-      holdingRecords.add(b.host.entity);
       const { placeMoves, releaseMoves } = b.host.hold;
+      // SETS-1: a second lines table may hold by exactly the same moves, for
+      // then the hold of the record is one question still.
+      const moves = JSON.stringify([
+        [...placeMoves].sort(),
+        [...releaseMoves].sort(),
+      ]);
+      const others = holdingRecords.get(b.host.entity);
+      if (others !== undefined && others !== moves)
+        return fail(LINE_STOCK_SECOND_HOLD);
+      holdingRecords.set(b.host.entity, moves);
       const moveOf = (operationId: string) => {
         const o = operations.find((x) => x.operationId === operationId);
         const e = o && record(o.effect) ? o.effect : {};
@@ -2077,9 +2102,11 @@ export function lineStockDeclarationProblem(
     if (b.host.orderedOn !== undefined) {
       const on = b.host.orderedOn;
       // A hold is the record's: one lines table of a record type holds.
-      if (b.host.hold === undefined && holdingRecords.has(b.host.entity))
-        return fail(LINE_STOCK_SECOND_HOLD);
-      holdingRecords.add(b.host.entity);
+      if (b.host.hold === undefined) {
+        if (holdingRecords.has(b.host.entity))
+          return fail(LINE_STOCK_SECOND_HOLD);
+        holdingRecords.set(b.host.entity, null);
+      }
       const from = relation(on.relation);
       const orderLine = target(from?.sourceEntity);
       const orderLines = relations.find(
@@ -2234,7 +2261,15 @@ export function lineStockDeclarationProblem(
         named === b.host.entity ||
         entity(named)?.companyOwnership !== 'entityOwned' ||
         !link(names, b.host.lineEntity, named) ||
-        !link(part, named, shared) ||
+        // SETS-1: or it is a line of this very record, as its parent says.
+        !(
+          link(part, named, shared) ||
+          (above === undefined &&
+            active(relation(part)) &&
+            relation(part)!.ownership === 'parentScopedChild' &&
+            target(relation(part)!.sourceEntity) === named &&
+            target(relation(part)!.targetEntity) === b.host.entity)
+        ) ||
         (above !== undefined && !link(above, b.host.entity, shared))
       )
         return fail('lineStock.costFor');
