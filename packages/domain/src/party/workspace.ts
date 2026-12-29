@@ -333,7 +333,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_defaults'),
         label: 'Set order defaults',
         description:
-          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
+          'The currency and payment terms that a record for this customer starts with, where your company set such a starting value; the record can still change it.',
         orderKey: 20,
         conditions: [],
         inputs: [
@@ -383,7 +383,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_salesperson'),
         label: 'Set default salesperson',
         description:
-          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
+          'The salesperson that a record for this customer starts with, where your company set such a starting value; the record can still change it.',
         orderKey: 30,
         conditions: [],
         inputs: [
@@ -422,7 +422,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_tax_code'),
         label: 'Set default tax code',
         description:
-          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
+          'The tax code that a record for this customer starts with, where your company set such a starting value; the record can still change it.',
         orderKey: 35,
         conditions: [],
         inputs: [
@@ -546,7 +546,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         presentation: { placement: 'selection' },
         label: 'Use as default ship-to',
         description:
-          'What a record of yours can start from for this customer, where your company set such a starting value.',
+          'The ship-to address that a record for this customer starts with, where your company set such a starting value.',
         orderKey: 50,
         datasetId: addresses,
         conditions: [],
