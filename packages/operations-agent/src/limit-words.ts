@@ -4,7 +4,7 @@
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import type { ConfirmationClass } from './risk.js';
-import type { AiLimit } from './run-rights.js';
+import type { AiLimit, LimitSum } from './run-rights.js';
 
 export const DEED_WORDS: Readonly<Record<ConfirmationClass, string>> = {
   read: 'Looking things up',
@@ -78,8 +78,22 @@ export const limitWords = (
       ? ALL_RECORDS
       : recordTypeIds.map(typeName).join(', '),
   when: WHEN_WORDS[when],
-  above: above ? amountWords(above) : 'Any amount',
+  above: above ? `${amountWords(above)} in one chat` : 'Any amount',
 });
+
+/** On the card, for each limit with an amount: what the yes then answers. */
+export function sumSentence({ above, before, total, begun }: LimitSum): string {
+  const wants = `Your company wants to be asked above ${amountWords(above)} in one chat.`;
+  if (!total)
+    return `${wants} How much this comes to is not known before it is done. Your yes covers it, whatever it is.`;
+  return before === null || before.amount === 0n
+    ? `${wants} This comes to ${amountWords(total)}.`
+    : `${wants} With the ${amountWords(before)} that this chat and those it opened ${begun ? 'began' : 'did'} since your last yes to this, it comes to ${amountWords(total)}.${begun ? ' A change to many records counts whole from its beginning, also when it was stopped.' : ''}`;
+}
+/** What no limit with an amount adds together. */
+export const NOT_ADDED =
+  'Amounts are added up over one chat and the chats it opens, from one yes to the next. A change to many records counts whole from its beginning, also when it was stopped. A second chat, and a routine that begins a new chat each day, are counted by themselves.';
+
 /** In one line, for who hears it or picks it from others. */
 export const limitSentence = (words: LimitWords): string =>
   [

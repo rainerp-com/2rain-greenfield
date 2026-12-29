@@ -118,13 +118,17 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
+import { sumSentence } from './limit-words.js';
 import {
   deedAmount,
+  deedMay,
+  kindsOf,
   planMay,
   whyNot,
   type AiDeed,
   type AiLimit,
   type AiMay,
+  type DoneDeed,
 } from './run-rights.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 import {
@@ -233,6 +237,8 @@ export interface PlannedDeed extends DeedFacts {
   readonly input: Readonly<Record<string, ImmutableJsonValue>>;
   /** A person said yes to exactly this plan, or pressed Undo. */
   readonly byPerson: boolean;
+  /** Its amount as it was on the card; `null`: it was not known then. */
+  readonly shown: AiDeed['amount'];
 }
 
 /**
@@ -245,10 +251,13 @@ export interface DeedKeeper {
   /** What the company's limits say to a plan with these steps, read now. */
   may(steps: readonly DeedFacts[]): Promise<AiMay>;
   /** The key to do it under and the input it had the first time, or why not. */
-  begin(
-    deed: PlannedDeed,
-  ): Promise<
-    | { readonly key: string; readonly input: PlannedDeed['input'] }
+  begin(deed: PlannedDeed): Promise<
+    | {
+        readonly key: string;
+        readonly input: PlannedDeed['input'];
+        /** BULK-1: the limits whose sums stood on the card of its yes. */
+        readonly showed: readonly string[];
+      }
     | { readonly refused: string }
   >;
   /**
@@ -508,6 +517,11 @@ interface PlanRelease {
   readonly contentHash: string;
 }
 
+/** A deed done here, and the limits whose sums a yes has answered about it. */
+interface CountedDeed extends DoneDeed {
+  readonly answered: Set<string>;
+}
+
 interface StoredPlan {
   readonly planId: string;
   readonly steps: readonly PlanStep[];
@@ -520,6 +534,8 @@ interface StoredPlan {
   status: 'waiting' | 'approved' | 'declined' | 'executed' | 'failed';
   readonly shown: PlanForApproval;
   undoes?: string;
+  /** Without a keeper: the limits whose sums stood on its card. */
+  readonly showed?: ReadonlySet<string>;
   /** Of a kept plan: steps of which it is already known how they ended. */
   known?: readonly StepResult[];
   execution?: {
@@ -578,6 +594,8 @@ export class OperationsAgentSession {
   readonly approvals: ApprovalRecord[] = [];
   readonly #touched = new Map<string, TouchedRecord>();
   readonly #undoPlans = new Set<string>();
+  /** Without a keeper: what was done here, for the limits that add up. */
+  readonly #done: CountedDeed[] = [];
   /** A candidate permits a lookup. Only a matching get establishes identity. */
   readonly #identities = new Map<string, 'candidate' | 'exact'>();
   /** Currency codes held by records the host returned. */
@@ -2696,7 +2714,12 @@ export class OperationsAgentSession {
         : keeper
           ? await keeper.may(facts)
           : limits
-            ? planMay(await limits.read(), limits.somebodyThere(), facts)
+            ? planMay(
+                await limits.read(),
+                limits.somebodyThere(),
+                facts,
+                this.#done,
+              )
             : null;
       if (may?.may === 'never')
         return {
@@ -2710,7 +2733,10 @@ export class OperationsAgentSession {
       const reasons = [
         ...new Set([
           ...(may?.may === 'ask'
-            ? ['Your company wants a person to say yes to this.']
+            ? [
+                'Your company wants a person to say yes to this.',
+                ...(may.sums ?? []).map(sumSentence),
+              ]
             : []),
           ...warned,
           ...steps
@@ -2868,6 +2894,14 @@ export class OperationsAgentSession {
         automatic || bySetting || personsUndo
           ? true
           : await this.#options.approve(presentation);
+      const showed =
+        may?.may === 'ask'
+          ? (may.sums ?? []).map(({ limitId }) => limitId)
+          : [];
+      // The yes answers what its card showed, up to now.
+      if (approved)
+        for (const { answered } of this.#done)
+          for (const limitId of showed) answered.add(limitId);
       this.approvals.push({
         planId,
         approved,
@@ -2884,6 +2918,7 @@ export class OperationsAgentSession {
         riskClass,
         shown: presentation,
         ...(signal ? { approvalSignal: signal } : {}),
+        showed: new Set(showed),
         approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
@@ -3623,21 +3658,76 @@ export class OperationsAgentSession {
         });
         continue;
       }
+      let counted: CountedDeed | null = null;
+      /** Nothing of it was written after all. */
+      const notDone = () => {
+        if (counted) this.#done.splice(this.#done.indexOf(counted), 1);
+      };
+      /** Asks the limits of a session without a keeper, and counts the deed. */
+      const asked = async (
+        facts: DeedFacts,
+        shown: DeedFacts['amount'],
+      ): Promise<string | null> => {
+        const { limits } = this.#options;
+        if (!limits || keeper || this.#undoPlans.has(planId)) return null;
+        // A limit that came since the plan was made counts too. A yes of
+        // the person answers one that asks, never one that forbids.
+        const refused = whyNot(
+          deedMay(
+            await limits.read(),
+            limits.somebodyThere(),
+            facts,
+            plan.steps.length,
+            this.#done,
+            plan.approvedByPerson
+              ? {
+                  showed: (limitId) => plan.showed?.has(limitId) === true,
+                  amount: shown,
+                }
+              : null,
+          ),
+        );
+        if (refused !== null) return refused;
+        // Counted from now on: whether it was done may never be known.
+        const answered = new Set(
+          plan.approvedByPerson ? plan.showed : undefined,
+        );
+        counted = {
+          kinds: kindsOf(facts, plan.steps.length),
+          recordTypeIds: facts.recordTypeIds,
+          amount: facts.amount,
+          answered,
+          cleared: (limitId) => answered.has(limitId),
+        };
+        this.#done.push(counted);
+        return null;
+      };
       try {
         if (step.bulk) {
+          // One deed: all its records together, from before it is begun.
+          const { amount, ...about } = await this.#run(async (view) =>
+            this.#factsOf(step, await this.#partOf(view)),
+          );
           const facts = {
-            ...(await this.#run(async (view) =>
-              this.#factsOf(step, await this.#partOf(view)),
-            )),
+            ...about,
+            amount,
+            shown: amount,
             planId,
             step: step.step,
             operationId: step.operation.operationId,
             input: { job: step.bulk.job.jobId },
             byPerson: plan.approvedByPerson,
           };
-          const written = keeper
-            ? await kept(() => keeper.begin(facts))
-            : { key: derivedKey(planId, key, step.step) };
+          const refused = await asked(facts, amount);
+          const written =
+            refused !== null
+              ? { refused }
+              : keeper
+                ? await kept(() => keeper.begin(facts))
+                : {
+                    key: derivedKey(planId, key, step.step),
+                    showed: [...(plan.showed ?? [])],
+                  };
           if ('refused' in written) {
             stopped = true;
             results.push({
@@ -3651,7 +3741,7 @@ export class OperationsAgentSession {
             continue;
           }
           begun = keeper !== undefined;
-          results.push(await this.#runJob(plan, step, written.key, signal));
+          results.push(await this.#runJob(plan, step, written, signal));
           await settle();
           continue;
         }
@@ -3753,19 +3843,9 @@ export class OperationsAgentSession {
             keeper || limits
               ? await this.#factsNow(view, step, recordId)
               : null;
-          if (limits && !keeper && !this.#undoPlans.has(planId)) {
-            // A limit that came since the plan was made counts too. A yes of
-            // the person answers one that asks, never one that forbids.
-            const may = planMay(
-              await limits.read(),
-              limits.somebodyThere(),
-              [facts!],
-              plan.steps.length,
-            );
-            if (may.may === 'never' || !plan.approvedByPerson)
-              notBegun = whyNot(may);
-            if (notBegun !== null) return null;
-          }
+          const shown = this.#factsOf(step, () => []).amount;
+          if (facts) notBegun = await asked(facts, shown);
+          if (notBegun !== null) return null;
           if (keeper) {
             // AI-BASE-1: written down first, under the key of the run.
             if (step.issue) grant = await this.#freshGrant(view, step);
@@ -3777,6 +3857,7 @@ export class OperationsAgentSession {
                 operationId: step.operation.operationId,
                 input: operationInput,
                 byPerson: plan.approvedByPerson,
+                shown,
               }),
             );
             if ('refused' in written) {
@@ -3849,6 +3930,7 @@ export class OperationsAgentSession {
         }
         if (result.outcome !== 'succeeded') {
           stopped = true;
+          notDone();
           results.push({
             step: step.step,
             operationId: step.operation.operationId,
@@ -3885,6 +3967,7 @@ export class OperationsAgentSession {
         // The connection went while it was being done: it may have been.
         if (begun && connectionLost(error))
           throw new DeedNotKept({ cause: error });
+        if (!connectionLost(error)) notDone();
         stopped = true;
         // WRITE-FENCE-1: the live release moved while this step was saving.
         // It rolled back and stored nothing, so it is retryable: the plan is
@@ -4219,7 +4302,10 @@ export class OperationsAgentSession {
   async #runJob(
     plan: StoredPlan,
     step: PlanStep,
-    key: string,
+    {
+      key,
+      showed,
+    }: { readonly key: string; readonly showed: readonly string[] },
     signal?: AbortSignal,
   ): Promise<StepResult> {
     const { companyId } = this.#options;
@@ -4234,6 +4320,7 @@ export class OperationsAgentSession {
         recordTypeIds,
         amount: step.amount ?? null,
         byPerson: plan.approvedByPerson,
+        showed,
       });
     }, plan.approvedByPerson);
     // From here on it is under way, whatever becomes of this wait or of the

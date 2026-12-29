@@ -10,6 +10,7 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { createAssistantEndpoint } from '../../apps/api/src/assistant-endpoint.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
   createAssistantRuns,
   type AssistantRunsOptions,
@@ -237,6 +238,8 @@ const mortalStore = (store: RunStore, life: Life): RunStore => ({
   claim: (...asked) =>
     life.dead ? Promise.resolve(null) : store.claim(...asked),
   add: (held, entries) => life.does(() => store.add(held, entries)),
+  addTogether: (...asked) => life.does(() => store.addTogether(...asked)),
+  together: (held) => life.lives(() => store.together(held)),
   heard: (held) => life.lives(() => store.heard(held)),
   save: (...asked) => life.does(() => store.save(...asked)),
   stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),
@@ -611,20 +614,31 @@ test('the worker of the AI on the real gateway', async (t) => {
       });
 
       await t.test('killed at each moment, every deed once', async (t) => {
-        // Both ways: at once, and after a yes. The process dies before or
-        // after each thing it does outside itself; another one goes on.
-        for (const asks of [false, true])
-          await t.test(asks ? 'with a yes' : 'at once', async () => {
-            const limitId = asks
-              ? await limits('manager', (them) =>
-                  them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
-                )
-              : null;
+        // Three ways: at once, after a yes, and under a limit that adds amounts
+        // up, where a deed is written with the lead locked. The process dies
+        // before or after each thing it does outside itself; another goes on.
+        const SUMS = {
+          ...ASK_BEFORE_ORDERS,
+          kinds: ['moneyMoving'],
+          recordTypeIds: 'all',
+          above: { currency: 'CAD', amount: 1n },
+        } as const;
+        for (const [way, limit] of [
+          ['KILL', null],
+          ['YES', ASK_BEFORE_ORDERS],
+          ['SUM', SUMS],
+        ] as const)
+          await t.test(way, async () => {
+            const limitId =
+              limit &&
+              (await limits('manager', (them) =>
+                them.add({ ...limit, limitId: randomUUID() }),
+              ));
             const done: string[] = [];
             try {
               for (let until = 0; ; until += 1) {
                 assert.ok(until < 200, 'it never got through');
-                const reference = `${asks ? 'YES' : 'KILL'}-${String(until)}`;
+                const reference = `${way}-${String(until)}`;
                 const life = new Life(until);
                 const runId = randomUUID();
                 await asPerson('buyer', LONG_AGO, (person) =>
@@ -1968,6 +1982,141 @@ test('the worker of the AI on the real gateway', async (t) => {
           await app.close();
         }
       });
+
+      await t.test('a chat that rests is erased, also in memory', async () => {
+        const talks: string[] = [];
+        const app = await process(
+          adapter((what) => {
+            talks.push(what.talk);
+            return answers(what);
+          }),
+        );
+        try {
+          const page = app.page();
+          const { id } = await page.whole('order ERASED');
+          await page.whole('remember BLUE', id);
+          assert.ok(talks.at(-1)!.includes('ERASED'));
+          assert.equal((await page.history(id))!.transcript.length, 4);
+          await asPerson(
+            'buyer',
+            (now) => now,
+            (person) => person.erase(id),
+          );
+          const erased = (await page.history(id))!;
+          assert.deepEqual([erased.transcript, erased.did], [[], null]);
+          // It goes on, and knows nothing of it.
+          const { answer } = await page.whole('and now?', id);
+          assert.equal(answer.text, 'heard: and now?');
+          assert.doesNotMatch(talks.at(-1)!, /BLUE|ERASED/u);
+          assert.doesNotMatch(
+            JSON.stringify([await page.history(id), await wordsOf(id)]),
+            /BLUE|ERASED/u,
+          );
+          assert.equal(await orders('ERASED'), '1 order, 2 lines');
+          assert.deepEqual(troubles, []);
+        } finally {
+          await app.close();
+        }
+      });
+
+      await t.test(
+        'a new release between the kill of a worker and its restart',
+        async () => {
+          /** The worker dies around the first deed of an order. */
+          const killed = async (name: string, when: 'before' | 'after') => {
+            const life = new Life(Infinity);
+            const runId = randomUUID();
+            await beginWith(runId, `order ${name}`);
+            const first = createAssistantRuns(
+              options(adapter(answers), {
+                runtime: around(runtime, async (_operation, work) => {
+                  if (when === 'after') await work();
+                  life.dead = true;
+                  throw new Killed();
+                }),
+                store: mortalStore(
+                  new AgentRunWorker(working, scope, randomUUID(), LONG_AGO),
+                  life,
+                ),
+                onTrouble: () => undefined,
+              }),
+            );
+            await come(runId, () => life.dead).finally(() => first.close());
+            assert.equal(
+              (await stateOf(runId)).steps.findLast(({ writes }) => writes)!
+                .state,
+              'underWay',
+            );
+            return runId;
+          };
+          const [done, not] = [
+            await killed('RELEASED', 'after'),
+            await killed('UNRELEASED', 'before'),
+          ];
+          const releaseNow = () =>
+            runtime.entry.run(
+              { headers: { cookie: cookie('manager') } },
+              (view) => Promise.resolve(view.release.releaseId),
+            );
+          const old = await releaseNow();
+          const customize = await openCustomizeService({
+            databaseUrl: world.databaseUrl,
+            tenantSlug: world.tenantSlug,
+          });
+          try {
+            const drafted = await customize.service.draft(
+              {
+                kind: 'addRecordType',
+                label: 'Made up',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text' }],
+              },
+              'visualBuilder',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await customize.service.approve(drafted.patchId);
+            const live = await customize.service.activate(drafted.patchId);
+            assert.equal(live.status, 'activated', JSON.stringify(live));
+          } finally {
+            await customize.close();
+          }
+          assert.notEqual(await releaseNow(), old);
+          const second = createAssistantRuns(options(adapter(answers)));
+          try {
+            for (const [runId, name, state, made, receipts] of [
+              [done, 'RELEASED', 'done', '1 order, 0 lines', 1],
+              [not, 'UNRELEASED', 'refused', '0 order, 0 lines', 0],
+            ] as const) {
+              const run = await come(runId);
+              const steps = run.steps.filter(({ writes }) => writes);
+              // Found by its key and not done again; nothing more of the old
+              // design is done.
+              assert.deepEqual(
+                steps.map((step) => step.state),
+                [state],
+                name,
+              );
+              assert.equal(await orders(name), made);
+              const { rows } = await admin.query(
+                'SELECT 1 FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+                [steps[0]!.key],
+              );
+              assert.equal(rows.length, receipts, name);
+              // The AI reads what stands, and that the rest needs a new plan.
+              const { content } = (await wordsOf(runId)).findLast(
+                ({ what }) => what === 'result',
+              )!.body as { content: string };
+              const { execution } = JSON.parse(content) as {
+                execution: { outcome: string; committed: unknown[] };
+              };
+              assert.equal(execution.outcome, 'replan', name);
+              assert.equal(execution.committed.length, receipts, name);
+            }
+          } finally {
+            await second.close();
+          }
+        },
+      );
 
       await t.test('what the store adds to a short answer', async (t) => {
         // In turn, so that a busy machine is as busy for both.

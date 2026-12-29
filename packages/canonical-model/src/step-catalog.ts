@@ -1529,7 +1529,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'above',
-          label: 'Only above this amount (empty: any amount)',
+          label: 'Only above this amount in one chat (empty: any amount)',
           type: 'amount',
           required: false,
           starts: 'empty',

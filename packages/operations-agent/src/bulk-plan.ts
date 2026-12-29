@@ -253,7 +253,7 @@ export function bulkSentence(
     .map(([currency, total]) => `${currency} ${total}`)
     .join(' and ');
   return [
-    `${job.undoOf ? 'puts back' : job.restOf ? 'goes on with what an earlier job did not do and changes' : 'changes'} ${count(change)} of ${count(job.total)}: ${noun}${moves ? `, together ${moves}` : ''}`,
+    `${job.undoOf ? 'puts back' : job.restOf ? 'goes on with what an earlier job did not do, as a job of its own that counts again where your company adds amounts up, and changes' : 'changes'} ${count(change)} of ${count(job.total)}: ${noun}${moves ? `, together ${moves}` : ''}`,
     ...(left.length > 0
       ? [
           `Left out: ${left.map(({ count: n, why }) => `${count(n)} (${why ?? 'no reason given'})`).join(' ')}`,

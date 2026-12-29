@@ -64,8 +64,8 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
-  aiMay,
   deedAmount,
+  deedMay,
   type AiDeed,
   type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
@@ -129,6 +129,9 @@ export interface BulkDeed {
   readonly amount: { readonly currency: string; readonly total: string } | null;
   /** A person said yes to it, so a limit that only asks has its answer. */
   readonly byPerson: boolean;
+  /** The limits whose sums stood on the card of that yes. It answers no other
+   * limit with an amount, such as one that was set since. */
+  readonly showed?: readonly string[];
 }
 export type BulkRecordState =
   'open' | 'alone' | 'begun' | 'done' | 'skipped' | 'failed';
@@ -1122,15 +1125,26 @@ export class BulkJobs {
     const { deed } = job;
     if (!deed) return false;
     const limits = await this.limits(view, job.companyId);
-    const { may } = aiMay(limits, {
-      kinds: [...deed.kinds, 'bulk'],
-      recordTypeIds: deed.recordTypeIds,
-      // A limit for when nobody is there was asked when the person's talk
-      // began it; its records are one deed of that moment.
-      somebodyThere: true,
-      amount: deedAmount(deed.amount?.currency, deed.amount?.total),
-    });
-    return may === 'never' || (may === 'ask' && !deed.byPerson);
+    const amount = deedAmount(deed.amount?.currency, deed.amount?.total);
+    return deed.kinds.some(
+      (kind) =>
+        deedMay(
+          limits,
+          // A limit for when nobody is there was asked when the person's talk
+          // began it; its records are one deed of that moment.
+          true,
+          { kind, bulk: true, recordTypeIds: deed.recordTypeIds, amount },
+          1,
+          // What was done before was added up when it was begun.
+          [],
+          deed.byPerson
+            ? {
+                showed: (limitId) => deed.showed?.includes(limitId) === true,
+                amount,
+              }
+            : null,
+        ).may !== 'do',
+    );
   }
 
   /** Who did it, for the history of each record. */

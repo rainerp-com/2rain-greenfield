@@ -51,7 +51,7 @@ export const RUN_LIMITS = Object.freeze({
  * Goes up when an older saved state would not be read right any more. It is
  * then left aside, and the events are folded from the first.
  */
-export const RUN_STATE_VERSION = 1;
+export const RUN_STATE_VERSION = 2;
 
 export type RunStatus = 'open' | 'paused' | 'stopping' | RunEnd;
 export type RunEnd = 'done' | 'stopped' | 'failed';
@@ -62,6 +62,23 @@ export interface RunYes {
   readonly plan: string;
   readonly deed: number;
 }
+
+/**
+ * What a deed was about when it was begun, for the limits that add amounts up
+ * (`run-rights.ts`). Kinds and record types of the design, and the amount in
+ * the smallest unit of its currency, or `null` where nobody knew it.
+ */
+export interface RunMoves {
+  readonly kinds: readonly string[];
+  readonly recordTypeIds: readonly string[];
+  readonly currency: string | null;
+  readonly amount: string | null;
+}
+
+/** For each limit, up to which step of each run a yes has answered it. */
+export type RunCleared = Readonly<
+  Record<string, Readonly<Record<string, number>>>
+>;
 
 export interface RunStep {
   readonly no: number;
@@ -80,12 +97,23 @@ export interface RunStep {
     'underWay' | 'done' | 'refused' | 'notDone' | 'unknown' | 'settled';
   /** For a call that changes nothing: digest of what came back. */
   readonly result?: string;
+  /** Of a deed. `null`: the person's own Undo, which no limit is about. */
+  readonly moves?: RunMoves | null;
 }
 
 /** What the run waits for. The caller gives the ids; they mean nothing here. */
 export type RunWaitFor =
-  /** A person's yes to one plan, bound to its digest and its number of deeds. */
-  | { readonly kind: 'yes'; readonly plan: string; readonly deeds: number }
+  /**
+   * A person's yes to one plan, bound to its digest and its number of deeds.
+   * `clears`: the sums that its card shows, and what was in each. The yes
+   * answers these limits, for the deeds of this plan too, and no other.
+   */
+  | {
+      readonly kind: 'yes';
+      readonly plan: string;
+      readonly deeds: number;
+      readonly clears?: RunCleared;
+    }
   /** An answer or a deed of a person. */
   | { readonly kind: 'person'; readonly taskId: string }
   | { readonly kind: 'time' }
@@ -136,6 +164,8 @@ export interface RunState {
   readonly idle: number;
   /** Tool calls in a row that brought nothing new. */
   readonly same: number;
+  /** Which sums a yes has answered. A Stop does not take that back. */
+  readonly cleared: RunCleared;
   /**
    * Asleep until one, or all, of its open waits have ended; `word` is a chat
    * at rest: until anything reaches it.
@@ -216,6 +246,8 @@ type WorkerEvent =
       readonly writes: boolean;
       /** For a write: the yes it rests on, or `null` when nothing asked for one. */
       readonly yes: RunYes | null;
+      /** For a write; see `RunStep`. */
+      readonly moves?: RunMoves | null;
     })
   | (ByWorker & {
       readonly kind: 'stepEnded';
@@ -420,6 +452,7 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
       chain: 0,
       idle: 0,
       same: 0,
+      cleared: {},
       asleep: null,
       worker: null,
       fence: 0,
@@ -455,6 +488,15 @@ const reachesEnded = (run: RunState, event: RunEvent) =>
       (event.kind === 'wasTold' && run.status === 'done')));
 
 type Refuse = (code: RunRefusalCode) => never;
+
+const bothCleared = (one: RunCleared, more: RunCleared): RunCleared => {
+  const all: Record<string, Record<string, number>> = {};
+  for (const cleared of [one, more])
+    for (const [limitId, runs] of Object.entries(cleared))
+      for (const [runId, upTo] of Object.entries(runs))
+        (all[limitId] ??= {})[runId] = Math.max(all[limitId][runId] ?? 0, upTo);
+  return all;
+};
 
 function fromOutside(
   run: RunState,
@@ -515,7 +557,13 @@ function fromOutside(
         refuse('otherPlan');
       if (['time', 'helper', 'chat'].includes(wait.for.kind)) refuse('badWait');
       if (wait.until !== null && event.at >= wait.until) refuse('badWait');
-      return { ...endWait(event.waitId, event.answer), same: 0 };
+      return {
+        ...endWait(event.waitId, event.answer),
+        same: 0,
+        ...(event.answer === 'yes' && wait.for.kind === 'yes'
+          ? { cleared: bothCleared(run.cleared, wait.for.clears ?? {}) }
+          : {}),
+      };
     }
     case 'timeUp': {
       const wait = run.waits.find((w) => w.waitId === event.waitId);
@@ -841,6 +889,7 @@ function stepBegan(
     yes: event.yes,
     key: runStepKey(run.runId, event.no),
     state: 'underWay',
+    ...(event.moves === undefined ? {} : { moves: event.moves }),
   };
   return {
     ...run,

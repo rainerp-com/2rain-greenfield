@@ -15,12 +15,15 @@ import {
 } from '../../packages/customization/src/apply.js';
 import { parseCustomizationPatch } from '../../packages/customization/src/patch.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
-import type {
-  ConversationEntry,
-  ModelAdapter,
+import {
+  OperationsAgentSession,
+  type ConfirmationSettings,
+  type ConversationEntry,
+  type ModelAdapter,
 } from '../../packages/operations-agent/src/index.js';
 import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { runStanding } from '../../packages/operations-agent/src/run-state.js';
+import { AI_APPROVED_BY_PERSON_ARGUMENT } from '../../packages/postgres-provider/src/ai-employees.js';
 import {
   rolePool,
   type ComposedApplicationRuntime,
@@ -111,11 +114,27 @@ function errands() {
   );
 }
 
+const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
+
 interface Job {
+  /** Another chat that this one opens first, and waits for. */
+  readonly open?: Job;
   /** Of a line: "line" and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
 }
+/** Without a letter that is written differently inside another text. */
+const asText = (job: Job) =>
+  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END`;
+const SPENT = {
+  stop: 'end' as const,
+  usage: {
+    inputTokens: 100,
+    outputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+};
 /** Looks the records up, makes one plan after the other, says how each went. */
 const model: ModelAdapter = {
   modelId: 'made-up',
@@ -125,25 +144,40 @@ const model: ModelAdapter = {
       ConversationEntry,
       { role: 'user' }
     >;
-    const { look = [], plans } = JSON.parse(
-      /JOB (.*)$/mu.exec(text)![1]!,
-    ) as Job;
+    const asked = /JOB ([0-9a-f]+) END/u.exec(text);
+    // The chat that it opened has answered.
+    if (!asked)
+      return Promise.resolve({ ...SPENT, text: 'heard', toolCalls: [] });
+    const {
+      open,
+      look = [],
+      plans,
+    } = JSON.parse(Buffer.from(asked[1]!, 'hex').toString()) as Job;
     const results = conversation
       .slice(last)
-      .flatMap((entry) => (entry.role === 'tool' ? entry.results : []));
+      .flatMap((entry) => (entry.role === 'tool' ? entry.results : []))
+      .slice(open ? 1 : 0);
+    const opened = conversation.at(-1)!.role === 'tool';
     const calls =
-      results.length < look.length
-        ? look.map((which) => ({
-            name: 'erp_query',
-            input: {
-              queryId: `${NS}:query.${TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
-              arguments: { recordId: which.replace('line ', '') },
+      open && !opened
+        ? [
+            {
+              name: 'chat_open',
+              input: { name: 'Beside', request: asText(open) },
             },
-          }))
-        : plans
-            .slice(results.length - look.length)
-            .slice(0, 1)
-            .map((intents) => ({ name: 'erp_plan', input: { intents } }));
+          ]
+        : results.length < look.length
+          ? look.map((which) => ({
+              name: 'erp_query',
+              input: {
+                queryId: `${NS}:query.${TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
+                arguments: { recordId: which.replace('line ', '') },
+              },
+            }))
+          : plans
+              .slice(results.length - look.length)
+              .slice(0, 1)
+              .map((intents) => ({ name: 'erp_plan', input: { intents } }));
     return Promise.resolve({
       text:
         calls.length > 0
@@ -154,12 +188,7 @@ const model: ModelAdapter = {
               .join(' | '),
       toolCalls: calls.map((call) => ({ ...call, id: randomUUID() })),
       stop: calls.length > 0 ? ('tools' as const) : ('end' as const),
-      usage: {
-        inputTokens: 100,
-        outputTokens: 10,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-      },
+      usage: SPENT.usage,
     });
   },
 };
@@ -283,7 +312,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
       for (const began = performance.now(); ;) {
         const { run } = await mine((person) => person.open(runId));
         const { now } = runStanding(run);
-        if (now === 'resting' || now === 'needsYes') {
+        if (['resting', 'done', 'needsYes'].includes(now)) {
           const cards = (await mine((person) => person.words(runId, 0, 1000)))
             .filter(({ what }) => what === 'card')
             .map(({ body }) => body as Row);
@@ -309,7 +338,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
         {
           what: 'said',
           body: {
-            text: `JOB ${JSON.stringify(job)}`,
+            text: asText(job),
             screen: null,
             company: 'Foothills Supply',
           },
@@ -449,6 +478,247 @@ test('a limit above an amount, on a type that a company made', async (t) => {
           });
         },
       );
+
+      const agreeAll = (...records: readonly string[]) => ({
+        look: records,
+        plans: records.map((recordId) => [agree(recordId)]),
+      });
+      const errands = async (...amounts: string[]) => {
+        const made: string[] = [];
+        for (const amount of amounts)
+          made.push((await errand(amount)).recordId);
+        return made;
+      };
+      const reasons = (card: Row | undefined) =>
+        (card?.reasons as string[] | undefined) ?? [];
+
+      await t.test('amounts are added up over one chat', async () => {
+        await limited(MOVES, async () => {
+          const [a, b, c, d, e] = (await errands(
+            '2000',
+            '-2000',
+            '1000.01',
+            '5000',
+            '0.01',
+          )) as [string, string, string, string, string];
+          // What goes out counts as much as what comes in.
+          const first = await ask(agreeAll(a, b));
+          assert.equal(first.asks, false, first.answer);
+          const third = await ask(agreeAll(c), first.runId);
+          assert.equal(third.asks, true, 'nobody was asked about 5,000.01');
+          assert.deepEqual(reasons(third.card), [
+            'Your company wants a person to say yes to this.',
+            `${YES} With the 4,000.00 CAD that this chat and those it opened did since your last yes to this, it comes to 5,000.01 CAD.`,
+          ]);
+          assert.match(
+            (await answer(first.runId, true)).answer,
+            /; succeeded$/u,
+          );
+          // The yes has answered what was on its card: it begins again.
+          const fourth = await ask(agreeAll(d), first.runId);
+          assert.equal(fourth.asks, false, fourth.answer);
+          const fifth = await ask(agreeAll(e), first.runId);
+          assert.equal(fifth.asks, true, 'nobody was asked about 5,000.01');
+          assert.match(
+            reasons(fifth.card)[1]!,
+            /With the 5,000\.00 CAD .* comes to 5,000\.01 CAD/u,
+          );
+          // Another chat is counted by itself, as the page of limits says.
+          assert.equal((await ask(agreeAll(e))).asks, false);
+        });
+      });
+
+      await t.test('and over one plan', async () => {
+        await limited(MOVES, async () => {
+          const [a, b] = (await errands('3000', '2000.01')) as [string, string];
+          const together = { look: [a, b], plans: [[agree(a), agree(b)]] };
+          const { asks, card, runId } = await ask(together);
+          assert.equal(asks, true, 'nobody was asked about 5,000.01');
+          assert.equal(reasons(card)[1], `${YES} This comes to 5,000.01 CAD.`);
+          assert.deepEqual(deeds, []);
+          assert.match(
+            (await answer(runId, true)).answer,
+            /; succeeded; succeeded$/u,
+          );
+        });
+      });
+
+      await t.test('a yes answers only what its card showed', async () => {
+        await limited(MOVES, async () => {
+          const [a, b, c, other] = (await errands(
+            '4900',
+            '200',
+            '6000',
+            '1',
+          )) as [string, string, string, string];
+          const { runId } = await ask(agreeAll(a));
+          // Asked for something else, with no word of the sum.
+          await limited({ kinds: ['deleteRetire'], above: null }, async () => {
+            const asked = await ask(
+              { look: [other], plans: [[takeAway(other, TYPE)]] },
+              runId,
+            );
+            assert.equal(asked.asks, true);
+            assert.equal(reasons(asked.card).length, 1);
+            await answer(runId, true);
+          });
+          const after = await ask(agreeAll(b), runId);
+          assert.equal(after.asks, true, 'a yes to something else cleared it');
+          await answer(runId, true);
+          // More than was on the card is another thing.
+          const more = await ask(agreeAll(c), runId);
+          assert.equal(more.asks, true);
+          assert.equal(
+            reasons(more.card)[1],
+            `${YES} This comes to 6,000.00 CAD.`,
+          );
+          await add(c, '1000', '2');
+          assert.match(
+            (await answer(runId, true)).answer,
+            /; not-run Your company now wants a person to say yes/u,
+          );
+          assert.equal(await agreed(c), false);
+        });
+      });
+
+      await t.test(
+        'what is forbidden above an amount, no yes adds to',
+        async () => {
+          await limited({ ...MOVES, how: 'never' }, async () => {
+            const [a, b, c] = (await errands('4000', '1000', '0.01')) as [
+              string,
+              string,
+              string,
+            ];
+            await limited({ ...MOVES, above: null }, async () => {
+              const { runId } = await ask({
+                look: [a, b],
+                plans: [[agree(a), agree(b)]],
+              });
+              assert.match((await answer(runId, true)).answer, /; succeeded$/u);
+              assert.match(
+                (await ask(agreeAll(c), runId)).answer,
+                /^Your company does not let the AI do this/u,
+              );
+            });
+          });
+        },
+      );
+
+      await t.test('a chat and those it opens are one sum', async () => {
+        await limited(MOVES, async () => {
+          const [a, b] = (await errands('3000', '2000.01')) as [string, string];
+          // The other chat is at work while this one goes on.
+          const { runId } = await ask({ open: agreeAll(b), ...agreeAll(a) });
+          const [helper] = (await mine((person) => person.open(runId))).run
+            .helpers;
+          // Whichever came second asks, or was stopped right before its deed.
+          for (const chat of [helper!.runId, runId])
+            if ((await until(chat)).asks) await answer(chat, false);
+          const [isA, isB] = [await agreed(a), await agreed(b)];
+          assert.notEqual(isA, isB, 'two chats did 5,000.01 together');
+          await until(runId);
+          const { asks, card } = await ask(agreeAll(isA ? b : a), runId);
+          assert.equal(asks, true, 'nobody was asked about 5,000.01');
+          assert.match(
+            reasons(card)[1]!,
+            isA ? /With the 3,000\.00 CAD/u : /With the 2,000\.01 CAD/u,
+          );
+          // The yes here holds for what the other chat did, too.
+          await answer(runId, true);
+          const [c] = (await errands('5000')) as [string];
+          await until(runId);
+          assert.equal((await ask(agreeAll(c), runId)).asks, false);
+        });
+      });
+
+      await t.test(
+        'a record that was put away while its plan waits: the yes is refused in words',
+        async () => {
+          const { recordId: a } = await errand();
+          await limited({ ...MOVES, above: null }, async () => {
+            const { runId } = await ask(agreeAll(a));
+            // As a merge of two records does with the one that goes.
+            const { revision } = await world.read(TYPE, a);
+            await world.invoke(`${TYPE}_archive`, {
+              recordId: a,
+              expectedRevision: revision,
+            });
+            const { answer: text } = await answer(runId, true);
+            assert.match(
+              text,
+              /^approved by the person; (?:failed|not-run) \w.+/u,
+            );
+          });
+        },
+      );
+
+      await t.test('an AI employee adds up in its chat too', async () => {
+        const { aiEmployees } = runtime;
+        const rae = await aiEmployees.create(manager, 'Rae');
+        await aiEmployees.assignRole(
+          manager,
+          rae,
+          'local-demo-full-release',
+          null,
+        );
+        const employee = await aiEmployees.open(manager, rae, COMPANY);
+        const cards: (readonly string[])[] = [];
+        const session = new OperationsAgentSession({
+          runtime: { ...runtime, entry: employee.entry },
+          personHeaders: manager.headers,
+          companyId: COMPANY,
+          businessCalendar: BUSINESS_CALENDAR,
+          immediateEdits: firstPartyImmediateEdits(),
+          aiEmployee: {
+            confirmation: () =>
+              Promise.resolve(
+                new Proxy({}, { get: () => 'run' }) as ConfirmationSettings,
+              ),
+            approvedArgument: AI_APPROVED_BY_PERSON_ARGUMENT,
+          },
+          limits: {
+            read: () =>
+              runtime.entry.run(manager, (view) =>
+                runtime.agentRuns!.limitsOf(view, COMPANY).list(),
+              ),
+            somebodyThere: () => true,
+          },
+          approve: ({ reasons: why = [] }) => {
+            cards.push(why);
+            return Promise.resolve(true);
+          },
+        });
+        const does = async (recordId: string) => {
+          await session.call('erp_query', {
+            queryId: `${NS}:query.${TYPE}_get`,
+            arguments: { recordId },
+          });
+          const { content } = await session.call('erp_plan', {
+            intents: [agree(recordId)],
+          });
+          const { planId } = content as { planId: string };
+          await session.call('erp_execute', {
+            planId,
+            executionIdempotencyKey: randomUUID(),
+          });
+          assert.equal(await agreed(recordId), true, JSON.stringify(content));
+          return cards.length;
+        };
+        await limited(MOVES, async () => {
+          const [a, b, c, d] = (await errands(
+            '3000',
+            '2000.01',
+            '5000',
+            '1',
+          )) as [string, string, string, string];
+          assert.equal(await does(a), 0);
+          assert.equal(await does(b), 1, 'nobody was asked about 5,000.01');
+          assert.match(cards[0]![1]!, /comes to 5,000\.01 CAD/u);
+          assert.equal(await does(c), 1);
+          assert.equal(await does(d), 2, 'nobody was asked about 5,001.00');
+        });
+      });
 
       await t.test('a limit on a type covers its lines', async () => {
         const { recordId } = await errand('100');

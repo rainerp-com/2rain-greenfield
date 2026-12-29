@@ -24,8 +24,8 @@
       "name": "bulk-limit-after-the-start",
       "claim": "A limit that a company sets on its AI while a job runs stops the rest of the job.",
       "file": "packages/postgres-provider/src/bulk-jobs.ts",
-      "original": "    return may === 'never' || (may === 'ask' && !deed.byPerson);\n",
-      "replacement": "    return false;\n",
+      "original": "        ).may !== 'do',\n",
+      "replacement": "        ).may === undefined,\n",
       "test": {
         "files": ["test/postgres/bulk-jobs.test.ts"],
         "namePattern": "one change to many records"

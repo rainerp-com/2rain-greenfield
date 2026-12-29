@@ -25,7 +25,17 @@ import {
   type ModelPrices,
 } from './metering.js';
 import type { ModelAdapter, ToolCall } from './model.js';
-import { planMay, whyNot, type AiLimit, type AiMay } from './run-rights.js';
+import {
+  addsUp,
+  clearedBy,
+  deedMay,
+  doneIn,
+  movesOf,
+  planMay,
+  whyNot,
+  type AiLimit,
+  type AiMay,
+} from './run-rights.js';
 import {
   applyRunEvent,
   nextRunAct,
@@ -33,6 +43,7 @@ import {
   runLeft,
   RunRefusal,
   runStepKey,
+  type RunCleared,
   type RunEvent,
   type RunState,
 } from './run-state.js';
@@ -117,6 +128,17 @@ export interface RunStore extends ChatStore {
     | null
   >;
   add(held: HeldRun, entries: readonly WorkEntry[]): Promise<HeldRun>;
+  /**
+   * `add`, if `takes` says so when it sees the run, its lead and the lead's
+   * helpers, with the lead locked until it is written. `null`: nothing was.
+   */
+  addTogether(
+    held: HeldRun,
+    entries: readonly WorkEntry[],
+    takes: (runs: readonly RunState[]) => boolean,
+  ): Promise<HeldRun | null>;
+  /** The same runs, to look at. */
+  together(held: HeldRun): Promise<readonly RunState[]>;
   heard(held: HeldRun): Promise<HeldRun>;
   stopHelpers(held: HeldRun): Promise<HeldRun>;
   /** Keeps how a long run stands; `talkFrom`: the event with a new summary. */
@@ -347,6 +369,42 @@ class RunHand {
     });
   }
 
+  /** This run with its lead and helpers, as they are now. */
+  family(): Promise<readonly RunState[]> {
+    return this.store.together(this.held);
+  }
+
+  /** `takes` sees this run with its lead and helpers. False: not written. */
+  async together(
+    entry: WorkEntry,
+    takes: (runs: readonly RunState[]) => boolean,
+  ): Promise<boolean> {
+    await this.flush();
+    return this.#serial(async () => {
+      let after: HeldRun | null;
+      try {
+        after = await this.store.addTogether(this.held, [entry], takes);
+      } catch (error) {
+        if (lost(error)) this.gone.abort();
+        throw error;
+      }
+      if (after === null) return false;
+      this.#now(after);
+      if (this.talk.seq + 1 === after.seq) {
+        this.talk.take(
+          (entry.words ?? []).map(({ what, body }) => ({
+            seq: after.seq,
+            what,
+            body,
+          })),
+        );
+        this.talk.seq = after.seq;
+      } else await this.#reread();
+      if (this.held.seq - this.#saved >= SAVE_AFTER) await this.#save();
+      return true;
+    });
+  }
+
   async #save(talkFrom: number | null = null): Promise<void> {
     this.#now(await this.store.save(this.held, talkFrom));
     this.#saved = this.held.seq;
@@ -466,6 +524,8 @@ class Work {
   } | null = null;
   /** The tool call that is being done, for a plan that it makes. */
   #callId: string | null = null;
+  /** The sums that the card of the plan that was just made shows. */
+  #clears: RunCleared = {};
   readonly #chats: RunChats;
 
   constructor(
@@ -497,95 +557,134 @@ class Work {
   // ------------------------------------------------------------- the deeds
 
   readonly #keeper: DeedKeeper = {
-    may: async (steps) => this.#may(steps, steps.length),
+    may: (steps) => this.#may(steps),
     begin: (deed) => this.#begin(deed),
     ended: (planId, result) => this.#ended(planId, result),
   };
 
-  async #may(steps: readonly DeedFacts[], size: number): Promise<AiMay> {
-    return planMay(
-      await this.host.limits(this.hand.held),
-      this.host.somebodyThere(this.hand.run.runId),
+  /** A plan: with what this chat and its helpers did since the last yes. */
+  async #may(steps: readonly DeedFacts[]): Promise<AiMay> {
+    const { hand } = this;
+    const limits = await this.host.limits(hand.held);
+    let runs: readonly RunState[] = [];
+    if (addsUp(limits)) {
+      await hand.flush();
+      runs = await hand.family();
+    }
+    const may = planMay(
+      limits,
+      this.host.somebodyThere(hand.run.runId),
       steps,
-      size,
+      doneIn(runs),
     );
+    this.#clears = clearedBy(may, runs);
+    return may;
   }
 
   async #begin(
     deed: PlannedDeed,
   ): Promise<
-    | { readonly key: string; readonly input: PlannedDeed['input'] }
+    | {
+        readonly key: string;
+        readonly input: PlannedDeed['input'];
+        readonly showed: readonly string[];
+      }
     | { readonly refused: string }
   > {
     const { hand } = this;
     if (this.closing.aborted) throw new Closing();
     const plan = this.#keep(deed.planId);
-    const may = deed.byPerson
-      ? // Their yes answers a limit that asks. One that forbids still counts.
-        await this.#mayStill(deed, plan.kept.steps.length)
-      : await this.#may([deed], plan.kept.steps.length);
-    const refused = whyNot(may);
+    const size = plan.kept.steps.length;
+    // The person's own Undo is theirs to press, and no limit counts it.
+    const undoes = plan.kept.undoes !== undefined;
+    const limits = undoes ? [] : await this.host.limits(hand.held);
+    const somebodyThere = this.host.somebodyThere(hand.run.runId);
+    const earlier = [...hand.talk.deeds.values()].find(
+      ({ planId, step }) => planId === deed.planId && step === deed.step,
+    );
+    const no = earlier?.no ?? hand.run.steps.length + 1;
+    const wait = hand.run.waits.find(({ waitId }) => waitId === plan.waitId);
+    const shown = wait?.for.kind === 'yes' ? (wait.for.clears ?? {}) : {};
+    const refusal = (runs: readonly RunState[]) =>
+      whyNot(
+        deedMay(
+          limits,
+          somebodyThere,
+          deed,
+          size,
+          doneIn(runs, { runId: hand.run.runId, no }),
+          // Their yes answers a limit that asks. One that forbids still counts.
+          deed.byPerson
+            ? {
+                showed: (limitId) => shown[limitId] !== undefined,
+                amount: deed.shown,
+              }
+            : null,
+        ),
+      );
+    // Without a limit that adds up, nobody else has to be looked at.
+    const together = addsUp(limits);
+    let refused = together ? null : refusal([]);
     if (refused !== null) return { refused };
     if (hand.run.status !== 'open')
       return {
         refused: 'stopped by the person before this step; it did not run',
       };
-    const earlier = [...hand.talk.deeds.values()].find(
-      ({ planId, step }) => planId === deed.planId && step === deed.step,
-    );
-    const no = earlier?.no ?? hand.run.steps.length + 1;
     const text = earlier?.input ?? JSON.stringify(deed.input);
-    try {
-      hand.note({
-        event: {
-          kind: 'stepBegan',
-          no,
-          tool: deed.operationId,
-          input: digest(text),
-          writes: true,
-          yes:
-            plan.waitId === null
-              ? null
-              : {
-                  waitId: plan.waitId,
-                  plan: plan.kept.digest,
-                  deed: deed.step,
-                },
-        },
-        words: earlier
-          ? []
-          : [
-              {
-                what: 'deed',
-                body: {
-                  no,
-                  planId: deed.planId,
-                  step: deed.step,
-                  operationId: deed.operationId,
-                  input: text,
-                },
+    const entry: WorkEntry = {
+      event: {
+        kind: 'stepBegan',
+        no,
+        tool: deed.operationId,
+        input: digest(text),
+        writes: true,
+        yes:
+          plan.waitId === null
+            ? null
+            : {
+                waitId: plan.waitId,
+                plan: plan.kept.digest,
+                deed: deed.step,
               },
-            ],
-      });
+        moves: undoes ? null : movesOf(deed, size),
+      },
+      words: earlier
+        ? []
+        : [
+            {
+              what: 'deed',
+              body: {
+                no,
+                planId: deed.planId,
+                step: deed.step,
+                operationId: deed.operationId,
+                input: text,
+              },
+            },
+          ],
+    };
+    // Before the deed, always: whoever comes after can look it up.
+    try {
+      if (!together) hand.note(entry);
+      await hand.flush();
+      if (
+        together &&
+        !(await hand.together(entry, (runs) => {
+          refused = refusal(runs);
+          return refused === null;
+        }))
+      )
+        return { refused: refused! };
     } catch (error) {
       if (error instanceof RunRefusal && error.code === 'onlyLooks')
         return { refused: 'This chat may only look, and change nothing.' };
       throw error;
     }
-    // Before the deed, always: whoever comes after can look it up.
-    await hand.flush();
     return {
       key: runStepKey(hand.run.runId, no),
       input: JSON.parse(text) as PlannedDeed['input'],
+      showed: deed.byPerson ? Object.keys(shown) : [],
     };
-  }
-
-  async #mayStill(deed: PlannedDeed, size: number): Promise<AiMay> {
-    // The person's own Undo is theirs to press.
-    if (this.hand.talk.plans.get(deed.planId)?.kept.undoes !== undefined)
-      return { may: 'do' };
-    const may = await this.#may([deed], size);
-    return may.may === 'ask' ? { may: 'do' } : may;
   }
 
   async #ended(planId: string, result: StepResult): Promise<StepResult> {
@@ -1182,6 +1281,7 @@ class Work {
                   kind: 'yes',
                   plan: kept.digest,
                   deeds: kept.steps.length,
+                  clears: this.#clears,
                 },
                 // A yes may come tomorrow.
                 until: null,
