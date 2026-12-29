@@ -1,5 +1,7 @@
 # BOOKS-EXAM-1: how the exam is sat
 
+CI tier: pull request
+
 You do the books of one month for a made-up company, alone, with the tools the program's own assistant has. Read this page and the folder you are given, nothing else.
 
 **Not allowed before you have finished:** opening `test/books-exam/answers/`, any other file of `test/books-exam/`, the tests named `books-exam*`, `docs/execution/packets/BOOKS-EXAM-1.md`, `BOOKS-PLAN.md`, the history of this branch, the database, the program's files, or a `RESULT` of another sitting. Whoever has seen one of these cannot sit this month. If you saw something by accident, say so with your result.
