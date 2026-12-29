@@ -1,8 +1,8 @@
 # REPORT-TWO-1 — One report from two lists side by side, with the difference and the percent
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/REPORT-TWO-1` from `packet/BATCH-286` 95b47e264, with `packet/MADE-COST-1` f8624e8a5 merged. Critical: rights and money are read; nothing writes to either. The accepted design with the eight rulings: `REPORT-TWO-1-design.md`. Provisional: migration 0405, surface reader 292, the shards.
+Branch `packet/REPORT-TWO-1` from `packet/BATCH-286` 95b47e264 (merged again at 5b15c11e3), with `packet/MADE-COST-1` f8624e8a5 merged. Critical: rights and money are read; nothing writes to either. The accepted design with the eight rulings: `REPORT-TWO-1-design.md`. Provisional: migration 0405, surface reader 292, the shards.
 **RULE ZERO.** Which blocks make this? The one report block over a source, widened by a second side, and the shared catalogue `engine-sources.ts`. Can a company build the same without us? Yes: every report here was made on the form of Customize, one of them by clicking in a browser and one by the assistant. No new change kind, page or block; no type or field is named.
 
 ## FOR THE OWNER: one function tells one thing more. No new login, right, role or table
@@ -45,3 +45,29 @@ Branch `packet/REPORT-TWO-1` from `packet/BATCH-286` 95b47e264, with `packet/MAD
 - An item's own conversion of units (a company that buys in another unit has them, some for one item) is not used: a rule on the report counts for every thing in it.
 - 2,000 rows on a page; more is refused with the way out. More than two sides, named lines, sums between and a second period for two sides are left out by name.
 - Nothing shows a report at set times today; the orchestrator holds that as open.
+
+## Speed (this sandbox, 4 cores, other tests beside it)
+50,000 rows a side, one of them handed over as rows and not as a statement, 5,000 keys: 190 to 270 ms. The posted books on both sides, 50,000 lines each, so that the function reads 100,000 twice: the whole page in 1.5 to 1.7 seconds. A second read for each column the reader may choose by.
+
+## Controls (`test/evidence/REPORT-TWO-1.expected-red.json`)
+Nine, each run red and restored with the repository's runner: `rt-side-without-its-right`, `rt-part-of-a-side-subtracted`, `rt-hidden-figure-told`, `rt-missing-as-nothing`, `rt-percents-added`, `rt-two-currencies-together`, `rt-two-of-one-name`, `rt-empty-is-the-same`, `rt-marks-without-their-right`. Two of BOOKS-REPORT-1 follow their line and ran red too: `br1-void-counts-as-in` (now in 0405), `br1-cost-told`. Left out of the design's list: a control for the other company; both sides are handed the one company of the run by the same line, and the tests of a second company stand.
+
+## Gates (Node 22.22.2, PostgreSQL 16 without Docker)
+- PostgreSQL, one file at a time: this packet's five, `report-two` 7, `-sql` 14, `-books` 7, `-time` 5, `-clicks` 1 (a real browser); 18 neighbours green: rights everywhere, application grants, migrations, company separation, engine grants, every `source-report` file, time sources, result report, cash flow, company query, stock, lots, role choices, opens, pick list.
+- Unit, integration and compiler: the 62 files that read what changed, green but for the red below. Types 0 errors, eslint, prettier, boundaries, app release, shared files, schema snapshot and the red-control register clean.
+- `company-rule-pins.json`: four pins retaken after a comparison line by line; only additions, and the approver's text is the same.
+- `repository-hygiene` 13 of 14: the matrix lock test needs a Docker daemon, which is not here. `check-records.sh` could not run on this shallow clone (f4fc85482 is not in it).
+- After these runs BATCH-286 5b15c11e3 (BUILT) was merged: three test files and its record, no program line.
+- Whoever takes `3c41781a8` alone also needs the one-line type cure in `time-sources.test.ts`, which came in a later commit.
+
+## Red here and not of this packet
+`link-set-later`, "only the listed doors mint a confirmation grant": `own-equipment-step.ts` of MADE-COST-1 is not in that list. The list says that each door was read, so it is for the join of MADE-COST-1 with BATCH-286 to read it and enter it; it was not entered here.
+
+## Not run
+The other unit files and PostgreSQL files, the whole architecture suite, language coverage, hosted CI. A run of 553 unit files was stopped as too wide; no test had failed in it by then.
+
+## Test it yourself
+1. Customize, a list of your own, "A statement, or a report on something else", its name; then "Set another list beside it" and the other list. Say what column 1 meets and what figure 1 is set against. Draft, approve, activate.
+2. Open it from the list: both figures, the difference, "Not there". Press a figure: its rows and the same sum.
+3. Change it: "Open with only what differs by more than" 0, "Bars of" the difference.
+4. Margin: "Result by" a list of products; ours the posted lines of Income and Other income "with the other sign", beside them the posted lines of Cost of sales, Operating expenses and Other costs, both by that mark.
