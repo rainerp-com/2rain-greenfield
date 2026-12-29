@@ -715,7 +715,7 @@ test('a keeper without one of its walls, limits or its own bare account does not
         assert.equal(
           keeper.said.slice(0, 8 + expected.length),
           `REFUSED ${expected}`,
-          `it listens, or names another wall: ${keeper.said}`,
+          `without ${expected}: it listens, or names another wall: ${keeper.said}`,
         );
         assert.equal(await askCodeRoomHealth(keeper.socket), 'no answer');
         await keeper.stop();

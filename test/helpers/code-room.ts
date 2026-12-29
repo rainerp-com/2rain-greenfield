@@ -291,6 +291,8 @@ function byOwnUnit(
     'sudo',
     [
       ...['systemd-run', '--quiet', '--pipe', '--wait', '--collect'],
+      // A `${…}` in what is given on is the program's, not systemd's to fill in.
+      '--expand-environment=no',
       `--unit=${group}`,
       `--uid=${process.getuid!()}`,
       `--gid=${process.getgid!()}`,
