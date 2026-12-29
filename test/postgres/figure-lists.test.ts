@@ -49,6 +49,7 @@ interface PlanNode {
   readonly 'Actual Loops': number;
   readonly 'Rows Removed by Filter'?: number;
   readonly 'Rows Removed by Index Recheck'?: number;
+  readonly 'Rows Removed by Join Filter'?: number;
   readonly Plans?: readonly PlanNode[];
 }
 /** Rows a statement took from each table, those it threw away counted too. */
@@ -63,9 +64,17 @@ function readFrom(node: PlanNode, into = new Map<string, number>()) {
             (node['Rows Removed by Filter'] ?? 0) +
             (node['Rows Removed by Index Recheck'] ?? 0)),
     );
+  into.set(
+    COMPARED,
+    (into.get(COMPARED) ?? 0) +
+      node['Actual Loops'] * (node['Rows Removed by Join Filter'] ?? 0),
+  );
   for (const part of node.Plans ?? []) readFrom(part, into);
   return into;
 }
+
+/** Under this name: pairs of rows compared one by one and thrown away. */
+const COMPARED = 'compared';
 
 /** What each statement of a list read, while something listens. In place before
  * the application is, which keeps the way to ask it finds. */
@@ -732,6 +741,60 @@ test(
         for (const [how, search] of SEARCHES)
           answers[`${how ?? 'holds'} ${search}`] = await found(how, search);
         assert.deepEqual(answers, FOUND);
+      },
+    );
+
+    await t.test(
+      'a company among fifty others is not compared line by line',
+      async () => {
+        // Where many companies share a table PostgreSQL expects one row of
+        // each, and would meet every record with every sum in turn.
+        const editor = await w.admin.connect();
+        try {
+          await editor.query('SET session_replication_role = replica');
+          await editor.query(
+            'CREATE TEMP TABLE others AS SELECT gen_random_uuid() AS tenant_id, gen_random_uuid() AS environment_id, gen_random_uuid() AS legal_entity_id FROM generate_series(1, 50)',
+          );
+          for (const [table, rows] of [
+            [kiln, 500],
+            [firing, 250],
+            [load, 2_500],
+          ] as const) {
+            const columns = (await writableColumns(editor, table.name)).split(
+              ',',
+            );
+            await editor.query(
+              `INSERT INTO ${table.name} (${columns.join(', ')})
+               SELECT ${columns
+                 .map((one) =>
+                   ['tenant_id', 'environment_id', 'legal_entity_id'].includes(
+                     one.replaceAll('"', '').trim(),
+                   )
+                     ? `o.${one}`
+                     : `r.${one}`,
+                 )
+                 .join(', ')}
+                 FROM others o CROSS JOIN (SELECT * FROM ${table.name} WHERE tenant_id = $1 AND legal_entity_id <> $2 ORDER BY record_id LIMIT ${String(rows)}) r`,
+              [w.tenant, w.companyB],
+            );
+            await editor.query(`ANALYZE ${table.name}`);
+          }
+        } finally {
+          await editor.query('RESET session_replication_role');
+          editor.release();
+        }
+        const what = { surface: KILNS, view: 'Too much' };
+        const found = await ask(w.ana, what);
+        assert.equal(found.total, short.length);
+        right(found, 'among others');
+        const [read] = await watched(() => ask(w.ana, what));
+        const compared = read!.get(COMPARED) ?? 0;
+        assert.ok(
+          compared <= 4 * LINES,
+          `${String(compared)} pairs of rows were compared one by one`,
+        );
+        const lines = read!.get(bare(LOAD)) ?? 0;
+        assert.ok(lines <= 4 * LINES, `${String(lines)} loads were read`);
       },
     );
     await w.close();

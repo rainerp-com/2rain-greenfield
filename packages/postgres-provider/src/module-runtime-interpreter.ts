@@ -22943,15 +22943,26 @@ function listProgressFromSql(
     () => `(SELECT coalesce(sum(${qualified(line, plan.linesQuantityColumn)}), 0)
          FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
         WHERE ${activeLines()})`;
-  const doneOfLine = () => `
-         JOIN north_star_module.${quoted(plan.done.physicalTableName)} AS ${quoted(done)}
-           ON ${qualified(done, 'tenant_id')} = ${qualified(line, 'tenant_id')}
+  const doneFrom = `north_star_module.${quoted(plan.done.physicalTableName)} AS ${quoted(done)}`;
+  const doneMeets =
+    () => `${qualified(done, 'tenant_id')} = ${qualified(line, 'tenant_id')}
           AND ${qualified(done, 'environment_id')} = ${qualified(line, 'environment_id')}
           AND ${qualified(done, plan.doneLineColumn)} = ${qualified(line, plan.lines.recordIdentity.column)}
           AND ${qualified(done, plan.done.archive.archivedAtColumn)} IS NULL${sameCompany(done, plan.done, line, plan.lines)}${legalEntityReadScopeJoinConjunction(plan.done, readScope, values, done)}`;
+  // For the lines of one record what is done is found line by line, by the
+  // index; for those of every record together it is read once.
+  const doneOfLine = (together: boolean) =>
+    together
+      ? `
+         JOIN ${doneFrom}
+           ON ${doneMeets()}`
+      : `
+         JOIN LATERAL (SELECT * FROM ${doneFrom}
+         WHERE ${doneMeets()}
+         OFFSET 0) AS ${quoted(done)} ON true`;
   const recorded =
     () => `(SELECT coalesce(sum(${qualified(done, plan.doneQuantityColumn)}), 0)
-         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}${doneOfLine()}
+         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}${doneOfLine(false)}
         WHERE ${activeLines()})`;
   const totals = 'table_progress_totals';
   const remainder = `${qualified(totals, 'ordered_total')} - ${qualified(totals, 'done_total')}`;
@@ -22985,7 +22996,7 @@ function listProgressFromSql(
     ? [
         [together(allOrdered), together(allRecorded)],
         `${joined(allOrdered, qualified(line, plan.linesQuantityColumn), '')}
-  ${joined(allRecorded, qualified(done, plan.doneQuantityColumn), doneOfLine())}
+  ${joined(allRecorded, qualified(done, plan.doneQuantityColumn), doneOfLine(true))}
   `,
       ]
     : [[ordered(), recorded()], ''];
@@ -24015,6 +24026,22 @@ const beforehand = (sql: string): string => `(SELECT ${sql})`;
 const foldedId = (text: string): string =>
   `(CASE WHEN ${recordIdOf(text)} IS NULL THEN north_star_module.${unicodeCaseFoldFunctionName}(${text}) ELSE ${text} END)`;
 
+/**
+ * LIST-SPEED-1: the one row with this ID, looked for by its ID and by nothing
+ * else, whatever PostgreSQL expects of the rest. Where many companies share a
+ * table it expects one row of any condition on a company, and would as soon
+ * read all of that company's rows. What else the row must meet is asked of it
+ * after, by whoever joins it.
+ */
+const byIdSql = (
+  from: string,
+  alias: string,
+  idSql: string,
+  id: string,
+): string => `LATERAL (SELECT * FROM ${from}
+         WHERE ${idSql} = ${id}
+         OFFSET 0) AS ${quoted(alias)}`;
+
 /** Whether a column holds IDs as IDs: a link's own, or one stored as one. */
 const holdsIds = (entity: StorageEntity, column: string): boolean =>
   (entity.columns.find(({ physicalName }) => physicalName === column)
@@ -24099,23 +24126,21 @@ function figureParentJoinSql(
   const asText =
     within.through === 'reference' &&
     !holdsIds(rows.entity, within.relationColumn);
-  const on = (
-    heldId: string,
-  ) => `${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
+  const meets =
+    () => `${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(rowsAlias, 'environment_id')}
-          AND ${parentId} = ${heldId}
           AND ${qualified(alias, within.parent.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, within.parent, rowsAlias, rows.entity)}${legalEntityReadScopeJoinConjunction(within.parent, readScope, values, alias)}
           AND ${qualified(alias, within.stateColumn.physicalName)}::text = ANY(${parameter(values, [...within.values])}::text[])`;
   // For the rows of one record each parent is found by its ID; for those of
   // every record together the parents are read once.
-  return asText && !forAll
+  return forAll
     ? `
-         JOIN LATERAL (SELECT * FROM ${from}
-         WHERE ${on(beforehand(recordIdOf(held)))}
-         OFFSET 0) AS ${quoted(alias)} ON true`
-    : `
          JOIN ${from}
-           ON ${on(asText ? recordIdOf(held) : held)}`;
+           ON ${parentId} = ${asText ? recordIdOf(held) : held}
+          AND ${meets()}`
+    : `
+         JOIN ${byIdSql(from, alias, parentId, asText ? beforehand(recordIdOf(held)) : held)}
+           ON ${meets()}`;
 }
 
 /** What the active related rows pointing at one figure row add up. */
@@ -24185,8 +24210,7 @@ function figureStockTotalSql(
       );
       return ` - (SELECT coalesce(sum(${qualified(part, own.quantity)}${inner}),0)
           FROM north_star_module.${quoted(own.line.physicalTableName)} AS ${quoted(part)}
-          JOIN north_star_module.${quoted(own.header.physicalTableName)} AS ${quoted(header)}
-            ON ${qualified(header, own.header.recordIdentity.column)} = ${qualified(part, own.parent)}
+          JOIN ${byIdSql(`north_star_module.${quoted(own.header.physicalTableName)} AS ${quoted(header)}`, header, qualified(header, own.header.recordIdentity.column), qualified(part, own.parent))} ON true
          WHERE ${scoped(part, own.line)}
            AND ${scoped(header, own.header)}
            AND ${qualified(header, own.state)} = ${parameter(values, own.posted)}::text
@@ -25106,6 +25130,65 @@ function notSentPlan(
   });
 }
 
+/** Records of which a view asks the figures one by one. Of more it reads the
+ * lines once for all, which costs the same however many they are. */
+const FEW_RECORDS = 500;
+
+/** Whether only a few records hold this one by the link a list is narrowed by.
+ * It looks at no more of them than it takes to say, and only picks the way. */
+async function fewHold(
+  client: PoolClient,
+  entity: StorageEntity,
+  scope: ListParentScopePlan,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<boolean> {
+  const values: unknown[] = [];
+  const held = `${qualified('held', scope.column)} = ${parameter(values, scope.recordId)}::uuid`;
+  const { rows } = await client.query<{ few: boolean }>(
+    `SELECT count(*) <= ${String(FEW_RECORDS)} AS few FROM (
+       SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)} AS "held"
+        WHERE ${held}${legalEntityReadScopeJoinConjunction(entity, readScope, values, 'held')}
+        LIMIT ${String(FEW_RECORDS + 1)}) AS "some"`,
+    values,
+  );
+  return rows[0]?.few === true;
+}
+
+/**
+ * LIST-SPEED-1: how PostgreSQL runs a list with figures, for that statement
+ * alone. Compiling it first (JIT) costs more than running it. And the lines of
+ * a whole company meet its records by hash: their sums are worked out in the
+ * statement, and where many companies share a table PostgreSQL expects one row
+ * of them, so left to itself it compares every record with every sum, one by
+ * one. No answer changes, and what was set before stands again after.
+ */
+const NO_COMPILING = ['jit'] as const;
+const BY_HASH = [
+  ...NO_COMPILING,
+  'enable_nestloop',
+  'enable_mergejoin',
+] as const;
+async function without<Answer>(
+  settings: readonly string[],
+  given: PoolClient,
+  run: () => Promise<Answer>,
+): Promise<Answer> {
+  // Never from the memo of a snapshot: each time they must reach the server.
+  const client = unmemoised(given);
+  const { rows } = await client.query<{ name: string; was: string }>(
+    `SELECT name, was, set_config(name, 'off', true)
+       FROM (SELECT name, current_setting(name) AS was
+               FROM unnest($1::text[]) AS name OFFSET 0) AS before`,
+    [settings],
+  );
+  const answer = await run();
+  await client.query(
+    'SELECT set_config(name, was, true) FROM unnest($1::text[], $2::text[]) AS before(name, was)',
+    [rows.map(({ name }) => name), rows.map(({ was }) => was)],
+  );
+  return answer;
+}
+
 async function listSharedRecords(
   client: PoolClient,
   entity: StorageEntity,
@@ -25142,15 +25225,16 @@ async function listSharedRecords(
   const values: unknown[] = [];
   // LIST-SPEED-1: which records are kept, and in what order, needs only the
   // figures a view goes by, worked out for all of them together. What is shown
-  // is worked out for the rows of the page. A list of a few named records, or
-  // of those that hold one record, asks for each of its own by the index
+  // is worked out for the rows of the page. A view of a few named records, or
+  // of the few that hold one record, asks for each of its own by the index
   // instead: it reads their lines, never those of the whole company.
-  const forAll = !(
-    (list.query.recordIds?.length ?? Infinity) <= 100 ||
-    list.query.parentScope ||
-    list.query.referenceScope
-  );
   const kept = figures?.keep ? figuresToKeep(figures) : null;
+  const forAll =
+    (kept !== null || progress?.openOnly === true) &&
+    !(list.query.recordIds
+      ? list.query.recordIds.length <= FEW_RECORDS
+      : parentScope !== null &&
+        (await fewHold(client, entity, parentScope, readScope)));
   const byRow = progress !== null || figures !== null || engine !== null;
   const fromSql = [
     listFromSql(entity, sourceAlias, relationPlans, readScope, values),
@@ -25472,78 +25556,82 @@ async function listSharedRecords(
     ? `${qualified(sourceAlias, sumColumn.physicalName)}::numeric`
     : null;
   const pageValues = [...values];
-  const rows = await client.query<QueryResultRow>(
-    byRow
-      ? listPageByRowSql(
-          {
-            entity,
-            sourceAlias,
-            relations: relationPlans,
-            from: fromSql,
-            where: whereSql,
-            order: orderBy,
-            views: viewWheres(pageValues),
-            summed,
-            engine: engine?.selected ?? [],
-            limit: list.query.effectivePageSize + 1,
-            offset: list.query.pageOffset,
-          },
-          {
-            select: listSelectList(
+  const planned = <Answer>(run: () => Promise<Answer>) =>
+    byRow ? without(forAll ? BY_HASH : NO_COMPILING, client, run) : run();
+  const rows = await planned(() =>
+    client.query<QueryResultRow>(
+      byRow
+        ? listPageByRowSql(
+            {
               entity,
               sourceAlias,
-              selectedColumns,
-              relationPlans,
-              progress !== null,
-              figureColumns,
-              Boolean(progress?.supply),
-            ),
-            figures: () =>
-              [
-                ...(progress
-                  ? [
-                      listProgressFromSql(
-                        entity,
-                        sourceAlias,
-                        progress,
-                        readScope,
-                        pageValues,
-                      ),
-                    ]
-                  : []),
-                ...(progress?.supply
-                  ? [
-                      listSupplyFromSql(
-                        entity,
-                        sourceAlias,
-                        progress,
-                        progress.supply,
-                        readScope,
-                        pageValues,
-                      ),
-                    ]
-                  : []),
-                ...(figures
-                  ? [
-                      listFiguresFromSql(
-                        entity,
-                        sourceAlias,
-                        figures,
-                        readScope,
-                        pageValues,
-                      ),
-                    ]
-                  : []),
-              ].join('\n'),
-          },
-          pageValues,
-        )
-      : `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans)}
+              relations: relationPlans,
+              from: fromSql,
+              where: whereSql,
+              order: orderBy,
+              views: viewWheres(pageValues),
+              summed,
+              engine: engine?.selected ?? [],
+              limit: list.query.effectivePageSize + 1,
+              offset: list.query.pageOffset,
+            },
+            {
+              select: listSelectList(
+                entity,
+                sourceAlias,
+                selectedColumns,
+                relationPlans,
+                progress !== null,
+                figureColumns,
+                Boolean(progress?.supply),
+              ),
+              figures: () =>
+                [
+                  ...(progress
+                    ? [
+                        listProgressFromSql(
+                          entity,
+                          sourceAlias,
+                          progress,
+                          readScope,
+                          pageValues,
+                        ),
+                      ]
+                    : []),
+                  ...(progress?.supply
+                    ? [
+                        listSupplyFromSql(
+                          entity,
+                          sourceAlias,
+                          progress,
+                          progress.supply,
+                          readScope,
+                          pageValues,
+                        ),
+                      ]
+                    : []),
+                  ...(figures
+                    ? [
+                        listFiguresFromSql(
+                          entity,
+                          sourceAlias,
+                          figures,
+                          readScope,
+                          pageValues,
+                        ),
+                      ]
+                    : []),
+                ].join('\n'),
+            },
+            pageValues,
+          )
+        : `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans)}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${orderBy.map(({ sql, direction }) => `${sql} ${direction}`).join(', ')}
       LIMIT ${parameter(pageValues, list.query.effectivePageSize + 1)} OFFSET ${parameter(pageValues, list.query.pageOffset)}`,
-    pageValues,
+      pageValues,
+    ),
   );
   // A page by row brings its count with it, on a row of its own where the page
   // is empty.
@@ -25610,11 +25698,15 @@ async function listSharedRecords(
         })
       : dto;
   });
-  const totals = await engineTotals(client, engine, list.query.totals, {
-    from: fromSql,
-    where: whereSql,
-    values,
-  });
+  const totals =
+    list.query.totals &&
+    (await planned(() =>
+      engineTotals(client, engine, list.query.totals, {
+        from: fromSql,
+        where: whereSql,
+        values,
+      }),
+    ));
   const nextOffset = list.query.pageOffset + records.length;
   const otherCurrency =
     met === null || !list.query.conditions
@@ -25626,9 +25718,11 @@ async function listSharedRecords(
           const others = predicates.map((one) =>
             one === met ? `(${one} OR true)` : one,
           );
-          const { rows: counted } = await client.query<{ count: string }>(
-            `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${met}`, left].join(' AND ')}`,
-            operands,
+          const { rows: counted } = await planned(() =>
+            client.query<{ count: string }>(
+              `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${met}`, left].join(' AND ')}`,
+              operands,
+            ),
           );
           return Number(counted[0]?.count ?? '0');
         })([...values]);
@@ -26098,7 +26192,10 @@ function listPageByRowSql(
     })),
   ].map(({ entity, alias }, at) => ({
     table: `north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}`,
+    alias,
+    recordId: entity.recordIdentity.column,
     keys: entity.primaryKey.columns.map((column, index) => ({
+      column,
       sql: qualified(alias, column),
       as: `key_${String(at)}_${String(index)}`,
     })),
@@ -26143,8 +26240,8 @@ function listPageByRowSql(
     FROM list_counts LEFT JOIN list_page ON true
     ${tables
       .map(
-        ({ table, keys }) =>
-          `LEFT JOIN ${table} ON ${keys.map(({ sql, as }) => `${sql} = ${qualified('list_page', as)}`).join(' AND ')}`,
+        ({ table, alias, recordId, keys }) =>
+          `LEFT JOIN ${byIdSql(table, alias, qualified(alias, recordId), qualified('list_page', keys.find(({ column }) => column === recordId)!.as))} ON ${keys.map(({ sql, as }) => `${sql} = ${qualified('list_page', as)}`).join(' AND ')}`,
       )
       .join('\n    ')}
     ${page.figures()}

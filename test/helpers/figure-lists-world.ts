@@ -388,6 +388,8 @@ export async function fillFigureLists(
   at: {
     readonly tenant: string;
     readonly environment: string;
+    /** The company the records are of, where it is not the test's own. */
+    readonly company?: string;
     readonly otherCompany: string;
     /** The person records of whoever sees all, and of whoever sees their own. */
     readonly keepers: readonly [string, string];
@@ -405,7 +407,7 @@ export async function fillFigureLists(
     local: string,
     count: number,
     changes: Readonly<Record<string, string>>,
-    company: string = COMPANY,
+    company: string = at.company ?? COMPANY,
   ) => {
     const { name, found } = tableOf(storage, local);
     const columns = (await writableColumns(writer, name)).split(',');
