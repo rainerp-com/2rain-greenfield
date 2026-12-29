@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
+Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` and later batch 286 at 5402467863 merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Two blocks that exist are widened: the part "What the system knows" of a record page (its `page:lines` and `page:linked` entries offer totals as columns) and the shown total. Yes: on any record type, added, named, ordered and taken off in "Arrange a form or record page".
 
@@ -48,4 +48,22 @@ A second company gets nothing: both turned proofs still say so, and `totals-line
 - LIST-SPEED-1's statements are not touched; a list still reads its totals row by row.
 
 ## Fault cured on the way
-A linked entry of a part with several links to one type was named "Type: undefined": a link's name stands on the pages, not on the link.
+Customize said "One record that names this one as its “undefined”": a link's name stands on the pages, not on the link. It now says the name. That is the only change of the pinned offers of customer B (23 lines, compared with the base one by one), so `targets` in `company-rule-pins.json` is taken again.
+
+## For the reader
+- `test/architecture/general-blocks.baseline.json` (Critical) gains one line under `general`: the heading of the opened figure, a general component, with its proof on made-up types. No old line changed.
+- `time-totals` asks for the same figure, now inside its link; `line-host` lists the new reader. No limit was raised.
+
+## Controls (`test/evidence/TOTALS-LINE-1.expected-red.json`, 3), all run red and restored
+`totals-line-own-records-only`, `totals-line-total-of-totals-closed`, `totals-line-withheld-tells-nothing`.
+
+## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
+@@GATES@@
+
+## Not checked
+The real sign-in; the assistant with a real model (its lines hold the same columns, by a unit test); an archived server; GitHub's Docker database.
+
+## Test it yourself
+1. Customize, "Arrange a form or record page", a type with lines, "detail": "Add what the system knows", its lines, "Add to this page", Approve, Activate. Open a record: each line has its totals.
+2. Press a figure: the records it counted, and the same figure above them.
+3. `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/totals-line.test.ts` (5 minutes, with the fake docker on the PATH).
