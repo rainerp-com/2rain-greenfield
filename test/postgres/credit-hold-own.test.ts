@@ -134,9 +134,7 @@ test('a customer on credit hold', { timeout: 900_000 }, (t) =>
           Promise.resolve(view.projections.surface.payload),
         ),
       );
-      for (const words of Object.values(
-        creditPageWords(['Dispatch orders']),
-      ))
+      for (const words of Object.values(creditPageWords(['Dispatch orders'])))
         assert.ok(page.includes(JSON.stringify(words).slice(1, -1)), words);
       assert.ok(!page.includes('Nothing reads this yet'));
     });
