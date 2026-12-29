@@ -1,6 +1,6 @@
 # MAIL-1 — email that really leaves and arrives, and one message for any channel
 
-Status: CODE FINAL (slice 1); slice 2 is being finished
+Status: CODE FINAL (slices 1 and 2)
 CI tier: pull request
 Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migrations 0403 (slice 1) and 0404 (slice 2), provisional: the stream has to be without a gap, so they take the next numbers here and are renumbered by whoever joins. Design read twice: REVISE at 42bee077b, ACCEPT at d793fd53b with six changes (`origin/claude/review-MAIL-1-design-2`); all six and the short list are in this text and in the code.
 
@@ -180,7 +180,7 @@ Type check of both parts (but for that one file), eslint, Prettier, `regen-share
 **Not verified:** no real mail server was ever spoken to, so what a certain provider answers in practice is unknown; the mail worker is tested as a function, but no service on the host starts it yet, so in the demo an email said yes to stays waiting, nobody closes it after 24 hours, and it holds back another one of that paper until "Do not send it". The page before the yes, the page of the paper and the list say so: "No email leaves at the moment: the part that sends is not running."; nothing was looked at in a real browser on a phone.
 
 ## What stands after slice 2
-**Blocks used:** the same lists and acts, two acts more ("Connect Outlook", "Sign in again"), one thing more an act may answer with: a link to the sign-in of an outside service, by HTTPS only. **What a company sets up:** nothing in Customize but those two buttons. **Closed:** no product code brings an app at Microsoft, so the act says that this app is not registered there, and the address the way back leads to does not exist.
+**Blocks used:** the same lists and acts, two acts more ("Connect Outlook", "Sign in again"), one thing more an act may answer with: a link to the sign-in of an outside service, by HTTPS only. For the reader, under RULE ZERO: that link needs one address to come back to, `/steps/back`; it stands in `general-blocks.baseline.json` under `general`, says what the act came to on the page of any act, and knows no kind of mailbox. **What a company sets up:** nothing in Customize but those two buttons. **Closed:** no product code brings an app at Microsoft, so the act says that this app is not registered there, and the address the way back leads to does not exist.
 
 | Done when | Test |
 |---|---|
@@ -188,13 +188,18 @@ Type check of both parts (but for that one file), eslint, Prettier, `regen-share
 | the address Microsoft named waits for the passkey, then sends, one key for several emails; 429 waits as long as it says; no answer is unknown and stays one; a paper of 2 MB is refused at the yes | the same |
 | the sign-in ends: paused; only the same account takes it up again; who lost the owner's seat meanwhile connects nothing; no key in clear in the database or a log | the same |
 | what each answer means, one renewal, a call for a key gives the caller none, the signed token | `test/unit/mail-outlook.test.ts` |
+| the way back, on the page of an act of a made-up trade | `test/unit/step-buttons.test.ts` |
 | nothing in the product brings an app | `test/architecture/connector-egress-sites.test.ts` |
 
-@@GATES2@@
+**What was run for slice 2,** in the sandbox, each file by itself: 47 test files that name or use what was touched. PostgreSQL: mailbox-outlook 10, mailbox-outbox 16, mailbox-lists 10, connection-core 59, document-emails 13, -kinds 8, -reminders 12, role-sends-email 11, role-papers-email 1, staff-decision-registry 11, application-grants 4, migrations 10: all pass. Unit, web and architecture: all pass but the four tests that ask `docker ps`, as in slice 1. Type check (but for the one file of `packet/BATCH-286`), eslint, Prettier, `regen-shared --check` and `check-expected-red.sh`: clean. The pictures of the database were taken again.
+**Controls run red and put back:** mail-guard-by-the-name-of-a-login · mail-sign-in-by-another-owner · mail-sign-in-twice · mail-sign-in-of-another-account · mail-sign-in-without-the-seat · mail-outlook-unknown-goes-again · mail-token-of-another-app; and, on the test as it stands now, mail-key-of-a-mailbox-for-the-old-login · mail-over-the-day.
+**Found by a run over midnight:** the test of the day's limit took yesterday's count when it ran across the company's midnight; it asks for the company's own day now. The product counted right.
 
 **Limits.** Microsoft's app (its ID, its way back, its secret) is no setting yet: `NORTH_STAR_MAIL_APP_FILE` is named above and read by nobody, so opening Outlook is a small piece of work of its own. A company with a mail server and one that wants Outlook has to end the first. Papers under 2 MB.
 **Test it yourself.** `node --import tsx --test test/postgres/mailbox-outlook.test.ts`. By hand, in the demo: "Connect Outlook" on the list "Mailboxes" says that it is not registered at Microsoft yet.
 **Not verified:** Microsoft was never called. The recorded answers are ours, written after its pages; learn.microsoft.com could not be opened from the sandbox and one search stood in for it. It confirmed `sub`, `oid` and `iss`; it found nothing on when the claim `email` is missing (we refuse then, in words). The first try with a real app has to look at the size of one call, at `Retry-After`, and at the page a person sees there.
+
+**The three things of the read of slice 1:** (1) the guard on a mailbox's connection asks everybody but its own worker and the installer for the owner's seat, tried with a login of another name that takes over the rights of the pages (`mailbox-outbox.test.ts`); (2) the owner's table says more in six lines; (3) the page before the yes, the page of the paper and the list say that nothing sends at the moment, and question 4 says in which order to open.
 
 ## Amended openly with slice 1
 ADR-0080: Outlook, Gmail and own servers in place of Resend; a typed host through the guarded connection. ADR-0088: "unknown" is looked up by a person where the mailbox is not read; the stop list; the retries.

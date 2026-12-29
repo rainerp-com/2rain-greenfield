@@ -581,15 +581,11 @@ test(
             async () => {
               const one = await m.sendIssued('Limit 1', clinic);
               const two = await m.sendIssued('Limit 2', clinic);
-              const handed = (
-                await pool.query<{ n: number }>(
-                  'SELECT handed AS n FROM platform.mailbox_days WHERE connection_id=$1',
-                  [box],
-                )
-              ).rows[0]!.n;
+              // One more than went today, in the company's own day: a run that
+              // passes its midnight begins to count again.
               await pool.query(
-                'UPDATE platform.mailboxes SET day_limit=$2 WHERE connection_id=$1',
-                [box, handed + 1],
+                'UPDATE platform.mailboxes b SET day_limit=north_star_internal.mail_handed_today(b)+1 WHERE connection_id=$1',
+                [box],
               );
               try {
                 const taken = server.taken.length;
