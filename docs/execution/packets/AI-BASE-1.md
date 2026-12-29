@@ -27,6 +27,8 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 
 **Changed on purpose:** the test "the server hands the limits to a chat with an AI employee" now takes a step that is only a change; the old one names an amount, so the employee's settings ask about it.
 
+**Two controls repaired** (`AI-EMPLOYEE-S1`: `ai-settings-decide-asking`, `ai-mixed-plan-asks`): they quoted two lines that changed. The claims are the same; both run here, red as declared, restored.
+
 **Filed:**
 - A limit by amount on a type with every step also asks when a line is added, or a field is changed on a type that goes by a total: what that comes to is not known. Choosing the steps avoids it.
 - What the lines of an unissued invoice or bill add up to is not offered. Its Issue knows its amount without that.
