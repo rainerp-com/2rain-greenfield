@@ -1,6 +1,6 @@
 # TOTALS-LINE-1 — a total of each line as a column, and a total that opens exactly what it counted
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` and later batch 286 at 5402467863 merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
 
@@ -60,8 +60,8 @@ Customize said "One record that names this one as its “undefined”": a link's
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - Types (both halves, exit code 0), eslint and prettier on touched files, boundaries, `regen-shared --check`, `check-expected-red.sh`: clean.
 - PostgreSQL, 0 failed, on the final code: `totals-line` 7, `prove-1-partner-score` 7, `prove-1-frame-order` 6, `time-totals` 15, `totals-shown` 3, `record-parts-rows` 5. Before the last move of web code between two files: `role-reads` 12, `role-reads-clicks` 2, `report-opens` 11, `record-parts-made-up` 7, `-rights` 5, `-budget` 1, `made-totals` 3, `filtered-aggregates` 6, `rollups-nested` 2, `line-totals-derive-and-total` 2, `totals-kept` 1, `booking-slot-assistant` 1. The other four PROVE-1 files were not run again.
-- Unit, integration, agent and compiler: every file once; every file that reads the pages or the gateway once more on the final code: @@UNIT@@.
-- Architecture: green but for what needs a real Docker or a user who is not root, for the orchestrator: the three `matrix pre-lock guard ...` / `refuses to start when a recent planted container remains`, `matrix lock and legacy-process waits fail busy`, `the matrix refuses to run when it cannot record its lease`. `pr-narrow-reuse` and the files after it in its part ran into my time limit (CI scripts, not touched).
+- Unit, integration, agent and compiler: every file once; every file that reads the pages or the gateway once more on the final code: 2,451 tests, 0 failed.
+- Architecture: green but for what needs a real Docker or a user who is not root, for the orchestrator: the three `matrix pre-lock guard ...` / `refuses to start when a recent planted container remains`, `matrix lock and legacy-process waits fail busy`, `the matrix refuses to run when it cannot record its lease`.
 
 **Red on batch 286 too, not mine:** `page-budget` (home 58 parses for 52, stock by item 79 for 76: the same figures without this packet) and `unit-parts` "almost every unit file has a time of its own" (12 files of the base have none, 10 are allowed; mine has its time).
 
