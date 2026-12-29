@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 240 s)
+// postgres-suite: postgres-858 (estimate 260 s)
 /**
  * LOT-TRACE-1 at the edges of what the trace tells and a hold stops: goods that
  * were finished before a lot was taken, a finish that was undone, one number on

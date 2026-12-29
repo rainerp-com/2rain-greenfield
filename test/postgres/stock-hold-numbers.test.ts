@@ -1,4 +1,4 @@
-// postgres-suite: postgres-769 (estimate 150 s)
+// postgres-suite: postgres-769 (estimate 300 s)
 /**
  * LOT-TRACE-1: numbered units of a made-up type, booked by a made-up record.
  * The trace leads from the number to the record it was booked for and back; a
