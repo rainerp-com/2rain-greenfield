@@ -1,0 +1,107 @@
+// postgres-suite: postgres-803 (estimate 60 s)
+/**
+ * CLOSE-LIST-1, clicked in a browser: what a person reads before a step that
+ * waits, on the page of a company and on a record of a type the company made. No
+ * button to confirm stands where nobody may go past; a reason is typed where
+ * somebody may, and read again beside the yes.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
+import { clicksOn } from '../helpers/happened-world.js';
+import {
+  booksAuthored,
+  firstOf,
+  NS,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+import {
+  CHORE,
+  choreColumn,
+  choreList,
+  FIRING,
+  kilnTypes,
+  kilnWorld,
+  notDoneYet,
+  readyBefore,
+  tabOf,
+} from '../helpers/ready-before-world.js';
+
+const chain = () => {
+  const made = [...kilnTypes(), notDoneYet];
+  const tab = tabOf(booksAuthored(made), choreList, 'Not done yet');
+  const told = { who: choreColumn('has_it'), due: choreColumn('until') };
+  return [
+    ...made,
+    readyBefore('bookkeeping_books_close', choreList, tab, {
+      ...told,
+      past: 'yes',
+    }),
+    readyBefore(`${FIRING}_action_fire`, choreList, tab, {
+      ...told,
+      link: `${NS}:relation.${CHORE}_firing`,
+    }),
+  ];
+};
+
+test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
+  await withMonthlyBooks('ready-before-clicks', chain(), async (w) => {
+    const k = kilnWorld(w);
+    const firing = await k.made(FIRING, { name: 'Harbour bricks' });
+    const chore = await k.made(
+      CHORE,
+      { name: 'Sweep the flue', has_it: 'Ada', until: firstOf(-1) },
+      { firing },
+    );
+    const through = new Date(Date.parse(firstOf(0)) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const { o, page, close } = await clicksOn(w.app.baseUrl);
+    try {
+      await t.test('an action that nobody goes past', async () => {
+        const at = w.recordUrl(FIRING, firing);
+        await page.goto(at);
+        await o.press('Fire');
+        const text = await o.text();
+        assert.match(text, /Sweep the flue, Ada, by \d{4}-\d{2}-\d{2}/u);
+        assert.match(text, /This has to be empty first/u);
+        assert.equal(
+          await page
+            .getByRole('button', { name: /^(?:Continue|Confirm)/u })
+            .count(),
+          0,
+        );
+        await k.press(`${CHORE}_action_do`, {
+          recordId: chore,
+          expectedRevision: 1,
+        });
+        await page.goto(at);
+        await o.press('Fire');
+        await o.press('Confirm Fire');
+        assert.match(await o.text(), /Fired/u);
+      });
+      await t.test('closing the month, with a reason', async () => {
+        await k.made(CHORE, { name: 'Count the bricks', has_it: 'Theo' });
+        await page.goto(
+          `${w.app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.legal_entity_detail`, record: COMPANY }).toString()}`,
+        );
+        await o.press('Close books through');
+        await o.fill('Close books through (YYYY-MM-DD)', through);
+        await o.press('Review Close books through');
+        assert.match(await o.text(), /1 open \(Count the bricks, Theo\)/u);
+        await o.press('Confirm Close books through');
+        assert.match(await o.text(), /Say why you go past it/u);
+        await o.fill('Go past it, because', 'Counted on Monday');
+        await o.press('Confirm Close books through');
+        assert.match(await o.text(), /Close books through: done/u);
+        assert.deepEqual(
+          (await k.kept()).filter((one) => one.includes('Monday')),
+          [`Kiln chore: Not done yet | 1 | ${through} | Counted on Monday`],
+        );
+      });
+    } finally {
+      await close();
+    }
+  });
+});

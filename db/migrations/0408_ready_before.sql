@@ -9,7 +9,8 @@
 -- 3. The second wall for the books: a close (a row of the boundary audit, 0152) cannot be committed while a list its
 --    press waits for has no answer from this very transaction. A road that forgets to ask closes nothing.
 -- 4. platform.ready_before_past reads the reasons of one company, for a list of them. The block that shows it asks
---    the person's right to the records first.
+--    the person's right to the records first. How many rows were open is kept and not told: the right to the step is
+--    not the right to the list.
 -- No role, permission or table grant. Two EXECUTE grants, for the serving login.
 
 CREATE TABLE platform.ready_before_answers (
@@ -59,11 +60,17 @@ REVOKE ALL ON FUNCTION north_star_internal.ready_before_of(uuid, text) FROM PUBL
 CREATE FUNCTION platform.ready_before_keep(invocation uuid, answers jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  pressed platform.trust_action_invocations; answer jsonb; press jsonb; found_check jsonb; BEGIN
+  pressed platform.trust_action_invocations; answer jsonb; press jsonb; found_check jsonb; writer xid; BEGIN
   SELECT * INTO pressed FROM platform.trust_action_invocations i
     WHERE (i.tenant_id, i.environment_id, i.invocation_id, i.outcome) = (t, e, invocation, 'SUCCEEDED')
       AND i.execution_principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid;
   IF NOT FOUND OR jsonb_typeof(answers) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'readyBefore.noPress'; END IF;
+  -- Written by this very transaction, a part of it included: whoever sees a row that no finished transaction wrote is
+  -- in the one that did.
+  SELECT i.xmin INTO STRICT writer FROM platform.trust_action_invocations i
+    WHERE (i.tenant_id, i.environment_id, i.invocation_id) = (t, e, invocation);
+  IF pg_xact_status(((pg_current_xact_id()::text::numeric - mod(pg_current_xact_id()::text::numeric, 4294967296)
+      + writer::text::numeric)::text)::xid8) IS DISTINCT FROM 'in progress' THEN RAISE EXCEPTION 'readyBefore.noPress'; END IF;
   FOR answer IN SELECT value FROM jsonb_array_elements(answers) LOOP
     press := north_star_internal.ready_before_of(pressed.release_id, answer->>'operation');
     SELECT value INTO found_check FROM jsonb_array_elements(press->'checks') WHERE value->>'key' = answer->>'key';
@@ -83,9 +90,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (a.tenant_id, a.environment_id, a.invocation_id, a.operation_id, a.check_key) =
               (t, e, invocation, pressed.action_id, c->>'key'))) THEN RAISE EXCEPTION 'readyBefore.unasked'; END IF; END $$;
 
+-- Which press moves which boundary of the boundary audit (0152). A row of a boundary nobody has named here is
+-- refused, so whoever closes something new says here what asks before it.
+CREATE TABLE platform.ready_before_boundaries (
+  owner_engine text NOT NULL, boundary text NOT NULL, capability_id text NOT NULL,
+  PRIMARY KEY (owner_engine, boundary)
+);
+REVOKE ALL ON platform.ready_before_boundaries FROM PUBLIC, north_star_runtime;
+INSERT INTO platform.ready_before_boundaries VALUES
+  ('northstar.ledger', 'closedThrough', 'northstar.ledger:capability.ledger_books_close');
+
 -- The books cannot be closed by a press whose lists nobody asked, whatever road it came by.
 CREATE FUNCTION north_star_internal.ready_before_close() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT EXISTS (SELECT FROM platform.ready_before_boundaries b
+      WHERE (b.owner_engine, b.boundary) = (NEW.owner_engine, NEW.boundary)) THEN
+    RAISE EXCEPTION 'readyBefore.boundaryUnnamed'; END IF;
   IF EXISTS (SELECT FROM platform.trust_action_invocations i
       CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ready_before_of(i.release_id, i.action_id)->'checks') c
       WHERE (i.tenant_id, i.environment_id, i.invocation_id) = (NEW.tenant_id, NEW.environment_id, NEW.invocation_id)
@@ -101,10 +121,10 @@ CREATE CONSTRAINT TRIGGER boundary_lock_events_ready AFTER INSERT ON platform.bo
   EXECUTE FUNCTION north_star_internal.ready_before_close();
 
 CREATE FUNCTION platform.ready_before_past(company uuid, types text[]) RETURNS TABLE (row_id text, went_at timestamptz,
-  who text, press text, entity text, record uuid, waited_for text, through_day date, open_rows integer, reason text)
+  who text, press text, entity text, record uuid, waited_for text, through_day date, reason text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.answer_id::text, a.recorded_at, coalesce(s.display_name, 'Somebody who has left'), a.press_label, a.entity_id,
-    a.record_id, a.check_label, a.through_day, a.open_rows, a.reason
+    a.record_id, a.check_label, a.through_day, a.reason
   FROM platform.ready_before_answers a
   LEFT JOIN platform.staff_accounts s USING (tenant_id, environment_id, principal_id)
   WHERE (a.tenant_id, a.environment_id, a.company_id) =

@@ -1,3 +1,16 @@
+import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
+import {
+  duringPress,
+  readyBeforePress,
+  type ReadyBeforeGateway,
+  type ReadyStanding,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastOf,
+  holdingBack,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
 import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
@@ -5150,6 +5163,10 @@ interface TaskSession {
     readonly arriving?: readonly ArrivingLotView[];
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
+    /** CLOSE-LIST-1: what its steps wait for, by the step's action, as it stood
+     * when it was reviewed, and what the person goes past with the yes. */
+    readonly ready?: Readonly<Record<string, ReadyStanding>>;
+    readonly past?: Readonly<Record<string, readonly GonePast[]>>;
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
@@ -6943,6 +6960,29 @@ async function submitTaskStage(
     }
     return `Confirm ${taskLabel(current.action, current.data)}`;
   };
+  /** CLOSE-LIST-1: what is still open before a step, with the boxes for why. */
+  const readyOf = () =>
+    Object.entries(current.prepared?.ready ?? {}).map(
+      ([operationId, standing]) => ({ operationId, standing }),
+    );
+  const readyOpen = (typed: Readonly<Record<string, string | undefined>>) =>
+    readyOf()
+      .map(({ operationId, standing }) =>
+        readyBeforeHtml(
+          standing,
+          gonePastOf(typed),
+          readyListHref(
+            view,
+            operationId,
+            current.data.scope ?? current.data.record.recordId,
+          ),
+        ),
+      )
+      .join('');
+  const readyStops = () =>
+    readyOf().some(({ standing }) =>
+      holdingBack(standing, []).some(({ mayPass }) => !mayPass),
+    );
   const requestApprovalButton = approvalOperation
     ? '<button name="taskStage" value="requestApproval">Request approval</button>'
     : '';
@@ -8222,6 +8262,36 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      // CLOSE-LIST-1: the lists a step waits for, before the yes.
+      const ready: Record<string, ReadyStanding> = {};
+      for (const { operation, bindings } of current.action.steps) {
+        const { targetId } = operation;
+        if (!gateways.readyBefore || !readyBeforePress(view, targetId))
+          continue;
+        const given: Record<string, Record<string, unknown>> = {};
+        let recordId: unknown;
+        for (const { path, value } of bindings) {
+          if (value.source === 'step' || value.source === 'generated')
+            continue;
+          const bound = resolveValue(value, current.data, inputs, {}, {});
+          if (path.length === 1 && path[0] === 'recordId') recordId = bound;
+          else if (path.length === 2)
+            (given[path[0]!] ??= {})[path[1]!] = bound;
+        }
+        if (typeof recordId !== 'string') continue;
+        const company = current.data.scope ?? recordId;
+        const standing = await gateways.readyBefore.standing(view, {
+          operationId: targetId,
+          recordId,
+          company,
+          input: given,
+        });
+        if (standing) ready[targetId] = standing;
+      }
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
       // GOING-OUT-1: a date that is far away is said, whatever asked for it.
       const farZone =
         bookingZone(current.data) ?? current.data.companyZone ?? null;
@@ -8408,10 +8478,12 @@ async function submitTaskStage(
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
         ...(arriving.length && { arriving }),
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
+        ...(Object.keys(ready).length && { ready }),
       });
       current.prepared = prepared;
       if (
         apply &&
+        !readyOpen({}) &&
         !farSaid.length &&
         !earlyNotice &&
         !arriving.length &&
@@ -8435,7 +8507,7 @@ async function submitTaskStage(
                     .map((note) => `<li>${h(note)}</li>`)
                     .join('')}</ul>`
                 : ''
-            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}${readyOpen({})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -8460,6 +8532,33 @@ async function submitTaskStage(
     ((submission.taskStage === 'retry' || submission.taskStage === 'finish') &&
       current.confirmed)
   ) {
+    // CLOSE-LIST-1: the reasons belong to the yes; without one for each list
+    // that is open the Task asks again. A retry keeps what was confirmed.
+    if (
+      current.prepared?.ready &&
+      !current.confirmed &&
+      submission.taskStage !== 'requestApproval'
+    ) {
+      const typed = gonePastOf(submission);
+      if (readyOf().some(({ standing }) => holdingBack(standing, typed).length))
+        return taskDocument(
+          () =>
+            `<div role="alert" data-ready-before-refused><p>Something is still open. ${readyStops() ? 'It has to be empty first.' : 'Say why you go past it, or finish it first.'}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${readyOpen(submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}</form>${back}`,
+          current.inputs,
+          current.prepared,
+        );
+      current.prepared = Object.freeze({
+        ...current.prepared,
+        past: Object.fromEntries(
+          readyOf().map(({ operationId, standing }) => [
+            operationId,
+            typed.filter(({ key }) =>
+              standing.checks.some((one) => one.key === key),
+            ),
+          ]),
+        ),
+      });
+    }
     // LOT-EXPIRY-1: the days are kept before anything is posted, so that a
     // typed day is never lost. A lot that got another day since stops it.
     const lots = current.prepared!.arriving;
@@ -8910,14 +9009,36 @@ async function submitTaskStage(
             continue;
           }
         }
+        const past = current.prepared?.past?.[operation.operationId] ?? [];
+        const given = input;
         const grant =
           operation.confirmation === 'humanRequired'
-            ? gateways.operationMediation.issueOrdinaryGrant(
-                view,
-                operation.operationId,
-                input,
+            ? await duringPress(
+                {
+                  view,
+                  operationId: operation.operationId,
+                  input: given,
+                  past,
+                  byPerson: true,
+                },
+                () =>
+                  Promise.resolve(
+                    gateways.operationMediation.issueOrdinaryGrant(
+                      view,
+                      operation.operationId,
+                      given,
+                    ),
+                  ),
               )
             : null;
+        const goesPast = (
+          invocation: ReturnType<
+            typeof gateways.operationMediation.issueInvocation
+          >,
+        ) =>
+          past.length
+            ? gateways.operationMediation.goingPast(view, invocation, past)
+            : invocation;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
         const tickCompany =
@@ -8935,14 +9056,20 @@ async function submitTaskStage(
             idempotencyKey: current.keys[current.next]!,
           },
           tickCompany
-            ? gateways.operationMediation.issueTickPress(view, tickCompany)
-            : gateways.operationMediation.issueInvocation(
-                view,
-                'UI',
-                current.data.scope,
-                undefined,
-                (current.prepared?.dates?.follows ?? current.prepared?.follows)
-                  ?.digest,
+            ? goesPast(
+                gateways.operationMediation.issueTickPress(view, tickCompany),
+              )
+            : goesPast(
+                gateways.operationMediation.issueInvocation(
+                  view,
+                  'UI',
+                  current.data.scope,
+                  undefined,
+                  (
+                    current.prepared?.dates?.follows ??
+                    current.prepared?.follows
+                  )?.digest,
+                ),
               ),
         );
         if (result.outcome !== 'succeeded')
@@ -10348,6 +10475,8 @@ export interface CompositionGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-EXPIRY-1: which lots a Task brings in, and the day of each. */
   readonly dailyStock?: Pick<DailyStockGateway, 'arriving' | 'setDates'>;
+  /** CLOSE-LIST-1: what a step waits for, before its yes. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */

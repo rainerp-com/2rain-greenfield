@@ -1,3 +1,16 @@
+import {
+  duringPress,
+  pressUnderWay,
+  readyBeforePress,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastHtml,
+  gonePastOf,
+  holdingBack,
+  isReadyField,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
 import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
@@ -11611,6 +11624,78 @@ async function submitSurfaceRuntimeIntentInContext(
       step === 'asked' ? '' : await linesOverBefore(),
     );
   };
+  // CLOSE-LIST-1: what the press goes past is part of the yes, so every yes that
+  // is given or read below is one to these reasons.
+  const past = gonePastOf(submission);
+  if (past.length && pressUnderWay()?.operationId !== operation.operationId)
+    return duringPress(
+      {
+        view,
+        operationId: operation.operationId,
+        input: {},
+        past,
+        byPerson: true,
+      },
+      () =>
+        submitSurfaceRuntimeIntentInContext(
+          view,
+          requestUrl,
+          submission,
+          gateways,
+          transport,
+          sameOrigin,
+        ),
+    );
+  const waitsFor = async (): Promise<SurfaceRuntimeResponse | null> => {
+    const recordId = submission.recordId ?? '';
+    const company = binding.query.sourceEntityId.endsWith(
+      ':entity.legal_entity',
+    )
+      ? recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+    if (
+      !gateways.readyBefore ||
+      typeof submission.confirmationGrant === 'string' ||
+      operation.confirmation !== 'humanRequired' ||
+      !readyBeforePress(view, operation.operationId) ||
+      !recordId ||
+      !company ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible' ||
+      // Asked for its approval first: the lists are looked at with the yes.
+      (approvalMove && (await approvalStep()).step)
+    )
+      return null;
+    const ready = await gateways.readyBefore.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company,
+      input: {},
+    });
+    const holding = ready ? holdingBack(ready, past) : [];
+    return ready && holding.length
+      ? renderReadyBefore(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          readyBeforeHtml(
+            ready,
+            past,
+            readyListHref(view, operation.operationId, company),
+          ),
+          holding.every(({ mayPass }) => mayPass),
+        )
+      : null;
+  };
+  const waiting = await waitsFor();
+  if (waiting) return waiting;
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
@@ -12026,6 +12111,12 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       operation.operationId,
     );
+  const goesPast = (
+    invocation: ReturnType<typeof gateways.operationMediation.issueInvocation>,
+  ) =>
+    past.length
+      ? gateways.operationMediation.goingPast(view, invocation, past)
+      : invocation;
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -12036,13 +12127,17 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.idempotencyKey ?? '',
       ),
       tickCompany
-        ? gateways.operationMediation.issueTickPress(view, tickCompany)
-        : gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
+        ? goesPast(
+            gateways.operationMediation.issueTickPress(view, tickCompany),
+          )
+        : goesPast(
+            gateways.operationMediation.issueInvocation(
+              view,
+              'UI',
+              undefined,
+              undefined,
+              followsReadOf(submission),
+            ),
           ),
     );
   try {
@@ -18643,7 +18738,9 @@ function renderConfirmationTransition(
           STILL_TO_COME,
           STILL_TO_COME_SEEN,
           FOLLOWS_READ,
-        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
+        ].includes(key) &&
+        !key.startsWith(ARRIVAL_DAY) &&
+        !isReadyField(key),
     )
     .map(
       ([key, value]) =>
@@ -18654,8 +18751,36 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}${gonePastHtml(pressUnderWay())}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
+  });
+}
+
+/** CLOSE-LIST-1: what is still open, before there is a yes to give. */
+function renderReadyBefore(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  open: string,
+  goesOn: boolean,
+): SurfaceRuntimeResponse {
+  const at = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = escapeHtml(`${at.pathname}${at.search}`);
+  const preserved = Object.entries(submission)
+    .filter(
+      ([key]) =>
+        !['confirmationGrant', 'confirmed'].includes(key) && !isReadyField(key),
+    )
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const label = escapeHtml(operation.label);
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>Nothing has been done yet.</p><form method="post" action="${action}">${preserved}${open}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    statusCode: goesOn ? 200 : 422,
   });
 }
 

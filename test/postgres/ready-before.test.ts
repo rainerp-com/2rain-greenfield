@@ -12,8 +12,13 @@ import test from 'node:test';
 
 import {
   BANK_LEFT_SOURCE,
+  UNPOSTED,
   UNPOSTED_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  GONE_PAST,
+  GONE_PAST_SOURCE,
+} from '../../packages/canonical-model/src/ready-before-source.js';
 import type { ReadyStanding } from '../../packages/runtime/src/ready-before-press.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
@@ -37,7 +42,7 @@ import {
   readyBefore,
   tabOf,
 } from '../helpers/ready-before-world.js';
-import { readyList } from '../helpers/source-lists.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 
 const PAPERS = `${NS}:surface.custom_not_in_the_books_yet_list`;
 const BANK = `${NS}:surface.custom_not_matched_with_the_bank_list`;
@@ -52,6 +57,7 @@ function design(): Json[] {
   chain.push(
     readyBefore(CLOSE, PAPERS, tabOf(now, PAPERS, 'All drafts'), {
       past: 'yes',
+      until: UNPOSTED.day,
     }),
     readyBefore(CLOSE, BANK, tabOf(now, BANK, 'All')),
     readyBefore(FIRE, choreList, tabOf(now, choreList, 'Not done yet'), {
@@ -60,8 +66,17 @@ function design(): Json[] {
       due: choreColumn('until'),
     }),
   );
+  chain.push(readyList(GONE_PAST_SOURCE)(booksAuthored(chain)) as Json);
   return chain;
 }
+/** The right to the list of the bills. */
+const readsBills = String(
+  (
+    (booksAuthored([supplierTypes()]).queries as Json[]).find(
+      ({ queryId }) => queryId === `${NS}:query.custom_office_bill_list`,
+    )!.permission as Json
+  ).targetId,
+);
 const last = (standing: ReadyStanding | null) =>
   standing!.checks.map(({ label, standing: s }) =>
     s.state === 'open'
@@ -77,6 +92,7 @@ test(
       const g = booksGaps(w);
       const f = await ledgerFileWorld(w);
       const k = kilnWorld(w);
+      const shed = await f.company('SHED', 'Tool Shed');
       const day = firstOf(-1);
       const through = new Date(Date.parse(firstOf(0)) - 86_400_000)
         .toISOString()
@@ -109,6 +125,17 @@ test(
           [own('name')]: 'Paint',
           [own('currency')]: 'CAD',
           [own('document_date')]: day,
+        },
+        relations: { [`${NS}:relation.custom_office_bill_supplier`]: supplier },
+      });
+      // Dated after the month: it holds the close of the month back in no way.
+      await g.done('custom_office_bill_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: {
+          [own('name')]: 'Nails',
+          [own('currency')]: 'CAD',
+          [own('document_date')]: firstOf(0),
         },
         relations: { [`${NS}:relation.custom_office_bill_supplier`]: supplier },
       });
@@ -160,19 +187,251 @@ test(
         assert.equal((await fire(cold)).outcome, 'succeeded');
       });
 
-      await t.test('going past needs a reason, and it is kept', async () => {
-        await g
-          .done('bookkeeping_bank_discard', {
-            recordId: COMPANY,
-            expectedRevision: 1,
-            arguments: { bankAccountId: '1010' },
-          })
-          .catch(() => undefined);
-        const standing = await k.standing(CLOSE, COMPANY, {
+      await t.test('a list that may not be gone past is not', async () => {
+        const { checks } = (await k.standing(CLOSE, COMPANY, {
           input: closing(),
+        }))!;
+        assert.deepEqual(
+          checks.map(({ label, mayPass }) => [label, mayPass]),
+          [
+            ['Not in the books yet', true],
+            ['Not matched with the bank', false],
+          ],
+        );
+        const past = checks.map(({ key, standing }) => ({
+          key,
+          seen: standing.state === 'open' ? standing.seen! : '',
+          reason: 'We look at it next month',
+        }));
+        const said = await k.refusal(k.press(CLOSE, closing(), { past }));
+        assert.match(said, /Not matched with the bank” cannot be gone past/u);
+        assert.equal(await closed(), null);
+        assert.deepEqual(
+          (await k.kept()).filter((one) => one.includes('next month')),
+          [],
+          'a reason was kept without a close',
+        );
+        // The fee is booked and matched, so only the paper is left.
+        await g.posted(day, 'Bank fee', [
+          ['6000', 'D', '7.5'],
+          ['1010', 'C', '7.5'],
+        ]);
+        const fee = (await g.entries()).at(-1)!.split(' ')[0]!;
+        await g.done('bookkeeping_bank_match', {
+          recordId: COMPANY,
+          expectedRevision: 1,
+          arguments: {
+            bankAccountId: '1010',
+            pairs: `1=${fee}:2`,
+            unmatch: '',
+          },
         });
-        console.log(last(standing), JSON.stringify(standing));
-        void f;
+      });
+
+      const paper = async () =>
+        (await k.standing(CLOSE, COMPANY, {
+          input: closing(),
+        }))!.checks.find(({ label }) => label === 'Not in the books yet')!;
+      const goes = async (reason: string) => {
+        const { key, standing } = await paper();
+        assert.ok(standing.state === 'open' && standing.seen);
+        return [{ key, seen: standing.seen, reason }];
+      };
+
+      await t.test(
+        'who may not see all of the list is told only that',
+        async () => {
+          await g.holds('buyer', null, [readsBills]);
+          const said = await k.refusal(
+            k.press(CLOSE, closing(), { actor: 'buyer' }),
+          );
+          assert.match(said, /you may not see all of it/u);
+          assert.doesNotMatch(said, /Paint|\d+ open/u);
+          const past = await goes('I know what it is');
+          assert.match(
+            await k.refusal(
+              k.press(CLOSE, closing(), { actor: 'buyer', past }),
+            ),
+            /you may not see all of it/u,
+          );
+          assert.equal(await closed(), null);
+        },
+      );
+
+      await t.test('one closes while another posts', async () => {
+        // The other one holds the company's row as everybody who posts does.
+        const other = await w.pool.connect();
+        try {
+          await other.query('BEGIN');
+          await other.query(
+            'SELECT FROM platform.ledger_companies WHERE company_id = $1 FOR SHARE',
+            [COMPANY],
+          );
+          const past = await goes('One paper is late');
+          const pressed = k.refusal(k.press(CLOSE, closing(), { past }));
+          await new Promise((done) => setTimeout(done, 1_500));
+          const bills = w.table(`${NS}:entity.custom_office_bill`);
+          await other.query(
+            `UPDATE ${bills.name} SET ${bills.column(own('name'))} = 'Paint and brushes', revision = revision + 1 WHERE record_id = $1`,
+            [bill],
+          );
+          await other.query('COMMIT');
+          assert.match(await pressed, /changed since you looked/u);
+        } finally {
+          other.release();
+        }
+        assert.equal(await closed(), null);
+      });
+
+      await t.test('going past needs a reason, and it is kept', async () => {
+        assert.match(
+          await k.refusal(k.press(CLOSE, closing())),
+          /Not in the books yet: 1 open \(Paint and brushes/u,
+        );
+        const past = await goes('The rope maker sends it next week');
+        await assert.rejects(
+          k.press(CLOSE, closing(), { past, channel: 'AGENT' }),
+          /only a page goes past/u,
+        );
+        const said = await k.refusal(
+          k.press(CLOSE, closing(), { channel: 'AGENT' }),
+        );
+        assert.match(said, /Not in the books yet” holds it back/u);
+        assert.doesNotMatch(said, /Paint/u, 'a log keeps a row of the list');
+        const key = randomUUID();
+        const done = await k.press(CLOSE, closing(), { past, key });
+        assert.equal(done.outcome, 'succeeded');
+        assert.equal(await closed(), through);
+        const kept = async () =>
+          (await k.kept()).filter((one) => one.startsWith('Not '));
+        const both = [
+          `Not in the books yet | 1 | ${through} | The rope maker sends it next week`,
+          `Not matched with the bank | 0 | ${through}`,
+        ];
+        assert.deepEqual((await kept()).sort(), both);
+        // The same form again tells the first answer; with another reason it is
+        // another press under the same key.
+        await k.press(CLOSE, closing(), { past, key });
+        await assert.rejects(
+          k.press(CLOSE, closing(), {
+            past: [{ ...past[0]!, reason: 'Something else' }],
+            key,
+          }),
+          /idempotency|key/iu,
+        );
+        assert.deepEqual((await kept()).sort(), both);
+        await assert.rejects(
+          w.pool.query("UPDATE platform.ready_before_answers SET reason = 'x'"),
+          /readyBefore\.kept/u,
+        );
+      });
+
+      await t.test('the reasons are a list a company places', async () => {
+        const read = (actor: string, company: string = COMPANY) =>
+          k.as(actor, (view) =>
+            readSourceView(
+              w.app.runtime.queryGateway,
+              view,
+              `${NS}:surface.custom_went_past_list`,
+              'All',
+              company,
+            ),
+          );
+        const { rows } = await read('manager');
+        assert.deepEqual(
+          rows.map(({ text }) => [
+            text[GONE_PAST.press],
+            text[GONE_PAST.list],
+            text[GONE_PAST.reason],
+          ]),
+          [
+            [
+              'Close books through',
+              'Not in the books yet',
+              'The rope maker sends it next week',
+            ],
+          ],
+        );
+        assert.deepEqual((await read('manager', shed)).rows, []);
+      });
+
+      await t.test(
+        'a close that nobody asked for its lists is refused',
+        async () => {
+          const event = (boundary: string) =>
+            w.asOwner(
+              `INSERT INTO platform.boundary_lock_events (tenant_id, environment_id, owner_engine, boundary, scope_id, event_number, action, span,
+                prior_through, new_through, reason, snapshot_counter, exception_count, principal_id, invocation_id)
+             SELECT tenant_id, environment_id, owner_engine, $1, scope_id, event_number + 1, 'close', 'period',
+                    new_through, new_through + 1, NULL, 0, 0, principal_id, invocation_id
+               FROM platform.boundary_lock_events WHERE scope_id = $2 AND action = 'close'`,
+              [boundary, COMPANY],
+            );
+          await assert.rejects(event('closedThrough'), /readyBefore\.unasked/u);
+          await assert.rejects(
+            event('somethingNew'),
+            /readyBefore\.boundaryUnnamed/u,
+          );
+        },
+      );
+
+      await t.test('another company closes by its own lists', async () => {
+        assert.deepEqual(
+          last(
+            await k.standing(CLOSE, shed, {
+              company: shed,
+              input: { ...closing(), recordId: shed },
+            }),
+          ),
+          ['Not in the books yet: empty', 'Not matched with the bank: empty'],
+        );
+        await k.press(CLOSE, { ...closing(), recordId: shed });
+        assert.equal(await closed(shed), through);
+      });
+
+      await t.test('100,000 rows answer in under a second', async () => {
+        const chores = w.table(`${NS}:entity.${CHORE}`);
+        const firing = await k.made(FIRING, { name: 'The whole street' });
+        const only = await k.made(CHORE, { name: 'Bricks' }, { firing });
+        const { rows: columns } = await w.pool.query<{ name: string }>(
+          `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attname <> 'record_id'`,
+          [chores.name],
+        );
+        const same = columns.map(({ name }) => name).join(', ');
+        await w.pool.query(
+          `INSERT INTO ${chores.name} (record_id, ${same}) SELECT gen_random_uuid(), ${same}
+             FROM ${chores.name}, generate_series(1, 99999) WHERE record_id = $1`,
+          [only],
+        );
+        await w.pool.query(`ANALYZE ${chores.name}`);
+        const took = async () => {
+          const from = performance.now();
+          const standing = await k.standing(FIRE, firing);
+          return { ms: performance.now() - from, said: last(standing)[0] };
+        };
+        const open = await took();
+        assert.match(open.said!, /: 100000$/u);
+        await w.pool.query(
+          `UPDATE ${chores.name} SET ${chores.column(`${NS}:derived_state_field.machine.${CHORE}`)} = $1 WHERE record_id <> $2`,
+          [`${NS}:state.${CHORE}_done`, only],
+        );
+        await w.pool.query(`ANALYZE ${chores.name}`);
+        const one = await took();
+        assert.match(one.said!, /: 1$/u);
+        t.diagnostic(
+          `100,000 rows: all open ${open.ms.toFixed(0)} ms, one open ${one.ms.toFixed(0)} ms`,
+        );
+        assert.ok(
+          open.ms < 1_000 && one.ms < 1_000,
+          JSON.stringify([open, one]),
+        );
+        assert.match(
+          await k.refusal(
+            k.press(FIRE, { recordId: firing, expectedRevision: 1 }),
+          ),
+          /1 open \(Bricks/u,
+        );
       });
     });
   },
