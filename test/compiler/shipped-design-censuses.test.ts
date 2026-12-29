@@ -35,6 +35,9 @@ test('census: every right the shipped application gives, and the check that bind
     AUTHORED,
     `${NS}:package.application`,
   );
+  // The release compiles under exactly this list; what it lacks, or has too
+  // much, is named.
+  compileHeadAt(ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION);
   assert.deepEqual(acknowledgement.entries, [], 'a right that nothing binds');
   const declared = shipped.permissions;
   const ids = new Set<string>(declared.map((one) => one.permissionId));
@@ -81,9 +84,7 @@ test('census: every right the shipped application gives, and the check that bind
       tax_code: 5,
     },
   );
-  // The release compiles under exactly this list, and without one binding of
-  // it the right is refused by its own name.
-  compileHeadAt(ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION);
+  // Without one binding of the list the right is refused by its own name.
   const missing = `${NS}:permission.party_create`;
   const refused = validateUnboundPermissionAcknowledgement(shipped, {
     ...acknowledgement,

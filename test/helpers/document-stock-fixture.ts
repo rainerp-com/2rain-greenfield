@@ -403,10 +403,13 @@ export function stockIssueApplication(
           ]
         : []),
     ]) {
-      app.operations.find(
+      const posts = app.operations.find(
         (o: Authored) =>
           o.operationId === 'northstar.app:operation.' + operationId,
-      ).stockBinding = {
+      );
+      // The built-in receipt is of the frozen design only (BUILT-IN-OUT-1).
+      if (!posts && family === 'goods_receipt') continue;
+      posts.stockBinding = {
         bindingVersion: 'stockAccounting/v1',
         familyId: 'northstar.app:entity.' + family,
         effect,
