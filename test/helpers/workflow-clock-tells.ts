@@ -120,6 +120,7 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
       const there = await desk.secondCompany();
       const far = await desk.somebody('Far', { company: there });
       await desk.approves(far);
+      await desk.errands.settle();
       await desk.errands.errand('Rope');
       await next();
       await desk.fail();
