@@ -251,12 +251,66 @@ test("helpers may do what the lead may, unless told to look only; their money is
   assert.equal(runLeft(back), 850);
   assert.equal(nextRunAct(back, 'w1', back.at).do, 'think');
   assert.equal(runStanding(back).helpers.failed, 1);
+  // As many as the work needs: those without a place wait for one.
   const many = begun(
-    ...Array.from({ length: RUN_LIMITS.helpers }, (_, i) =>
-      start(`h${String(i)}`, 1),
-    ),
+    ...Array.from({ length: 200 }, (_, i) => start(`h${String(i)}`, 1)),
   );
-  refused(many, start('more', 1), 'badHelper');
+  assert.equal(runStanding(many).helpers.working, 200);
+  refused(
+    begun(),
+    { kind: 'helperBegan', runId: 'h', limit: null },
+    'overLimit',
+  );
+});
+
+test('without a limit nothing it spends pauses it, also with helpers', () => {
+  const free = play([
+    { ...BEGUN, limit: null },
+    TAKEN,
+    { kind: 'spent', amount: 9_000_000_000 },
+    { kind: 'helperBegan', runId: 'h1', limit: null },
+    { kind: 'helperBegan', runId: 'h2', limit: 5_000 },
+  ]);
+  assert.equal(runLeft(free), Infinity);
+  assert.equal(nextRunAct(free, 'w1', free.at).do, 'think');
+  const lines = Array.from({ length: 25_000 }, (_, i) => `l${String(i)}`);
+  const waits = Array.from({ length: 150 }, (_, i) => ({
+    kind: 'waits' as const,
+    waitId: `w${String(i)}`,
+    for: { kind: 'happening', topic: 'paid' },
+    until: null,
+  }));
+  const large = play([{ kind: 'linesAdded', lineIds: lines }, ...waits], free);
+  assert.equal(large.lines.length, 25_000);
+  assert.equal(large.waits.length, 150);
+  // A person may set one later, and lift it.
+  const paused = play([{ kind: 'paused' }], begun());
+  assert.equal(play([{ kind: 'goOn', limit: null }], paused).limit, null);
+});
+
+test('going round is seen by the same answers, and never by how much was done', () => {
+  let no = 0;
+  const looks = (input: string, result: string, tool = 'look'): Loose[] => [
+    step((no += 1), { tool, input }),
+    { kind: 'stepEnded', no, how: 'done', result },
+  ];
+  let run = begun();
+  for (let i = 0; i < 2_000; i += 1)
+    run = play(looks(`page ${String(i)}`, 'nothing found'), run);
+  assert.equal(run.same, 0);
+  // The same page again, and it has changed: that is news.
+  run = play([...looks('stock', '1'), ...looks('stock', '2')], run);
+  assert.equal(run.same, 0);
+  run = play([...looks('stock', '2'), ...looks('stock', '1')], run);
+  assert.equal(run.same, 2, 'two that take turns go round too');
+  for (let i = 0; i < 20; i += 1)
+    run = play(looks('r2', 'time is up', 'chat_wait'), run);
+  assert.equal(run.same, 2, 'waiting is not going round');
+  assert.equal(play([{ kind: 'said' }], run).same, 0);
+  assert.equal(play(looks('new', '3'), run).same, 0);
+  // A deed that was done is always something.
+  const wrote = play([write(no), { kind: 'stepEnded', no, how: 'done' }], run);
+  assert.equal(wrote.same, 0);
 });
 
 test('at its limit it pauses and says so; with more it goes on', () => {
@@ -363,7 +417,11 @@ test('a chat rests between two words, is taken up after a stop, and goes on unse
     { kind: 'stopAsked' },
     { kind: 'ended', end: 'stopped' },
   );
-  refused(stopped, { kind: 'wasTold', fromRunId: 'r2', chain: 1 }, 'ended');
+  refused(
+    stopped,
+    { kind: 'wasTold', fromRunId: 'r2', chain: 1, idle: 1 },
+    'ended',
+  );
   const up = play([{ kind: 'said' }, TAKEN], stopped);
   assert.deepEqual(nextRunAct(up, 'w1', up.at), { do: 'think', unread: 1 });
   refused(up, write(1, { yes: { waitId: 'q1', plan: 'A', deed: 1 } }), 'noYes');
@@ -373,7 +431,11 @@ test('a chat rests between two words, is taken up after a stop, and goes on unse
     { kind: 'stopAsked' },
     { kind: 'said' },
   );
-  refused(instead, { kind: 'wasTold', fromRunId: 'r2', chain: 1 }, 'notOpen');
+  refused(
+    instead,
+    { kind: 'wasTold', fromRunId: 'r2', chain: 1, idle: 1 },
+    'notOpen',
+  );
   const on = play([{ kind: 'ended', end: 'stopped' }, TAKEN], instead);
   assert.deepEqual(nextRunAct(on, 'w1', on.at), { do: 'think', unread: 1 });
   // A helper that has ended is over for good.
@@ -397,37 +459,60 @@ test('chats write to each other, wake each other, and cannot keep each other goi
     { kind: 'slept', until: 'all' },
   );
   assert.equal(runStanding(asks).now, 'waitsForChat');
-  const other = play([{ kind: 'wasTold', fromRunId: 'r3', chain: 1 }], asks);
+  const other = play(
+    [{ kind: 'wasTold', fromRunId: 'r3', chain: 1, idle: 1 }],
+    asks,
+  );
   assert.equal(other.waits[0]?.state, 'open');
-  const told = play([{ kind: 'wasTold', fromRunId: 'r2', chain: 2 }], asks);
+  const told = play(
+    [{ kind: 'wasTold', fromRunId: 'r2', chain: 2, idle: 2 }],
+    asks,
+  );
   assert.equal(told.waits[0]?.state, 'answered');
   assert.deepEqual(nextRunAct(told, 'w1', told.at), { do: 'think', unread: 1 });
   refused(begun(), { kind: 'told', toRunId: 'r1' }, 'badWait');
   // Another chat is not a person: it gives no yes.
   const wantsYes = begun(yesFor('A'));
   assert.equal(
-    play([{ kind: 'wasTold', fromRunId: 'r2', chain: 1 }], wantsYes).waits[0]
-      ?.state,
+    play([{ kind: 'wasTold', fromRunId: 'r2', chain: 1, idle: 1 }], wantsYes)
+      .waits[0]?.state,
     'open',
   );
-  let a = begun();
-  let b = play([{ ...BEGUN, runId: 'r2' }, TAKEN]);
-  let sent = 0;
-  try {
-    for (;;) {
-      a = play([{ kind: 'told', toRunId: b.runId }], a);
-      b = play(
-        [{ kind: 'wasTold', fromRunId: a.runId, chain: nextChain(a) }],
-        b,
-      );
-      [a, b] = [b, a];
-      sent += 1;
+  const talking = (work: string | null) => {
+    let a = begun();
+    let b = play([{ ...BEGUN, runId: 'r2' }, TAKEN]);
+    let sent = 0;
+    try {
+      while (sent < 500) {
+        if (work !== null) {
+          const no = a.steps.length + 1;
+          a = play(
+            [
+              step(no, { tool: work, input: String(no) }),
+              { kind: 'stepEnded', no, how: 'done', result: String(no) },
+            ],
+            a,
+          );
+        }
+        a = play([{ kind: 'told', toRunId: b.runId }], a);
+        b = play([{ kind: 'wasTold', fromRunId: a.runId, ...nextChain(a) }], b);
+        [a, b] = [b, a];
+        sent += 1;
+      }
+    } catch (error) {
+      assert.ok(error instanceof RunRefusal && error.code === 'chatsOnly');
     }
-  } catch (error) {
-    assert.ok(error instanceof RunRefusal && error.code === 'chatsOnly');
-  }
+    return { a, sent };
+  };
+  const { a, sent } = talking(null);
   assert.equal(sent, RUN_LIMITS.chain);
-  assert.equal(play([{ kind: 'said' }], a).chain, 0);
+  assert.equal(play([{ kind: 'said' }], a).idle, 0);
+  // Only talk between the messages, about chats or tasks, is no work.
+  assert.equal(talking('tasks_list').sent, RUN_LIMITS.chain);
+  // Chats that do something in between go on; still nobody is there.
+  const worked = talking('erp_query');
+  assert.equal(worked.sent, 500);
+  assert.equal(worked.a.chain, 500);
 });
 
 test('events out of order in time, or before the beginning, are refused', () => {

@@ -265,7 +265,11 @@ test('the runs of the AI in the database', async (t) => {
                     sql,
                   );
             const by = worker();
-            for (let held = await by.claim(); held; held = await by.claim())
+            for (
+              let held: HeldRun | null = await by.claim();
+              held;
+              held = await by.claim()
+            )
               await finish(held, by);
           },
         );
@@ -324,6 +328,7 @@ test('the runs of the AI in the database', async (t) => {
             for (const sql of [
               'SELECT platform.agent_run_due(1,NULL)',
               `SELECT platform.agent_run_heard('${runId}',1,1,1)`,
+              `SELECT platform.agent_run_save('${runId}',1,1,'{}',NULL)`,
               `SELECT platform.agent_task_lists_worked('${runId}')`,
             ])
               await assert.rejects(
@@ -392,7 +397,11 @@ test('the runs of the AI in the database', async (t) => {
           await Promise.all(
             Array.from({ length: 4 }, async () => {
               const by = worker();
-              for (let held = await by.claim(); held; held = await by.claim()) {
+              for (
+                let held: HeldRun | null = await by.claim();
+                held;
+                held = await by.claim()
+              ) {
                 claimed.push(held.run.runId);
                 await finish(held, by);
               }
@@ -430,7 +439,7 @@ test('the runs of the AI in the database', async (t) => {
           assert.equal(old, null, 'due only since the last event');
           const past = await begin(await as(ann, west, here, LONG_AGO));
           const gone = worker(here, LONG_AGO);
-          let lost = (await gone.claim([first]))!;
+          let lost: HeldRun = (await gone.claim([first]))!;
           assert.equal(lost.run.runId, past);
           const next = worker();
           const held = (await next.claim([first]))!;
@@ -468,7 +477,7 @@ test('the runs of the AI in the database', async (t) => {
             moment += 1;
             if (moment === dieAt) throw new Died();
           };
-          let held = await by.claim();
+          let held: HeldRun | null = await by.claim();
           assert.ok(held, 'there is a run to do');
           die();
           const { runId } = held.run;
@@ -675,7 +684,7 @@ test('the runs of the AI in the database', async (t) => {
             const a = await begin(mine, 'A');
             const chatA = (await by.claim())!;
             const b = await begin(mine, 'B');
-            let chatB = (await by.claim())!;
+            let chatB: HeldRun = (await by.claim())!;
             const ofBob = await begin(await as(bob));
             const other = (await by.claim())!;
             assert.equal(other.run.runId, ofBob);
@@ -888,6 +897,82 @@ test('the runs of the AI in the database', async (t) => {
           },
         );
 
+        await t.test(
+          'a run of 30,000 events is taken in a moment, and is the same run',
+          async (t) => {
+            const mine = await as(ann);
+            const runId = await begin(mine);
+            const by = worker();
+            let held: HeldRun = (await by.claim())!;
+            assert.equal(held.run.runId, runId);
+            const answer = 'x'.repeat(300);
+            for (let no = 1; no <= 14_900; no += 100)
+              held = await by.add(
+                held,
+                Array.from({ length: 100 }, (_, i) => [
+                  {
+                    event: {
+                      kind: 'stepBegan',
+                      no: no + i,
+                      tool: 'erp_query',
+                      input: String(no + i),
+                      writes: false,
+                      yes: null,
+                    },
+                  } as const,
+                  {
+                    event: {
+                      kind: 'stepEnded',
+                      no: no + i,
+                      how: 'done',
+                      result: String(no + i),
+                    },
+                    words: [{ what: 'result', body: { answer } }],
+                  } as const,
+                ]).flat(),
+              );
+            const middle = async (work: () => Promise<unknown>) => {
+              const took: number[] = [];
+              for (let i = 0; i < 7; i += 1) {
+                const start = performance.now();
+                await work();
+                took.push(performance.now() - start);
+              }
+              return took.sort((x, y) => x - y)[3]!;
+            };
+            const open = () => mine.open(runId);
+            const before = await open();
+            assert.ok(before.seq > 29_800);
+            const whole = await middle(open);
+            held = await by.save(held);
+            const saved = await middle(open);
+            assert.deepEqual((await open()).run, before.run);
+            // What came after it is folded on top.
+            held = await by.add(held, [
+              { event: { kind: 'spent', amount: 7 } },
+            ]);
+            assert.equal((await open()).run.spent, before.run.spent + 7);
+            t.diagnostic(
+              `${String(before.seq)} events: ${whole.toFixed(0)} ms from the first event, ${saved.toFixed(0)} ms from the saved state`,
+            );
+            assert.ok(saved < whole / 2);
+            // One that other rules saved is not used: the events are the run.
+            const other = held;
+            await admin.query(
+              'ALTER TABLE platform.agent_run_saves DISABLE TRIGGER USER',
+            );
+            await admin.query(
+              "UPDATE platform.agent_run_saves SET version=version+1,state='{}' WHERE run_id=$1",
+              [runId],
+            );
+            await admin.query(
+              'ALTER TABLE platform.agent_run_saves ENABLE TRIGGER USER',
+            );
+            assert.deepEqual((await open()).run, other.run);
+            await finish(held, by);
+          },
+        );
+
         await t.test('history stays, also for the installer', async () => {
           for (const table of TABLES) {
             const { rows } = await admin.query(
@@ -935,7 +1020,7 @@ test('the runs of the AI in the database', async (t) => {
             assert.equal(held.run.runId, fine);
 
             // Not a check: what one write of a run costs here.
-            let now = held;
+            let now: HeldRun = held;
             const took: number[] = [];
             for (let i = 0; i < 200; i += 1) {
               const start = performance.now();

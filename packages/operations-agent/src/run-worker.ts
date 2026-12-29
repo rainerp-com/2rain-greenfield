@@ -13,6 +13,7 @@
  * (who the person is, their page, the model) is handed in (`RunHost`).
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { isRecord } from './catalog.js';
@@ -29,6 +30,7 @@ import { aiMay, type AiLimit, type AiMay } from './run-rights.js';
 import {
   applyRunEvent,
   nextRunAct,
+  RUN_LIMITS,
   runLeft,
   RunRefusal,
   runStepKey,
@@ -65,11 +67,19 @@ import {
   type ChatStore,
 } from './run-chats.js';
 import { asData, OPERATIONS_AGENT_TOOLS } from './tools.js';
-import { askModel, fitConversation, type AgentEvent } from './turn.js';
+import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
+import {
+  askModel,
+  fitConversation,
+  type AgentEvent,
+  type ModelStep,
+} from './turn.js';
 
 export interface HeldRun {
   readonly run: RunState;
   readonly seq: number;
+  /** The event with the newest summary of its talk; `null` without one. */
+  readonly talkFrom: number | null;
   readonly companyId: string;
   readonly ownerId: string;
   readonly fence: number;
@@ -99,10 +109,19 @@ export interface RunStore extends ChatStore {
   claim(
     leaveOut?: readonly string[],
     knownTo?: (runId: string) => number | null,
-  ): Promise<(HeldRun & { readonly words?: readonly TalkWord[] }) | null>;
+  ): Promise<
+    | (HeldRun & {
+        readonly words?: readonly TalkWord[];
+        /** Events that had to be read to take it. */
+        readonly folded: number;
+      })
+    | null
+  >;
   add(held: HeldRun, entries: readonly WorkEntry[]): Promise<HeldRun>;
   heard(held: HeldRun): Promise<HeldRun>;
   stopHelpers(held: HeldRun): Promise<HeldRun>;
+  /** Keeps how a long run stands; `talkFrom`: the event with a new summary. */
+  save(held: HeldRun, talkFrom?: number | null): Promise<HeldRun>;
   words(
     held: HeldRun,
     after?: number,
@@ -163,12 +182,15 @@ export interface RunWorkerOptions {
   readonly most?: number;
   readonly pollMilliseconds?: number;
   readonly beatMilliseconds?: number;
+  readonly tryCallAgain?: readonly number[];
   readonly onEvent?: (runId: string, event: LiveEvent) => void;
   readonly onTrouble?: (error: unknown, runId: string | null) => void;
 }
 
-/** Calls of the model for one word of a person: only against going round. */
-const MOST_CALLS = 500;
+/** Events after which a long run is saved, so that it is quick to take up. */
+const SAVE_AFTER = 1_000;
+/** Pauses before a call of the AI service that failed is tried again. */
+const TRY_CALL_AGAIN = [2_000, 15_000, 60_000] as const;
 /** What one part of a run's words may hold, below the store's own bound. */
 const MOST_WORDS = 900_000;
 const TRIES = 3;
@@ -218,14 +240,19 @@ class RunHand {
   /** The newest event of which `talk` knew when the queue began. */
   #base = 0;
   #tail: Promise<unknown> = Promise.resolve();
+  /** Up to where it is known to be saved. */
+  #saved: number;
 
   constructor(
     private readonly store: RunStore,
     public held: HeldRun,
     private readonly tell: (event: LiveEvent) => void,
     talk: RunTalk | null,
+    /** Events since it was saved. */
+    folded: number,
   ) {
     this.#run = held.run;
+    this.#saved = held.seq - folded;
     this.talk = talk ?? new RunTalk();
   }
 
@@ -312,6 +339,39 @@ class RunHand {
         for (const word of words ?? [])
           if (word.what === 'card')
             this.tell({ kind: 'card', card: word.body });
+      if (this.held.seq - this.#saved >= SAVE_AFTER) await this.#save();
+    });
+  }
+
+  async #save(talkFrom: number | null = null): Promise<void> {
+    this.#now(await this.store.save(this.held, talkFrom));
+    this.#saved = this.held.seq;
+  }
+
+  /**
+   * The older part of the talk makes room for `text`. Written down with the
+   * talk as it is then, so that whoever takes the run up begins there.
+   */
+  async shorten(text: string, keep: number): Promise<void> {
+    const nothing = { kind: 'spent', amount: 0 } as const;
+    this.note({
+      event: nothing,
+      words: [{ what: 'summed', body: { text, keep } }],
+    });
+    // Its numbers are right only when that is written.
+    await this.flush();
+    await this.fresh();
+    await this.#serial(async () => {
+      this.#now(
+        await this.store.add(this.held, [
+          {
+            event: nothing,
+            words: this.talk.saved().map((body) => ({ what: 'talk', body })),
+          },
+        ]),
+      );
+      await this.#save(this.held.seq);
+      await this.#read();
     });
   }
 
@@ -347,6 +407,12 @@ class RunHand {
   }
 
   async #read(): Promise<void> {
+    const { talkFrom } = this.held;
+    if (this.talk.seq === 0 && talkFrom !== null) {
+      const from = await this.store.words(this.held, talkFrom - 1, 100);
+      const talk = RunTalk.of(from.filter(({ seq }) => seq === talkFrom));
+      if (talk) this.talk = talk;
+    }
     for (;;) {
       await takeNewWords(this.talk, (after, most) =>
         this.store.words(this.held, after, most),
@@ -404,6 +470,7 @@ class Work {
     store: ChatStore,
     private readonly closing: AbortSignal,
     private readonly tell: (event: LiveEvent) => void,
+    private readonly tryCallAgain: readonly number[],
   ) {
     this.#chats = new RunChats(hand, store, digest, (request) =>
       this.#toBegin(request),
@@ -698,7 +765,44 @@ class Work {
     if (open) return this.#tool(open.call);
     if (heard.length > 0) await this.#give(heard);
     if (talk.answered) return this.#atRest();
+    if (hand.run.same >= RUN_LIMITS.circle) return this.#goesRound();
     return this.#ask();
+  }
+
+  /**
+   * The same answer again and again, also after it was told to try another way.
+   * Nothing is wrong with the work done so far, so the run stays as it is and
+   * asks; whatever the person says takes it up again.
+   */
+  async #goesRound(): Promise<boolean> {
+    const { hand } = this;
+    const last = hand.run.steps.length;
+    if (hand.run.leadId !== null) {
+      await this.#chats.report(
+        'I cannot get further: what I ask brings the same answer again and again. Try another way, or ask the person.',
+      );
+      await this.failed(
+        'This chat could not get further, and told the chat that opened it.',
+      );
+      return true;
+    }
+    const person = await this.#open();
+    const waitId = `round-${String(last)}`;
+    hand.note(note(...(await this.#checked(person))), {
+      event: {
+        kind: 'waits',
+        waitId,
+        for: { kind: 'person', taskId: waitId },
+        until: null,
+      },
+      words: [
+        await this.#card(
+          'going-round',
+          'I do not get further: I tried more than one way, and the same answer comes back each time. What was done stays done. Tell me how to go on, or what I am missing.',
+        ),
+      ],
+    });
+    return this.#rest('one');
   }
 
   async #carryOut(plan: TalkPlan): Promise<void> {
@@ -866,35 +970,45 @@ class Work {
     const { hand } = this;
     const { talk } = hand;
     const person = await this.#open();
-    if (talk.calls >= MOST_CALLS)
-      return this.#answer(
-        'turn-limit',
-        'Stopped: this took too many steps. Tell me how to go on.',
-      );
     const offered = await this.#offered(person);
     if ('unavailable' in offered)
       return this.#answer('unavailable', offered.unavailable);
     if (this.#system === null) await this.#preamble(null);
     const system = this.#system!;
     const meter = this.#meter(person, offered);
-    const step = await askModel({
-      model: offered,
-      meter,
+    const signal = AbortSignal.any([
+      hand.stop.signal,
+      hand.gone.signal,
+      this.closing,
+    ]);
+    // The prompt and the tools stay as they are; only the talk gets shorter.
+    const before = estimateInputTokens({
       system,
-      conversation: fitConversation(
-        talk.conversation(digest(system), offered.modelId),
-        system,
-        meter,
-        KEPT_CHAT_TOOLS,
-      ),
       tools: KEPT_CHAT_TOOLS,
-      signal: AbortSignal.any([
-        hand.stop.signal,
-        hand.gone.signal,
-        this.closing,
-      ]),
-      onEvent: (event) => this.tell({ kind: 'agent', event }),
+      conversation: [],
     });
+    const long = tooLong(talk.entries, before, offered);
+    if (long) return this.#shorten(offered, meter, long, signal);
+    const step = await this.#untilAnswered(signal, () =>
+      askModel({
+        model: offered,
+        meter,
+        system,
+        conversation: fitConversation(
+          fitted(
+            talk.conversation(digest(system), offered.modelId),
+            before,
+            offered,
+          ),
+          system,
+          meter,
+          KEPT_CHAT_TOOLS,
+        ),
+        tools: KEPT_CHAT_TOOLS,
+        signal,
+        onEvent: (event) => this.tell({ kind: 'agent', event }),
+      }),
+    );
     const spent: WorkEntry = {
       event: { kind: 'spent', amount: Math.ceil(step.usd * 1_000_000) },
       words: step.entry
@@ -927,6 +1041,66 @@ class Work {
       );
     await hand.flush();
     return false;
+  }
+
+  /** A service that does not answer for a moment ends no long run. */
+  async #untilAnswered(
+    signal: AbortSignal,
+    ask: () => Promise<ModelStep>,
+  ): Promise<ModelStep> {
+    let usd = 0;
+    for (const pause of this.tryCallAgain) {
+      const step = await ask();
+      usd += step.usd;
+      // With an entry the service did answer; it would do so again.
+      if (step.next !== 'model-error' || step.entry) return { ...step, usd };
+      this.tell({
+        kind: 'step',
+        label: 'The AI service does not answer; trying again',
+      });
+      await delay(pause, undefined, { signal }).catch(() => undefined);
+      if (signal.aborted)
+        return { entry: null, usage: null, usd, next: 'stopped', answer: '' };
+    }
+    const last = await ask();
+    return { ...last, usd: usd + last.usd };
+  }
+
+  /** The older part of the talk is summed up. True: the run rests. */
+  async #shorten(
+    model: ModelAdapter,
+    meter: SpendMeter,
+    { keep, older }: Shortened,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const { hand } = this;
+    this.tell({ kind: 'step', label: 'Summing up the older part' });
+    const summed = await sumUp({
+      model,
+      meter,
+      older,
+      never: hand.talk.neverSummed(Math.floor(windowOf(model) / 5)),
+      signal,
+    });
+    if (summed.usd > 0)
+      hand.note({
+        event: { kind: 'spent', amount: Math.ceil(summed.usd * 1_000_000) },
+      });
+    if (summed.text !== null) {
+      await hand.shorten(summed.text, keep);
+      return false;
+    }
+    if (summed.why === 'stopped') {
+      if (this.closing.aborted) throw new Closing();
+      await hand.heard();
+      return false;
+    }
+    return this.#answer(
+      summed.why === 'no-room' ? 'spend-cap' : summed.why,
+      summed.why === 'no-room'
+        ? 'What this chat may spend leaves no room to go on.'
+        : 'Stopped: the AI service did not answer. Say "go on", and I go on where I was.',
+    );
   }
 
   async #answer(stop: string, text: string, more: PanelEvent = {}) {
@@ -1029,7 +1203,7 @@ class Work {
       ...toolEntries(
         hand.run,
         call,
-        digest(input ?? null),
+        digest,
         { content, isError },
         learned ? [learned] : [],
       ),
@@ -1070,7 +1244,12 @@ class Work {
     await hand.fresh();
     const { talk } = hand;
     const words: TalkWordOf[] = [];
-    if (!talk.answered || [...talk.plans.values()].some(({ over }) => !over)) {
+    if (
+      !talk.answered ||
+      // Said, and stopped before the AI read it: that needs an answer too.
+      talk.stopped(hand.run).length > 0 ||
+      [...talk.plans.values()].some(({ over }) => !over)
+    ) {
       const person = await this.#open();
       for (const plan of talk.plans.values()) {
         if (plan.over) continue;
@@ -1125,7 +1304,7 @@ class Work {
       words: [
         card({
           type: 'answer',
-          text: `This conversation has used its spending limit of USD ${(hand.run.limit / 1_000_000).toFixed(2)}. Start a new conversation to keep going.`,
+          text: `This conversation has used its spending limit of USD ${((hand.run.limit ?? 0) / 1_000_000).toFixed(2)}. Start a new conversation to keep going.`,
           stop: 'spend-cap',
           links: [],
           usd: 0,
@@ -1318,7 +1497,7 @@ export class RunWorker {
         continue;
       }
       if (!claimed) return;
-      const { words, ...held } = claimed;
+      const { words, folded, ...held } = claimed;
       const { runId } = held.run;
       const tell = (event: LiveEvent) => {
         try {
@@ -1327,7 +1506,13 @@ export class RunWorker {
           this.#trouble(error, runId);
         }
       };
-      const hand = new RunHand(store, held, tell, this.#talk(held, words));
+      const hand = new RunHand(
+        store,
+        held,
+        tell,
+        this.#talk(held, words),
+        folded,
+      );
       const done = this.#drive(hand, tell).finally(() => {
         const talk = hand.settledTalk;
         if (talk && hand.held.run.status === 'open') {
@@ -1363,8 +1548,15 @@ export class RunWorker {
       () => void hand.heard().catch(() => undefined),
       this.#options.beatMilliseconds ?? 3_000,
     );
-    const { host, store } = this.#options;
-    const work = new Work(hand, host, store, this.#closing.signal, tell);
+    const { host, store, tryCallAgain = TRY_CALL_AGAIN } = this.#options;
+    const work = new Work(
+      hand,
+      host,
+      store,
+      this.#closing.signal,
+      tell,
+      tryCallAgain,
+    );
     const letGo = () => hand.flush({ event: { kind: 'released' } });
     try {
       for (let refusals = 0; ;) {

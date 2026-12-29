@@ -1,12 +1,14 @@
 /**
  * The agent loop: the model proposes tool calls, the session runs them, and
- * the loop stops on a final answer, a turn limit or the spend cap. The cap is
+ * the loop stops on a final answer, the spend cap, a turn limit where the
+ * caller sets one, or when the same answers come back again and again. The cap is
  * checked before every model call, so a run never starts a call once its
  * spend has reached the cap.
  */
 import type { ConversationEntry, ModelAdapter, ModelUsage } from './model.js';
 import { isRecord } from './catalog.js';
 import type { SpendMeter } from './metering.js';
+import { goesRound, RUN_LIMITS } from './run-state.js';
 import type { AgentScreen, OperationsAgentSession } from './session.js';
 import { OPERATIONS_AGENT_SYSTEM_PROMPT } from './tools.js';
 import {
@@ -21,6 +23,8 @@ export interface AgentRunResult {
   readonly stop:
     | 'answered'
     | 'turn-limit'
+    /** The same answers again and again, also after another way was asked for. */
+    | 'going-round'
     | 'spend-cap'
     | 'refusal'
     | 'model-error'
@@ -46,6 +50,7 @@ export interface AgentRunOptions {
   readonly session: OperationsAgentSession;
   readonly request: string;
   readonly meter: SpendMeter;
+  /** Only where the caller wants one: without it the work decides. */
   readonly maximumTurns?: number;
   /** Complete a person's approved card in the host before requesting a summary. */
   readonly executeAfterApproval?: boolean;
@@ -173,7 +178,10 @@ export async function runOperationsAgent(
     options.onEvent?.({ kind: 'result', name, ...outcome });
     return outcome;
   };
-  const maximumTurns = options.maximumTurns ?? 40;
+  const maximumTurns = options.maximumTurns ?? Infinity;
+  /** The last calls with what came back, and how many brought nothing new. */
+  const seen: string[] = [];
+  let same = 0;
   while (turns < maximumTurns) {
     if (options.signal?.aborted)
       return finish('stopped', 'Stopped by the person.');
@@ -253,9 +261,17 @@ export async function runOperationsAgent(
           verification: verification.content,
         };
       }
+      const answer = JSON.stringify(content);
+      const one = `${call.name}\n${JSON.stringify(call.input ?? null)}\n${answer}`;
+      same = seen.includes(one) ? same + 1 : 0;
+      seen.push(one);
+      if (seen.length > 40) seen.shift();
       results.push({
         id: call.id,
-        content: JSON.stringify(content),
+        content:
+          same < RUN_LIMITS.same
+            ? answer
+            : JSON.stringify({ answer: content, host: goesRound(same) }),
         isError: outcome.isError,
       });
     }
@@ -267,6 +283,11 @@ export async function runOperationsAgent(
       };
     if (options.signal?.aborted)
       return finish('stopped', 'Stopped by the person.');
+    if (same >= RUN_LIMITS.circle)
+      return finish(
+        'going-round',
+        'I do not get further: the same answer comes back each time. Tell me how to go on, or what I am missing.',
+      );
   }
   return finish('turn-limit', 'Stopped: the run reached its turn limit.');
 }

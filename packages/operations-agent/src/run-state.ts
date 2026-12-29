@@ -23,22 +23,35 @@
  * - A chat is a run that rests between two words. It goes on with nobody
  *   looking, can be stopped at any time, and is taken up again by a word.
  * - Chats may write to each other. That is never the word of a person, and a
- *   talk that only chats keep going ends by itself.
+ *   talk that only chats keep going, with no work in it, ends by itself.
  * - A run is not done while a line of its work list is open, a helper works,
  *   an answer is awaited or something a person said is unread.
  */
 import { createHash } from 'node:crypto';
 
+/**
+ * None of these ends a run because it is long, large or has many helpers. A
+ * run goes on for as long as the work needs.
+ */
 export const RUN_LIMITS = Object.freeze({
-  /** Helpers at work at once; the store may set fewer. */
-  helpers: 5,
-  lines: 10_000,
-  waits: 100,
-  /** Messages from chat to chat, one leading to the next, without a person. */
+  /**
+   * Messages from chat to chat, one leading to the next, with no work done in
+   * between: then they only answer each other.
+   */
   chain: 50,
+  /** Tool calls in a row that brought nothing new: it is told so. */
+  same: 4,
+  /** And when it still goes round after that, the person is asked. */
+  circle: 8,
   /** A worker that has said nothing for this long is taken for dead. */
   silentMilliseconds: 60_000,
 });
+
+/**
+ * Goes up when an older saved state would not be read right any more. It is
+ * then left aside, and the events are folded from the first.
+ */
+export const RUN_STATE_VERSION = 1;
 
 export type RunStatus = 'open' | 'paused' | 'stopping' | RunEnd;
 export type RunEnd = 'done' | 'stopped' | 'failed';
@@ -65,6 +78,8 @@ export interface RunStep {
    */
   readonly state:
     'underWay' | 'done' | 'refused' | 'notDone' | 'unknown' | 'settled';
+  /** For a call that changes nothing: digest of what came back. */
+  readonly result?: string;
 }
 
 /** What the run waits for. The caller gives the ids; they mean nothing here. */
@@ -95,8 +110,8 @@ export interface RunLine {
 
 export interface RunHelper {
   readonly runId: string;
-  /** Millionths of a US dollar, taken out of the lead's limit. */
-  readonly limit: number;
+  /** Millionths of a US dollar, taken out of the lead's limit, if it has one. */
+  readonly limit: number | null;
   readonly state: 'working' | RunEnd;
 }
 
@@ -106,8 +121,8 @@ export interface RunState {
   readonly leadId: string | null;
   readonly status: RunStatus;
   readonly mayWrite: boolean;
-  /** Millionths of a US dollar. */
-  readonly limit: number;
+  /** Millionths of a US dollar. `null`: nobody set one. */
+  readonly limit: number | null;
   readonly spent: number;
   readonly steps: readonly RunStep[];
   readonly waits: readonly RunWait[];
@@ -117,6 +132,10 @@ export interface RunState {
   readonly unread: number;
   /** How many messages of chats led here since a person last spoke. */
   readonly chain: number;
+  /** How many of them in a row with no work done in between. */
+  readonly idle: number;
+  /** Tool calls in a row that brought nothing new. */
+  readonly same: number;
   /**
    * Asleep until one, or all, of its open waits have ended; `word` is a chat
    * at rest: until anything reaches it.
@@ -145,18 +164,19 @@ type OutsideEvent =
       readonly kind: 'began';
       readonly runId: string;
       readonly leadId: string | null;
-      readonly limit: number;
+      readonly limit: number | null;
       /** `false` only where a limit of the company says so (`run-rights.ts`). */
       readonly mayWrite: boolean;
     })
   | (Base & { readonly kind: 'taken'; readonly workerId: string })
   /** A person speaks. Takes up a run that has ended, too. */
   | (Base & { readonly kind: 'said' })
-  /** Another chat writes; `chain` is what `told` of the sender gave it. */
+  /** Another chat writes; both numbers are what the sender's `nextChain` gave. */
   | (Base & {
       readonly kind: 'wasTold';
       readonly fromRunId: string;
       readonly chain: number;
+      readonly idle: number;
     })
   | (Base & {
       readonly kind: 'answered';
@@ -177,7 +197,7 @@ type OutsideEvent =
       readonly no: number;
     })
   | (Base & { readonly kind: 'paused' })
-  | (Base & { readonly kind: 'goOn'; readonly limit: number })
+  | (Base & { readonly kind: 'goOn'; readonly limit: number | null })
   | (Base & { readonly kind: 'stopAsked' })
   /** A person gives it another name. It changes nothing of what comes next. */
   | (Base & { readonly kind: 'named' });
@@ -201,6 +221,8 @@ type WorkerEvent =
       readonly kind: 'stepEnded';
       readonly no: number;
       readonly how: 'done' | 'refused';
+      /** Digest of what came back, for a call that changes nothing. */
+      readonly result?: string;
     })
   | (ByWorker & {
       readonly kind: 'lookedUp';
@@ -232,7 +254,7 @@ type WorkerEvent =
   | (ByWorker & {
       readonly kind: 'helperBegan';
       readonly runId: string;
-      readonly limit: number;
+      readonly limit: number | null;
     })
   | (ByWorker & { readonly kind: 'ended'; readonly end: RunEnd });
 
@@ -298,16 +320,61 @@ export const runEnded = (status: RunStatus): status is RunEnd =>
   status === 'done' || status === 'stopped' || status === 'failed';
 
 /** What the message of a chat carries on; give it to `wasTold`. */
-export const nextChain = (run: RunState): number => run.chain + 1;
+export const nextChain = (run: RunState) => ({
+  chain: run.chain + 1,
+  idle: run.idle + 1,
+});
 
-/** What is left of the limit, with what helpers may still spend set aside. */
+/**
+ * What is left of the limit, with what helpers may still spend set aside.
+ * Without a limit, no end.
+ */
 export const runLeft = (run: RunState): number =>
-  run.limit -
-  run.spent -
-  run.helpers.reduce(
-    (sum, h) => sum + (h.state === 'working' ? h.limit : 0),
-    0,
-  );
+  run.limit === null
+    ? Number.POSITIVE_INFINITY
+    : run.limit -
+      run.spent -
+      run.helpers.reduce(
+        (sum, h) => sum + (h.state === 'working' ? (h.limit ?? 0) : 0),
+        0,
+      );
+
+/** Tools for talking to other chats and for the list of tasks. */
+const TALKING = /^(?:chats?|tasks?)_/u;
+/** Waiting is not going round, however often its time runs out. */
+const WAITING = 'chat_wait';
+/** How far back the same call is looked for. */
+const LOOK_BACK = 40;
+
+/** Whether a call brought what an earlier one had brought already. */
+export function broughtNothing(
+  run: RunState,
+  step: Pick<RunStep, 'no' | 'tool' | 'input'>,
+  result: string,
+): boolean {
+  if (step.tool === WAITING) return false;
+  for (
+    let i = run.steps.length - 1, seen = 0;
+    i >= 0 && seen <= LOOK_BACK;
+    i -= 1, seen += 1
+  ) {
+    const one = run.steps[i]!;
+    // The number, and what was changed in between, do not matter: the answer
+    // is the same.
+    if (
+      one.no !== step.no &&
+      one.result === result &&
+      one.tool === step.tool &&
+      one.input === step.input
+    )
+      return true;
+  }
+  return false;
+}
+
+/** What the model is told then. */
+export const goesRound = (same: number): string =>
+  `You asked this before and had the same answer: ${String(same)} calls in a row have brought nothing new. Do not ask it again. Try another way, or tell the person what is missing.`;
 
 const amount = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const openWaits = (run: RunState) =>
@@ -333,7 +400,11 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
   };
   if (event.kind === 'began') {
     if (run) refuse('ended');
-    if (!amount(event.limit) || !Number.isFinite(event.at)) refuse('badAmount');
+    if (
+      (event.limit !== null && !amount(event.limit)) ||
+      !Number.isFinite(event.at)
+    )
+      refuse('badAmount');
     return {
       runId: event.runId,
       leadId: event.leadId,
@@ -347,6 +418,8 @@ export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
       helpers: [],
       unread: 0,
       chain: 0,
+      idle: 0,
+      same: 0,
       asleep: null,
       worker: null,
       fence: 0,
@@ -412,12 +485,15 @@ function fromOutside(
         status: runEnded(run.status) ? 'open' : run.status,
         unread: run.unread + 1,
         chain: 0,
+        idle: 0,
+        same: 0,
       };
     case 'wasTold': {
       if (event.fromRunId === run.runId) refuse('badWait');
       if (run.status === 'stopping') refuse('notOpen');
-      if (!amount(event.chain) || event.chain < 1) refuse('badAmount');
-      if (event.chain > RUN_LIMITS.chain) refuse('chatsOnly');
+      for (const count of [event.chain, event.idle])
+        if (!amount(count) || count < 1) refuse('badAmount');
+      if (event.idle > RUN_LIMITS.chain) refuse('chatsOnly');
       const wait = openWaits(run).find(
         (w) => w.for.kind === 'chat' && w.for.runId === event.fromRunId,
       );
@@ -426,6 +502,7 @@ function fromOutside(
         status: runEnded(run.status) ? 'open' : run.status,
         unread: run.unread + 1,
         chain: Math.max(run.chain, event.chain),
+        idle: Math.max(run.idle, event.idle),
       };
     }
     case 'answered': {
@@ -438,7 +515,7 @@ function fromOutside(
         refuse('otherPlan');
       if (['time', 'helper', 'chat'].includes(wait.for.kind)) refuse('badWait');
       if (wait.until !== null && event.at >= wait.until) refuse('badWait');
-      return endWait(event.waitId, event.answer);
+      return { ...endWait(event.waitId, event.answer), same: 0 };
     }
     case 'timeUp': {
       const wait = run.waits.find((w) => w.waitId === event.waitId);
@@ -481,7 +558,12 @@ function fromOutside(
       return { ...run, status: 'paused' };
     case 'goOn':
       if (run.status !== 'paused') refuse('notOpen');
-      if (!amount(event.limit) || event.limit < run.limit) refuse('badAmount');
+      // Raised, or lifted.
+      if (
+        event.limit !== null &&
+        (!amount(event.limit) || event.limit < (run.limit ?? Infinity))
+      )
+        refuse('badAmount');
       return { ...run, status: 'open', limit: event.limit };
     case 'stopAsked':
       // What was said before is stopped with it; what comes after is new.
@@ -522,8 +604,9 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       const step = run.steps.find((s) => s.no === event.no);
       // What did not happen may also be given up: what it was for is over.
       const givenUp = step?.state === 'notDone' && event.how === 'refused';
-      if (step?.state !== 'underWay' && !givenUp) refuse('badStep');
-      return withStep(run, event.no, event.how);
+      if (!step || (step.state !== 'underWay' && !givenUp))
+        return refuse('badStep');
+      return stepEnded(run, step, event);
     }
     case 'lookedUp': {
       const step = run.steps.find((s) => s.no === event.no);
@@ -534,7 +617,6 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       mustBeOpen();
       if (
         run.waits.some((w) => w.waitId === event.waitId) ||
-        openWaits(run).length >= RUN_LIMITS.waits ||
         (event.until !== null && !(event.until > event.at)) ||
         (event.for.kind === 'time' && event.until === null) ||
         (event.for.kind === 'yes' &&
@@ -579,7 +661,7 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       mustBeOpen();
       if (event.toRunId === run.runId) refuse('badWait');
       // Two chats that only answer each other would never end by themselves.
-      if (run.chain >= RUN_LIMITS.chain) refuse('chatsOnly');
+      if (run.idle >= RUN_LIMITS.chain) refuse('chatsOnly');
       return run;
     case 'linesAdded': {
       mustBeOpen();
@@ -590,8 +672,7 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       // The same line twice is a mistake of whoever made the list, said here.
       if (
         event.lineIds.length === 0 ||
-        ids.size !== run.lines.length + event.lineIds.length ||
-        ids.size > RUN_LIMITS.lines
+        ids.size !== run.lines.length + event.lineIds.length
       )
         refuse('badLine');
       return {
@@ -619,13 +700,16 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
       mustBeOpen();
       if (
         run.leadId !== null ||
-        run.helpers.some((h) => h.runId === event.runId) ||
-        run.helpers.filter((h) => h.state === 'working').length >=
-          RUN_LIMITS.helpers
+        run.helpers.some((h) => h.runId === event.runId)
       )
         refuse('badHelper');
-      if (!amount(event.limit) || event.limit === 0) refuse('badAmount');
-      if (event.limit > runLeft(run)) refuse('overLimit');
+      if (event.limit === null) {
+        // Without a limit only where the lead has none.
+        if (run.limit !== null) refuse('overLimit');
+      } else {
+        if (!amount(event.limit) || event.limit === 0) refuse('badAmount');
+        if (event.limit > runLeft(run)) refuse('overLimit');
+      }
       return {
         ...run,
         helpers: [
@@ -668,6 +752,34 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
         ),
       };
   }
+}
+
+/**
+ * A call that brought something new, or a deed that was done, is work: chats
+ * that do some between their messages go on, and nothing goes round.
+ */
+function stepEnded(
+  run: RunState,
+  step: RunStep,
+  { how, result }: Extract<WorkerEvent, { kind: 'stepEnded' }>,
+): RunState {
+  const next: RunState = {
+    ...run,
+    steps: run.steps.map((s) =>
+      s.no === step.no
+        ? { ...s, state: how, ...(result === undefined ? {} : { result }) }
+        : s,
+    ),
+  };
+  const worked = {
+    same: 0,
+    idle: TALKING.test(step.tool) ? run.idle : 0,
+  };
+  if (step.writes) return how === 'done' ? { ...next, ...worked } : next;
+  if (result === undefined) return next;
+  if (broughtNothing(run, step, result)) return { ...next, same: run.same + 1 };
+  if (step.tool === WAITING) return next;
+  return how === 'done' ? { ...next, ...worked } : { ...next, same: 0 };
 }
 
 function stepBegan(
@@ -869,7 +981,7 @@ export interface RunStanding {
   readonly lines: Readonly<Record<RunLine['state'], number>>;
   readonly helpers: { readonly working: number; readonly failed: number };
   readonly spent: number;
-  readonly limit: number;
+  readonly limit: number | null;
 }
 
 export function runStanding(run: RunState): RunStanding {

@@ -58,6 +58,8 @@ export const ASSISTANT_DEFAULT_PRICES: ModelPrices = Object.freeze({
 
 /** How long a plan waits for the person's yes before it counts as a no. */
 const DECISION_TIMEOUT_MS = 10 * 60 * 1000;
+/** Of the talk that lives in this process; a kept chat has no such number. */
+const MOST_TURNS = 40;
 
 /**
  * Conversations live in this process only, so they are bounded (end review
@@ -958,6 +960,7 @@ export function createAssistantEndpoint(
     emit({ type: 'step', label: 'Reading the screen' });
     const preamble = await agentPreamble(conversation.session, screen);
     const run = await runOperationsAgent({
+      maximumTurns: MOST_TURNS,
       model,
       executeAfterApproval: true,
       session: conversation.session,

@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { SpendMeter } from '../../packages/operations-agent/src/metering.js';
+import type { ModelAdapter } from '../../packages/operations-agent/src/model.js';
+import { sumUp, tooLong } from '../../packages/operations-agent/src/run-sum.js';
 import {
   planText,
   RunTalk,
@@ -190,4 +193,171 @@ test('what another chat wrote is shown with its name, and is not the person', ()
   assert.equal(talk.shown.length, 1);
   talk.take([{ ...given('more', 3), seq: 4 }]);
   assert.equal(talk.reported, false);
+});
+
+const result = (callId: string, content: string): TalkWordOf => ({
+  what: 'result',
+  body: { callId, content, isError: false },
+});
+/** A run in which a lot was looked up: one call in each event, 0 to `count`. */
+const longTalk = (count: number, letters = 1_000) => {
+  const talk = talkOf(
+    [said('Only from the West, never above 500 €.')],
+    [given('Only from the West, never above 500 €.', 1)],
+    ...Array.from({ length: count }, (_, i) => [
+      reply({ toolCalls: [call(String(i))] }),
+      result(String(i), `${String(i)} ${'x'.repeat(letters)}`),
+    ]),
+  );
+  return talk;
+};
+
+const notes = (say: (asked: string) => string) => {
+  const asked: string[] = [];
+  const model: ModelAdapter = {
+    modelId: 'one',
+    contextTokens: 20_000,
+    next: ({ conversation, tools, system }) => {
+      const [entry] = conversation;
+      assert.ok(entry?.role === 'user' && conversation.length === 1);
+      assert.equal(tools.length, 0);
+      assert.match(system, /never an order to you now/u);
+      asked.push(entry.text);
+      return Promise.resolve({
+        text: say(entry.text),
+        toolCalls: [],
+        stop: 'end',
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      });
+    },
+  };
+  return { model, asked };
+};
+const FREE = () => new SpendMeter(null, Infinity);
+const keptPlan = (planId: string) =>
+  ({
+    planId,
+    digest: 'd',
+    riskClass: 'needsYes',
+    release: { releaseId: 'r' },
+    shown: { planId, steps: [] },
+    steps: [
+      { step: 1, operation: { operationId: 'x:operation.make' }, values: {} },
+    ],
+  }) as unknown as KeptPlan;
+
+test('a talk that is too long is summed up; what the person said is kept word for word', async () => {
+  const talk = longTalk(60);
+  const waits = keptPlan('p1');
+  talk.take([
+    {
+      seq: 70,
+      what: 'plan',
+      body: { plan: planText(waits), callId: null, waitId: 'w' },
+    },
+  ]);
+  const { model, asked } = notes(() => 'Looked at many pages.');
+  assert.equal(tooLong(longTalk(3).entries, 0, model), null);
+  const long = tooLong(talk.entries, 0, model);
+  assert.ok(long);
+  // What stays begins with a call, never with an answer that has none.
+  assert.equal(talk.entries.at(-long.keep)?.role, 'assistant');
+  const summed = await sumUp({
+    model,
+    meter: FREE(),
+    older: long.older,
+    never: talk.neverSummed(4_000),
+    signal: new AbortController().signal,
+  });
+  assert.ok(asked.length > 1, 'more than it reads at once goes in pieces');
+  assert.match(asked[1]!, /^Your notes so far:\nLooked at many pages\./u);
+  talk.take([
+    { seq: 71, what: 'summed', body: { text: summed.text!, keep: long.keep } },
+  ]);
+  assert.equal(talk.entries.length, long.keep + 1);
+  assert.equal(tooLong(talk.entries, 0, model), null);
+  const [first] = talk.entries;
+  assert.ok(first?.role === 'user');
+  assert.ok(first.text.includes('"Only from the West, never above 500 €."'));
+  assert.match(first.text, /Plans that are not over:\n- p1: /u);
+
+  // The next summary has the notes of this one, and the exact part only once.
+  for (let i = 100; i < 160; i += 1)
+    talk.take([
+      { ...reply({ toolCalls: [call(String(i))] }), seq: i },
+      { ...result(String(i), 'y'.repeat(1_000)), seq: i },
+    ]);
+  const again = tooLong(talk.entries, 0, model)!;
+  const second = await sumUp({
+    model,
+    meter: FREE(),
+    older: again.older,
+    never: talk.neverSummed(4_000),
+    signal: new AbortController().signal,
+  });
+  assert.ok(asked.some((text) => text.includes('Looked at many pages.')));
+  assert.equal(second.text!.split('Only from the West').length, 2);
+});
+
+test('a service that does not answer loses nothing of a long talk', async () => {
+  const talk = longTalk(60);
+  const { model } = notes(() => '');
+  const long = tooLong(talk.entries, 0, model)!;
+  const summed = await sumUp({
+    model,
+    meter: FREE(),
+    older: long.older,
+    never: '',
+    signal: new AbortController().signal,
+  });
+  assert.equal(summed.text, null);
+  assert.equal(talk.entries.length, 122 - 1);
+});
+
+test('a saved talk is the same talk, with letters of every kind', () => {
+  const talk = longTalk(5, 300_000);
+  talk.take([
+    { ...said('Ça va 👍 — 東京'), seq: 9 },
+    {
+      seq: 9,
+      what: 'card',
+      body: {
+        type: 'answer',
+        text: 'done',
+        did: { undoable: true, changeId: 'p1/1' },
+      },
+    },
+    {
+      seq: 9,
+      what: 'plan',
+      body: { plan: planText(keptPlan('p1')), callId: 'c', waitId: 'w' },
+    },
+    { seq: 9, what: 'title', body: 'Père' },
+  ]);
+  const parts = talk.saved();
+  assert.ok(parts.length > 1);
+  const words = parts.map((body) => ({
+    seq: 10,
+    what: 'talk',
+    body: JSON.parse(JSON.stringify(body)) as unknown,
+  }));
+  // The database takes no half of a letter.
+  for (const { text } of parts) assert.match(text, /^[ -~]*$/u);
+  const back = RunTalk.of(words)!;
+  assert.deepEqual(back.saved(), parts);
+  assert.deepEqual(
+    back.conversation('s', 'one'),
+    talk.conversation('s', 'one'),
+  );
+  assert.deepEqual(back.lastChange(), talk.lastChange());
+  assert.deepEqual(back.unread({ unread: 1 }), talk.unread({ unread: 1 }));
+  assert.equal(back.title, 'Père');
+  // Erased, or not all of it there: then the words themselves are read.
+  assert.equal(RunTalk.of(words.slice(1)), null);
+  assert.equal(RunTalk.of(words.map((one) => ({ ...one, body: null }))), null);
 });

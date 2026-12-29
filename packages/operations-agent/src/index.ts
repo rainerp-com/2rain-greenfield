@@ -45,7 +45,12 @@ export {
 export { nameOf } from './run-chats.js';
 export { readTaskBoard, type TaskOnBoard } from './task-board.js';
 export { TaskRefusal } from './task-list.js';
-export { RunTalk, takeNewWords, type PanelEvent } from './run-talk.js';
+export {
+  NOT_SHOWN,
+  RunTalk,
+  takeNewWords,
+  type PanelEvent,
+} from './run-talk.js';
 export {
   RunWorker,
   type HeldRun,
