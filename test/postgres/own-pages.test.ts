@@ -177,7 +177,7 @@ test('a role that is kept from a field does not meet what rests on it, not by na
   await w.holdsOnly(w.ben, { key: HELPER, may: all });
   const { main, status, keys } = await get(address());
   assert.equal(status, 200);
-  assert.doesNotMatch(withoutNote(main), /Urgent|Priority|_priority/u);
+  assert.doesNotMatch(withoutNote(main), /Urgent|Priority|_priority|_urgent/u);
   assert.doesNotMatch(main, /could not be read/u);
   assert.ok(keys.includes(AT));
   // Nor the way to a page of another role.
