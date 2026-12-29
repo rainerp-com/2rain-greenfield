@@ -1092,6 +1092,11 @@
           "file": "test/postgres/program-app-acts.test.ts",
           "name": "a field that comes later is not in the yes",
           "expected": "The input did not match"
+        },
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "more than its effect: it asks from then on",
+          "expected": "The input did not match the regular expression /\"untilNowItDid\""
         }
       ]
     },
