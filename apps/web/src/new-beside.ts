@@ -397,7 +397,7 @@ export function besideMade(made: {
   readonly said: string;
   readonly href: string | null;
 }): string {
-  return `<main class="standalone__card" role="status" data-beside-made data-record="${h(made.recordId ?? '')}" data-label="${h(made.label)}"><h1>${h(made.label || 'Saved')}</h1><p data-beside-says>${h(made.said)}</p>${made.href ? `<p><a class="secondary-action" href="${h(made.href)}">Open the record</a></p>` : ''}</main>`;
+  return `<main class="standalone__card" role="status" data-beside-made data-record="${h(made.recordId ?? '')}" data-label="${h(made.label)}"><p data-beside-says>${h(made.said)}</p>${made.href ? `<p><a class="secondary-action" href="${h(made.href)}">Open the record</a></p>` : ''}</main>`;
 }
 
 /** A page asked for as a small form has no menu around it, and may stand in a

@@ -2221,14 +2221,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
-  // NEW-BESIDE-1: scaffolded; a retired record type identifies it.
+  // NEW-BESIDE-1: a retired record type identifies it.
   declareNewBeside: {
     source: repairOrders,
     conflict: retiredRepairOrders,
     change: {
       kind: 'declareNewBeside',
       entity: id('entity.custom_repair_order'),
-      label: 'Example',
+      offer: 'everywhere',
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),

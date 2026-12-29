@@ -92,6 +92,8 @@
     }
   },
   "general": {
+    "BESIDE": "the form block: a type's own form as the small one, and the link it was opened at (new-beside-clicks, on made-up types)",
+    "BESIDE_NAME": "the form block: what was typed in the search box of a link goes into the name",
     "'copies'": "the document design block: how many labels of each record are printed from a company's own label",
     "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
     "'myTime'": "the address of a list over an engine: it leads to the list a company made of its hours",
@@ -384,6 +386,7 @@
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
+    "declare-new-beside.ts": "the link block of every form: a record of any linked type is added from the form that links to it, on that type's own form with fewer fields (new-beside-clicks, on made-up types)",
     "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",
     "declare-result-mark.ts": "stood on 27 December 2026",
     "declare-role-reads.ts": "stood on 27 December 2026",

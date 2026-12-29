@@ -52,6 +52,7 @@ import {
   TIMELINE_DETAIL_SURFACE_READER,
   WORK_PLAN_TOGETHER_READER,
 } from '../../packages/canonical-model/src/resource-timeline.js';
+import { NEW_BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/new-beside.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
@@ -498,6 +499,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     RECORD_CODE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
+    // NEW-BESIDE-1, in the family of pages.
+    NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
     // ROLE-SHARED-2, in the family of pages and of operations.
