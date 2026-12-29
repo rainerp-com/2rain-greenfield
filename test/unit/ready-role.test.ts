@@ -12,7 +12,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   BANK_READ_GRANT,
-  ROLE_BANK_OPERATION_READER,
+  ROLE_LOOKS_OPERATION_READER,
   ROLE_CHOICES,
   roleChoiceGrants,
   type RoleChoice,
@@ -78,6 +78,8 @@ test('it reads what the books rest on in this design, and no act', () => {
     `${NS}:permission.legal_entity_read`,
     right('office_bill_read'),
     right('office_payment_read'),
+    // Which payment settled which bill.
+    right('office_allocation_read'),
   ])
     assert.ok(permissionIds.includes(id), id);
   // What has nothing to do with the books is not in it.
@@ -171,6 +173,6 @@ test('the box for the bank brings one right to read, and waits for its own yes',
   assert.ok(
     postingOperationReaderFloors({
       staffRoles: [composed.change.role],
-    } as never).includes(ROLE_BANK_OPERATION_READER),
+    } as never).includes(ROLE_LOOKS_OPERATION_READER),
   );
 });

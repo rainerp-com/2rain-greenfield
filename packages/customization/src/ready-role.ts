@@ -70,7 +70,13 @@ export function fillReadyRole(
   const typeOfList = new Map(
     queries.map((query) => [String(query.queryId), target(query.sourceEntity)]),
   );
-  const books = new Set(postingTypes(definition).map(({ id }) => id));
+  // What posts, and what puts a payment or a credit on a paper.
+  const books = new Set([
+    ...postingTypes(definition).map(({ id }) => id),
+    ...rows(definition, 'openItemApplications').map((one) =>
+      String(one.entityId),
+    ),
+  ]);
   // The lines of a paper are the paper.
   for (let before = -1; before !== books.size;) {
     before = books.size;

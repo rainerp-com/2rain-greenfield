@@ -970,6 +970,8 @@ export type SurfaceDataRenderState =
       readonly popupButtons?: readonly PopupButton[];
       /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
       readonly formButtons?: readonly RowButton[];
+      /** LOOK-ONLY-1: this person may not save this form, here. */
+      readonly mayNotSave?: true;
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
@@ -7741,6 +7743,14 @@ function renderSections(context: SurfaceComponentContext): string {
       'sections-slot',
     );
   }
+  if (admission.status === 'notAllowed') {
+    const page = record && relatedSurface(context, 'record');
+    return slotPanel(
+      context,
+      `<section class="panel" role="note" data-may-not-save><p>${record ? 'You may read this record, but not change it.' : 'You may not add one here.'}${page ? ` <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">Open the record</a>.` : ''}</p></section>`,
+      'sections-slot',
+    );
+  }
   if (admission.status === 'relationRefused') {
     return slotPanel(context, admission.refusal, 'sections-slot');
   }
@@ -7825,6 +7835,7 @@ type FormAdmissionDecision =
     }
   | { readonly status: 'surfaceUnsupported' }
   | { readonly status: 'operationUnsupported' }
+  | { readonly status: 'notAllowed' }
   | { readonly refusal: string; readonly status: 'relationRefused' }
   | { readonly freeze: string; readonly status: 'predicateRefused' };
 
@@ -7849,6 +7860,8 @@ function resolveFormAdmission(
   }
   const operation = operationForIntent(context, intent);
   if (!operation) return { status: 'operationUnsupported' };
+  if (context.data?.status === 'READY' && context.data.mayNotSave)
+    return { status: 'notAllowed' };
   const relationContent = renderRelationContent(context, record);
   if (relationContent.refusal !== '') {
     return {

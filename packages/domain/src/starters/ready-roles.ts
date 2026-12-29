@@ -24,6 +24,7 @@ export const READY_ROLES = [
       'openFiles',
       'readBank',
       'reportFigures',
+      'seeCompany',
     ],
   },
 ] as const;

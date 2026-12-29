@@ -1,9 +1,11 @@
--- LOOK-ONLY-1: a right to read the bank lists alone.
+-- LOOK-ONLY-1: a right to read the bank lists alone, and one to open the page of one's own company.
 --
 -- Until here only who may match the lines of a bank account was told which are not matched. One
 -- engine right, northstar.ledger:permission.bank_read on northstar.ledger:capability.bank, brought by
 -- a tick on a role (`readBank`), off until a company sets it, and closed in the real sign-in until a
--- yes of its own (`roleBankRead`). No function that writes asks it. No table, login or function is new.
+-- yes of its own (`roleBankRead`). And a mark, `opens_own_company`, brought by `seeCompany` and closed by
+-- `roleCompanyPage`: it opens the read of that one record, by the evaluator alone, as the mark of who
+-- prepares the month does (0378); no function here asks it. No function that writes asks it. No table, login or function is new.
 -- Each function below is its last text with that one line more; owners and ACLs stay as they are.
 
 -- 0379's grants of the ticks (`roleChoiceGrants` is the twin).
@@ -29,6 +31,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     UNION SELECT 'northstar.ledger:permission.own_result_read','northstar.ledger:capability.own_result' FROM ticks WHERE t ? 'ownResult'
     -- LOOK-ONLY-1: the bank lists, and no act of the bank.
     UNION SELECT 'northstar.ledger:permission.bank_read','northstar.ledger:capability.bank' FROM ticks WHERE t ? 'readBank'
+    -- and the page of the company where the role is held.
+    UNION SELECT 'northstar.roles:permission.opens_own_company','northstar.roles:scope.opens_own_company' FROM ticks WHERE t ? 'seeCompany'
     -- ROLE-SHARED-1: a role that may not see contacts whole adds none.
     UNION SELECT 'northstar.roles:permission.adds_parties','northstar.roles:scope.adds_parties' FROM ticks WHERE t ? 'addParties' AND t ? 'customers'
     UNION SELECT 'northstar.roles:permission.prepares_month','northstar.roles:scope.prepares_month' FROM ticks WHERE t ? 'prepareMonth'
@@ -96,6 +100,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('roleMonthPrepare',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "prepareMonth")')),
       -- LOOK-ONLY-1: and so does reading the bank lists.
       ('roleBankRead',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "readBank")')),
+      ('roleCompanyPage',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "seeCompany")')),
       -- ROLE-SEND-1: and so does sending them, also where papers are open.
       ('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "sendPapers")'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))

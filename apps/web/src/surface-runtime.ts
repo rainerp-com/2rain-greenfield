@@ -4223,6 +4223,26 @@ async function renderSurfaceRuntimeWithDataInContext(
         );
         if (formButtons.length) data = { ...data, formButtons };
       }
+      // LOOK-ONLY-1: a form nobody could save for this person is not drawn. One
+      // whose company is not chosen yet is, and the press answers there.
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
+        !selection.selected.tickPress &&
+        (legalEntitySelection.length === 1 || !binding.query.legalEntityScope)
+      ) {
+        const intent = data.records[0] ? 'update' : 'create';
+        const saves = binding.operations.find((one) => one.intent === intent);
+        if (
+          saves &&
+          (await gateways.operationGateway.previewTaskEligibility(
+            view,
+            [saves.operationId],
+            legalEntitySelection[0] ?? null,
+          )) !== 'eligible'
+        )
+          data = { ...data, mayNotSave: true };
+      }
       if (data.status === 'READY' && data.composition) {
         // SCREENS-UPGRADE-1: a line page's own buttons, on each of its rows.
         const lineButtons: Record<string, readonly RowButton[]> = {};

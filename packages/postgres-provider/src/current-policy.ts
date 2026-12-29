@@ -23,6 +23,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   BANK_READ_GRANT,
+  COMPANY_PAGE_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
@@ -226,6 +227,8 @@ function tickAsked(
   pressList: SharedPressList | undefined,
 ): {
   readonly tick: PressTick;
+  /** The marks that open it, by permission and resource; any of them. */
+  readonly marks: readonly (readonly [string, string])[];
   /** Null: a page asks in which companies, before it draws a form. */
   readonly companyId: string | null;
 } | null {
@@ -239,7 +242,12 @@ function tickAsked(
   ) {
     const named = isRecord(input.arguments) ? input.arguments.recordId : null;
     return typeof named === 'string' && uuid(named)
-      ? { tick: 'prepareMonth', companyId: named.toLowerCase() }
+      ? {
+          tick: 'prepareMonth',
+          // LOOK-ONLY-1: or by the tick that opens this page alone.
+          marks: [pressTickGrant('prepareMonth'), COMPANY_PAGE_GRANT],
+          companyId: named.toLowerCase(),
+        }
       : null;
   }
   if (
@@ -262,10 +270,14 @@ function tickAsked(
     input.kind === 'semanticOperationEligibilityPolicyInput' &&
     input.pressCompanies === true
   )
-    return { tick, companyId: null };
+    return { tick, marks: [pressTickGrant(tick)], companyId: null };
   const named = input.pressCompanyId;
   return tick && typeof named === 'string' && uuid(named)
-    ? { tick, companyId: named.toLowerCase() }
+    ? {
+        tick,
+        marks: [pressTickGrant(tick)],
+        companyId: named.toLowerCase(),
+      }
     : null;
 }
 
@@ -463,7 +475,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               ),
               binding,
               held.policyVersion,
-              asked?.tick,
+              asked?.marks,
             ),
           }
         : await client.query<GrantRow>(
@@ -488,7 +500,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                      AND mark.resource_id = $7
                      AND mark.revoked_at IS NULL) AS shared_names,
                 permission_grant.permission_id = $8 AS record_mark,
-                permission_grant.permission_id = $9 AS press_mark
+                permission_grant.permission_id = ANY($9::text[]) AS press_mark
            FROM policy_version
            LEFT JOIN platform.current_policy_memberships AS membership
              ON membership.tenant_id = $1
@@ -506,7 +518,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             AND permission_grant.role_id = role.role_id
             AND ((permission_grant.permission_id IN ($4, $8)
                   AND permission_grant.resource_id = $5)
-              OR (permission_grant.permission_id, permission_grant.resource_id) = ($9, $10))
+              OR (permission_grant.permission_id, permission_grant.resource_id) IN (SELECT * FROM unnest($9::text[], $10::text[])))
             AND permission_grant.revoked_at IS NULL`,
             [
               context.tenantId,
@@ -517,7 +529,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               SHARED_NAMES_PERMISSION_ID,
               SHARED_NAMES_RESOURCE_ID,
               recordMarkOf(binding),
-              ...(asked ? pressTickGrant(asked.tick) : [null, null]),
+              (asked?.marks ?? []).map(([id]) => id),
+              (asked?.marks ?? []).map(([, resource]) => resource),
             ],
           );
     const evaluate = async (
@@ -858,7 +871,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             live.grants,
             binding,
             live.epoch,
-            asked?.tick,
+            asked?.marks,
           ),
         },
         null,
@@ -1227,7 +1240,7 @@ function snapshotGrantRows(
   grants: readonly PrincipalGrant[],
   binding: CurrentPolicyPermissionBinding,
   snapshotPolicyVersion: string,
-  pressTick?: PressTick,
+  marks: readonly (readonly [string, string])[] = [],
 ): {
   grant_role_id: string | null;
   role_key: string | null;
@@ -1238,11 +1251,11 @@ function snapshotGrantRows(
   press_mark?: boolean;
 }[] {
   const recordMark = recordMarkOf(binding);
-  const [pressMark, pressResource] = pressTick
-    ? pressTickGrant(pressTick)
-    : [null, null];
   const isPress = (grant: PrincipalGrant) =>
-    grant.permissionId === pressMark && grant.resourceId === pressResource;
+    marks.some(
+      ([id, resource]) =>
+        grant.permissionId === id && grant.resourceId === resource,
+    );
   const marked = new Set(
     grants
       .filter(

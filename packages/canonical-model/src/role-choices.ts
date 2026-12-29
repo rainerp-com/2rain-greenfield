@@ -36,6 +36,7 @@ export const ROLE_CHOICES = [
   'prepareMonth',
   'readBank',
   'reportFigures',
+  'seeCompany',
   'sendPapers',
   'takeStock',
 ] as const;
@@ -48,9 +49,10 @@ export const ROLE_PAPERS_OPERATION_READER = 268;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
 
-/** LOOK-ONLY-1: nor one below this rung the tick that reads the bank lists.
+/** LOOK-ONLY-1: nor one below this rung the ticks that read the bank
+ * lists and open the company's page.
  * Provisional; renumbered at integration. */
-export const ROLE_BANK_OPERATION_READER = 290;
+export const ROLE_LOOKS_OPERATION_READER = 290;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
@@ -72,7 +74,14 @@ export const BANK_READ_GRANT = [
   'northstar.ledger:capability.bank',
 ] as const;
 
-/** What the company's own page shows to who prepares its month. */
+/** LOOK-ONLY-1: the page of the company where the role is held, and of no other:
+ * its name, code and status, and what of its books the same role may read. */
+export const COMPANY_PAGE_GRANT = [
+  `${MARK}opens_own_company`,
+  'northstar.roles:scope.opens_own_company',
+] as const;
+
+/** What the company's own page shows to whom a tick opens it. */
 const OWN_COMPANY_FIELDS = [
   'legal_entity_code',
   'legal_entity_name',
@@ -502,10 +511,13 @@ export function declaresPartiesAdd(definition: Json): boolean {
   );
 }
 
-/** LOOK-ONLY-1: true when any staff role reads the bank lists by a tick. */
-export function declaresRoleBank(definition: Json): boolean {
+/** LOOK-ONLY-1: true when any staff role reads the bank lists, or opens the page
+ * of its company, by a tick. */
+export function declaresLookTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
-    ({ choices }) => Array.isArray(choices) && choices.includes('readBank'),
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      (choices.includes('readBank') || choices.includes('seeCompany')),
   );
 }
 
@@ -593,6 +605,7 @@ export function roleChoiceGrants(
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
   if (has('readBank')) grants.push(BANK_READ_GRANT);
+  if (has('seeCompany')) grants.push(COMPANY_PAGE_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))

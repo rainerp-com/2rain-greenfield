@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
   BANK_READ_GRANT,
+  COMPANY_PAGE_GRANT,
   OWN_RESULT_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
@@ -214,23 +215,25 @@ function lossesOfTicks(
           ? ROLE_CHOICE_LABELS.ownResult
           : id === BANK_READ_GRANT[0]
             ? ROLE_CHOICE_LABELS.readBank
-            : choiceOfRecordMark(id)
-              ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
-              : id.includes(':permission.document_paper_')
-                ? ROLE_CHOICE_LABELS.makePapers
-                : id.includes(':permission.document_send_')
-                  ? ROLE_CHOICE_LABELS.sendPapers
-                  : id.startsWith('northstar.documents:permission.')
-                    ? ROLE_CHOICE_LABELS[
-                        id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-                      ]
-                    : id.includes(':permission.document_attach_')
-                      ? ROLE_CHOICE_LABELS.addFiles
-                      : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                            id,
-                          )
-                        ? ROLE_CHOICE_LABELS.reportFigures
-                        : undefined;
+            : id === COMPANY_PAGE_GRANT[0]
+              ? ROLE_CHOICE_LABELS.seeCompany
+              : choiceOfRecordMark(id)
+                ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
+                : id.includes(':permission.document_paper_')
+                  ? ROLE_CHOICE_LABELS.makePapers
+                  : id.includes(':permission.document_send_')
+                    ? ROLE_CHOICE_LABELS.sendPapers
+                    : id.startsWith('northstar.documents:permission.')
+                      ? ROLE_CHOICE_LABELS[
+                          id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                        ]
+                      : id.includes(':permission.document_attach_')
+                        ? ROLE_CHOICE_LABELS.addFiles
+                        : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                              id,
+                            )
+                          ? ROLE_CHOICE_LABELS.reportFigures
+                          : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
