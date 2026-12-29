@@ -263,7 +263,7 @@ export async function runBeside(
             may.partIds,
           ));
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
-          return none(relation);
+          return relation.kind === 'tooMany' ? tooMuch(false) : none(relation);
         said.push(...(relation.said ?? []));
         if (relation.kind === 'rows') {
           if (relation.partly || relation.unread || relation.more) {

@@ -1,78 +1,47 @@
 # REPORT-TWO-1 — One report from two lists side by side, with the difference and the percent
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
-Branch `packet/REPORT-TWO-1` from `packet/BATCH-286` 95b47e264, with `packet/MADE-COST-1` f8624e8a5 merged. Critical: rights and money are read; nothing writes to either.
-**RULE ZERO.** Which blocks make this? The one report block over a source (`addReportRevision`, body `source-report/v1`), widened by a second side; the shared catalogue `engine-sources.ts` for what each side reads. Can a company build the same without us? Yes: every report below is made on the form in Customize, or drafted by the assistant with the same member. No new change kind, no new block, no page, no type or field named.
+Branch `packet/REPORT-TWO-1` from `packet/BATCH-286` 95b47e264, with `packet/MADE-COST-1` f8624e8a5 merged. Critical: rights and money are read; nothing writes to either. The accepted design with the eight rulings: `REPORT-TWO-1-design.md`. Provisional: migration 0405, surface reader 292, the shards.
+**RULE ZERO.** Which blocks make this? The one report block over a source, widened by a second side, and the shared catalogue `engine-sources.ts`. Can a company build the same without us? Yes: every report here was made on the form of Customize, one of them by clicking in a browser and one by the assistant. No new change kind, page or block; no type or field is named.
 
-## THE LIST FOR THE OWNER: no new login, right, role or table; ONE function tells one thing more
+## FOR THE OWNER: one function tells one thing more. No new login, right, role or table
 | Function | Login | Reads or writes | What it asks inside | In plain words |
 |---|---|---|---|---|
-| `north_star_internal.ledger_source_lines` (0387), same name and arguments, one more column `marks` | `north_star_module_runtime`, as today | reads posted lines | as today the right to the statements; and for each mark the right to read the list it names | The report on the posted books also says which product, customer or shop a line was marked with, to who may read that list; to anybody else it says only that there is one |
+| `north_star_internal.ledger_source_lines` (0387), same name and arguments, one more column `marks` (0405) | `north_star_module_runtime`, as today; PUBLIC nothing | reads posted lines | the right to the statements, as today; for each mark the right to read the list it is of | Who may read the statements **and** the list of products reads what each product sold and cost. It is so today in the income statement by product; the right to stock value is not asked there. Anybody else is told only that there is a mark |
 
-Its return type grows, so it is dropped and made again: its one EXECUTE grant is written again, word for word. Migration 0405 here (0486 was asked for; the program refuses a stream with a gap). Everything but need (b) works without it.
+## Three faults of today found on the way, each cured in a commit of its own
+1. **A report over "Clocked time" was offered and then stopped** (must 8). `3c41781a8`, on BATCH-286 alone: it gets its first day, says from which day it counts, and an hour with twenty decimals of zeros is read.
+2. **The same still stopped where the company had no list over the clock**: the engine looks its declaration up among the "engines in use", and only lists were counted there. `077239b74`, to be taken beside the first.
+3. **Names in the posted lines** (the orchestrator's point b): no name comes out. Customize refuses to hide any field a record is called by, for a made-up type and for the parties. `7c868df42` holds that with a test; nothing had to be cured.
 
-## What is there already, and is used as it is
-Any list or engine source as rows; conditions; a period or a day; amounts by currency; one read-only snapshot; the rights of each source, part and column; CSV under its own right; "How it is made"; the approver's words; the closed list. A report over a source is closed in the real sign-in by the word `sourceId` anywhere in it, so the second side is closed by the same line and needs no new one.
+## What a person gets
+- On the form: "Set another list beside it". Any list of the company or engine source on either side; one to three columns meet: a day with a day or by month, a record by itself, its code or its name, else the words, on request whatever the capitals.
+- Up to three pairs of figures, each with the difference and its percent of either side. Totals from the totals. "Not there" is never 0 unless the company says so, for each side by itself.
+- Only what differs by more than an amount or a percent; the reader changes the number or asks for all; the totals stay those of every row.
+- A figure opens its own rows, 50 at a time, with their sum, each a link to its record. Bars, CSV with the same words, "How it is made".
+- Two currencies or units are never subtracted; the company may write "1 BOX is 12 EA".
+- Two records of one name, and rows without an answer, stand apart and say why. What stands under "Without a ..." is said above the rows, for each side.
+- Lists say a record itself and those its links lead to; stock says its place with name and code; the books say each mark; a unit reads as the company wrote it.
 
-## What is widened
-1. **The second side**, `beside`, in the stored choices. Without it a report keeps its bytes.
-   `beside: { sourceId, label, keep?, day?, on: [{ columnId, by? }] }`, and `ours`, the name of the first side.
-   `on` answers the 1 to 3 columns of the rows one by one: our thing with their thing, our place with their place.
-2. **How two columns meet.** A day with a day, or both by month. A record with a record of the same type, by its ID. Anything else by the words a person reads: a code with a code, an answer by its label, a record by its name. `loose` on a pair of words leaves out capitals and spaces around; without it "a1" and "A1" are two. Two kinds that cannot meet are refused on the form.
-3. **Pairs**, 1 to 3: a figure of ours, a figure of theirs, each may be shown with the other sign (income stands in the books with a minus), and what stands beside them: the difference (ours less theirs), its percent of ours, its percent of theirs. The figures of today's reports are ours; `beside.figures` are theirs, by place.
-4. **A row on one side only** says "not there" for the other, and has no difference. The company can say, for each side by itself, that missing is nothing: then 0 stands there and is subtracted.
-5. **Totals are worked out from the totals**: total ours, total theirs, their difference, and the percent of that. Never a sum of percents. Under them stands how many rows are on one side only, because their amounts count in the totals.
-6. **Only what differs**: by more than an amount or a percent of the first pair. The reader may change the number or ask for all. What is on one side only, what is not known and what cannot be subtracted always stays. The totals stay those of every row, and the page says how many of how many are shown.
-7. **A figure opens the rows behind it**, of its side, with the same period and conditions: 50 at a time, each a link to its record where a column names one, and the sum of all of them, worked out again.
-8. **A chart**: bars of ours, theirs or the difference of the first pair, by the chart that reports have. The first page takes the report as it takes any other. **Nothing shows or sends a report by a schedule today**, so none is built here; when that block comes, this report is one more report to it.
-9. **The books say their marks**: each kind the company declared ("Result by ...") is a column of "Posted lines of the books", of kind record with its name.
-10. **A record as a column**: a list of records gets the record itself and each link as columns, so that a job can meet a job by its ID and not by its name.
-11. A column may be given the name of what has none ("Without a product").
-
-## What is refused, in words, on the form
-"Say for each column of the rows what it meets in “{theirs}”." · "“{a}” is a day and “{b}” is not, so they cannot meet." · "“{a}” and “{b}” name records of two kinds." · "Each figure needs one of the other side beside it." · "“{source}” shows each person only their own part, so nothing can be set against it." · "Two lists side by side are shown as a list; named lines, a start and an end, sums between and a second period are for a report on one." · "An amount of money and a quantity cannot be set against each other."
-
-## Units and currencies
-Each currency and unit is a line of its own inside a cell; CAD meets CAD. Where a row has CAD on one side and only USD on the other, both stand there and the difference reads "CAD and USD are not subtracted". Currencies are never turned. For units the company may write down up to six rules on the report, "1 {h} is {1} {HOURS}", "1 {BOX} is {12} {EA}"; the approver reads them and the page says them. The units of an item are not known as numbers anywhere in the design today, so nothing is turned by the item itself.
-
-## Rights
-- Each side is asked by itself, exactly as a report on it alone. Who may read nothing of one side has no such report: no link, no page, the same sentence as today.
-- **A part of a side is not the side.** Where a part is left out, a person is kept to their own records, or the engine says that something is missing: what may be seen is shown, no difference, percent or chart of it, a missing row reads "not known" and not "not there", "only what differs" is not applied, and the page says why.
-- A figure kept from the person reads "Not shown to you", and so does everything worked out from it: the other side and the difference would tell it. The filter and the order do not go by it either.
-- A column by which rows meet or are kept, hidden on either side: no report, as today.
-- Costs: the books ask for the right to the statements, the value of stock for the right to costs, as today.
-- One company in a run; the second side is asked and read for the same one. An opened figure asks everything again.
-
-## (b) Sold less cost, by product, customer, channel: what the posting knows
-| | Knows today | Missing |
+## The three needs, by hand to the cent
+| Need | Figures | Test |
 |---|---|---|
-| Invoice, bill, credit note | account, currency, customer or supplier; for each line up to three marks of kinds the company declared, by a link of the line or of the paper | an invoice line does not mark its product unless the company says so in "Result by" |
-| Goods sold, used, delivered | account, job; the same marks, from a link the company added on the line, the paper, the job or the place | the customer of a delivery has no column of its own, and the built-in link of a shipped line to its item gives no mark: only an added link does |
-| Months of income or cost, corrections, undone papers | copy the mark of what they follow | |
-| By hand, wages, depreciation, rounding | a mark on a journal line, if chosen | the rest has none |
+| (a) ours against theirs, by thing and place | 12 and 9: 3, 33.3 %; one side only on both sides; together 16, 15, 1, 6.7 % | `report-two`, `report-two-clicks` |
+| (b) sold less cost | 500.00 less 300.00: 200.00, 40.0 %; 200.00 less 250.00: -50.00; without a mark 50.00 and 182.04; together 17.96, the result of the ledger's own income statement, with a rounding line and a stock difference in it | `report-two-books` |
+| (c) planned against clocked | 5 less 4 hours, one half hour of them 100 days old: 1 | `report-two-time` |
 
-So: the company declares "Result by: Product" (and Customer, Channel; three kinds are the most). One report: ours = posted lines of the income groups, turned; theirs = posted lines of cost; by product; difference = margin; percent of ours. Lines without a mark stand under "Without a product". Every line of the period is in one side, so the total difference is the result of the month to the cent, for each currency. Whether a shipped line should give its item by itself changes what is POSTED; that is a packet of its own and not decided here.
+**(b) is done for a company's own lines only.** The total is the result only with Income and Other income on one side and Cost of sales, Operating expenses **and** Other costs on the other; with Income and Cost of sales alone it is the gross result. For the built-in shipment all cost stands under "Without a product", and the page says how much: look again after BUILT-IN-OUT-1.
 
-## (a) and (c)
-(a) Ours: "Stock there now" or "at the end of a day", item code and place. Theirs: any list the company made, filled by the file import there is. "Not there" on either side. (c) Ours: the list of jobs, the job itself, planned hours. Theirs: "Clocked time", its record, hours; "1 h is 1 HOURS".
+## Decisions, one line each
+- No difference at all for a part of a side, and no count of rows on one side only: a sentence beside a wrong number is still a wrong number.
+- By a figure that is kept from the reader nothing is filtered, and the page says so; the second pair does not take its place.
+- An engine source that shows each person their own part (`judged`, `mine`) cannot be a side; it is refused on the form.
+- A second side is an ordinary report on one source (`besideSide`), so its rights and conditions run through the code of today.
 
-## Once only, two people, undo, changes of the design
-It stores nothing but the choices; reading twice changes nothing. Two authors: the later one is told to reopen (as today). Undo: the version before, or take the report off. Both sides, the rows and the totals come out of one statement in one snapshot; a source that needs its own step first is read just before it, as today. When a column or a source of either side goes, this report alone is idle and says so; what the company took away itself is refused at that change and named. An older server refuses the release by a new surface reader (292, provisional).
-
-## Speed
-Both sides are put under each other and grouped once in the database, so that nothing is fetched to be matched and an empty key meets an empty key. Aim: 50,000 rows a side under two seconds; measured in the record. More than 2,000 rows to show is a refusal that says: ask only for what differs, or a shorter period.
-
-## The assistant
-The same member with the same choices; it is no new kind, so its first call does not grow. The second call grows by the shape of `beside`.
-
-## Controls
-`rt-side-without-its-right`, `rt-part-of-a-side-subtracted`, `rt-hidden-figure-by-the-other`, `rt-missing-as-nothing`, `rt-percents-added`, `rt-two-currencies-subtracted`, `rt-marks-without-their-right`, `rt-second-side-other-company`.
-
-## Left out, by name
-More than two sides. Named lines, start and end, a second period or sums between for two sides. Turning a unit by the item. The product of a built-in shipped line. A figure that opens in a report on one side only (the same reader can do it; a later slice). A schedule.
-
-## For the reader: three questions
-1. Is one more column of `ledger_source_lines`, asked as above, right as it stands?
-2. A part of a side: no difference at all, as here, or only a sentence? (I took the first.)
-3. The percent of an amount below zero is taken of its size, so that its sign is the sign of the difference. Right?
+## Limits and filed
+- A number without a unit ("Planned hours" as a plain decimal) cannot be added up in any report over a list, as before; as a quantity with a unit it can.
+- The built-in journal cannot name a list that all companies share (the compiler refuses the link), so a shared kind is marked by papers and goods.
+- An item's own conversion of units (a company that buys in another unit has them, some for one item) is not used: a rule on the report counts for every thing in it.
+- 2,000 rows on a page; more is refused with the way out. More than two sides, named lines, sums between and a second period for two sides are left out by name.
+- Nothing shows a report at set times today; the orchestrator holds that as open.

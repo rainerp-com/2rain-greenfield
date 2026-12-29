@@ -22,6 +22,7 @@ import {
   isFigureColumn,
   reportColumns,
   SourceReportChoicesSchema,
+  theirChoices,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
 import {
@@ -181,7 +182,7 @@ export function sourceReportEditor(
     return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
-${goneWords(source, choices)}<fieldset class="panel"><legend>Which rows count</legend>${conditionInputs(source, 'keep', choices?.keep, KEEP)}<small class="form-hint">${h(CONDITION_HINT)}</small>${
+${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === start.beside.sourceId ? goneWords(start.beside, theirChoices(choices)) : ''}<fieldset class="panel"><legend>Which rows count</legend>${conditionInputs(source, 'keep', choices?.keep, KEEP)}<small class="form-hint">${h(CONDITION_HINT)}</small>${
     answers.length
       ? `<details><summary>The answers there are</summary><dl>${answers
           .map(

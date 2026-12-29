@@ -45,6 +45,7 @@ const plans = [
     companyOwnership: 'entityOwned',
     fields: [
       { label: 'Name', type: 'text', required: true },
+      { label: 'For', type: 'text' },
       { label: 'Hours', type: 'quantity', unit: 'hours', scale: 2 },
     ],
   },
@@ -57,32 +58,40 @@ const plans = [
   },
 ] as unknown as CustomizationPatch[];
 const typed = applied(fabricationAuthored(false), plans);
-const REPORT = sourceReportPatch(
-  typed as never,
-  PLANS,
-  { reads: PLANNED, beside: TIME_SOURCES.entries },
-  {
-    label: 'Planned and clocked',
-    'by0.column': OF_JOB,
-    'by0.label': 'Job',
-    'figure0.column': `${NS}:field.custom_plan_hours`,
-    'figure0.label': 'Planned',
-    ours: 'The plan',
-    theirs: 'The clock',
-    'on0.column': TIME.record,
-    besideDay: TIME.day,
-    'pair0.column': TIME.hours,
-    'pair0.label': 'Clocked',
-    'pair0.difference': 'Left',
-    'turn0.from': 'h',
-    'turn0.is': '1',
-    'turn0.to': 'hours',
-    differsMore: '0',
-  },
-);
+const planned = (label: string, by: Record<string, string>) =>
+  sourceReportPatch(
+    typed as never,
+    PLANS,
+    { reads: PLANNED, beside: TIME_SOURCES.entries },
+    {
+      label,
+      ...by,
+      'by0.label': 'Step',
+      'figure0.column': `${NS}:field.custom_plan_hours`,
+      'figure0.label': 'Planned',
+      ours: 'The plan',
+      theirs: 'The clock',
+      'on0.column': TIME.record,
+      besideDay: TIME.day,
+      'pair0.column': TIME.hours,
+      'pair0.label': 'Clocked',
+      'pair0.difference': 'Left',
+      'turn0.from': 'h',
+      'turn0.is': '1',
+      'turn0.to': 'hours',
+      differsMore: '0',
+    },
+  );
+const REPORT = planned('Planned and clocked', { 'by0.column': OF_JOB });
+/** The same where the plan calls a step by a word alone. */
+const BY_WORD = planned('Planned and clocked, by word', {
+  'by0.column': `${NS}:field.custom_plan_for`,
+  'on0.by': 'name',
+});
 function design() {
   const made = applied(typed, [
     REPORT as unknown as CustomizationPatch,
+    BY_WORD as unknown as CustomizationPatch,
     {
       kind: 'declareRoleReads',
       roleKey: ROLE,
@@ -97,12 +106,12 @@ function design() {
 test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
   const c = await clocksWorld('report-two-time', releaseOf(design()));
   const { w } = c;
-  const read = (asked: Record<string, string> = {}, who = w.ana) =>
-    w.run(who.actor, (view) =>
+  const read = (asked: Record<string, string>, report = REPORT) =>
+    w.run(w.ana.actor, (view) =>
       readReportPage(
         w.world.runtime.queryGateway,
         view,
-        REPORT,
+        report,
         COMPANY,
         asked,
       ),
@@ -137,6 +146,7 @@ test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
       legalEntityId: COMPANY,
       values: {
         [`${NS}:field.custom_plan_name`]: name,
+        [`${NS}:field.custom_plan_for`]: job === gearbox ? 'Gearbox' : 'Pump',
         [`${NS}:field.custom_plan_hours`]: hours,
       },
       relations: { [`${NS}:relation.custom_plan_job`]: job },
@@ -172,6 +182,17 @@ test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
     assert.match(page.text, /1 h counts as 1 hours/u);
   });
 
+  await t.test('the same by the word the plan uses', async () => {
+    const page = await read(
+      { from: '2031-01-01', through: '2031-06-03' },
+      BY_WORD,
+    );
+    assert.deepEqual(
+      page.rows.map((row) => row[3]),
+      ['1 hours', 'Not in both “The plan” and “The clock”', '3 hours'],
+    );
+  });
+
   await t.test(
     'days before the clock goes back are no difference',
     async () => {
@@ -195,7 +216,10 @@ test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
         'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
         [w.tenant],
       );
-      const page = await read({ from: '2031-01-01', through: '2031-06-03' });
+      const days = { from: '2031-01-01', through: '2031-06-03' };
+      // By the step itself the plan names steps that are not theirs to read.
+      assert.equal((await read(days)).kind, 'hidden');
+      const page = await read(days, BY_WORD);
       // The clock tells them of the gearbox alone; the plan is a list of its own.
       assert.equal(page.kind, 'source', page.text);
       assert.equal(page.rows.length, 3);
