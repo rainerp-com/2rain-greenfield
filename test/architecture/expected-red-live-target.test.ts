@@ -811,14 +811,15 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2677;
+const CLASSIFIED = 2676;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 12 GRANT, 6 DO blocks (4 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
- * 1 UNIQUE), 1 identity column (0298).
+ * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0408 puts
+ * into functions that stand (WEAR-1).
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
@@ -842,6 +843,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'mc-wear-before-the-way-back', // DO-block clause (0408 own_equipment_plan; the text that stands, nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
@@ -856,6 +858,9 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
+  'wear-own-equipment-as-read', // DO-block clause (0408 own_equipment_plan; nothing later restates it)
+  'wear-plan-needs-the-right', // DO-block clause (0408 fixed_asset_review; nothing later restates it)
+  'wear-sold-before-it-is-worn', // DO-block clause (0408 fixed_asset_dispose; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)

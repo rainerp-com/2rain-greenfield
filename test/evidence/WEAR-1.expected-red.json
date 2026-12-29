@@ -89,7 +89,18 @@
       "test": {
         "files": ["test/postgres/wear-ways-own-equipment.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "with one, the way and every month are read before the yes, and kept",
+          "expected": "with the wear above"
+        },
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "another way chosen between the reading and the yes: it is read again",
+          "expected": "it became equipment that wears another way than was read"
+        }
+      ]
     },
     {
       "name": "wear-plan-needs-the-right",
@@ -100,7 +111,13 @@
       "test": {
         "files": ["test/postgres/wear-ways-button.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways-button.test.ts",
+          "name": "the other company: not one of its accounts, and no word of it",
+          "expected": "who may only book wear was told how to change it"
+        }
+      ]
     },
     {
       "name": "wear-before-is-the-same",
