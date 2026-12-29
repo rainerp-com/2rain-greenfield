@@ -47,6 +47,8 @@ export type FileTableCell =
       readonly percent?: true;
       readonly format?: string;
       readonly written?: string;
+      /** XLSX: a format of zeros draws at least so many digits ("00123"). */
+      readonly digits?: number;
     }
   /** yyyy-mm-dd, or yyyy-mm-ddThh:mm:ss when the cell holds a time of day. */
   | { readonly kind: 'date'; readonly iso: string }
@@ -72,6 +74,8 @@ export interface FileTable {
   readonly skippedRows: readonly number[];
   /** Hidden columns that hold cells (letters), skipped. */
   readonly skippedColumns: readonly string[];
+  /** Row and column (from 1) of each value that a formula worked out. */
+  readonly formulas?: readonly (readonly [number, number])[];
 }
 
 export interface FileTables {

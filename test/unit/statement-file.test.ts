@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  FILE_TABLE_LIMITS,
+  readFileTables,
+} from '../../packages/runtime/src/file-table.mjs';
+import {
+  layoutFits,
+  proposeLayout,
+  readOfx,
+  statementColumns,
+  statementDay,
+  StatementFileError,
+  statementOfTable,
+  type StatementLayout,
+} from '../../packages/runtime/src/statement-file/index.js';
+
+// BANK-LINES-1: a statement file is read by code, to the cent, or refused by row.
+
+const table = (text: string) =>
+  readFileTables(Buffer.from(text.replaceAll('\n', '\r\n')), 'csv', {
+    ...FILE_TABLE_LIMITS,
+    rows: 30_000,
+  }).tables[0]!;
+const read = (text: string, layout: StatementLayout, places = 2) =>
+  statementOfTable(table(text), layout, places, false);
+const plain: StatementLayout = {
+  day: 'Date',
+  days: 'yearFirst',
+  words: ['Description'],
+  amount: 'Amount',
+  numbers: 'dot',
+};
+const amounts = ({ lines }: { lines: readonly { amount: string }[] }) =>
+  lines.map(({ amount }) => amount);
+const refuses = (work: () => unknown, words: RegExp, row?: number) =>
+  assert.throws(
+    work,
+    (error: unknown) =>
+      error instanceof StatementFileError &&
+      words.test(error.message) &&
+      (row === undefined || error.row === row),
+  );
+
+test('one column with a sign: every line in the order of the file, two equal ones are two', () => {
+  const file =
+    'Date,Description,Amount,Ref\n2026-11-03,Deposit,105.00,D1\n2026-11-03,Deposit,105.00,D2\n2026-11-04,"Fee,  monthly",-4.95,\n2026-11-05,Nothing,0.00,\n';
+  assert.deepEqual(proposeLayout(table(file), false), {
+    layout: plain,
+    open: [],
+  });
+  const found = read(file, { ...plain, number: 'Ref' });
+  assert.deepEqual(found.lines, [
+    {
+      row: 2,
+      day: '2026-11-03',
+      amount: '10500',
+      words: 'Deposit',
+      number: 'D1',
+    },
+    {
+      row: 3,
+      day: '2026-11-03',
+      amount: '10500',
+      words: 'Deposit',
+      number: 'D2',
+    },
+    {
+      row: 4,
+      day: '2026-11-04',
+      amount: '-495',
+      words: 'Fee, monthly',
+      number: null,
+    },
+  ]);
+  // A row of nothing is told, never dropped in silence.
+  assert.deepEqual(found.empty, [5]);
+});
+
+test('money out and money in; purchases without a sign; several columns of words', () => {
+  const file =
+    'Posted,Payee,Place,Withdrawals,Deposits\n11/13/2026,Supplier,Hull,250.10,\n11/14/2026,Customer,Leeds,,"1,000"\n';
+  const { layout, open } = proposeLayout(table(file), false);
+  assert.deepEqual(open, []);
+  assert.deepEqual(layout, {
+    day: 'Posted',
+    days: 'monthFirst',
+    words: ['Payee'],
+    out: 'Withdrawals',
+    in: 'Deposits',
+    numbers: 'dot',
+  });
+  const found = read(file, {
+    ...(layout as StatementLayout),
+    words: ['Payee', 'Place'],
+  });
+  assert.deepEqual(amounts(found), ['-25010', '100000']);
+  assert.equal(found.lines[0]!.words, 'Supplier Hull');
+  assert.deepEqual(
+    amounts(
+      read(
+        'Date,Description,Amount\n2026-11-03,Diesel,12.00\n2026-11-04,Paid,-50\n',
+        {
+          ...plain,
+          plainIsOut: true,
+        },
+      ),
+    ),
+    ['-1200', '5000'],
+  );
+});
+
+test('a file without a heading loses no line, also when every cell is text', () => {
+  const bare = '03/14/2026,COFFEE,$5.00\n03/15/2026,FUEL,$41.20\n';
+  assert.deepEqual(
+    statementColumns(table(bare)).map(({ name }) => name),
+    ['Column A', 'Column B', 'Column C'],
+  );
+  assert.deepEqual(
+    amounts(
+      read(bare, {
+        day: 'Column A',
+        days: 'monthFirst',
+        words: ['Column B'],
+        amount: 'Column C',
+        numbers: 'dot',
+      }),
+    ),
+    ['500', '4120'],
+  );
+});
+
+test('what stands above the heading is no line', () => {
+  const file =
+    'Account 00123,,\nDate,Description,Amount\n2026-11-03,Rent,-850.00\n';
+  assert.deepEqual(amounts(read(file, plain)), ['-85000']);
+});
+
+test('a day and a number that can be read two ways are asked', () => {
+  const two = 'Date,Description,Amount\n03/04/2026,a,1.00\n04/05/2026,b,2.00\n';
+  assert.deepEqual(proposeLayout(table(two), false).open, ['days']);
+  // Both ways name the same days: there is nothing to ask.
+  assert.deepEqual(
+    proposeLayout(table('Date,Description,Amount\n04/04/2026,a,1.00\n'), false)
+      .open,
+    [],
+  );
+  assert.deepEqual(
+    proposeLayout(
+      table('Date,Description,Amount\n2026-03-04,a,"1,234"\n'),
+      false,
+    ).open,
+    ['numbers'],
+  );
+  assert.deepEqual(proposeLayout(table('One,Two\nx,y\n'), false).open, [
+    'columns',
+  ]);
+});
+
+test('days as they are commonly written, and none that does not exist', () => {
+  for (const [text, style, day] of [
+    ['2026-02-28', 'dayFirst', '2026-02-28'],
+    ['2026-02-29', 'yearFirst', null],
+    ['20261103', 'monthFirst', '2026-11-03'],
+    ['2026/11/03', 'yearFirst', '2026-11-03'],
+    ['11/03/2026', 'monthFirst', '2026-11-03'],
+    ['11/03/2026', 'dayFirst', '2026-03-11'],
+    ['11.03.26', 'dayFirst', '2026-03-11'],
+    ['11/03/2026', 'yearFirst', null],
+    ['13/31/2026', 'monthFirst', null],
+    ['3 Nov 2026', 'yearFirst', '2026-11-03'],
+    ['03-Nov-2026', 'yearFirst', '2026-11-03'],
+    ['November 3, 2026', 'yearFirst', '2026-11-03'],
+    ['3 Novel 2026', 'yearFirst', null],
+    ['2026-11-03 14:05:00', 'yearFirst', '2026-11-03'],
+  ] as const)
+    assert.equal(statementDay(text, style), day, `${text} ${style}`);
+});
+
+test('a row that is no line refuses the file by its row, never reads around it', () => {
+  const head = 'Date,Description,Amount\n2026-11-03,ok,1.00\n';
+  refuses(
+    () => read(`${head}2026-11-04,b,1.001\n`, plain),
+    /more than 2 decimals/u,
+    3,
+  );
+  refuses(() => read(`${head}2026-02-30,b,2\n`, plain), /is no day/u, 3);
+  refuses(() => read(`${head}2026-11-04,b,\n`, plain), /has no amount/u, 3);
+  refuses(() => read(`${head},Total,1.00\n`, plain), /has no day/u, 3);
+  refuses(
+    () => read(`${head}2026-11-04,b,(-5.00)\n`, plain),
+    /is no amount/u,
+    3,
+  );
+  refuses(() => read(head, { ...plain, amount: 'Sum' }), /no column “Sum”/u);
+  const split: StatementLayout = {
+    day: 'Date',
+    days: 'yearFirst',
+    words: ['Description'],
+    out: 'Out',
+    in: 'In',
+    numbers: 'dot',
+  };
+  const sides = 'Date,Description,Out,In\n2026-11-03,a,';
+  refuses(
+    () => read(`${sides}1,2\n`, split),
+    /both money out and money in/u,
+    2,
+  );
+  refuses(() => read(`${sides},-50.00\n`, split), /cannot be told/u, 2);
+});
+
+test('0.1 and 0.2 are 30 cents, and a currency without cents has none', () => {
+  const file = 'Date,Description,Amount\n2026-11-03,a,0.1\n2026-11-03,b,0.2\n';
+  assert.deepEqual(amounts(read(file, plain)), ['10', '20']);
+  assert.deepEqual(
+    amounts(read('Date,Description,Amount\n2026-11-03,a,500\n', plain, 0)),
+    ['500'],
+  );
+});
+
+test('a number that stands twice in a file is the number of no line', () => {
+  const found = read(
+    'Date,Description,Amount,Ref\n2026-11-03,a,1,7\n2026-11-03,b,2,7\n2026-11-03,c,3,8\n',
+    { ...plain, number: 'Ref' },
+  );
+  assert.deepEqual(
+    found.lines.map(({ number }) => number),
+    [null, null, '8'],
+  );
+});
+
+test('what was said once holds while the file has those columns', () => {
+  assert.equal(
+    layoutFits(plain, table('Amount,Date,Description,New\n1,2026-11-03,a,b\n')),
+    true,
+  );
+  assert.equal(
+    layoutFits(plain, table('Betrag,Date,Description\n1,2026-11-03,a\n')),
+    false,
+  );
+});
+
+const places = (currency: string) => ({ CAD: 2, JPY: 0 })[currency] ?? null;
+const HEAD =
+  'OFXHEADER:100\r\nDATA:OFXSGML\r\n\r\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>CAD<BANKTRANLIST><DTSTART>20261101<DTEND>20261130';
+const END =
+  '</BANKTRANLIST><LEDGERBAL><BALAMT>1100.05<DTASOF>20261130120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\r\n';
+const ofx = (body: string, end = END, head = HEAD) =>
+  readOfx(Buffer.from(head + body + end), places);
+const line = (n: number, more = '') =>
+  `<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>2026110${String(n)}120000[-5:EST]<TRNAMT>${String(n)}.00<FITID>T${String(n)}${more}`;
+
+test('OFX: open tags and closed ones, the balance, the number of each line', () => {
+  const found = ofx(
+    `${line(3, '<NAME>Customer &amp; Co</STMTTRN>')}\r\n<STMTTRN><DTPOSTED>20261104<TRNAMT>-4.95<FITID>A2<CHECKNUM>118<NAME>Fee<MEMO>Monthly`,
+  );
+  assert.deepEqual(found, {
+    currency: 'CAD',
+    closing: { amount: '110005', day: '2026-11-30' },
+    empty: [],
+    lines: [
+      {
+        row: 1,
+        day: '2026-11-03',
+        amount: '300',
+        words: 'Customer & Co',
+        number: 'T3',
+      },
+      {
+        row: 2,
+        day: '2026-11-04',
+        amount: '-495',
+        words: 'Fee Monthly Cheque 118',
+        number: 'A2',
+      },
+    ],
+  });
+  // A card says it with other tags.
+  assert.equal(
+    ofx(
+      line(3),
+      END.replaceAll('STMTRS>', 'STMTRS>').replace('</STMTRS>', '</CCSTMTRS>'),
+      HEAD.replace('<STMTRS>', '<CCSTMTRS>'),
+    ).lines.length,
+    1,
+  );
+});
+
+test('OFX that is cut off, holds two accounts or no currency is refused whole', () => {
+  assert.equal(ofx(line(1) + line(2) + line(3)).lines.length, 3);
+  refuses(
+    () => ofx(`${line(1)}<STMTTRN><DTPOSTED>20261103<TRN`, ''),
+    /ends before its end/u,
+  );
+  refuses(() => ofx(line(1), '</BANKTRANLIST>'), /ends before its end/u);
+  refuses(
+    () => ofx(line(1), `</BANKTRANLIST>${line(2)}</STMTRS></OFX>`),
+    /after the end of the list/u,
+  );
+  refuses(() => ofx(`${line(1)}<STMTRS>`), /exactly one account/u);
+  refuses(
+    () => ofx(line(1), END, HEAD.replace('<CURDEF>CAD', '')),
+    /does not say its currency/u,
+  );
+  refuses(
+    () => ofx(line(1), END, HEAD.replace('CAD', 'XQZ')),
+    /no currency “XQZ”/u,
+  );
+  refuses(
+    () => ofx('<STMTTRN><DTPOSTED>20261103<TRNAMT>1.005'),
+    /is no amount in CAD/u,
+    1,
+  );
+});
+
+test('20,000 lines are read, one more is refused in words', () => {
+  const rows = (count: number) =>
+    `Date,Description,Amount\n${'2026-11-03,a,1.00\n'.repeat(count)}`;
+  assert.equal(read(rows(20_000), plain).lines.length, 20_000);
+  refuses(() => read(rows(20_001), plain), /at most 20,000 lines/u);
+});
