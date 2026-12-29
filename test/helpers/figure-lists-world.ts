@@ -501,6 +501,19 @@ export async function fillFigureLists(
     [has('posted_quantity')]: '(g % 30)::numeric',
     [has('unit_id')]: `'EA'`,
   });
+  // Items are shared: another company's stock of the same ones counts nowhere.
+  await copy(
+    'posted_stock_balance',
+    Math.min(USED, records),
+    {
+      record_id: id('far-balance'),
+      [has('item_id')]: `${id('item', used('g'))}::text`,
+      [has('location_id')]: `${id('here', '1')}::text`,
+      [has('posted_quantity')]: '1000::numeric',
+      [has('unit_id')]: `'EA'`,
+    },
+    at.otherCompany,
+  );
   const hold = tableOf(storage, 'reservation');
   const held = (name: string) => hold.column(field(`reservation_${name}`));
   const kept = tableOf(storage, 'reservation_balance');

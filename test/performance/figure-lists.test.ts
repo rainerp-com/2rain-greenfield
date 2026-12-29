@@ -1,0 +1,383 @@
+// postgres-suite: postgres-850 (estimate 200 s)
+/**
+ * LIST-SPEED-1: a list that works figures out stays fast, for a record type no
+ * code names (kilns) and for the built-in items. Not a time is asked, which
+ * hangs on the machine, but what PostgreSQL read to answer, by its own account
+ * (EXPLAIN ANALYZE): a page finds the lines of its records by an index, and a
+ * view that keeps rows by a figure reads the lines once for all of them. A
+ * figure that loses its index reads the whole table for every row, and is red.
+ * Beside it the figures themselves, added up apart from the list's statement.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import pg from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
+import {
+  BUYING,
+  cursorAt,
+  DAYS_LATE,
+  FIGURE,
+  figureListsRelease,
+  fillFigureLists,
+  FIRING,
+  KILN,
+  KILNS,
+  listAsker,
+  LOAD,
+  STOCK,
+  tableOf,
+  type ListAsk,
+} from '../helpers/figure-lists-world.js';
+import { field, relation } from '../helpers/role-reads-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+
+const RECORDS = 1_000;
+const LINES = RECORDS * 10;
+const N = 'northstar.app:';
+
+interface PlanNode {
+  readonly 'Relation Name'?: string;
+  readonly 'Actual Rows': number;
+  readonly 'Actual Loops': number;
+  readonly 'Rows Removed by Filter'?: number;
+  readonly 'Rows Removed by Index Recheck'?: number;
+  readonly Plans?: readonly PlanNode[];
+}
+/** Rows a statement took from each table, those it threw away counted too. */
+function readFrom(node: PlanNode, into = new Map<string, number>()) {
+  const table = node['Relation Name'];
+  if (table)
+    into.set(
+      table,
+      (into.get(table) ?? 0) +
+        node['Actual Loops'] *
+          (node['Actual Rows'] +
+            (node['Rows Removed by Filter'] ?? 0) +
+            (node['Rows Removed by Index Recheck'] ?? 0)),
+    );
+  for (const part of node.Plans ?? []) readFrom(part, into);
+  return into;
+}
+
+/** What each statement of a list read, while something listens. In place before
+ * the application is, which keeps the way to ask it finds. */
+let heard: ReadonlyMap<string, number>[] | null = null;
+const prototype = pg.Client.prototype as unknown as {
+  query: (...of: unknown[]) => unknown;
+};
+const asked = prototype.query;
+prototype.query = function (this: unknown, ...of: unknown[]) {
+  const [given, values] = of;
+  const config = given as { readonly text?: string; readonly values?: unknown };
+  const text = typeof given === 'string' ? given : config?.text;
+  const into = heard;
+  if (
+    into === null ||
+    !text?.includes('"table_source"') ||
+    typeof of.at(-1) === 'function'
+  )
+    return asked.apply(this, of);
+  return (async () => {
+    const { rows } = (await asked.call(
+      this,
+      `EXPLAIN (ANALYZE, FORMAT JSON) ${text}`,
+      values ?? config.values,
+    )) as { rows: { 'QUERY PLAN': { Plan: PlanNode }[] }[] };
+    into.push(readFrom(rows[0]!['QUERY PLAN'][0]!.Plan));
+    return asked.apply(this, of);
+  })();
+};
+async function watched(run: () => Promise<unknown>) {
+  const read: ReadonlyMap<string, number>[] = [];
+  heard = read;
+  try {
+    await run();
+    return read;
+  } finally {
+    heard = null;
+  }
+}
+
+test(
+  'LIST-SPEED-1: a list works its figures out by an index, on a type no code names',
+  { timeout: 900_000 },
+  async (t) => {
+    const w = await roleReadsWorldOf('figure-lists', figureListsRelease());
+    const { rows: pointers } = await w.admin.query<{
+      plan: StorageTargetPayloadV1;
+    }>(
+      `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
+         FROM platform.active_release_pointers WHERE tenant_id = $1`,
+      [w.tenant],
+    );
+    const storage = pointers[0]!.plan;
+    const writer = await w.admin.connect();
+    try {
+      await writer.query('SET session_replication_role = replica');
+      await fillFigureLists(
+        writer as never,
+        storage,
+        {
+          tenant: w.tenant,
+          environment: w.environment,
+          otherCompany: w.companyB,
+          keepers: [w.ana.worker, w.ben.worker],
+        },
+        RECORDS,
+      );
+    } finally {
+      await writer.query('RESET session_replication_role');
+      writer.release();
+    }
+
+    const bare = (local: string) =>
+      tableOf(storage, local).found.physicalTableName;
+    const ask = (
+      who: typeof w.ana,
+      what: ListAsk,
+      offset = 0,
+    ): ReturnType<ReturnType<typeof listAsker>> =>
+      w.run(who.actor, async (view) => {
+        const read = listAsker(w.world.runtime.queryGateway, view);
+        if (offset === 0) return read(what);
+        const first = await read(what);
+        assert.ok(first.next, 'there is no other page');
+        return read(what, cursorAt(first.next, offset));
+      });
+
+    /** What each kiln's figures are, from the stored rows one by one. */
+    const [kiln, firing, load] = [KILN, FIRING, LOAD].map((local) =>
+      tableOf(storage, local),
+    ) as [
+      ReturnType<typeof tableOf>,
+      ReturnType<typeof tableOf>,
+      ReturnType<typeof tableOf>,
+    ];
+    const stage = firing.column(`${N}derived_state_field.machine.${FIRING}`);
+    const { rows: loads } = await w.admin.query<Record<string, string>>(
+      `SELECT l.${load.link(relation(`${LOAD}_kiln`))}::text AS kiln,
+              l.${load.column(field(`${LOAD}_quantity`))}::text AS quantity,
+              coalesce(l.${load.column(field(`${LOAD}_used`))}, 0)::text AS used,
+              split_part(f.${stage}, 'firings_', 2) AS stage
+         FROM ${load.name} l
+         JOIN ${firing.name} f ON f.record_id = l.${load.link(relation(`${LOAD}_parent`))}
+        WHERE l.archived_at IS NULL AND l.legal_entity_id <> $1`,
+      [w.companyB],
+    );
+    const { rows: kilns } = await w.admin.query<Record<string, string>>(
+      `SELECT record_id::text AS id, ${kiln.column(field(`${KILN}_name`))} AS name,
+              ${kiln.column(field(`${KILN}_level`))}::text AS level,
+              ${kiln.link(relation(`${KILN}_keeper`))}::text AS keeper
+         FROM ${kiln.name} WHERE archived_at IS NULL AND legal_entity_id <> $1`,
+      [w.companyB],
+    );
+    const truth = new Map(
+      kilns.map(({ id, name, level, keeper }) => {
+        const own = loads.filter((one) => one.kiln === id);
+        const sum = (rows: typeof own) =>
+          rows.reduce((all, { quantity }) => all + Number(quantity), 0);
+        const open = own
+          .filter((one) => one.stage === 'burning')
+          .reduce(
+            (all, { quantity, used }) =>
+              all + Math.max(Number(quantity) - Number(used), 0),
+            0,
+          );
+        return [
+          id!,
+          {
+            name: name!,
+            keeper: keeper!,
+            loaded: sum(own),
+            done: sum(own.filter((one) => one.stage === 'done')),
+            open,
+            left: Number(level) - open,
+          },
+        ] as const;
+      }),
+    );
+    const short = [...truth].flatMap(([id, { left }]) =>
+      left < 0 ? [id] : [],
+    );
+    assert.ok(short.length > 20, `too few to say anything: ${short.length}`);
+    type Answer = Awaited<ReturnType<typeof ask>>;
+    const right = ({ records }: Answer, what: string) => {
+      for (const { recordId, values } of records)
+        for (const name of ['loaded', 'done', 'open', 'left'] as const)
+          assert.equal(
+            Number(values[FIGURE(name)]),
+            truth.get(recordId)?.[name],
+            `${what}: ${name} of ${recordId}`,
+          );
+    };
+
+    await t.test('the figures are those of the stored rows', async () => {
+      const first = await ask(w.ana, { surface: KILNS });
+      assert.equal(first.total, RECORDS);
+      assert.equal(first.records.length, 100);
+      right(first, 'the first page');
+      const last = await ask(w.ana, { surface: KILNS }, RECORDS - 100);
+      assert.equal(last.records.length, 100);
+      assert.equal(last.next, null);
+      assert.equal(last.total, RECORDS);
+      right(last, 'the last page');
+      const past = await ask(w.ana, { surface: KILNS }, RECORDS + 100);
+      assert.deepEqual([past.records.length, past.total], [0, RECORDS]);
+    });
+
+    await t.test(
+      'a view keeps every row its figure says, and counts them',
+      async () => {
+        const found = await ask(w.ana, {
+          surface: KILNS,
+          view: 'Too much',
+          pageSize: 100,
+        });
+        assert.equal(found.total, short.length);
+        right(found, 'too much');
+        const ids = found.records.map(({ recordId }) => recordId);
+        for (const id of ids)
+          assert.ok(short.includes(id), `${id} is not short`);
+        assert.equal(ids.length, Math.min(100, short.length));
+      },
+    );
+
+    await t.test(
+      'a list sorted by a figure keeps its order over pages',
+      async () => {
+        const sort = { field: DAYS_LATE, descending: true } as const;
+        const seen: number[] = [];
+        for (let offset = 0; offset < 300; offset += 100)
+          for (const { values } of (
+            await ask(w.ana, { surface: KILNS, sort }, offset)
+          ).records)
+            seen.push(Number(values[DAYS_LATE] ?? -1));
+        assert.ok(seen[0]! > 0, 'no kiln is late');
+        assert.deepEqual(
+          seen,
+          [...seen].sort((a, b) => b - a),
+        );
+      },
+    );
+
+    await t.test('whoever sees their own sees no other', async () => {
+      const own = [...truth].filter(
+        ([, { keeper }]) => keeper === w.ben.worker,
+      );
+      assert.ok(own.length > 0 && own.length < RECORDS);
+      const found = await ask(w.ben, { surface: KILNS });
+      assert.equal(found.total, own.length);
+      right(found, 'own');
+      const kept = await ask(w.ben, { surface: KILNS, view: 'Too much' });
+      assert.equal(
+        kept.total,
+        own.filter(([, { left }]) => left < 0).length,
+        'a count told of kilns that are not theirs',
+      );
+    });
+
+    await t.test('another company’s stock moves no row in or out', async () => {
+      const onHand = `${N}list_figure.item_stock_list_on_hand`;
+      const all = await ask(w.ana, {
+        surface: STOCK,
+        view: 'All',
+        search: 'S-0',
+      });
+      for (const { values } of all.records)
+        assert.ok(
+          Number(values[onHand]) < 1_000,
+          'another company was counted',
+        );
+      // Each item short of its point stays short, whatever the other one has.
+      const projected = `${N}list_figure.item_buying_list_projected`;
+      const point = `${N}list_figure.item_buying_list_reorder_point`;
+      const stock = `${N}list_figure.item_stock_list_projected`;
+      const due = await ask(w.ana, { surface: BUYING });
+      const shown = new Map<string, number>();
+      const items = (await ask(w.ana, { surface: STOCK, view: 'All' })).total;
+      for (let offset = 0; offset < items; offset += 100)
+        for (const { recordId, values } of (
+          await ask(w.ana, { surface: STOCK, view: 'All' }, offset)
+        ).records)
+          if (values[`${N}list_figure.item_stock_list_reorder_point`] !== null)
+            shown.set(
+              recordId,
+              Number(values[stock]) -
+                Number(values[`${N}list_figure.item_stock_list_reorder_point`]),
+            );
+      const wanted = [...shown].filter(([, over]) => over <= 0);
+      assert.ok(wanted.length > 20);
+      assert.equal(due.total, wanted.length, 'items to buy went missing');
+      for (const { values } of due.records)
+        assert.ok(Number(values[projected]) <= Number(values[point]));
+    });
+
+    await t.test(
+      'a page reads the lines of its own rows, by an index',
+      async () => {
+        for (const [what, surface, offset, tables] of [
+          ['kilns, first page', KILNS, 0, [LOAD]],
+          ['kilns, last page', KILNS, RECORDS - 100, [LOAD]],
+          [
+            'items, last page',
+            STOCK,
+            RECORDS - 100,
+            ['purchase_order_line', 'sales_order_line', 'posted_stock_balance'],
+          ],
+        ] as const) {
+          const first = await ask(w.ana, { surface });
+          const read = await watched(() =>
+            w.run(w.ana.actor, (view) =>
+              listAsker(w.world.runtime.queryGateway, view)(
+                { surface },
+                offset ? cursorAt(first.next!, offset) : null,
+              ),
+            ),
+          );
+          assert.equal(
+            read.length,
+            1,
+            `${what}: the count is read apart again`,
+          );
+          for (const table of tables) {
+            const rows = read[0]!.get(bare(table)) ?? 0;
+            assert.ok(rows > 0, `${what}: nothing of ${table} was read`);
+            assert.ok(
+              rows <= 101 * 10 * 6,
+              `${what}: ${String(rows)} rows of ${table} were read for a hundred records: a figure has lost its index`,
+            );
+          }
+        }
+      },
+    );
+
+    await t.test(
+      'a view by a figure reads the lines once for all',
+      async () => {
+        for (const [what, surface, view, tables] of [
+          ['kilns', KILNS, 'Too much', [LOAD]],
+          [
+            'items',
+            STOCK,
+            'Shortage',
+            ['sales_order_line', 'purchase_order_line'],
+          ],
+        ] as const) {
+          const read = await watched(() => ask(w.ana, { surface, view }));
+          assert.equal(
+            read.length,
+            1,
+            `${what}: the count is read apart again`,
+          );
+          for (const table of tables)
+            assert.ok(
+              (read[0]!.get(bare(table)) ?? 0) <= 4 * LINES,
+              `${what}: ${String(read[0]!.get(bare(table)))} rows of ${table} were read`,
+            );
+        }
+      },
+    );
+    await w.close();
+  },
+);
