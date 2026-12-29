@@ -903,6 +903,24 @@ import { rowsTold } from './list-told.js';
 import { reachWords as rowsGoBack } from '../../../packages/canonical-model/src/source-list.js';
 import { untoldWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { declaresNewBeside } from '../../../packages/canonical-model/src/new-beside.js';
+import {
+  BESIDE_BACK,
+  BESIDE_CANCEL,
+  BESIDE_KEPT,
+  BESIDE_NEW,
+  BESIDE_USE,
+  besideMade,
+  besideOffer,
+  besidePage,
+  besideSaid,
+  besideSentAgain,
+  besideSurface,
+  isBeside,
+  loadBeside,
+  readBesideKept,
+  readBesideNew,
+} from './new-beside.js';
 import {
   askSameName,
   SAME_NAME_SEEN,
@@ -1009,6 +1027,13 @@ export function withLocalDemoIdentity(
 export interface SurfaceRuntimeResponse {
   /** CODE-SCREEN-1: the page holds a frame of our own with a drawing in it. */
   readonly holdsDrawing?: true;
+  /** NEW-BESIDE-1: a page of a company that lets people add from other forms:
+   * a button on it, or in what it fetches later, opens a frame of ours. */
+  readonly opensBeside?: true;
+  /** NEW-BESIDE-1: a small form: it may stand in a frame of our own site. */
+  readonly besideForm?: true;
+  /** NEW-BESIDE-1: the first form came back, with everything of its own. */
+  readonly besideReturned?: true;
   /** CODE-SCREEN-1: what the frame draws; its program runs after the reading
    * is closed, so this is no page yet. */
   readonly drawing?: FrameRequest;
@@ -2155,16 +2180,118 @@ export async function renderSurfaceRuntimeWithData(
     /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
     readonly drawing?: true;
   } | null = null,
+  /** NEW-BESIDE-1: the first form, which a small form carries along. */
+  besideKept: string | null = null,
 ): Promise<SurfaceRuntimeResponse> {
-  return withAddressEditor(view, requestUrl, gateways.addresses, () =>
-    renderSurfaceRuntimeWithDataInContext(
-      view,
-      requestUrl,
-      gateways,
-      feedback,
-      reads,
+  return asBeside(
+    view,
+    requestUrl,
+    await withAddressEditor(view, requestUrl, gateways.addresses, () =>
+      renderSurfaceRuntimeWithDataInContext(
+        view,
+        requestUrl,
+        gateways,
+        feedback,
+        reads,
+        besideKept,
+      ),
     ),
   );
+}
+/** NEW-BESIDE-1: whatever a small form answers stands without a menu. */
+const asBeside = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  answer: SurfaceRuntimeResponse,
+): SurfaceRuntimeResponse => ({
+  ...answer,
+  ...(declaresNewBeside(view.projections.surface.payload) && {
+    opensBeside: true as const,
+  }),
+  ...(!answer.besideReturned &&
+    isBeside(new URL(requestUrl, 'http://surface-runtime.local')) && {
+      html: besidePage(answer.html),
+      besideForm: true as const,
+    }),
+});
+
+/** NEW-BESIDE-1: the type's own form as the small one, where the address asks
+ * for that; the page that says why not, where it cannot be. */
+async function withBeside(
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  requestUrl: string,
+  {
+    kept,
+    refused,
+    submission,
+  }: {
+    readonly kept: string | null;
+    readonly refused?: SurfaceOperationFeedback | null;
+    readonly submission?: SurfaceRuntimeSubmission;
+  },
+): Promise<SelectedSurface | SurfaceRuntimeResponse> {
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  if (!isBeside(url)) return selection;
+  const { selected, surfaces } = selection;
+  const entityId = surfaceSourceEntityId(view, selected);
+  const again =
+    refused && 'validation' in refused ? refused.validation : undefined;
+  const sent = Object.keys(submission ?? {}).flatMap((name) => {
+    const [, id] = /^(?:value|relation|empty):(.+)$/u.exec(name) ?? [];
+    return id ? [id] : [];
+  });
+  const small =
+    entityId &&
+    besideSurface(view, selected, url, {
+      also: new Set([
+        ...(again?.fieldIds ?? []),
+        ...Object.keys(again?.suggested ?? {}),
+        ...sent,
+      ]),
+      kept: kept ?? again?.besideKept ?? null,
+      nameFieldId:
+        pickerListSurfaceFor(view, surfaces, entityId)?.binding
+          .displayFieldId ?? null,
+    });
+  return small
+    ? { ...selection, selected: small }
+    : {
+        statusCode: 422,
+        html: plainRefusalPage(
+          'Not added',
+          `“${entityLabel(selected)}” can no longer be added from this form. Nothing was saved.`,
+        ),
+      };
+}
+
+/** NEW-BESIDE-1: what a new record still waits for, in words. */
+function besideWaits(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  record: SemanticRecordDto,
+): string {
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const move =
+      operation.lifecycle === 'active' ? approvedMoveOf(operation) : undefined;
+    if (
+      move?.entityId !== record.entityId ||
+      record.values[move.stateFieldId] !== move.fromStateId
+    )
+      continue;
+    const stage = surfaces
+      .flatMap(({ fields }) => fields ?? [])
+      .flatMap((field) =>
+        field.fieldId === move.stateFieldId && 'options' in field
+          ? (field.options ?? [])
+          : [],
+      )
+      .find(({ optionId }) => optionId === move.fromStateId)?.label;
+    return ` ${stage ? `It is “${stage}” and` : 'It'} still waits for a yes before “${operation.label}”.`;
+  }
+  return '';
 }
 /** The record page a scan was made on, by the address the script gives. It is
  * only looked up: whoever may not open that record is given no button of it. */
@@ -2466,6 +2593,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
     readonly drawing?: true;
   } | null = null,
+  besideKept: string | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const rendered = async (
@@ -2510,7 +2638,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             requestUrl,
           ),
         );
-  const selection =
+  const pressed =
     'statusCode' in shown
       ? shown
       : await withTickPress(
@@ -2521,6 +2649,13 @@ async function renderSurfaceRuntimeWithDataInContext(
             'record',
           ),
         );
+  const selection =
+    'statusCode' in pressed
+      ? pressed
+      : await withBeside(view, pressed, requestUrl, {
+          kept: besideKept,
+          refused: feedback,
+        });
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
   if (!('statusCode' in selection))
     await readTaskJournalsFirst(
@@ -2611,6 +2746,13 @@ async function renderSurfaceRuntimeWithDataInContext(
 
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const legalEntitySelection = legalEntitySelectionForSurface(binding, url);
+  if (selection.selected.surfaceRole === 'form')
+    await loadBeside(
+      view,
+      selection.surfaces,
+      gateways.operationGateway,
+      legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+    );
   // Which papers were not sent is told by a list of the company's own now.
   if (
     url.searchParams.get('sending') === 'notSent' &&
@@ -9250,6 +9392,12 @@ async function submitSurfaceRuntimeFragmentInContext(
   )
     return fallback;
   try {
+    await loadBeside(
+      view,
+      selection.surfaces,
+      gateways.operationGateway,
+      scope[0] ?? null,
+    );
     const editor = await documentEditor(
       view,
       selection.selected,
@@ -9290,14 +9438,18 @@ export async function submitSurfaceRuntimeIntent(
   transport: 'page' | 'task-fragment' = 'page',
   sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
-  return withAddressEditor(view, requestUrl, gateways.addresses, () =>
-    submitSurfaceRuntimeIntentInContext(
-      view,
-      requestUrl,
-      submission,
-      gateways,
-      transport,
-      sameOrigin,
+  return asBeside(
+    view,
+    requestUrl,
+    await withAddressEditor(view, requestUrl, gateways.addresses, () =>
+      submitSurfaceRuntimeIntentInContext(
+        view,
+        requestUrl,
+        submission,
+        gateways,
+        transport,
+        sameOrigin,
+      ),
     ),
   );
 }
@@ -9320,6 +9472,29 @@ async function submitSurfaceRuntimeIntentInContext(
   sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
+  // NEW-BESIDE-1: without a script the small form is a page of its own, and
+  // takes the first form along. Nothing of that one is saved.
+  if (Object.hasOwn(submission, BESIDE_NEW)) {
+    const asked =
+      sameOrigin && transport === 'page'
+        ? readBesideNew(submission, requestUrl)
+        : null;
+    if (!asked)
+      return renderApplicationDiagnostic(400, {
+        code: 'UNTRUSTED_CONTEXT_REJECTED',
+      });
+    return {
+      ...(await renderSurfaceRuntimeWithData(
+        view,
+        asked.href,
+        gateways,
+        null,
+        null,
+        JSON.stringify(asked.kept),
+      )),
+      besideReturned: true,
+    };
+  }
   const chosen = selectSurface(view, requestUrl);
   if ('statusCode' in chosen) return chosen;
   const shown = await withoutBookedDates(
@@ -9342,7 +9517,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const byTick =
     shown.selected.surfaceRole === 'form' &&
     Object.hasOwn(submission, PRESS_COMPANY);
-  const selection = byTick
+  const ticked = byTick
     ? await withTickPress(
         view,
         gateways,
@@ -9353,8 +9528,13 @@ async function submitSurfaceRuntimeIntentInContext(
       )
     : shown;
   // Drawn while the tick was there, and sent after it was taken off.
-  if (byTick && selection === shown)
+  if (byTick && ticked === shown)
     return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const selection = await withBeside(view, ticked, requestUrl, {
+    kept: submission[BESIDE_KEPT] ?? null,
+    submission,
+  });
+  if ('statusCode' in selection) return selection;
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
@@ -9389,6 +9569,93 @@ async function submitSurfaceRuntimeIntentInContext(
     binding = readCompiledSurfaceDataBinding(view, selection.selected);
   } catch {
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+  }
+  const { beside } = selection.selected;
+  const besideCompany =
+    legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0] ?? null;
+  if (!beside)
+    await loadBeside(
+      view,
+      selection.surfaces,
+      gateways.operationGateway,
+      besideCompany,
+    );
+  /** NEW-BESIDE-1: what the small form ended with. The first form comes back
+   * where it was carried along; else the page around the frame reads it. */
+  const besideDone = async (
+    recordId: string | null,
+    label: string,
+    said: string,
+  ): Promise<SurfaceRuntimeResponse> => {
+    if (submission[BESIDE_KEPT] !== undefined) {
+      const kept = sameOrigin ? readBesideKept(submission) : null;
+      if (!kept)
+        return renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        });
+      const first = await submitSurfaceRuntimeIntentInContext(
+        view,
+        kept.url,
+        besideSentAgain(kept, recordId),
+        gateways,
+        'page',
+        sameOrigin,
+      );
+      const back = asBeside(view, kept.url, first);
+      return {
+        ...back,
+        html: besideSaid(back.html, said),
+        besideReturned: true,
+      };
+    }
+    const page = selection.surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.archetype === 'record' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    return {
+      statusCode: 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(label || 'Saved')} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone">${besideMade(
+        {
+          recordId,
+          label,
+          said,
+          href:
+            page && recordId
+              ? surfaceHref(page, recordId, false, {
+                  view,
+                  legalEntitySelection: besideCompany ? [besideCompany] : [],
+                })
+              : null,
+        },
+      )}</body></html>`,
+    };
+  };
+  if (beside && Object.hasOwn(submission, BESIDE_CANCEL))
+    return besideDone(null, '', '');
+  if (beside && Object.hasOwn(submission, BESIDE_USE)) {
+    const found = await namedRecord(
+      view,
+      gateways,
+      selection.surfaces,
+      binding.query.sourceEntityId,
+      besideCompany,
+      submission[BESIDE_USE] ?? '',
+    );
+    return found
+      ? besideDone(found.recordId, found.label, '')
+      : {
+          statusCode: 422,
+          html: plainRefusalPage(
+            'Not chosen',
+            'This record is not there for you any more. Nothing was chosen and nothing was saved.',
+            backHere(requestUrl),
+          ),
+        };
   }
   // Existing continuations carry their own pinned authority and reauthorization.
   // Entry must not turn a committed, redacted Task/draft replay into a new failure.
@@ -11700,12 +11967,36 @@ async function submitSurfaceRuntimeIntentInContext(
         dateTimeBindings(view.projections.surface.payload),
       );
     } catch (error) {
-      if (error instanceof InvalidSurfaceSubmissionError) {
+      if (!(error instanceof InvalidSurfaceSubmissionError)) throw error;
+      if (!Object.hasOwn(submission, BESIDE_BACK))
         return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-      }
-      throw error;
+      // Half a number or a date is what was typed all the same.
+      const named = (prefix: string) =>
+        Object.fromEntries(
+          Object.entries(submission).flatMap(([name, value]) =>
+            name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+          ),
+        );
+      input = { values: named('value:'), relations: named('relation:') };
     }
   }
+  // NEW-BESIDE-1: the first form comes back as it was sent; nothing is saved.
+  if (
+    Object.hasOwn(submission, BESIDE_BACK) &&
+    selection.selected.surfaceRole === 'form'
+  )
+    return {
+      ...(await refusedForm(
+        view,
+        requestUrl,
+        gateways,
+        intent,
+        submission,
+        { ...formFieldRefusal([], input), message: '' },
+        selection,
+      )),
+      statusCode: 200,
+    };
   // LOST-UNIT-1B: what an action without steps asked goes with it.
   if (asks && !linked) {
     const given = askedArguments(asks, submission);
@@ -11727,6 +12018,9 @@ async function submitSurfaceRuntimeIntentInContext(
       {
         ...validation,
         ...(tickPress && { pressCompany: submission[PRESS_COMPANY] ?? '' }),
+        ...(submission[BESIDE_KEPT] !== undefined && {
+          besideKept: submission[BESIDE_KEPT],
+        }),
       },
       selection,
     );
@@ -11764,6 +12058,7 @@ async function submitSurfaceRuntimeIntentInContext(
     selection.selected.surfaceRole === 'form' &&
     (intent === 'create' || intent === 'update') &&
     (tickPress ||
+      beside ||
       selection.selected.layouts?.some(
         ({ body }) =>
           body.sameName &&
@@ -12424,6 +12719,12 @@ async function submitSurfaceRuntimeIntentInContext(
     ending(operation.operationId),
     submission,
   );
+  if (beside && !result.readBack)
+    return besideDone(
+      null,
+      '',
+      'It was saved, but you may not see it, so it was not chosen.',
+    );
   if (!result.readBack) {
     const ref = { code: 'OPERATION_COMMITTED_READBACK_WITHHELD' } as const;
     const evidence = result.trust
@@ -12448,6 +12749,23 @@ async function submitSurfaceRuntimeIntentInContext(
     });
   }
 
+  if (beside && result.readBack) {
+    const field = pickerListSurfaceFor(
+      view,
+      selection.surfaces,
+      result.readBack.entityId,
+    )?.binding.displayFieldId;
+    const { label } = namedChoice(
+      view,
+      [result.readBack],
+      field,
+    )(result.readBack);
+    return besideDone(
+      result.readBack.recordId,
+      label,
+      `“${label}” was added.${besideWaits(view, selection.surfaces, result.readBack)}`,
+    );
+  }
   const notes = pressNotes(result.capabilityResult);
   const feedback = {
     intent,
@@ -12758,6 +13076,7 @@ async function submitStepButton(
       ? asked.yes.requestKey
       : randomUUID(),
     signIn: gateways.contactStaffOrigin ?? null,
+    beside: (entityId, linkId) => besideOffer(view, entityId, linkId),
     changes: ({ changes, zone }) =>
       changeWords(
         view,
@@ -14214,11 +14533,13 @@ async function loadRelationPickers(
     return Object.freeze({ status: 'unavailable' });
   }
   const pickers: SurfaceRelationPicker[] = [];
-  const { tickPress } = selection.selected;
+  const { tickPress, beside } = selection.selected;
   if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
   for (const relation of authority.relationInputs) {
     // ROLE-SHARED-2: an absent link is left out before its list is read.
     if (tickPress && relation.relationId !== tickPress.relationId) continue;
+    // NEW-BESIDE-1: nor a link the small form does not ask.
+    if (beside && !beside.relationIds.has(relation.relationId)) continue;
     // A generation-1 optional relation without a target cannot offer a false
     // choice. A required one makes the form unsatisfiable and refuses by name.
     if (relation.targetEntityId === null) {
@@ -14744,6 +15065,8 @@ type FormFieldRefusal = {
   /** ROLE-SHARED-2: records of that name, and the company a tick was for. */
   sameName?: SameNameAsked;
   pressCompany?: string;
+  /** NEW-BESIDE-1: the first form a small form carries along. */
+  besideKept?: string;
 };
 
 function formFieldRefusal(
@@ -14785,7 +15108,21 @@ async function linkedOption(
           (one) => one.relationId === relationId,
         )?.targetEntityId
       : null;
-  const list = target && pickerListSurfaceFor(view, surfaces, target);
+  return target
+    ? namedRecord(view, gateways, surfaces, target, company, recordId)
+    : null;
+}
+
+/** One record by the name it is chosen by, under this person's own rights. */
+async function namedRecord(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  target: string,
+  company: string | null,
+  recordId: string,
+): Promise<SurfaceRelationPickerOption | null> {
+  const list = pickerListSurfaceFor(view, surfaces, target);
   if (!list) return null;
   const record = await workspaceGet(
     view,

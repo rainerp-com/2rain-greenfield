@@ -59,6 +59,11 @@ import {
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
 import {
+  declaresNewBeside,
+  NEW_BESIDE_SURFACE_READER,
+  newBesideOf,
+} from '../../canonical-model/src/new-beside.js';
+import {
   COMPANY_LOOK_SURFACE_READER,
   companyLookOf,
   declaresCompanyLook,
@@ -1452,6 +1457,16 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = { ...(surface.payload as object), companyLook: look };
+  }
+  // NEW-BESIDE-1: what can be added from a form that links to it.
+  if (declaresNewBeside(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      newBeside: newBesideOf(verificationPackageRevision),
+    };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
@@ -2886,6 +2901,7 @@ function surfaceManifestPayload(
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
+    declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,

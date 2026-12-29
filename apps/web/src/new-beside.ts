@@ -1,0 +1,407 @@
+/**
+ * NEW-BESIDE-1: "+ New ..." beside any link, in any form. What opens is the
+ * form of the linked type itself with fewer fields, on an address of its own:
+ * it saves where that form saves, so every rule, number, question and refusal
+ * of the type is the same code. With the page's script it stands in a frame
+ * over the first form, which is never sent; without one the first form is sent
+ * along and drawn again afterwards.
+ */
+import {
+  besideAt,
+  newBesideOf,
+  type NewBeside,
+} from '../../../packages/canonical-model/src/new-beside.js';
+import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type { SemanticOperationGateway } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { escapeHtml as h } from './html.js';
+import {
+  readCompiledSurfaceDataBinding,
+  shownInsteadOf,
+  surfaceSourceEntityId,
+  type CompiledSurfaceDefinition,
+} from './surface-contract.js';
+
+/** On the address of a small form: the link it was opened at, empty where the
+ * box is no link of the design. */
+export const BESIDE = 'beside';
+/** What was typed in the search box; it goes into the name. */
+export const BESIDE_NAME = 'besideName';
+/** Pressed without a script: which small form opens, and how the first form is
+ * drawn again. */
+export const BESIDE_NEW = 'besideNew';
+/** The first form, carried along by the small one. */
+export const BESIDE_KEPT = 'besideKept';
+/** Buttons of the small form. */
+export const BESIDE_CANCEL = 'besideCancel';
+export const BESIDE_USE = 'besideUse';
+/** The first form is only drawn again, never saved. */
+export const BESIDE_BACK = 'besideBack';
+/** In what comes back: where the ID of the chosen record goes. */
+export const BESIDE_CHOSEN = '{record}';
+
+type Fields = Readonly<Record<string, string>>;
+
+export interface BesideOffer {
+  readonly entry: NewBeside;
+  readonly label: string;
+  readonly href: string;
+}
+const offered = new WeakMap<object, ReadonlyMap<string, BesideOffer>>();
+
+/** The form of a type on which a record is made. */
+const besideForm = (
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+) => {
+  for (const surface of surfaces) {
+    if (
+      surface.lifecycle !== 'active' ||
+      surface.surfaceRole !== 'form' ||
+      surfaceSourceEntityId(view, surface) !== entityId
+    )
+      continue;
+    const binding = readCompiledSurfaceDataBinding(view, surface);
+    const create = binding.operations.find(({ intent }) => intent === 'create');
+    if (create) return { surface, binding, create };
+  }
+  return null;
+};
+
+/** Asked once for a page, before it is drawn: which types this person may add
+ * in the company of the page. Who may not reads the page as it was. */
+export async function loadBeside(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
+  company: string | null,
+): Promise<void> {
+  const said = newBesideOf(view.projections.surface.payload);
+  if (!said.length || offered.has(view)) return;
+  const found = await Promise.all(
+    said.map(async (entry): Promise<readonly [string, BesideOffer][]> => {
+      const form = besideForm(view, surfaces, entry.entityId);
+      if (!form) return [];
+      const { surface, binding, create } = form;
+      const scope = binding.query.legalEntityScope;
+      const asks = create.systemInputArgumentKey !== undefined;
+      if ((asks || scope) && !company) return [];
+      const may = await gateway
+        .previewTaskEligibility(
+          view as never,
+          [create.operationId],
+          asks ? company : null,
+        )
+        .catch(() => 'ineligible' as const);
+      if (may !== 'eligible') return [];
+      const query = new URLSearchParams({ surface: surface.surfaceId });
+      if (scope) query.set(scope.operand.parameterId, company!);
+      return [
+        [
+          entry.entityId,
+          {
+            entry,
+            label: surface.label.replace(/\s+form$/iu, ''),
+            href: `/?${query.toString()}`,
+          },
+        ],
+      ];
+    }),
+  );
+  offered.set(view, new Map(found.flat()));
+}
+
+/** What is offered at one box, or null. */
+export function besideOffer(
+  view: RequestRuntimeView,
+  entityId: string | null | undefined,
+  linkId: string | null,
+): BesideOffer | null {
+  const offer = entityId ? offered.get(view)?.get(entityId) : undefined;
+  return offer && besideAt(offer.entry, linkId)
+    ? {
+        ...offer,
+        href: `${offer.href}&${new URLSearchParams({ [BESIDE]: linkId ?? '' }).toString()}`,
+      }
+    : null;
+}
+
+/** Whether a form of this page has such a button: then Enter in a box has to
+ * find the button it always found first. */
+export const besideDefault = (html: string, button: string): string =>
+  html.includes(` name="${BESIDE_NEW}"`) ? button : '';
+
+/** How the first form comes back without a script: what is sent with it beside
+ * all that was typed. */
+export interface BesideReturn {
+  readonly chosen: Fields;
+  readonly cancelled: Fields;
+  /** The search box beside it: what stands there goes into the name. */
+  readonly search?: string;
+}
+
+/** The button beside a box. `control` is the name the box is sent by. */
+export function besideButton(
+  offer: BesideOffer | null,
+  control: string,
+  back: BesideReturn,
+  { form, option }: { readonly form?: string; readonly option?: string } = {},
+): string {
+  if (!offer) return '';
+  const opens = JSON.stringify({ href: offer.href, ...back });
+  const mark = option
+    ? `class="reference-create" role="option" id="${h(option)}" aria-selected="false" data-reference-create`
+    : 'class="link-action beside-new"';
+  return `<button type="submit" ${mark}${form ? ` form="${h(form)}"` : ''} name="${BESIDE_NEW}" value="${h(opens)}" formnovalidate data-beside-new="${h(offer.href)}" data-beside-for="${h(control)}"${back.search ? ` data-beside-search="${h(back.search)}"` : ''}>+ New ${h(offer.label.toLowerCase())}</button>`;
+}
+/** Beside a box whose own value names the record. */
+export const besideSelect = (
+  offer: BesideOffer | null,
+  control: string,
+  again: Fields,
+): string =>
+  besideButton(offer, control, {
+    chosen: { [control]: BESIDE_CHOSEN, ...again },
+    cancelled: again,
+  });
+
+/** The first form as it was sent, and how it comes back. */
+export interface BesideKept extends BesideReturn {
+  readonly url: string;
+  readonly fields: Fields;
+}
+const isFields = (value: unknown): value is Fields =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every((one) => typeof one === 'string');
+/** An address of our own pages, and nothing else. */
+const ownAddress = (value: unknown): value is string =>
+  typeof value === 'string' && value.startsWith('/?');
+const parsed = (text: string | undefined): Record<string, unknown> | null => {
+  try {
+    const value: unknown = JSON.parse(text ?? '');
+    return typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Which small form a press without a script opens; null: no such press. */
+export function readBesideNew(
+  submission: Fields,
+  requestUrl: string,
+): { readonly href: string; readonly kept: BesideKept } | null {
+  const said = parsed(submission[BESIDE_NEW]);
+  if (
+    !said ||
+    !ownAddress(said.href) ||
+    !isFields(said.chosen) ||
+    !isFields(said.cancelled)
+  )
+    return null;
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const fields = Object.fromEntries(
+    Object.entries(submission).filter(([name]) => name !== BESIDE_NEW),
+  );
+  const at = new URL(said.href, 'http://surface-runtime.local');
+  if (!isBeside(at)) return null;
+  const typed =
+    typeof said.search === 'string' ? submission[said.search]?.trim() : '';
+  if (typed) at.searchParams.set(BESIDE_NAME, typed.slice(0, 240));
+  return {
+    href: at.pathname + at.search,
+    kept: {
+      url: pathname + search,
+      fields,
+      chosen: said.chosen,
+      cancelled: said.cancelled,
+    },
+  };
+}
+export function readBesideKept(submission: Fields): BesideKept | null {
+  const said = parsed(submission[BESIDE_KEPT]);
+  return said &&
+    ownAddress(said.url) &&
+    isFields(said.fields) &&
+    isFields(said.chosen) &&
+    isFields(said.cancelled)
+    ? {
+        url: said.url,
+        fields: said.fields,
+        chosen: said.chosen,
+        cancelled: said.cancelled,
+      }
+    : null;
+}
+/** What was saved, above whatever form comes back. */
+export const besideSaid = (html: string, said: string): string =>
+  said
+    ? html.replace(
+        /<main\b[^>]*>/u,
+        (main) =>
+          `${main}<p class="operation-feedback" role="status" data-beside-said>${h(said)}</p>`,
+      )
+    : html;
+/** What the first form is sent again with; `recordId` null: nothing chosen. */
+export function besideSentAgain(
+  kept: BesideKept,
+  recordId: string | null,
+): Fields {
+  const back = recordId === null ? kept.cancelled : kept.chosen;
+  return {
+    ...kept.fields,
+    ...Object.fromEntries(
+      Object.entries(back).map(([name, value]) => [
+        name,
+        value.replaceAll(BESIDE_CHOSEN, recordId ?? ''),
+      ]),
+    ),
+    [BESIDE_BACK]: 'yes',
+  };
+}
+
+/** What a small form is, on the surface it is drawn from. */
+export interface BesideForm {
+  /** What it asks; every other field stands on the type's own page. */
+  readonly fieldIds: ReadonlySet<string>;
+  /** The links among them. */
+  readonly relationIds: ReadonlySet<string>;
+  /** What stands in its boxes when it opens. */
+  readonly starts: Fields;
+  readonly kept: string | null;
+  /** What its address ends with, so that whatever it answers is one too. */
+  readonly address: string;
+}
+
+/** The small form of a type. Null: it cannot be added from there (any more). */
+export function besideSurface(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+  {
+    also,
+    kept,
+    nameFieldId,
+  }: {
+    /** Asked too: what a refusal named, or was sent. */
+    readonly also: ReadonlySet<string>;
+    readonly kept: string | null;
+    /** The field its records are called by. */
+    readonly nameFieldId: string | null;
+  },
+): CompiledSurfaceDefinition | null {
+  const linkId = url.searchParams.get(BESIDE) || null;
+  const entityId = surfaceSourceEntityId(view, surface);
+  const entry = newBesideOf(view.projections.surface.payload).find(
+    (one) => one.entityId === entityId,
+  );
+  if (
+    !entry ||
+    !besideAt(entry, linkId) ||
+    surface.surfaceRole !== 'form' ||
+    url.searchParams.has('record')
+  )
+    return null;
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  const create = binding.operations.find(({ intent }) => intent === 'create');
+  if (!create) return null;
+  const asks = new Set([...entry.asks, ...also]);
+  const required = (create.inputFields ?? []).flatMap((field) =>
+    field.required ? [field.fieldId] : [],
+  );
+  const relations =
+    binding.relationInputs.status === 'known'
+      ? binding.relationInputs.relationInputs
+      : [];
+  const typed = url.searchParams.get(BESIDE_NAME)?.trim();
+  const named = (create.inputFields ?? []).find(
+    ({ fieldId, kind }) =>
+      fieldId === nameFieldId &&
+      kind === 'textFieldType' &&
+      (asks.has(fieldId) || required.includes(fieldId)),
+  );
+  const { documentEditor: _lines, layouts, ...rest } = surface;
+  const fieldIds = new Set([...required, ...asks]);
+  const relationIds = new Set(
+    relations.flatMap(({ relationId, required: must }) =>
+      must || asks.has(relationId) ? [relationId] : [],
+    ),
+  );
+  const asked = (id: string) => fieldIds.has(id) || relationIds.has(id);
+  return shownInsteadOf(surface, {
+    ...rest,
+    ...(layouts && {
+      layouts: layouts.map((layout) => {
+        const { showWhen, ...body } = layout.body;
+        // A field stands where its company put it; one that waits for a field
+        // that is not asked here is shown at once.
+        const waits = showWhen?.filter(
+          (rule) => asked(rule.field) && asked(showWhenAnswers(rule)?.on ?? ''),
+        );
+        return {
+          ...layout,
+          body: {
+            ...body,
+            ...(waits?.length && { showWhen: waits }),
+            sections: body.sections
+              .map((section) => ({
+                ...section,
+                fields: section.fields
+                  .filter(({ id }) => asked(id))
+                  .map((field) => ({ ...field, tier: 'always' as const })),
+              }))
+              .filter(({ fields }) => fields.length > 0),
+          },
+        };
+      }),
+    }),
+    ...(rest.form?.fields && {
+      form: {
+        ...rest.form,
+        fields: rest.form.fields.map(
+          ({ disclosure: _more, ...field }) => field,
+        ),
+      },
+    }),
+    beside: {
+      fieldIds,
+      relationIds,
+      starts: named && typed ? { [named.fieldId]: typed } : {},
+      kept,
+      address: `&${new URLSearchParams({ [BESIDE]: linkId ?? '' }).toString()}`,
+    },
+  });
+}
+
+/** What stands at the end of the small form, inside it. */
+export const besideFormPart = ({ kept }: BesideForm): string =>
+  `<p class="form-field__hint" data-beside-note>It is saved as a record of its own when you press Save, also if you leave the other form without saving.</p>${kept === null ? '' : `<input type="hidden" name="${BESIDE_KEPT}" value="${h(kept)}">`}`;
+/** The way out of it. In a frame the page around it closes it. */
+export const besideCancel = ({ kept }: BesideForm, list: string): string =>
+  kept === null
+    ? `<a class="secondary-action" data-form-cancel data-beside-cancel href="${h(list)}">Cancel</a>`
+    : `<button type="submit" form="surface-record-form" class="secondary-action" name="${BESIDE_CANCEL}" value="yes" formnovalidate data-beside-cancel>Cancel</button>`;
+
+/** The page after the small form: the one around its frame reads what was
+ * chosen; whoever opened the address by itself reads it. */
+export function besideMade(made: {
+  readonly recordId: string | null;
+  readonly label: string;
+  readonly said: string;
+  readonly href: string | null;
+}): string {
+  return `<main class="standalone__card" role="status" data-beside-made data-record="${h(made.recordId ?? '')}" data-label="${h(made.label)}"><h1>${h(made.label || 'Saved')}</h1><p data-beside-says>${h(made.said)}</p>${made.href ? `<p><a class="secondary-action" href="${h(made.href)}">Open the record</a></p>` : ''}</main>`;
+}
+
+/** A page asked for as a small form has no menu around it, and may stand in a
+ * frame of our own site. */
+export const isBeside = (url: URL): boolean => url.searchParams.has(BESIDE);
+export const besidePage = (html: string): string =>
+  html.replace(/<body(?=[\s>])(?! data-beside)/u, '<body data-beside');

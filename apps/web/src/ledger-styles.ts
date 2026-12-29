@@ -555,6 +555,16 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 .editor-create__explanation{color:var(--muted)}
 .editor-create[open]:not(:modal){position:static;inset:auto;grid-column:1/-1;width:100%;max-width:none;margin:0 0 var(--gap);box-shadow:none}
 .editor-create__footer{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;padding:12px 20px;border-top:1px solid var(--rule);background:var(--sunk)}
+/* NEW-BESIDE-1: a small form of ours, in a frame over the page, or by itself. */
+.beside-new{justify-self:start;min-height:32px}
+.beside-dialog{width:calc(100% - 32px);max-width:44rem;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet);overflow:hidden}
+.beside-dialog::backdrop{background:var(--scrim)}
+.beside-dialog iframe{display:block;width:100%;height:24rem;max-height:calc(100dvh - 34px);border:0;background:var(--sheet)}
+body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
+body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
+body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
+body[data-beside] [data-beside-note]{margin:14px 0 0}
+@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{height:100%!important;max-height:none}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}
 .reference-control{display:grid;gap:6px}

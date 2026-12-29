@@ -2349,10 +2349,19 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
-    if (page.holdsDrawing)
+    if (page.holdsDrawing || page.opensBeside)
       response.setHeader(
         'content-security-policy',
         `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
+      );
+    // NEW-BESIDE-1: only a small form stands in a frame, and only in ours.
+    if (page.besideForm)
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'self'",
+        ),
       );
     const toured =
       roleGuide && request.method === 'GET' && page.statusCode === 200
@@ -2368,6 +2377,7 @@ async function handleRequest(
     writeHtml(
       response,
       assistant &&
+        !page.besideForm &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
         ? withAssistantPanel(toured, assistant.notice)

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "NEW-BESIDE-1",
+  "entries": [
+    {
+      "name": "declare-new-beside-first-party-refused",
+      "claim": "declareNewBeside never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-new-beside.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-new-beside-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-new-beside-customize.test.ts",
+          "name": "declareNewBeside refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

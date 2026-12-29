@@ -219,6 +219,7 @@ const suiteDefinitions = [
       'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-made-plan-customize.test.ts',
       'test/unit/declare-monthly-books-customize.test.ts',
+      'test/unit/declare-new-beside-customize.test.ts',
       'test/unit/declare-numbering-customize.test.ts',
       'test/unit/declare-ordered-cost-customize.test.ts',
       'test/unit/declare-own-company-bills-customize.test.ts',

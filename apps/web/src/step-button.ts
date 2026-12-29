@@ -17,6 +17,7 @@ import type {
   StepSentence,
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
+import { BESIDE_CHOSEN, besideButton, type BesideOffer } from './new-beside.js';
 import { escapeHtml as h } from './html.js';
 
 export type { StepButtonGateway, StepButtonShown };
@@ -105,6 +106,11 @@ const statusOf = (answer: StepAnswer): number =>
             ? 409
             : 422;
 
+/** NEW-BESIDE-1: what may be added at a box, for this person. */
+export type BesideAsked = (
+  entityId: string,
+  linkId: string | null,
+) => BesideOffer | null;
 type Said = (value: StepValue) => string;
 /** What changes on a record in the words of its own page: what, from, to. */
 export type ChangesInWords = (
@@ -144,7 +150,12 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
   }
 }
 
-function control(ask: StepAskShown, search: string, called = ''): string {
+function control(
+  ask: StepAskShown,
+  search: string,
+  called = '',
+  beside: BesideAsked = () => null,
+): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
   const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
   const options = (
@@ -160,7 +171,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>${ask.of ? besideButton(beside(ask.of.entityId, ask.of.linkId), ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id }) : ''}`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
@@ -213,6 +224,7 @@ export function stepPage(
     /** What changes on a record is never left out of a page: said by the words
      * of that record's own page. */
     readonly changes: ChangesInWords;
+    readonly beside?: BesideAsked;
     /** The sign-in's own address; null where this app has none. */
     readonly signIn?: string | null;
   },
@@ -291,7 +303,7 @@ export function stepPage(
       );
     case 'ask': {
       const field = (ask: StepAskShown, called?: string) =>
-        control(ask, from.search[ask.id] ?? '', called);
+        control(ask, from.search[ask.id] ?? '', called, page.beside);
       return whole(
         `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',

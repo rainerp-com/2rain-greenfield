@@ -736,6 +736,15 @@ export function changeLinkEngine(options: {
           })),
           to: offered,
         },
+        ...(chosen &&
+          relation && {
+            of: {
+              to: {
+                entityId: relation.targetEntityId,
+                linkId: chosen.relationId,
+              },
+            },
+          }),
         hints: [
           ...(offered.length >= MOST_CHOICES - 1
             ? ['There are more. Search to find another one.']

@@ -192,6 +192,10 @@ export interface StepChoice {
   /** What tells two of one name apart. */
   readonly detail?: string;
 }
+export interface StepAskedRecord {
+  readonly entityId: string;
+  readonly linkId: string | null;
+}
 export interface StepAsking {
   readonly kind: 'ask';
   readonly parts: readonly StepPart[];
@@ -200,6 +204,9 @@ export interface StepAsking {
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
+  /** NEW-BESIDE-1: of what type a record it asks for is, and the link of the
+   * design it goes into, where it is one. */
+  readonly of?: Readonly<Record<string, StepAskedRecord>>;
   readonly hints?: readonly string[];
   /** Another act of the catalogue that has to come first, filled in as far as
    * it is known: offered where the page has a button of it for this person. */
@@ -470,6 +477,7 @@ export interface StepAskShown {
   readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
+  readonly of?: StepAskedRecord;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -1201,6 +1209,7 @@ export function createStepButtonGateway(options: {
       ...(['choice', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
+      ...(asking.of?.[key] && { of: asking.of[key] }),
     });
     return {
       kind: 'ask',
