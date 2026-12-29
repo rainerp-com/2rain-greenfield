@@ -159,20 +159,22 @@ export function rateAskFields(
   ];
   return [
     ...fieldsOf(entityId),
-    ...linksOf(entityId).flatMap(({ to, link: { fieldId: through, label } }) => {
-      const read = recordReadQuery(definition as RecordReadDesign, to) as
-        { readonly permission?: unknown } | undefined;
-      const readPermission = target(read?.permission);
-      return readPermission
-        ? fieldsOf(to).map((one) => ({
-            ...one,
-            through,
-            label: `${label}: ${one.label}`,
-            readPermission,
-            ...(standsForPerson(to) && { person: true as const }),
-          }))
-        : [];
-    }),
+    ...linksOf(entityId).flatMap(
+      ({ to, link: { fieldId: through, label } }) => {
+        const read = recordReadQuery(definition as RecordReadDesign, to) as
+          { readonly permission?: unknown } | undefined;
+        const readPermission = target(read?.permission);
+        return readPermission
+          ? fieldsOf(to).map((one) => ({
+              ...one,
+              through,
+              label: `${label}: ${one.label}`,
+              readPermission,
+              ...(standsForPerson(to) && { person: true as const }),
+            }))
+          : [];
+      },
+    ),
   ];
 }
 
@@ -227,7 +229,7 @@ export function rateAskLabel(label: string, kind: RateAsk['kind']): string {
     kind === 'day'
       ? 'YYYY-MM-DD; '
       : kind === 'text'
-        ? 'as written there; '
+        ? 'never a person’s name; '
         : '';
   const after = ` (${how}empty: for every one)`;
   return `${`Only for this ${label}`.slice(0, LONGEST_LABEL - after.length)}${after}`;
@@ -245,12 +247,12 @@ export const rateAskValue = (
  * named here, for that is a question of who reads. */
 export function rateAskWords(
   by: readonly RateAsk[] | undefined,
-  matches: Readonly<Record<string, string>>,
+  matches: Readonly<Record<string, string | null>>,
 ): string {
   return Object.entries(matches)
     .map(([key, value]) => {
       const one = by?.find((ask) => rateAskKey(ask) === key);
-      if (!one) return 'something no longer asked';
+      if (value === null || !one) return 'something not shown to you';
       return one.kind === 'link'
         ? `one ${one.label ?? 'record'}`
         : `${one.label ?? key}: ${rateAskValue(one, value)}`;

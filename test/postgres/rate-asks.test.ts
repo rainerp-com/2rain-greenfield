@@ -232,15 +232,12 @@ test('a rate that leads to a person is kept as theirs, by itself or by a link, a
   newDay();
   const kiln = await w.record(KILN, 'Small kiln');
   const one = await load(w, 'Cups', { [POTTER_LINK]: w.ben.worker });
-  // Each from a day of its own: on one day they would be equally close.
-  await rate(w, one, '91', { [KILN_LINK]: kiln }, { from: '2031-05-03' });
-  await rate(
-    w,
-    one,
-    '92',
-    { [POTTER_LINK]: w.ben.worker },
-    { from: '2031-05-02' },
-  );
+  // Each says more than a rate for the work alone, of another kiln.
+  await rate(w, one, '91', { [WORK]: WORK_OF('firing'), [KILN_LINK]: kiln });
+  await rate(w, one, '92', {
+    [POTTER_LINK]: w.ben.worker,
+    [KILN_LINK]: await w.record(KILN, 'Test kiln'),
+  });
   await rate(w, one, '93', {}, { person: w.ben.worker });
   const { rows } = await w.admin.query(
     `SELECT trim_scale(rate)::text AS rate,names_person FROM platform.labour_rate_lines

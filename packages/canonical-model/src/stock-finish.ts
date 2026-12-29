@@ -135,6 +135,8 @@ export interface CostTold {
     readonly otherCurrency: number;
     readonly currencies: readonly string[];
     readonly otherCompany: number;
+    /** COST-RATE-1: a press from before rates were kept put some of them in. */
+    readonly unkept?: true;
     /** Left out of an amount an hour: their day has an older choice in another currency. */
     readonly older: readonly {
       readonly label: string;
@@ -191,6 +193,11 @@ export function costTold(
     ...(hours && hours.otherCompany > 0
       ? [
           `${inHours(hours.otherCompany)} hours belong to another company and are left out.`,
+        ]
+      : []),
+    ...(hours?.unkept
+      ? [
+          'Hours were put in the books here before their rates were kept with them: they count at the rates of now, and a difference is booked.',
         ]
       : []),
     ...(hours && hours.running > 0

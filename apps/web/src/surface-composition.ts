@@ -2724,9 +2724,15 @@ function tiedRate(
   view: RequestRuntimeView,
   entityId: string,
   failure: unknown,
-): { readonly from: string; readonly words: string } | undefined {
+):
+  | { readonly from: string; readonly words: string; readonly closer: boolean }
+  | undefined {
   const { tied } = failure as {
-    tied?: { from: string; matches: Readonly<Record<string, string>> };
+    tied?: {
+      from: string;
+      matches: Readonly<Record<string, string | null>>;
+      closer: boolean;
+    };
   };
   const { timeClock } = (payRateOperation(view, entityId) ?? {}) as {
     readonly timeClock?: { readonly by?: readonly RateAsk[] };
@@ -2734,6 +2740,7 @@ function tiedRate(
   return (
     tied && {
       from: tied.from,
+      closer: tied.closer,
       words: rateAskWords(timeClock?.by, tied.matches),
     }
   );
@@ -2838,7 +2845,7 @@ async function loadPayRates(
         about: Object.entries(row.matches)
           .map(([key, value]) => {
             const field = work.get(key)!;
-            return `${field.label}: ${field.named(value) ?? 'not shown to you'}`;
+            return `${field.label}: ${(value !== null && field.named(value)) || 'not shown to you'}`;
           })
           .join(', '),
       }),

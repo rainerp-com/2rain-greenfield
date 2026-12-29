@@ -180,7 +180,14 @@ export interface TimeClockSentenceContext {
       }
     | undefined;
   /** COST-RATE-1: the rate that is there and would be equally close. */
-  readonly tied?: { readonly from: string; readonly words: string } | undefined;
+  readonly tied?:
+    | {
+        readonly from: string;
+        readonly words: string;
+        /** Whether a rate of this type can say more than either of the two. */
+        readonly closer: boolean;
+      }
+    | undefined;
   /** TIME-RULES-1: whose approved hours of which days are in the way. */
   readonly inWay?:
     | { readonly name: string; readonly from: string; readonly to: string }
@@ -331,7 +338,7 @@ export function timeClockSentence(
     case 'timeClock.rateAboutUnread':
       return 'The pay rate was not added: it would be for something of a linked record, and you may not read records of that kind. Ask somebody who may.';
     case 'timeClock.rateTied':
-      return `The pay rate was not added: ${context.tied ? `it would be as close as the rate from ${context.tied.from} for ${context.tied.words}` : 'another rate from the same day would be equally close'}. An hour that is both would have two rates. First add a rate that names both, or start one of them on another day.`;
+      return `The pay rate was not added: ${context.tied ? `it would be as close as the rate from ${context.tied.from} for ${context.tied.words}` : 'it would be as close as another rate that is there'}. An hour that is both would have two rates. ${context.tied?.closer === false ? 'No rate can name both here: say in Customize, under Pay rates, what else a rate may name, or name another thing.' : 'First add a rate that names both, from the same day or before: it counts for such an hour, and then this one can be added.'} A rate that is there cannot be taken off; a closer one takes its place.`;
     case 'timeClock.rateRefused':
       return 'The pay rate was not added. Fill in the person, from date, rate per hour and currency, then try again.';
     case 'timeClock.rulesUndeclared':

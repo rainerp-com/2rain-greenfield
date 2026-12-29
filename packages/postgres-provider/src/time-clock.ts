@@ -613,8 +613,8 @@ export interface PayRateRow {
   /** MADE-COST-1: null, whoever does the work. */
   readonly workerRecordId: string | null;
   /** What it is for beside the person: a value or a record, by its field, or
-   * `link/field` one link away. */
-  readonly matches?: Readonly<Record<string, string>>;
+   * `link/field` one link away; null when this reader may not read it. */
+  readonly matches?: Readonly<Record<string, string | null>>;
   /** The person's linked sign-in name; null when they never had one. */
   readonly personName: string | null;
   readonly effectiveFrom: string;

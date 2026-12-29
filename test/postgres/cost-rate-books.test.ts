@@ -67,7 +67,7 @@ test(
           const rate = async (
             amount: string,
             matches: Record<string, string>,
-            from = companyDay(-300),
+            { from = companyDay(-300), currency = 'CAD' } = {},
           ) => {
             const db = await pool.connect();
             try {
@@ -76,7 +76,7 @@ test(
               await db.query(
                 `INSERT INTO platform.labour_rate_lines(tenant_id,environment_id,line_id,block_id,entity_id,company_id,worker_entity_id,effective_from,rate,currency,
                      recorded_at,recorded_by,release_id,request_key,invocation_id,matches,names_person)
-                   VALUES($1,$2,gen_random_uuid(),$3,$4,$5,$6,$7,$8,'CAD',clock_timestamp(),gen_random_uuid(),gen_random_uuid(),$9,gen_random_uuid(),$10,false)`,
+                   VALUES($1,$2,gen_random_uuid(),$3,$4,$5,$6,$7,$8,$11,clock_timestamp(),gen_random_uuid(),gen_random_uuid(),$9,gen_random_uuid(),$10,false)`,
                 [
                   tenant,
                   environment,
@@ -88,6 +88,7 @@ test(
                   amount,
                   randomUUID(),
                   JSON.stringify(matches),
+                  currency,
                 ],
               );
               await db.query('COMMIT');
@@ -141,6 +142,39 @@ test(
                 'goods take their hours at another rate than the job shows',
               );
               await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            'one of two pieces is finished and the rate corrected: the job shows for the rest what the next finish takes',
+            async () => {
+              const { id, item } = await job('2');
+              await w.clocked(id, 120, { work: 'welding' });
+              await w.clocked(id, 60, { work: 'helping' });
+              await w.finish(id, item, '1');
+              assert.deepEqual(await w.held(item), ['1', '52.50']);
+              const rest = [{ currency: 'CAD', amount: '52.50', entries: 2 }];
+              assert.deepEqual(await totals(id), rest);
+              for (const [amount, currency] of [
+                ['45', 'CAD'],
+                ['30', 'USD'],
+              ] as const) {
+                await rate(amount, { [GRADE]: graded('hard') }, { currency });
+                assert.deepEqual(
+                  await totals(id),
+                  rest,
+                  'the job shows its booked hours at another rate than the books',
+                );
+              }
+              // Who may see the cost is told hours and amounts, never a rate.
+              const { text } = await w.read('costsWait', id, {
+                day: companyDay(),
+              });
+              assert.doesNotMatch(text, /entries|"rates?"|40|45/u);
+              await w.finish(id, item, '1');
+              assert.deepEqual(await w.held(item), ['2', '105.00']);
+              await w.nothingApart();
+              await rate('40', { [GRADE]: graded('hard') });
             },
           );
 

@@ -44,23 +44,34 @@ const GLAZING = option(LOAD, 'work', 'glazing');
 const sized = (size: string) => option(KILN, 'size', size);
 
 let minute = Date.parse('2031-05-06T08:00:00Z');
-const today = () => new Date(minute).toISOString().slice(0, 10);
-/** Each test has a day of its own, so its rates are the latest. */
-const newDay = () => {
-  minute = Date.parse(`${today()}T08:00:00Z`) + 86_400_000;
-};
+/** The company a test works in: one of its own, so no other test's rate is
+ * equally close to one of its rates. */
+let company: string = COMPANY;
+async function newCompany(w: TimeWorld) {
+  company = randomUUID();
+  const answer = await w.world.invoke('legal_entity_create', {
+    recordId: company,
+    values: {
+      [`${NS}:field.legal_entity_code`]: company.slice(0, 8),
+      [`${NS}:field.legal_entity_name`]: `Pottery ${company.slice(0, 8)}`,
+      [`${NS}:field.legal_entity_is_default`]: false,
+      [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+    },
+  });
+  assert.equal(answer.outcome, 'succeeded', JSON.stringify(answer));
+}
 
 async function made(
   w: TimeWorld,
   type: string,
   values: Record<string, unknown> = {},
   relations: Record<string, string> = {},
-  company: string = COMPANY,
+  of: string = company,
 ) {
   const recordId = randomUUID();
   const answer = await w.invoke('manager', `${type}_create`, {
     recordId,
-    legalEntityId: company,
+    legalEntityId: of,
     values: { [field(type, 'name')]: recordId.slice(0, 8), ...values },
     relations,
   });
@@ -71,8 +82,8 @@ const kiln = (
   w: TimeWorld,
   values: Record<string, unknown>,
   relations: Record<string, string> = {},
-  company?: string,
-) => made(w, KILN, values, relations, company);
+  of?: string,
+) => made(w, KILN, values, relations, of);
 const kilnOf = (type: string, id: string) => ({ [link(type, 'kiln')]: id });
 
 async function clocked(
@@ -106,7 +117,7 @@ async function tryRate(
   about: Record<string, string>,
   {
     person,
-    from = today(),
+    from = '2031-05-01',
     by = w.ana,
   }: { person?: string; from?: string; by?: Person } = {},
 ): Promise<{ readonly said: string; readonly tied?: unknown }> {
@@ -130,19 +141,23 @@ async function tryRate(
   }
 }
 async function rate(...given: Parameters<typeof tryRate>) {
-  assert.deepEqual(await tryRate(...given), { said: 'succeeded' });
+  assert.deepEqual(
+    await tryRate(...given),
+    { said: 'succeeded' },
+    JSON.stringify(given.slice(3)),
+  );
 }
 async function labour(
   w: TimeWorld,
   type: string,
   recordId: string,
-  company: string = COMPANY,
+  of: string = company,
 ) {
   return w.run('manager', async (view) => {
     const result = await w.world.runtime.queryGateway.invoke(view, {
       schemaVersion: 'northstar.semantic-query-request/v1',
       queryId: `${NS}:query.${type}_get`,
-      arguments: { recordId, [SCOPE(type)]: company },
+      arguments: { recordId, [SCOPE(type)]: of },
     } as never);
     const { labourCost } = result.records[0] as unknown as {
       labourCost: { missing: number; totals: { amount: string }[] };
@@ -151,25 +166,66 @@ async function labour(
   });
 }
 
+const FROM = (from: string) => ({ from });
+/** What a record of a type says, and the kiln it links to. */
+interface Setting {
+  readonly values?: Record<string, unknown>;
+  readonly kiln?: Record<string, unknown>;
+  readonly links?: Record<string, string>;
+}
+const setting = async (
+  w: TimeWorld,
+  type: string,
+  { values = {}, kiln: of, links }: Setting,
+) => [values, of ? kilnOf(type, await kiln(w, of, links)) : {}] as const;
+/** A rate as it stood in this company before equal ones were refused. */
+async function old(
+  w: TimeWorld,
+  amount: string,
+  says: Record<string, string>,
+  from: string,
+) {
+  const db = await w.admin.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query("SET LOCAL session_replication_role='replica'");
+    await db.query(
+      `INSERT INTO platform.labour_rate_lines(tenant_id,environment_id,line_id,block_id,entity_id,company_id,worker_entity_id,effective_from,rate,currency,
+           recorded_at,recorded_by,release_id,request_key,invocation_id,matches,names_person)
+         VALUES($1,$2,gen_random_uuid(),$3,$4,$5,$6,$7,$8,'CAD',clock_timestamp(),$9,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),$10,false)`,
+      [
+        w.tenant,
+        w.environment,
+        `${NS}:time.${LOAD}`,
+        `${NS}:entity.${LOAD}`,
+        company,
+        `${NS}:entity.party`,
+        from,
+        amount,
+        w.ana.principal,
+        JSON.stringify(says),
+      ],
+    );
+    await db.query('COMMIT');
+  } finally {
+    db.release();
+  }
+}
+
+const large = { [field(KILN, 'size')]: sized('large') };
+const small = { [field(KILN, 'size')]: sized('small') };
+const loadIn = async (w: TimeWorld, values: Record<string, unknown>) =>
+  made(w, LOAD, {}, kilnOf(LOAD, await kiln(w, values)));
+
 test('2 hours at 40.00 and 1 at 25.00 are 105.00 by a field of the linked record; without a rate they are missing, never zero', async () => {
   const w = await world();
-  newDay();
-  const job = await made(
-    w,
-    LOAD,
-    {},
-    kilnOf(LOAD, await kiln(w, { [field(KILN, 'size')]: sized('large') })),
-  );
-  const small = await made(
-    w,
-    LOAD,
-    {},
-    kilnOf(LOAD, await kiln(w, { [field(KILN, 'size')]: sized('small') })),
-  );
+  await newCompany(w);
+  const job = await loadIn(w, large);
+  const other = await loadIn(w, small);
   const none = await made(w, LOAD);
   await clocked(w, LOAD, job, 120, FIRING);
   await clocked(w, LOAD, job, 60, GLAZING, w.ben);
-  await clocked(w, LOAD, small, 60, FIRING);
+  await clocked(w, LOAD, other, 60, FIRING);
   await clocked(w, LOAD, none, 60, FIRING);
   assert.deepEqual(await labour(w, LOAD, job), [[], 2]);
   await rate(w, LOAD, job, '40', { [SIZE]: sized('large') });
@@ -178,93 +234,82 @@ test('2 hours at 40.00 and 1 at 25.00 are 105.00 by a field of the linked record
   await rate(w, LOAD, job, '25', { [SIZE]: sized('large'), [WORK]: GLAZING });
   assert.deepEqual(await labour(w, LOAD, job), [['105.00'], 0]);
   // Another size, or no kiln at all: no rate, and said so.
-  assert.deepEqual(await labour(w, LOAD, small), [[], 1]);
+  assert.deepEqual(await labour(w, LOAD, other), [[], 1]);
   assert.deepEqual(await labour(w, LOAD, none), [[], 1]);
 });
 
 test('a number, a yes/no, a text, a day and a link one link away are each told apart by what they say', async () => {
   const w = await world();
-  newDay();
   const keeper = w.ben.worker;
-  const at = await kiln(
-    w,
-    { [field(KILN, 'shed')]: 'North 2', [field(KILN, 'opened')]: '2029-03-01' },
-    { [link(KILN, 'keeper')]: keeper },
-  );
-  const batch = (litres: string, toxic: boolean, where?: string) =>
-    made(
-      w,
+  const own = (type: string, name: string) => field(type, name);
+  for (const [type, key, typed, fits, fitsNot] of [
+    // 2.50 as somebody types it is the 2.5 of the record.
+    [
       BATCH,
-      { [field(BATCH, 'litres')]: litres, [field(BATCH, 'toxic')]: toxic },
-      where ? kilnOf(BATCH, where) : {},
+      own(BATCH, 'litres'),
+      '2.50',
+      { values: { [own(BATCH, 'litres')]: '2.5' } },
+      { values: { [own(BATCH, 'litres')]: '30' } },
+    ],
+    [
+      BATCH,
+      own(BATCH, 'toxic'),
+      'false',
+      { values: { [own(BATCH, 'toxic')]: false } },
+      { values: { [own(BATCH, 'toxic')]: true } },
+    ],
+    // Capitals and blanks at the ends say nothing.
+    [
+      BATCH,
+      ofKiln(BATCH, 'shed'),
+      ' north 2 ',
+      { kiln: { [field(KILN, 'shed')]: 'North 2' } },
+      { kiln: { [field(KILN, 'shed')]: 'North 21' } },
+    ],
+    [
+      MIX,
+      ofKiln(MIX, 'opened'),
+      '2029-03-01',
+      { kiln: { [field(KILN, 'opened')]: '2029-03-01' } },
+      { kiln: { [field(KILN, 'opened')]: '2029-03-02' } },
+    ],
+    [
+      MIX,
+      ofKiln(MIX, 'keeper'),
+      keeper,
+      { kiln: {}, links: { [link(KILN, 'keeper')]: keeper } },
+      { kiln: {}, links: { [link(KILN, 'keeper')]: w.ana.worker } },
+    ],
+  ] as readonly (readonly [string, string, string, Setting, Setting])[]) {
+    await newCompany(w);
+    const [one, other] = [
+      await made(w, type, ...(await setting(w, type, fits))),
+      await made(w, type, ...(await setting(w, type, fitsNot))),
+    ];
+    await clocked(w, type, one, 60);
+    await clocked(w, type, other, 60);
+    await rate(w, type, one, '41', { [key]: typed });
+    assert.deepEqual(await labour(w, type, one), [['41.00'], 0], key);
+    assert.deepEqual(await labour(w, type, other), [[], 1], key);
+    // Who a kiln's keeper is, is a person: that rate is theirs, never booked.
+    const { rows } = await w.admin.query(
+      'SELECT names_person FROM platform.labour_rate_lines WHERE company_id=$1',
+      [company],
     );
-  const small = await batch('2.5', false);
-  const large = await batch('30', false);
-  const toxic = await batch('4', true);
-  const shed = await batch('4', false, at);
-  for (const one of [small, large, toxic, shed])
-    await clocked(w, BATCH, one, 60);
-  // 2.50 as somebody types it is the 2.5 of the record.
-  await rate(w, BATCH, small, '31', { [field(BATCH, 'litres')]: '2.50' });
-  await rate(w, BATCH, small, '32', { [field(BATCH, 'litres')]: '30' });
-  await rate(
-    w,
-    BATCH,
-    small,
-    '33',
-    { [field(BATCH, 'toxic')]: 'true' },
-    {
-      from: '2031-05-02',
-    },
-  );
-  await rate(
-    w,
-    BATCH,
-    small,
-    '34',
-    { [ofKiln(BATCH, 'shed')]: ' North 2 ' },
-    {
-      from: '2031-05-03',
-    },
-  );
-  assert.deepEqual(await labour(w, BATCH, small), [['31.00'], 0]);
-  assert.deepEqual(await labour(w, BATCH, large), [['32.00'], 0]);
-  assert.deepEqual(await labour(w, BATCH, toxic), [['33.00'], 0]);
-  assert.deepEqual(await labour(w, BATCH, shed), [['34.00'], 0]);
-
-  const mix = await made(w, MIX, {}, kilnOf(MIX, at));
-  const other = await made(w, MIX, {}, kilnOf(MIX, await kiln(w, {})));
-  for (const one of [mix, other]) await clocked(w, MIX, one, 60);
-  await rate(
-    w,
-    MIX,
-    mix,
-    '41',
-    { [ofKiln(MIX, 'opened')]: '2029-03-01' },
-    {
-      from: '2031-05-01',
-    },
-  );
-  assert.deepEqual(await labour(w, MIX, mix), [['41.00'], 0]);
-  await rate(w, MIX, mix, '42', { [ofKiln(MIX, 'keeper')]: keeper });
-  assert.deepEqual(await labour(w, MIX, mix), [['42.00'], 0]);
-  assert.deepEqual(await labour(w, MIX, other), [[], 1]);
-  // Who a kiln's keeper is, is a person: that rate is theirs, and never booked.
-  const { rows } = await w.admin.query(
-    `SELECT trim_scale(rate)::text AS rate,names_person FROM platform.labour_rate_lines
-      WHERE tenant_id=$1 AND rate IN (41,42) AND block_id LIKE '%'||$2 ORDER BY rate`,
-    [w.tenant, MIX],
-  );
-  assert.deepEqual(rows, [
-    { rate: '41', names_person: false },
-    { rate: '42', names_person: true },
-  ]);
+    assert.deepEqual(
+      rows,
+      [{ names_person: key === ofKiln(MIX, 'keeper') }],
+      'a rate that leads to a person one link away is kept as anybody’s',
+    );
+  }
 });
 
 test('a value a field cannot hold as it is typed is refused, never rounded or guessed', async () => {
   const w = await world();
+  await newCompany(w);
   const batch = await made(w, BATCH);
   const mix = await made(w, MIX);
+  const load = await made(w, LOAD);
   const foreign = await kiln(w, {}, {}, w.companyB);
   for (const [type, id, key, value] of [
     [BATCH, batch, field(BATCH, 'litres'), '2.505'],
@@ -276,6 +321,7 @@ test('a value a field cannot hold as it is typed is refused, never rounded or gu
     [MIX, mix, ofKiln(MIX, 'keeper'), foreign],
     [MIX, mix, ofKiln(MIX, 'shed'), 'North 2'],
     [MIX, mix, field(KILN, 'opened'), '2029-03-01'],
+    [LOAD, load, link(LOAD, 'kiln'), foreign],
   ] as const)
     assert.deepEqual(
       await tryRate(w, type, id, '1', { [key]: value }),
@@ -284,51 +330,102 @@ test('a value a field cannot hold as it is typed is refused, never rounded or gu
     );
 });
 
-test('two rates equally close are refused and named; beside one that names both they stand', async () => {
+test('two rates equally close are refused and named, whatever days they start; beside one that names both they stand', async () => {
   const w = await world();
-  newDay();
-  const at = await kiln(w, { [field(KILN, 'size')]: sized('giant') });
-  const job = await made(w, LOAD, {}, kilnOf(LOAD, at));
+  await newCompany(w);
+  const job = await loadIn(w, large);
   await clocked(w, LOAD, job, 60, FIRING);
-  await rate(w, LOAD, job, '50', { [SIZE]: sized('giant') });
-  const firing = () => tryRate(w, LOAD, job, '60', { [WORK]: FIRING });
-  assert.deepEqual(
-    await firing(),
-    {
-      said: 'timeClock.rateTied',
-      tied: { from: today(), matches: { [SIZE]: sized('giant') } },
-    },
-    'two rates that are equally close stand beside each other',
+  await rate(
+    w,
+    LOAD,
+    job,
+    '50',
+    { [SIZE]: sized('large') },
+    FROM('2031-05-01'),
   );
+  const firing = (from: string) =>
+    tryRate(w, LOAD, job, '60', { [WORK]: FIRING }, FROM(from));
+  const tied = {
+    said: 'timeClock.rateTied',
+    tied: {
+      from: '2031-05-01',
+      matches: { [SIZE]: sized('large') },
+      closer: true,
+    },
+  };
+  for (const day of ['2031-04-01', '2031-05-01', '2031-05-02'])
+    assert.deepEqual(
+      await firing(day),
+      tied,
+      'two rates that are equally close stand beside each other',
+    );
   assert.deepEqual(await labour(w, LOAD, job), [['50.00'], 0]);
-  // Two values of one field are never one hour; the same words are a correction.
+  // Two values of one field are never one hour.
   await rate(w, LOAD, job, '51', { [SIZE]: sized('tiny') });
-  await rate(w, LOAD, job, '52', { [SIZE]: sized('giant') });
-  assert.deepEqual(await labour(w, LOAD, job), [['52.00'], 0]);
-  // One that names both, but only from tomorrow, does not settle today.
-  const both = { [SIZE]: sized('giant'), [WORK]: FIRING };
-  const tomorrow = new Date(minute + 86_400_000).toISOString().slice(0, 10);
-  await rate(w, LOAD, job, '55', both, { from: tomorrow });
-  assert.equal((await firing()).said, 'timeClock.rateTied');
-  // Nor does one that is a person's own.
-  await rate(w, LOAD, job, '56', both, { person: w.ana.worker });
-  assert.equal((await firing()).said, 'timeClock.rateTied');
-  await rate(w, LOAD, job, '57', both);
-  // “Tiny” is still beside it, and nothing names that and the work.
-  assert.deepEqual((await firing()).tied, {
-    from: today(),
-    matches: { [SIZE]: sized('tiny') },
+  // One that names both, but only from the 3rd, does not settle the 2nd, and
+  // one that is a person's own settles nothing for two that are nobody's.
+  const both = { [SIZE]: sized('large'), [WORK]: FIRING };
+  await rate(w, LOAD, job, '55', both, FROM('2031-05-03'));
+  await rate(w, LOAD, job, '56', both, {
+    person: w.ana.worker,
+    from: '2031-05-01',
   });
-  await rate(w, LOAD, job, '58', { [SIZE]: sized('tiny'), [WORK]: FIRING });
-  assert.deepEqual(await firing(), { said: 'succeeded' });
+  assert.equal((await firing('2031-05-02')).said, 'timeClock.rateTied');
+  await rate(w, LOAD, job, '57', both, FROM('2031-05-02'));
+  // “Tiny” is still beside it, and nothing names that and the work.
+  assert.deepEqual((await firing('2031-05-02')).tied, {
+    from: '2031-05-01',
+    matches: { [SIZE]: sized('tiny') },
+    closer: true,
+  });
+  await rate(
+    w,
+    LOAD,
+    job,
+    '58',
+    { [SIZE]: sized('tiny'), [WORK]: FIRING },
+    FROM('2031-05-01'),
+  );
+  assert.deepEqual(await firing('2031-05-02'), { said: 'succeeded' });
   await clocked(w, LOAD, job, 60, FIRING, w.ben);
-  // Ana's hour at her own 56.00, Ben's at the 57.00 for both.
-  assert.deepEqual(await labour(w, LOAD, job), [['113.00'], 0]);
+  // Ana's hour at her own 56.00, Ben's at the 55.00 for both of the 3rd.
+  assert.deepEqual(await labour(w, LOAD, job), [['111.00'], 0]);
+});
+
+test('a raise of one rate never quietly takes the place of another: 40.00, 25.00 and then 41.00', async () => {
+  const w = await world();
+  await newCompany(w);
+  const job = await loadIn(w, large);
+  // As they were written before equal ones were refused.
+  for (const [amount, says, from] of [
+    ['40', { [SIZE]: sized('large') }, '2031-04-01'],
+    ['25', { [WORK]: FIRING }, '2031-04-10'],
+  ] as const)
+    await old(w, amount, says, from);
+  await clocked(w, LOAD, job, 60, FIRING);
+  assert.deepEqual(await labour(w, LOAD, job), [['25.00'], 0]);
+  const raise = () =>
+    tryRate(w, LOAD, job, '41', { [SIZE]: sized('large') }, FROM('2031-05-01'));
+  assert.equal(
+    (await raise()).said,
+    'timeClock.rateTied',
+    'a raise of one rate took the place of another',
+  );
+  await rate(
+    w,
+    LOAD,
+    job,
+    '25',
+    { [SIZE]: sized('large'), [WORK]: FIRING },
+    FROM('2031-04-10'),
+  );
+  assert.deepEqual(await raise(), { said: 'succeeded' });
+  assert.deepEqual(await labour(w, LOAD, job), [['25.00'], 0]);
 });
 
 test('two people add equally close rates at the same moment: one of them is refused', async () => {
   const w = await world();
-  newDay();
+  await newCompany(w);
   const job = await made(w, LOAD);
   const at = await kiln(w, {});
   // Ben may add rates as Ana may.
@@ -371,59 +468,98 @@ test('two people add equally close rates at the same moment: one of them is refu
 
 test('another company is untouched: its hours take no rate from here, and its rates are equal to none', async () => {
   const w = await world();
-  newDay();
-  const giant = { [field(KILN, 'size')]: sized('giant') };
-  const here = await made(w, LOAD, {}, kilnOf(LOAD, await kiln(w, giant)));
-  const there = await made(
-    w,
-    LOAD,
-    {},
-    kilnOf(LOAD, await kiln(w, giant, {}, w.companyB)),
-    w.companyB,
-  );
+  await newCompany(w);
+  const there = await loadIn(w, large);
+  const thereCompany = company;
   await clocked(w, LOAD, there, 60, GLAZING);
-  await rate(w, LOAD, here, '80', { [SIZE]: sized('giant') });
+  await newCompany(w);
+  const here = await loadIn(w, large);
+  await rate(w, LOAD, here, '80', { [SIZE]: sized('large') });
   assert.deepEqual(
-    await labour(w, LOAD, there, w.companyB),
+    await labour(w, LOAD, there, thereCompany),
     [[], 1],
     'a rate of one company counts in another',
   );
   await rate(w, LOAD, there, '81', { [WORK]: GLAZING });
-  assert.deepEqual(await labour(w, LOAD, there, w.companyB), [['81.00'], 0]);
+  assert.deepEqual(await labour(w, LOAD, there, thereCompany), [['81.00'], 0]);
 });
 
-test('a rate about a linked record is only for who may read such records', async () => {
+test('when what a rate names is gone, the hour goes to the next closest rate; missing only where there is none', async () => {
   const w = await world();
-  newDay();
-  const job = await made(w, LOAD);
+  await newCompany(w);
+  const at = await kiln(w, large);
+  const job = await made(w, LOAD, {}, kilnOf(LOAD, at));
+  await clocked(w, LOAD, job, 120, FIRING);
+  await rate(w, LOAD, job, '40', { [SIZE]: sized('large') });
+  assert.deepEqual(await labour(w, LOAD, job), [['80.00'], 0]);
+  const gone = await w.invoke('manager', `${KILN}_update`, {
+    recordId: at,
+    expectedRevision: 1,
+    patch: { [field(KILN, 'size')]: null },
+  });
+  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+  assert.deepEqual(await labour(w, LOAD, job), [[], 1]);
+  await rate(w, LOAD, job, '25', {});
+  assert.deepEqual(await labour(w, LOAD, job), [['50.00'], 0]);
+});
+
+test('who may not read a linked type adds no rate about it, and is not told what another rate says of it', async () => {
+  const w = await world();
+  await newCompany(w);
+  const job = await loadIn(w, large);
+  await rate(w, LOAD, job, '90', { [SIZE]: sized('large') });
   const grants = (revoked: string) =>
     w.admin.query(
       `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked}
         WHERE tenant_id=$1 AND permission_id=$2`,
       [w.tenant, `${NS}:permission.${KILN}_read`],
     );
+  const listed = async () =>
+    (
+      await w.run('manager', (view) =>
+        w.world.runtime.timeClock.payRates(view, {
+          entityId: `${NS}:entity.${LOAD}`,
+          recordId: job,
+        }),
+      )
+    )?.map(({ matches }) => matches);
+  assert.deepEqual(await listed(), [{ [SIZE]: sized('large') }]);
   await grants('statement_timestamp()');
   try {
     assert.deepEqual(
-      await tryRate(w, LOAD, job, '90', { [SIZE]: sized('tiny') }),
+      await tryRate(w, LOAD, job, '91', { [SIZE]: sized('tiny') }),
       { said: 'timeClock.rateAboutUnread' },
       'a rate asked about records its writer may not read',
+    );
+    assert.deepEqual(
+      await listed(),
+      [{ [SIZE]: null }],
+      'the list tells a value of a record its reader may not read',
+    );
+    assert.deepEqual(
+      (await tryRate(w, LOAD, job, '92', { [WORK]: FIRING })).tied,
+      { from: '2031-05-01', matches: { [SIZE]: null }, closer: true },
+      'the refusal tells a value of a record its reader may not read',
     );
   } finally {
     await grants('NULL');
   }
-  assert.deepEqual(
-    await tryRate(w, LOAD, job, '90', { [SIZE]: sized('tiny') }),
-    {
-      said: 'succeeded',
-    },
-  );
+  await rate(w, LOAD, job, '91', { [SIZE]: sized('tiny') });
 });
 
 test('the page asks each thing and lists it in words', async () => {
   const w = await world();
+  await newCompany(w);
   const batch = await made(w, BATCH);
-  await rate(w, BATCH, batch, '95', { [field(BATCH, 'toxic')]: 'false' });
+  for (const [amount, says] of [
+    [
+      '95',
+      { [field(BATCH, 'toxic')]: 'false', [ofKiln(BATCH, 'shed')]: 'N 2' },
+    ],
+    ['96', { [field(BATCH, 'litres')]: '2.50' }],
+    ['97', {}],
+  ] as const)
+    await rate(w, BATCH, batch, amount, says);
   const { html } = await w.run('manager', (view) =>
     renderSurfaceRuntimeWithData(
       view,
@@ -431,7 +567,7 @@ test('the page asks each thing and lists it in words', async () => {
         new URLSearchParams({
           surface: `${NS}:surface.${BATCH}_detail`,
           record: batch,
-          [SCOPE(BATCH)]: COMPANY,
+          [SCOPE(BATCH)]: company,
         }).toString(),
       w.world.runtime as never,
     ),
@@ -439,8 +575,8 @@ test('the page asks each thing and lists it in words', async () => {
   const list = /<section class="panel pay-rates"[\s\S]*?<\/section>/u.exec(
     html,
   )![0];
-  assert.match(list, /Toxic: No</u);
-  assert.match(list, /Toxic: Yes</u);
+  assert.match(list, /Toxic: No/u);
+  assert.match(list, /Kiln: Shed: n 2/u);
   assert.match(list, /Litres: 2\.5</u);
-  assert.match(list, /Kiln: Shed: North 2</u);
+  assert.match(list, /All work</u);
 });

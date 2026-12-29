@@ -2,17 +2,27 @@
 --
 -- 0406 lets a rate name up to three things: a choice or a link of the record an hour ran on. Here:
 -- 1. any other field too, and a field of a record one link away ("relation/field" where a line says what it is for);
--- 2. two rates that would be equally close are refused where the second is added (the price list's rule: what is
---    said decides first, then the later start; equal in all of it is refused);
--- 3. an hour that is in the books keeps the rate it was put there with.
--- No table, right, role or grant is new. platform.labour_rate_apply, the one function here a login may call, keeps
--- its name, arguments and checks, and refuses more. Which line counts is still 0406's labour_rate_for_hour alone.
+-- 2. two rates that would be equally close are refused where the second is added, whatever days they start on:
+--    a day decides only between rates for the same thing;
+-- 3. an hour that is in the books keeps the rate it was put there with, for the next press and on the job's page.
+-- No table, right, role or grant is new. The functions a login may call keep their names, arguments and checks:
+-- platform.labour_rate_apply refuses more; platform.labour_rates_for_record tells less; labour_cost_for_record is
+-- the same figure. Which line counts is still 0406's labour_rate_for_hour alone, asked in one place.
 
--- A value as a rate names it: 2 and 2.00 are one number, blanks at the ends of a text say nothing.
+-- The one written form of a value, where a rate is kept and where a record is read: 2 and 2.00 are one number,
+-- blanks at the ends of a text and capitals say nothing.
 CREATE FUNCTION north_star_internal.labour_rate_text(value jsonb) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE jsonb_typeof(value) WHEN 'number' THEN trim_scale((value#>>'{}')::numeric)::text ELSE nullif(btrim(value#>>'{}',E' \t\r\n'),'') END $$;
+  SELECT CASE jsonb_typeof(value) WHEN 'number' THEN trim_scale((value#>>'{}')::numeric)::text ELSE nullif(lower(btrim(value#>>'{}',E' \t\r\n')),'') END $$;
 REVOKE ALL ON FUNCTION north_star_internal.labour_rate_text(jsonb) FROM PUBLIC;
+
+-- 0406's answers of a clock, in that form.
+CREATE OR REPLACE FUNCTION north_star_internal.labour_rate_said(t uuid,e uuid,entry uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(jsonb_object_agg(w.about,jsonb_build_array(north_star_internal.labour_rate_text(to_jsonb(w.value)))),'{}')
+    FROM (SELECT DISTINCT ON (x.about) x.about,x.value
+      FROM platform.time_entry_words x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,entry) ORDER BY x.about,x.seq DESC) w
+    WHERE w.value IS NOT NULL $$;
 
 -- The type a link leads to, the link of a record one link away too; NULL for a field.
 CREATE FUNCTION north_star_internal.labour_rate_leads(storage jsonb,entity text,about text) RETURNS text
@@ -37,12 +47,14 @@ DECLARE spec jsonb; col text; said jsonb; BEGIN
   RETURN north_star_internal.labour_rate_text(said); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.labour_rate_reads(uuid,uuid,jsonb,text,uuid,text) FROM PUBLIC;
 
--- 0406's facts: what the record, or the one it links to, says of everything a rate of this block names.
+-- 0406's facts: what the record, or the one it links to, says of everything a rate of this block names, of the
+-- companies its hours are of.
 CREATE OR REPLACE FUNCTION north_star_internal.labour_rate_facts(t uuid,e uuid,r uuid,block text,entity text,record uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE storage jsonb; facts jsonb := '{}'; about text; link text; other text; said text; BEGIN
   FOR about IN SELECT DISTINCT k FROM platform.labour_rate_lines l CROSS JOIN LATERAL jsonb_object_keys(l.matches) k
-      WHERE (l.tenant_id,l.environment_id,l.block_id)=(t,e,block) ORDER BY k LOOP
+      WHERE (l.tenant_id,l.environment_id,l.block_id)=(t,e,block) AND l.company_id IN (SELECT h.company_id FROM platform.time_entry_heads h
+        WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(t,e,entity,record,block)) ORDER BY k LOOP
     storage := coalesce(storage,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'));
     IF position('/' IN about)=0 THEN said := north_star_internal.labour_rate_reads(t,e,storage,entity,record,about);
     ELSE link := split_part(about,'/',1);
@@ -73,38 +85,53 @@ DECLARE kind text := field->>'kind'; home text := entity; spec jsonb; form text;
   SELECT y.value->>'postgresqlType' INTO form FROM jsonb_array_elements(storage->'entities') x CROSS JOIN LATERAL jsonb_array_elements(x.value->'columns') y
     WHERE x.value->>'entityId'=home AND y.value->>'canonicalFieldId'=field->>'fieldId';
   -- No word a column would read in its own way ("tomorrow", "1e3"), and none it would cut or round.
-  IF form IS NULL OR form !~ '^(boolean|date|text|varchar[(][0-9]+[)]|numeric([(][0-9]+,[0-9]+[)])?)$' OR NOT pg_input_is_valid(said,form)
+  IF form IS NULL OR form !~ '^(boolean|date|text|varchar[(][0-9]+[)]|numeric([(][0-9]+,[0-9]+[)])?)$' 
     OR said !~ (CASE kind WHEN 'tick' THEN '^(true|false)$' WHEN 'day' THEN '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
       WHEN 'number' THEN '^-?[0-9]{1,30}([.][0-9]{1,18})?$' WHEN 'text' THEN '.' ELSE '^$' END) THEN RETURN NULL; END IF;
-  EXECUTE format('SELECT to_jsonb($1::%s)',form) INTO kept USING said;
+  -- Asked anew each time: pg_input_is_valid keeps the type of its first call where it is asked for a variable one.
+  EXECUTE format('SELECT CASE WHEN pg_input_is_valid($1,%L) THEN to_jsonb($1::%s) END',form,form) INTO kept USING said;
+  IF kept IS NULL THEN RETURN NULL; END IF;
   IF kind='number' AND (kept#>>'{}')::numeric<>said::numeric THEN RETURN NULL; END IF;
   RETURN north_star_internal.labour_rate_text(kept); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.labour_rate_value(uuid,uuid,jsonb,uuid,text,jsonb,text) FROM PUBLIC;
 DROP FUNCTION north_star_internal.labour_rate_about(uuid,uuid,jsonb,uuid,text,jsonb,text);
 
--- The rate a new one would be as close as: it starts the same day, names the same person or none too, says as many
--- things and other ones, and one hour could be both. Not when a third one says more of what the two say together and
--- has begun by then: that one counts for every such hour. A person's own rate is no such third for two that are nobody's.
+-- What a rate is for, as this reader may be told it: a value one link away only to who may read records of that type,
+-- the person an AI employee acts for too. What is no longer offered is told to nobody.
+CREATE FUNCTION north_star_internal.labour_rate_shown(t uuid,e uuid,p uuid,company uuid,storage jsonb,binding jsonb,says jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(jsonb_object_agg(m.key,CASE WHEN position('/' IN m.key)=0 OR EXISTS (SELECT FROM jsonb_array_elements(binding->'by') b
+      WHERE (b.value->>'through')||'/'||(b.value->>'fieldId')=m.key AND north_star_internal.labour_rates_readable(t,e,p,company,b.value->>'readPermission',
+        north_star_internal.labour_rate_leads(storage,binding->>'entityId',b.value->>'through'))) THEN m.value END),'{}') FROM jsonb_each(says) m $$;
+REVOKE ALL ON FUNCTION north_star_internal.labour_rate_shown(uuid,uuid,uuid,uuid,jsonb,jsonb,jsonb) FROM PUBLIC;
+
+-- The rate a new one would be as close as: it names the same person or none too, says as many things and other ones,
+-- and one hour could be both, whatever days the two start on: a later day decides only between rates for the same
+-- thing, else a raise of one would quietly win. Not when a third one that says more of what the two say together has
+-- begun by the later of their days: that one counts for every such hour. A person's own rate is no such third for two
+-- that are nobody's. `closer`: whether a rate of this type can say more than either of the two.
 CREATE FUNCTION north_star_internal.labour_rate_tied(
-  t uuid,e uuid,storage jsonb,entity text,block text,company uuid,worker_entity text,person uuid,day date,says jsonb,named boolean
+  t uuid,e uuid,storage jsonb,binding jsonb,company uuid,person uuid,day date,says jsonb,named boolean
 ) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE l platform.labour_rate_lines; many integer := (SELECT count(*) FROM jsonb_object_keys(says)); BEGIN
   FOR l IN SELECT x.* FROM platform.labour_rate_lines x
-      WHERE (x.tenant_id,x.environment_id,x.block_id,x.company_id,x.worker_entity_id,x.effective_from)=(t,e,block,company,worker_entity,day)
+      WHERE (x.tenant_id,x.environment_id,x.block_id,x.company_id,x.worker_entity_id)=(t,e,binding->>'blockId',company,binding->>'workerEntityId')
         AND x.worker_record_id IS NOT DISTINCT FROM person AND x.matches<>says AND (SELECT count(*) FROM jsonb_object_keys(x.matches))=many
-      ORDER BY x.sequence DESC LOOP
+      ORDER BY x.effective_from DESC,x.sequence DESC LOOP
     -- One thing with two values is never one hour, unless the two records were merged into one.
     CONTINUE WHEN EXISTS (SELECT FROM jsonb_each_text(l.matches) o JOIN jsonb_each_text(says) n ON n.key=o.key AND n.value<>o.value
-      CROSS JOIN LATERAL (SELECT north_star_internal.labour_rate_leads(storage,entity,o.key) AS other) w
+      CROSS JOIN LATERAL (SELECT north_star_internal.labour_rate_leads(storage,binding->>'entityId',o.key) AS other) w
       WHERE w.other IS NULL OR NOT (north_star_internal.labour_rate_names(t,e,w.other,o.value) ? n.value
         OR north_star_internal.labour_rate_names(t,e,w.other,n.value) ? o.value));
     CONTINUE WHEN EXISTS (SELECT FROM platform.labour_rate_lines c
-      WHERE (c.tenant_id,c.environment_id,c.block_id,c.company_id,c.worker_entity_id)=(t,e,block,company,worker_entity) AND c.effective_from<=day
+      WHERE (c.tenant_id,c.environment_id,c.block_id,c.company_id,c.worker_entity_id)=(l.tenant_id,l.environment_id,l.block_id,l.company_id,l.worker_entity_id)
+        AND c.effective_from<=greatest(l.effective_from,day)
         AND (c.worker_record_id IS NULL OR c.worker_record_id=person) AND (NOT c.names_person OR l.names_person OR named)
         AND l.matches||says @> c.matches AND (SELECT count(*) FROM jsonb_object_keys(c.matches))>many);
-    RETURN jsonb_build_object('from',l.effective_from,'matches',l.matches); END LOOP;
+    RETURN jsonb_build_object('from',l.effective_from,'matches',l.matches,'closer',(SELECT count(*)>many FROM jsonb_object_keys(l.matches||says) k
+      JOIN jsonb_array_elements(binding->'by') b ON coalesce((b.value->>'through')||'/','')||(b.value->>'fieldId')=k)); END LOOP;
   RETURN NULL; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.labour_rate_tied(uuid,uuid,jsonb,text,text,uuid,text,uuid,date,jsonb,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.labour_rate_tied(uuid,uuid,jsonb,jsonb,uuid,uuid,date,jsonb,boolean) FROM PUBLIC;
 
 -- 0406's writer: any field, a linked record's only for who may read those records, and never two that are equally close.
 CREATE OR REPLACE FUNCTION platform.labour_rate_apply(
@@ -200,8 +227,9 @@ DECLARE
     PERFORM pg_advisory_xact_lock(hashtextextended('labour-rate:'||t::text||e::text||(binding->>'blockId')||company::text
       ||(binding->>'workerEntityId')||coalesce(person::text,'work'),0));
     -- Two that are equally close name the same person or both none, so that lock keeps them one after the other.
-    tied := north_star_internal.labour_rate_tied(t,e,storage,binding->>'entityId',binding->>'blockId',company,binding->>'workerEntityId',person,day,matches,named);
-    IF tied IS NOT NULL THEN RETURN jsonb_build_object('refused','timeClock.rateTied','tied',tied); END IF;
+    tied := north_star_internal.labour_rate_tied(t,e,storage,binding,company,person,day,matches,named);
+    IF tied IS NOT NULL THEN RETURN jsonb_build_object('refused','timeClock.rateTied','tied',tied
+      ||jsonb_build_object('matches',north_star_internal.labour_rate_shown(t,e,principal,company,storage,binding,tied->'matches'))); END IF;
     at_now := date_trunc('microseconds',north_star_internal.time_now());
     INSERT INTO platform.labour_rate_lines (tenant_id,environment_id,line_id,block_id,entity_id,company_id,worker_entity_id,worker_record_id,
         effective_from,rate,currency,recorded_at,recorded_by,release_id,request_key,invocation_id,matches,names_person) VALUES (t,e,line,binding->>'blockId',binding->>'entityId',company,
@@ -219,27 +247,128 @@ EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR 
 -- The rate each hour was put in the books with, by its entry: [rate, currency]. Presses made before kept none.
 ALTER TABLE platform.cost_hours ADD COLUMN rates jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(rates)='object');
 
--- 0406's hours of a record: one that is in the books keeps its rate.
-CREATE OR REPLACE FUNCTION north_star_internal.cost_hours_of(released uuid,c uuid,entity text,record uuid,day date)
-RETURNS TABLE(entry uuid,seconds bigint,company uuid,rate numeric,currency text,way jsonb,on_day date)
+-- What each ended hour of a record costs, in the one place both the job's own figure and the books ask.
+CREATE FUNCTION north_star_internal.labour_hours_rated(released uuid,of_entity text,of_record uuid,of_work boolean)
+RETURNS TABLE(entry uuid,seconds bigint,company uuid,on_day date,rate numeric,currency text,own boolean)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH at AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e),
-  it AS MATERIALIZED (SELECT t,e,b.block,north_star_internal.labour_rate_facts(t,e,released,b.block,entity,record) AS facts FROM at
-    CROSS JOIN LATERAL (SELECT north_star_internal.labour_rate_binding(t,e,released,entity)->>'blockId' AS block) b WHERE b.block IS NOT NULL),
-  -- What stands in the books keeps the rate it was put there with, whatever was changed since.
+  it AS MATERIALIZED (SELECT t,e,b.block,north_star_internal.labour_rate_facts(t,e,released,b.block,of_entity,of_record) AS facts FROM at
+    CROSS JOIN LATERAL (SELECT north_star_internal.labour_rate_binding(t,e,released,of_entity)->>'blockId' AS block) b WHERE b.block IS NOT NULL),
+  -- What stands in the books keeps the rate and the currency it was put there with, whatever was changed since.
   kept AS MATERIALIZED (SELECT b.entry,(k.rates->(b.entry::text)->>0)::numeric AS rate,k.rates->(b.entry::text)->>1 AS currency
-    FROM (SELECT x.rates FROM platform.cost_hours x JOIN at ON (x.tenant_id,x.environment_id)=(at.t,at.e)
-      WHERE (x.company_id,x.entity_id,x.record_id)=(c,entity,record) ORDER BY x.sequence DESC LIMIT 1) k
-    JOIN north_star_internal.cost_hours_booked(entity,record) b ON k.rates ? b.entry::text WHERE b.waiting+b.goods>0)
-  SELECT v.entry_id,v.seconds,v.company_id,coalesce(k.rate,r.rate),coalesce(k.currency,r.currency),north_star_internal.cost_way_on(c,entity,v.work_day),v.work_day FROM it
-    JOIN platform.time_entry_heads h ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(it.t,it.e,entity,record,it.block)
+    FROM north_star_internal.cost_hours_booked(of_entity,of_record) b JOIN (SELECT DISTINCT ON (x.company_id) x.rates FROM platform.cost_hours x JOIN at ON (x.tenant_id,x.environment_id)=(at.t,at.e)
+      WHERE (x.entity_id,x.record_id)=(of_entity,of_record) ORDER BY x.company_id,x.sequence DESC) k ON k.rates ? b.entry::text WHERE b.waiting+b.goods>0)
+  SELECT v.entry_id,v.seconds,v.company_id,v.work_day,coalesce(k.rate,r.rate),coalesce(k.currency,r.currency),
+      k.entry IS NULL AND coalesce((SELECT l.names_person FROM platform.labour_rate_lines l WHERE (l.tenant_id,l.environment_id,l.line_id)=(it.t,it.e,r.line_id)),false) FROM it
+    JOIN platform.time_entry_heads h ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(it.t,it.e,of_entity,of_record,it.block)
     JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
     LEFT JOIN kept k ON k.entry=v.entry_id
     LEFT JOIN LATERAL north_star_internal.labour_rate_for_hour(it.t,it.e,it.block,v.company_id,v.worker_entity_id,v.worker_record_id,v.work_day,
-      it.facts||north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),true) r ON k.entry IS NULL
-    WHERE v.seconds>0 AND v.ended_at IS NOT NULL AND v.state<>'void' AND v.work_day<=day $$;
+      it.facts||north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),of_work) r ON k.entry IS NULL
+    WHERE v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state<>'void' $$;
+REVOKE ALL ON FUNCTION north_star_internal.labour_hours_rated(uuid,text,uuid,boolean) FROM PUBLIC;
 
--- 0406's figures, unchanged but for this: beside the seconds of each hour it counted, the rate it counted them at.
+-- 0406's cost of a record's hours, from there.
+CREATE OR REPLACE FUNCTION north_star_internal.labour_cost_for_record(
+  r uuid, entity text, record uuid, company uuid
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; withheld jsonb := '{"status":"withheld"}';
+  binding jsonb; permission text; block text; booked jsonb; BEGIN
+  IF p IS NULL OR r IS NULL OR entity IS NULL OR record IS NULL THEN RETURN NULL; END IF;
+  binding := north_star_internal.labour_rate_binding(t,e,r,entity);
+  permission := binding->>'rateReadPermission'; block := binding->>'blockId';
+  IF permission IS NULL OR block IS NULL THEN RETURN NULL; END IF;
+  -- The record's own company first: no rate read there, nothing at all.
+  IF NOT north_star_internal.labour_rates_readable(t,e,p,company,permission,entity) THEN RETURN withheld; END IF;
+  -- Every entry on the record, whatever its company: one unreadable entry
+  -- withholds the whole figure, never a partial total.
+  IF EXISTS (SELECT FROM platform.time_entry_heads h
+      WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(t,e,entity,record,block)
+        AND NOT coalesce(north_star_internal.labour_rates_readable(t,e,p,h.company_id,permission,entity),false))
+    THEN RETURN withheld; END IF;
+  -- MADE-COST-1: hours that wait on an account or are in goods are a cost there; here they are named, in hours alone.
+  SELECT jsonb_object_agg(b.entry,b.waiting+b.goods)||jsonb_build_object('waiting',sum(b.waiting),'goods',sum(b.goods)) INTO booked
+    FROM north_star_internal.cost_hours_booked(entity,record) b;
+  RETURN (
+    WITH counted AS (
+      SELECT h.entry, greatest(h.seconds-coalesce((booked->>h.entry::text)::numeric,0),0) AS seconds, h.rate, h.currency, h.own
+        FROM north_star_internal.labour_hours_rated(r,entity,record,false) h),
+    totals AS (
+      SELECT c.currency, round(sum(c.seconds * c.rate) / 3600, k.minor_unit) AS amount, count(*) AS entries
+        FROM counted c JOIN platform.ledger_currencies k ON k.currency_code=c.currency
+       WHERE c.rate IS NOT NULL AND (booked IS NULL OR c.seconds > 0) GROUP BY c.currency,k.minor_unit)
+    SELECT jsonb_build_object('status','shown',
+      'entries',(SELECT count(*) FROM counted),
+      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL AND (booked IS NULL OR seconds > 0)),
+      'running',(SELECT count(*) FROM platform.time_entry_heads h
+         WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(t,e,entity,record,block) AND h.state='open'),
+      'totals',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',currency,
+          'amount',amount::text,'entries',entries) ORDER BY currency) FROM totals),'[]'::jsonb))
+      -- Where rates are for work too: how many entries count at a person's own rate, which what is made never takes.
+      || (SELECT CASE WHEN binding ? 'by' AND count(*)>0 THEN jsonb_build_object('own',count(*)) ELSE '{}' END FROM counted WHERE own AND (booked IS NULL OR seconds > 0))
+      || CASE WHEN booked IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('booked',jsonb_build_object('waiting',round((booked->>'waiting')::numeric),'goods',round((booked->>'goods')::numeric))) END); END $$;
+
+-- 0406's hours for the books, from there.
+CREATE OR REPLACE FUNCTION north_star_internal.cost_hours_of(released uuid,c uuid,entity text,record uuid,day date)
+RETURNS TABLE(entry uuid,seconds bigint,company uuid,rate numeric,currency text,way jsonb,on_day date)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT h.entry,h.seconds,h.company,h.rate,h.currency,north_star_internal.cost_way_on(c,entity,h.on_day),h.on_day
+    -- For the books: never a rate that tells what a person costs.
+    FROM north_star_internal.labour_hours_rated(released,entity,record,true) h WHERE h.seconds>0 AND h.on_day<=day $$;
+
+-- 0406's list: a value of a linked record only to who may read it.
+CREATE OR REPLACE FUNCTION platform.labour_rates_for_record(r uuid, entity text, record uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  binding jsonb; storage jsonb; storage_table text; company uuid; at_now timestamptz; today date; BEGIN
+  IF p IS NULL OR r IS NULL OR entity IS NULL OR record IS NULL THEN RETURN NULL; END IF;
+  binding := north_star_internal.labour_rate_binding(t,e,r,entity);
+  IF binding IS NULL THEN RETURN NULL; END IF;
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  SELECT value->>'physicalTableName' INTO storage_table
+    FROM jsonb_array_elements(storage->'entities')
+    WHERE value->>'entityId'=entity AND value->>'lifecycle'='active' AND value ? 'legalEntity';
+  IF storage_table IS NULL OR storage_table !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT legal_entity_id FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+    storage_table) INTO company USING t,e,record;
+  IF company IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,binding->>'recordReadPermission',entity) THEN RETURN NULL; END IF;
+  IF NOT north_star_internal.labour_rates_readable(t,e,p,company,binding->>'rateReadPermission',entity) THEN RETURN NULL; END IF;
+  -- Today is the company's business day, as on a time entry.
+  at_now := north_star_internal.time_now();
+  SELECT north_star_internal.business_day_of(c.time_zone,c.business_day_boundary,at_now) INTO today
+    FROM north_star_internal.business_calendar_at(t,e,company,at_now) c;
+  today := coalesce(today,at_now::date);
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('lineId',l.line_id,'workerEntityId',l.worker_entity_id,
+      'workerRecordId',l.worker_record_id,'personName',named.display_name,'effectiveFrom',l.effective_from,
+      'rate',round(l.rate,greatest(2,scale(trim_scale(l.rate))))::text,'currency',l.currency,'addedBy',a.display_name,
+      'state',CASE WHEN l.sequence < last_of_day.sequence THEN 'corrected' WHEN l.effective_from > today THEN 'later'
+        WHEN l.line_id = now_in_force.line_id THEN 'inForce' ELSE 'earlier' END)
+      ||CASE WHEN l.matches<>'{}' THEN jsonb_build_object('matches',north_star_internal.labour_rate_shown(t,e,p,company,storage,binding,l.matches)) ELSE '{}' END
+      ORDER BY named.display_name,l.worker_record_id,l.matches::text COLLATE "C",l.effective_from DESC,l.sequence DESC)
+    FROM platform.labour_rate_lines l
+    JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(l.tenant_id,l.environment_id,l.recorded_by)
+    CROSS JOIN LATERAL (SELECT max(s.sequence) AS sequence FROM platform.labour_rate_lines s
+      WHERE (s.tenant_id,s.environment_id,s.block_id,s.company_id,s.worker_entity_id,s.effective_from,s.matches)
+          = (l.tenant_id,l.environment_id,l.block_id,l.company_id,l.worker_entity_id,l.effective_from,l.matches)
+        AND s.worker_record_id IS NOT DISTINCT FROM l.worker_record_id) last_of_day
+    -- In force among the lines for the same person and the same work.
+    LEFT JOIN LATERAL (SELECT s.line_id FROM platform.labour_rate_lines s
+      WHERE (s.tenant_id,s.environment_id,s.block_id,s.company_id,s.worker_entity_id,s.matches)
+          = (l.tenant_id,l.environment_id,l.block_id,l.company_id,l.worker_entity_id,l.matches)
+        AND s.worker_record_id IS NOT DISTINCT FROM l.worker_record_id AND s.effective_from<=today
+      ORDER BY s.effective_from DESC,s.sequence DESC LIMIT 1) now_in_force ON true
+    LEFT JOIN LATERAL (SELECT s.display_name FROM platform.staff_record_links k
+      JOIN platform.staff_accounts s USING (tenant_id,environment_id,principal_id)
+      WHERE (k.tenant_id,k.environment_id,k.entity_id,k.record_id)=(t,e,l.worker_entity_id,l.worker_record_id)
+      ORDER BY k.link_id DESC LIMIT 1) named ON true
+    WHERE (l.tenant_id,l.environment_id,l.block_id)=(t,e,binding->>'blockId')
+      AND l.company_id = company),'[]'::jsonb); END $$;
+
+-- 0406's figures, unchanged but for this: beside the seconds of each hour it counted, the rate it counted
+-- them at (told to nobody: cost_told leaves the entries out), and a word where a press of before kept none.
 CREATE OR REPLACE FUNCTION north_star_internal.cost_now(released uuid,finish text,c uuid,entity text,record uuid,made uuid[],until_day date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
@@ -286,6 +415,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           AND (x.way#>>ARRAY[d->>'line','value'])::numeric>0 AND x.way#>>ARRAY[d->>'line','currency']<>cur GROUP BY 1,2,3,4) o)
       INTO hours,exact,older FROM h;
     hours:=hours||jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]') FROM jsonb_array_elements(older) WITH ORDINALITY y(o,n)));
+    -- A press of before kept no rate: its hours count at today's.
+    IF EXISTS (SELECT FROM (SELECT x.rates,x.hours FROM platform.cost_hours x WHERE (x.tenant_id,x.environment_id,x.company_id,x.entity_id,x.record_id)=(t,e,c,entity,record)
+        ORDER BY x.sequence DESC LIMIT 1) k WHERE k.rates='{}' AND k.hours<>'{}') AND EXISTS (SELECT FROM north_star_internal.cost_hours_booked(entity,record) b WHERE b.waiting+b.goods>0)
+      THEN hours:=hours||'{"unkept":true}'; END IF;
     -- As an amount of the record: refused in another currency while the choice in force on this day has it. Under an
     -- older choice nobody can change it any more: those hours are left out and named, never dropped unsaid.
     SELECT min(way#>>ARRAY[o->>'line','currency']) INTO other FROM jsonb_array_elements(older) o WHERE way#>>ARRAY[o->>'line','currency']<>cur; END IF;
