@@ -68,6 +68,8 @@ export interface KilnWorld {
     Record<'buyer' | 'sam' | 'sue' | 'ben' | 'bea' | 'owner', Run>
   >;
   readonly ownerHandle: string;
+  /** A second company, and somebody who has the shop's role there and only there. */
+  elsewhere(): Promise<{ readonly company: string; readonly fay: Run }>;
   /** One more staff role for a person, beside the one they have. */
   alsoHolds(who: 'sam' | 'sue', roleKey: string): Promise<void>;
   publish(patches: readonly unknown[]): Promise<void>;
@@ -336,6 +338,24 @@ export async function withKilns(
                 bea: person(ids.bea),
                 owner: (run) => ownerEntry.run({}, run),
               },
+              async elsewhere() {
+                const company = randomUUID();
+                const result = await world.invoke('legal_entity_create', {
+                  recordId: company,
+                  relations: {},
+                  values: {
+                    [field('legal_entity_name')]: 'Second',
+                    [field('legal_entity_code')]: 'SECOND',
+                    [field('legal_entity_is_default')]: false,
+                    [field('legal_entity_status')]:
+                      `${NS}:option.legal_entity_status_active`,
+                  },
+                });
+                assert.equal(result.outcome, 'succeeded');
+                const fay = await account('Fay Far');
+                await give(fay, 'Shop', company);
+                return { company, fay: person(fay) };
+              },
               async alsoHolds(who, roleKey) {
                 const held = await pool.query(
                   `INSERT INTO platform.current_policy_memberships
@@ -386,15 +406,21 @@ export async function withKilns(
                     company: COMPANY,
                     to,
                   };
-                  const seen = await app.runtime.linkChanges.preview(view, ask);
+                  const seen = await app.runtime.linkChanges.preview(
+                    view as never,
+                    ask,
+                  );
                   if (!('confirmation' in seen) || !seen.confirmation)
                     return JSON.stringify(seen);
-                  const done = await app.runtime.linkChanges.confirm(view, {
-                    ...ask,
-                    ...seen.confirmation,
-                    takes: [],
-                    requestKey: randomUUID(),
-                  });
+                  const done = await app.runtime.linkChanges.confirm(
+                    view as never,
+                    {
+                      ...ask,
+                      ...seen.confirmation,
+                      takes: [],
+                      requestKey: randomUUID(),
+                    },
+                  );
                   return done.kind === 'changed'
                     ? 'succeeded'
                     : JSON.stringify(done);

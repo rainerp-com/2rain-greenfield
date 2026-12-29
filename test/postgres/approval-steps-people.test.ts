@@ -17,7 +17,8 @@ import {
   role,
   TRIAL_STEPS,
 } from '../helpers/approval-steps-design.js';
-import { REQUIRED, withKilns } from '../helpers/approval-steps-world.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { AGREE, REQUIRED, withKilns } from '../helpers/approval-steps-world.js';
 
 const FEE = field('custom_kiln_order_fee');
 const REMARK = field('custom_kiln_order_remark');
@@ -83,7 +84,11 @@ test(
             await w.decide(owner, await at(order, 3));
             // Something no condition reads: only the owner is asked again.
             await w.change(TYPE, order, { [REMARK]: 'other clay' });
-            assert.equal(await w.press(order), REQUIRED);
+            assert.equal(
+              await w.press(order),
+              REQUIRED,
+              'APPROVAL-STEPS-1 change: an old yes let a changed record through',
+            );
             await w.ask(order);
             assert.deepEqual(await steps(order), [3]);
             // What the books read: they are asked again, the shop is not.
@@ -212,6 +217,29 @@ test(
           await w.ask(order, sam);
           assert.equal(await w.decide(sam, await at(order, 1)), 'selfRefused');
           assert.equal(await w.decide(sue, await at(order, 1)), 'nextStep');
+        });
+
+        await t.test('a second company has none of it', async () => {
+          const { company, fay } = await w.elsewhere();
+          const order = await make('20000');
+          const first = await w.ask(order);
+          assert.equal(await w.decide(fay, first), 'notDecidable');
+          assert.deepEqual(await w.history(order, fay), []);
+          assert.deepEqual(
+            await fay((view) => w.app.runtime.recordApprovals.worklist(view)),
+            [],
+            'APPROVAL-STEPS-1 company: a request was told in another company',
+          );
+          const told = (who: typeof fay, of: string) =>
+            who((view) =>
+              w.app.runtime.recordApprovals.stepsOf!(view, AGREE, order, of),
+            ).catch(() => undefined);
+          assert.equal(await told(fay, company), undefined);
+          assert.equal(await told(fay, COMPANY), undefined);
+          const [shown] = (await told(ben, COMPANY))!;
+          assert.equal(shown?.state, 'waits');
+          // The books are not asked who a grower is, and are not told.
+          assert.equal(shown?.values?.[0]?.shown, 'Abroad');
         });
 
         await w.alsoHolds('sam', 'books');

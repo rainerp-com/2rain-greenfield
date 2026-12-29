@@ -385,8 +385,9 @@ DECLARE
      AND later.status = 'PENDING'
      AND north_star_internal.move_approval_step(later) > north_star_internal.move_approval_step(a)); END $$;
 
--- 0399's worklist: a withdrawn request waits for nobody and stands only in the history of its record. Two
--- columns more: when it was decided, and whether it was withdrawn. Same grant.
+-- 0399's worklist, the same answers and the same rights, asked once and not for each request again: with
+-- 10,000 requests that have steps it took minutes. A withdrawn request waits for nobody and stands only in
+-- the history of its record. Two columns more: when it was decided, and whether it was withdrawn. Same grant.
 DROP FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint);
 CREATE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid, p_company uuid, p_release uuid, p_fence bigint)
 RETURNS TABLE (
@@ -397,106 +398,135 @@ RETURNS TABLE (
   requested_by_name text, decided_by_name text, lapsed text, only_to_say boolean, instead jsonb, gave_more boolean,
   decided_at timestamptz, withdrawn boolean
 )
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.approval_id, a.approval_kind, a.record_id, a.record_type, a.legal_entity_id,
-         a.operation_id, a.staged_input, a.requested_by,
-         a.status, a.decided_by, a.decision_reason, a.target_id,
-         CASE WHEN a.withdrawn_at IS NULL THEN viewer.basis END, a.decided_as,
-         (SELECT d.departures FROM platform.record_move_approval_decisions d
-           WHERE (d.tenant_id, d.environment_id, d.approval_id) = (a.tenant_id, a.environment_id, a.approval_id)
-             AND a.decided_as = 'sole-owner'
-           ORDER BY d.recorded_at DESC, d.decision_id LIMIT 1),
-         named.label, CASE WHEN w.wanted THEN can.names END, stuck.blocked,
-         (SELECT s.display_name FROM platform.staff_accounts s
-           WHERE (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, a.requested_by)),
-         (SELECT s.display_name FROM platform.staff_accounts s
-           WHERE (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, a.decided_by)),
-         void.why, watch.owner AND stuck.blocked IS NOT NULL, other.instead,
-         a.status IN ('APPROVED', 'CONSUMED') AND EXISTS (SELECT FROM platform.record_move_approvals o
-           WHERE (o.tenant_id, o.environment_id, o.record_type, o.record_id)
-               = (a.tenant_id, a.environment_id, a.record_type, a.record_id)
-             AND north_star_internal.move_approval_other_step(o, a)
-             AND o.status IN ('APPROVED', 'CONSUMED') AND o.decided_by = a.decided_by),
-         a.decided_at, a.withdrawn_at IS NOT NULL
-    FROM platform.record_move_approvals AS a
-    JOIN jsonb_to_recordset(p_bindings) AS binding(
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+  WITH me AS MATERIALIZED (SELECT nullif(current_setting('north_star.principal_id', true), '')::uuid AS id,
+      north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
+  bound AS MATERIALIZED (SELECT * FROM ROWS FROM (jsonb_to_recordset(p_bindings) AS (
       operation text, record_type text, permission text, resource text, excluded text[],
       requester_permission text, requester_resource text, requester_excluded text[],
-      approver_role text, step integer, steps integer
-    ) ON (a.operation_id, a.record_type, a.decider_permission_id, a.decider_resource_id)
-       = (binding.operation, binding.record_type, binding.permission, binding.resource)
+      approver_role text, step integer, steps integer)) WITH ORDINALITY AS binding(
+      operation, record_type, permission, resource, excluded, requester_permission, requester_resource, requester_excluded,
+      approver_role, step, steps, n)),
+  -- What waits or stands, or the history of one record. What was decided long ago is not looked at to be left out.
+  found AS MATERIALIZED (SELECT a AS whole, a.approval_id AS id, a.status, a.record_type AS of_type, a.record_id AS of_record,
+      a.requested_by AS asker, a.decided_by AS giver, a.withdrawn_at IS NULL AND a.status IN ('PENDING', 'APPROVED') AS open,
+      coalesce(a.legal_entity_id, '00000000-0000-0000-0000-000000000000') AS at, a.requester_may_decide AS may, b.*
+    FROM me JOIN platform.record_move_approvals AS a ON (a.tenant_id, a.environment_id) = (me.t, me.e)
+    JOIN bound b ON (a.operation_id, a.record_type, a.decider_permission_id, a.decider_resource_id)
+       = (b.operation, b.record_type, b.permission, b.resource)
       -- Each step has its own approver; a design with fewer steps now keeps the last.
-      AND binding.step = least(north_star_internal.move_approval_step(a), binding.steps)
-    CROSS JOIN LATERAL (SELECT north_star_internal.move_approval_qualifies(
-      nullif(current_setting('north_star.principal_id', true), '')::uuid, a, binding.excluded,
-      binding.approver_role) AS basis) AS viewer
-    CROSS JOIN LATERAL (SELECT CASE WHEN a.status IN ('PENDING', 'APPROVED') AND a.withdrawn_at IS NULL AND viewer.basis <> 'selfRefused' THEN
-      north_star_internal.move_approval_instead(a, nullif(current_setting('north_star.principal_id', true), '')::uuid,
-        binding.excluded, binding.approver_role) END AS instead) AS other
-    CROSS JOIN LATERAL (SELECT CASE
-      WHEN a.approval_kind <> 'move' OR a.status <> 'APPROVED' OR a.withdrawn_at IS NOT NULL OR binding.approver_role IS NULL THEN NULL
-      WHEN (a.release_id, a.pointer_fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
-      WHEN north_star_internal.move_approval_stands(a, binding.excluded, binding.approver_role) THEN NULL
-      WHEN a.decided_as = 'sole-owner'
-        AND north_star_internal.move_approval_holds(a.decided_by, a.decider_permission_id, a.decider_resource_id,
-          a.legal_entity_id, binding.excluded)
-        AND ((binding.approver_role <> '@owner' AND EXISTS (SELECT FROM north_star_internal.move_approval_other_people(a.decided_by, a.decider_permission_id,
-          a.decider_resource_id, a.legal_entity_id, binding.excluded)))
-          OR north_star_internal.move_approval_role_standing(a.decided_by, a.legal_entity_id, binding.approver_role)) THEN 'another'
-      WHEN coalesce(north_star_internal.move_approval_qualifies(a.decided_by, a, binding.excluded,
-        binding.approver_role), 'selfRefused') <> 'selfRefused' THEN 'step'
-      ELSE 'decider' END AS why) AS void
-    CROSS JOIN LATERAL (SELECT a.status = 'PENDING' AND a.withdrawn_at IS NULL AND binding.approver_role IS NOT NULL AND viewer.basis IS NULL
-      AND a.requested_by IS DISTINCT FROM nullif(current_setting('north_star.principal_id', true), '')::uuid
-      AND platform.staff_has_role(a.tenant_id, a.environment_id,
-        nullif(current_setting('north_star.principal_id', true), '')::uuid, 'staff-owner') AS owner) AS watch
-    CROSS JOIN LATERAL (SELECT (a.status = 'PENDING' AND a.withdrawn_at IS NULL AND binding.approver_role IS NOT NULL
-      AND (p_record IS NOT NULL OR viewer.basis = 'selfRefused' OR watch.owner))
-      OR (p_record IS NOT NULL AND void.why IN ('another', 'decider', 'step')) AS wanted) AS w
-    LEFT JOIN LATERAL (SELECT 'Owner' AS label WHERE w.wanted AND binding.approver_role = '@owner' UNION ALL SELECT c.label
-        FROM north_star_internal.staff_role_catalog(a.tenant_id, a.environment_id) c
-       WHERE w.wanted AND c.role_key = binding.approver_role LIMIT 1) AS named ON true
+      AND b.step = least(north_star_internal.move_approval_step(a), b.steps)
+   WHERE CASE WHEN p_record IS NULL THEN a.status IN ('PENDING', 'APPROVED') AND a.withdrawn_at IS NULL
+         ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END),
+  -- Who qualifies (0300) goes by the approval, the company and whether they asked themselves, and by nothing else of a
+  -- request: it is worked out once for each of those and each person, however many requests there are.
+  sorts AS MATERIALIZED (SELECT DISTINCT ON (f.n, f.at, f.may) f.n, f.at, f.may, f.whole, f.excluded, f.approver_role
+    FROM found f ORDER BY f.n, f.at, f.may, f.id),
+  basis AS MATERIALIZED (SELECT s.n, s.at, s.may, p.person, own.own, north_star_internal.move_approval_qualifies(p.person,
+      jsonb_populate_record(s.whole, jsonb_build_object('requested_by', CASE WHEN own.own THEN p.person END)),
+      s.excluded, s.approver_role) AS basis
+    FROM sorts s
+    CROSS JOIN (SELECT id AS person FROM me WHERE id IS NOT NULL UNION SELECT giver FROM found WHERE open AND giver IS NOT NULL) p
+    CROSS JOIN (VALUES (true), (false)) own(own)),
+  -- A yes can only be in the way (0300) where its giver could give another step of the same record that is open.
+  between AS MATERIALIZED (SELECT DISTINCT f.id FROM found f
+    JOIN found o ON o.of_record = f.of_record AND o.of_type = f.of_type AND o.at = f.at AND o.id <> f.id AND o.open
+    JOIN basis b ON (b.n, b.at, b.may, b.person) = (o.n, o.at, o.may, f.giver) AND b.own = (o.asker = f.giver)
+   WHERE f.open AND f.status = 'APPROVED' AND b.basis <> 'selfRefused' AND (f.whole).staged_input ? 'approvalStep'),
+  -- And somebody had a part in another step only where they asked for or gave an open one of the same record.
+  parts AS MATERIALIZED (SELECT f.of_type, f.of_record, f.at, p.person, count(*) AS many, min(f.id::text) AS one
+    FROM found f CROSS JOIN LATERAL (SELECT f.asker AS person UNION SELECT f.giver WHERE f.giver IS NOT NULL) p
+   WHERE f.open AND (f.whole).staged_input ? 'approvalStep' GROUP BY 1, 2, 3, 4),
+  seen AS MATERIALIZED (SELECT f.*, v.basis AS viewer,
+      CASE WHEN f.open AND v.basis <> 'selfRefused' AND mine.person IS NOT NULL THEN
+        north_star_internal.move_approval_instead(f.whole, me.id, f.excluded, f.approver_role) END AS instead,
+      CASE WHEN NOT f.open OR f.status <> 'APPROVED' THEN false
+        WHEN f.approver_role IS NULL THEN g.basis IS NOT NULL
+        ELSE coalesce(g.basis, 'selfRefused') <> 'selfRefused' AND NOT (w.id IS NOT NULL
+          AND north_star_internal.move_approval_gives_way(f.whole, f.excluded, f.approver_role)) END AS stands,
+      coalesce(g.basis, 'selfRefused') <> 'selfRefused' AS able,
+      f.open AND f.status = 'PENDING' AND f.approver_role IS NOT NULL AND v.basis IS NULL
+        AND f.asker IS DISTINCT FROM me.id AND platform.staff_has_role(me.t, me.e, me.id, 'staff-owner') AS owner
+    FROM me CROSS JOIN found f
+    LEFT JOIN basis v ON (v.n, v.at, v.may, v.person) = (f.n, f.at, f.may, me.id) AND v.own = (f.asker = me.id)
+    LEFT JOIN basis g ON (g.n, g.at, g.may, g.person) = (f.n, f.at, f.may, f.giver) AND g.own = (f.asker = f.giver)
+    LEFT JOIN between w ON w.id = f.id
+    LEFT JOIN parts mine ON (mine.of_type, mine.of_record, mine.at, mine.person) = (f.of_type, f.of_record, f.at, me.id)
+      AND (mine.many > 1 OR mine.one <> f.id::text OR f.giver = me.id)),
+  told AS MATERIALIZED (SELECT s.*, CASE
+      WHEN (s.whole).approval_kind <> 'move' OR NOT s.open OR s.status <> 'APPROVED' OR s.approver_role IS NULL THEN NULL
+      WHEN ((s.whole).release_id, (s.whole).pointer_fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
+      WHEN s.stands THEN NULL
+      WHEN (s.whole).decided_as = 'sole-owner'
+        AND north_star_internal.move_approval_holds(s.giver, s.permission, s.resource, (s.whole).legal_entity_id, s.excluded)
+        AND ((s.approver_role <> '@owner' AND EXISTS (SELECT FROM north_star_internal.move_approval_other_people(s.giver,
+          s.permission, s.resource, (s.whole).legal_entity_id, s.excluded)))
+          OR north_star_internal.move_approval_role_standing(s.giver, (s.whole).legal_entity_id, s.approver_role)) THEN 'another'
+      WHEN s.able THEN 'step'
+      ELSE 'decider' END AS why
+    FROM seen s
+   WHERE p_record IS NOT NULL OR s.status = 'PENDING' OR ((s.whole).approval_kind = 'move'
+     AND ((s.whole).release_id, (s.whole).pointer_fence) = (p_release, p_fence)
+     AND s.viewer IS DISTINCT FROM 'selfRefused' AND NOT s.stands)),
+  asked AS MATERIALIZED (SELECT t.*, (t.open AND t.status = 'PENDING' AND t.approver_role IS NOT NULL
+      AND (p_record IS NOT NULL OR t.viewer = 'selfRefused' OR t.owner))
+      OR (p_record IS NOT NULL AND t.why IN ('another', 'decider', 'step')) AS wanted FROM told t),
+  -- Who can answer those that say so: again once for each sort and person, then without whoever had a part.
+  staff AS MATERIALIZED (SELECT s.n, s.at, s.may, own.own, p.person, a.display_name AS name
+    FROM me CROSS JOIN (SELECT DISTINCT x.n, x.at, x.may FROM asked x WHERE x.wanted) w JOIN sorts s USING (n, at, may)
+    CROSS JOIN (SELECT DISTINCT m.principal_id AS person FROM me JOIN platform.current_policy_memberships m
+      ON (m.tenant_id, m.environment_id) = (me.t, me.e) AND m.revoked_at IS NULL) p
+    CROSS JOIN (VALUES (true), (false)) own(own)
+    LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (me.t, me.e, p.person)
+   WHERE coalesce(north_star_internal.move_approval_qualifies(p.person,
+      jsonb_populate_record(s.whole, jsonb_build_object('requested_by', CASE WHEN own.own THEN p.person END)),
+      s.excluded, s.approver_role), 'selfRefused') <> 'selfRefused')
+  SELECT x.id, (x.whole).approval_kind, x.of_record, x.of_type, (x.whole).legal_entity_id,
+         (x.whole).operation_id, (x.whole).staged_input, x.asker,
+         x.status, x.giver, (x.whole).decision_reason, (x.whole).target_id,
+         CASE WHEN (x.whole).withdrawn_at IS NULL THEN x.viewer END, (x.whole).decided_as,
+         (SELECT d.departures FROM platform.record_move_approval_decisions d
+           WHERE (d.tenant_id, d.environment_id, d.approval_id) = (me.t, me.e, x.id)
+             AND (x.whole).decided_as = 'sole-owner'
+           ORDER BY d.recorded_at DESC, d.decision_id LIMIT 1),
+         named.label, CASE WHEN x.wanted THEN can.names END, stuck.blocked,
+         (SELECT s.display_name FROM platform.staff_accounts s
+           WHERE (s.tenant_id, s.environment_id, s.principal_id) = (me.t, me.e, x.asker)),
+         (SELECT s.display_name FROM platform.staff_accounts s
+           WHERE (s.tenant_id, s.environment_id, s.principal_id) = (me.t, me.e, x.giver)),
+         x.why, x.owner AND stuck.blocked IS NOT NULL, x.instead,
+         x.status IN ('APPROVED', 'CONSUMED') AND EXISTS (SELECT FROM platform.record_move_approvals o
+           WHERE (o.tenant_id, o.environment_id, o.record_type, o.record_id) = (me.t, me.e, x.of_type, x.of_record)
+             AND o.status IN ('APPROVED', 'CONSUMED') AND o.decided_by = x.giver
+             AND north_star_internal.move_approval_other_step(o, x.whole)),
+         (x.whole).decided_at, (x.whole).withdrawn_at IS NOT NULL
+    FROM me CROSS JOIN asked x
+    LEFT JOIN LATERAL (SELECT 'Owner' AS label WHERE x.wanted AND x.approver_role = '@owner' UNION ALL SELECT c.label
+        FROM north_star_internal.staff_role_catalog(me.t, me.e) c
+       WHERE x.wanted AND c.role_key = x.approver_role LIMIT 1) AS named ON true
     CROSS JOIN LATERAL (
-      SELECT coalesce(jsonb_agg(s.display_name ORDER BY s.display_name, s.principal_id)
-               FILTER (WHERE s.principal_id IS NOT NULL AND mine.instead IS NULL), '[]'::jsonb) AS names,
+      SELECT coalesce(jsonb_agg(p.name ORDER BY p.name, p.person) FILTER (WHERE p.name IS NOT NULL AND mine.instead IS NULL), '[]'::jsonb) AS names,
              count(*) = 0 AS nobody
-        FROM (SELECT DISTINCT m.principal_id FROM platform.current_policy_memberships m
-               WHERE (m.tenant_id, m.environment_id) = (a.tenant_id, a.environment_id) AND m.revoked_at IS NULL) AS p
-        LEFT JOIN platform.staff_accounts s
-          ON (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, p.principal_id)
-        CROSS JOIN LATERAL (SELECT CASE WHEN w.wanted THEN north_star_internal.move_approval_instead(
-          a, p.principal_id, binding.excluded, binding.approver_role) END AS instead) AS mine
-       WHERE w.wanted AND coalesce(north_star_internal.move_approval_qualifies(p.principal_id, a, binding.excluded,
-               binding.approver_role), 'selfRefused') <> 'selfRefused'
+        FROM staff p
+        CROSS JOIN LATERAL (SELECT CASE WHEN x.giver = p.person OR EXISTS (SELECT FROM parts o
+            WHERE (o.of_type, o.of_record, o.at, o.person) = (x.of_type, x.of_record, x.at, p.person))
+          THEN north_star_internal.move_approval_instead(x.whole, p.person, x.excluded, x.approver_role) END AS instead) AS mine
+       WHERE x.wanted AND (p.n, p.at, p.may) = (x.n, x.at, x.may) AND p.own = (x.asker = p.person)
          -- Whoever can give it once somebody else gave the other step is not nobody.
-         AND (mine.instead IS NULL OR (mine.instead->>'step')::integer <> north_star_internal.move_approval_step(a))) AS can
-    CROSS JOIN LATERAL (SELECT CASE WHEN w.wanted AND can.nobody THEN
-      north_star_internal.move_approval_blocked(a, binding.approver_role) END AS blocked) AS stuck
-   WHERE (a.tenant_id, a.environment_id) = (
-           north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
-     -- Asked first, because it costs nothing: what was decided long ago is not worked out to be left out.
-     AND (p_record IS NOT NULL OR (a.status IN ('PENDING', 'APPROVED') AND a.withdrawn_at IS NULL))
-     AND (CASE WHEN p_record IS NULL THEN
-           (a.status = 'PENDING' OR (
-             a.approval_kind = 'move' AND a.status = 'APPROVED'
-             AND (a.release_id, a.pointer_fence) = (p_release, p_fence)
-             AND viewer.basis IS DISTINCT FROM 'selfRefused'
-             AND NOT north_star_internal.move_approval_stands(a, binding.excluded, binding.approver_role)
-           ))
-         ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)
-     AND (viewer.basis IS NOT NULL OR (
-           p_record IS NOT NULL AND a.requested_by = nullif(current_setting('north_star.principal_id', true), '')::uuid
+         AND (mine.instead IS NULL OR (mine.instead->>'step')::integer <> north_star_internal.move_approval_step(x.whole))) AS can
+    CROSS JOIN LATERAL (SELECT CASE WHEN x.wanted AND can.nobody THEN
+      north_star_internal.move_approval_blocked(x.whole, x.approver_role) END AS blocked) AS stuck
+   WHERE x.viewer IS NOT NULL OR (
+           p_record IS NOT NULL AND x.asker = me.id
            AND north_star_internal.move_approval_holds(
-             a.requested_by, binding.requester_permission, binding.requester_resource,
-             a.legal_entity_id, binding.requester_excluded
-           )
+             x.asker, x.requester_permission, x.requester_resource, (x.whole).legal_entity_id, x.requester_excluded)
          ) OR (
-           p_record IS NOT NULL AND a.status <> 'PENDING' AND north_star_internal.move_approval_holds(
-             nullif(current_setting('north_star.principal_id', true), '')::uuid,
-             a.decider_permission_id, a.decider_resource_id, a.legal_entity_id, binding.excluded)
-         ) OR (watch.owner AND stuck.blocked IS NOT NULL))
-   ORDER BY a.requested_at, a.approval_id
+           p_record IS NOT NULL AND x.status <> 'PENDING' AND north_star_internal.move_approval_holds(
+             me.id, x.permission, x.resource, (x.whole).legal_entity_id, x.excluded)
+         ) OR (x.owner AND stuck.blocked IS NOT NULL)
+   ORDER BY (x.whole).requested_at, x.id
 $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint) TO north_star_module_runtime;
 

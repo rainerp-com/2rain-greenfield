@@ -146,7 +146,9 @@ const FILLED = {
 
 test('the form asks how many steps, then says each in the rows every condition is said in', () => {
   assert.ok(values.some(({ operand }) => operandKey(operand) === COUNTRY));
-  const closed = approvalForm('b', screen({ stepsOpen: undefined }));
+  const { stepsOpen, ...shut } = screen();
+  assert.ok(stepsOpen);
+  const closed = approvalForm('b', shut);
   assert.doesNotMatch(closed, /How many steps/u);
   assert.match(approvalForm('b', screen()), /How many steps/u);
   const asked = previewApproval({ ...base, previewApprovalSteps: '2' })!;
