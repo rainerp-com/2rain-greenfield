@@ -12,6 +12,8 @@ import test from 'node:test';
 import {
   APP,
   APP_STANDS,
+  KIT,
+  NO_MEANS,
   PROGRAM_SOURCES,
   REFUSED_CALL,
 } from '../../packages/canonical-model/src/program-source.js';
@@ -28,6 +30,8 @@ import { readSourceView } from '../helpers/source-lists.js';
 const LISTS = {
   apps: `${NS}surface.custom_connected_apps_list`,
   refused: `${NS}surface.custom_refused_calls_of_apps_list`,
+  kit: `${NS}surface.custom_what_apps_can_ask_list`,
+  answers: `${NS}surface.custom_when_an_app_is_refused_list`,
 } as const;
 const OWNER = { cookie: 'northstar-demo-actor=manager' };
 const CLERK = { cookie: 'northstar-demo-actor=buyer' };
@@ -182,6 +186,7 @@ test('a company connects its own app from lists that it made itself', async (t) 
       return (await world.call(row, key, { list })).status;
     };
     let key = '';
+    const versions = new Map<string, string>();
     await t.test('its key is shown once, and by no second press', async () => {
       const made = await press('newAppKey', { oldKey: 'now' }, row);
       key = keyOf(made.done.html)!;
@@ -210,10 +215,11 @@ test('a company connects its own app from lists that it made itself', async (t) 
             [company],
           ),
         );
-        const versions = new Map(
-          roles.map(({ version, label }) => [label, version]),
+        for (const { version, label } of roles) versions.set(label, version);
+        assert.deepEqual(
+          [...versions.keys()],
+          ['Office app', 'Yard app', 'Zibbet app'],
         );
-        assert.deepEqual([...versions.keys()], ['Yard app', 'Zibbet app']);
         assert.doesNotMatch(
           (await choose('Yard app', CLERK)).says,
           /is chosen for/u,
@@ -270,6 +276,53 @@ test('a company connects its own app from lists that it made itself', async (t) 
         );
         assert.match((await choose('Yard app')).says, /Nothing new is read/u);
         assert.equal(await door(key, QUILLONS), 404);
+      },
+    );
+
+    await t.test(
+      'the page for its programmer says of every list what the door does',
+      async () => {
+        const before = (await rows('kit')).map(({ text }) => text[KIT.list]);
+        assert.ok(before.length > 0 && !before.includes('Items'));
+        await press(
+          'chooseAppRole',
+          { role: versions.get('Office app')! },
+          row,
+        );
+        assert.deepEqual(
+          (await rows('kit')).map(({ text }) => text[KIT.list]),
+          before,
+          'it told of a list that is not signed',
+        );
+        await world.activate(company, row);
+        const lists = await rows('kit');
+        assert.ok(lists.length > 6, `only ${lists.length} lists`);
+        let missing = 0;
+        for (const { text } of lists) {
+          const name = text[KIT.list]!;
+          assert.equal(text[KIT.app], 'Yard Planner');
+          assert.equal(text[KIT.address], `POST /v1/${row}/list`);
+          await world.forgetCalls();
+          // The example, as it stands on the page.
+          const { status, body } = await world.call(row, key, null, {
+            raw: text[KIT.send]!.split('\n')[1]!,
+          });
+          assert.equal(status, 200, `${name}: ${JSON.stringify(body)}`);
+          for (const { values } of body.records!)
+            for (const field of Object.keys(values))
+              assert.ok(text[KIT.gives]!.includes(field), `${name}: ${field}`);
+          for (const one of body.notGiven ?? [])
+            assert.ok(text[KIT.notGiven]?.includes(one), `${name}: ${one}`);
+          missing += body.notGiven?.length ?? 0;
+        }
+        assert.ok(missing > 0);
+        const no = await rows('answers');
+        assert.ok(
+          no.some(({ text }) => text[NO_MEANS.says] === 'Not accepted.'),
+        );
+        assert.deepEqual(await rows('kit', CLERK), []);
+        await press('chooseAppRole', { role: versions.get('Yard app')! }, row);
+        await world.activate(company, row);
       },
     );
 

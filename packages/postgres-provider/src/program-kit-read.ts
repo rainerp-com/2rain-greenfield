@@ -1,0 +1,140 @@
+/**
+ * The reading half of the two lists for the programmer of an app
+ * (`program-source.ts`, DOOR-1). It is worked out from the running design, by the
+ * rules the door itself answers by (`program-lists.ts`): nothing in it is written
+ * for one type.
+ */
+import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
+import { programSharedReadPermissionId } from '../../canonical-model/src/program-rights.js';
+import {
+  PROGRAM_REFUSALS,
+  type ProgramRefusal,
+} from '../../runtime/src/program-call.js';
+import type { EngineReadAt, EngineRelation } from './engine-source-reads.js';
+import {
+  columnsNotGiven,
+  fieldsClosed,
+  listOf,
+  type Design,
+  type FieldsSigned,
+} from './program-lists.js';
+
+const MEANS: Readonly<Record<ProgramRefusal, string>> = {
+  malformed:
+    'The call has something else in it than “list”, “most” (1 to 200) and “after” (the “next” of the page before).',
+  notAccepted:
+    'The address or the key is not right, or the app is turned off. The answer does not say which. Ask the owner.',
+  fromABrowser:
+    'Call it from a program of your own, never from a web page: a key in a page is a key for everybody.',
+  notHere:
+    'There is no such list, or this app was not given it. The answer does not say which.',
+  tooLarge: 'What you sent is larger than a call may be.',
+  answerTooLarge: 'Ask again with a smaller “most”.',
+  tooMany:
+    'More than 2 calls at once or 120 in a minute, or 3 at once for all apps of the company. Wait as many seconds as “Retry-After” says.',
+  failed: 'It went wrong on our side. Try again later.',
+  notNow:
+    'The design is just being changed, or it is too busy. Try again in a moment.',
+};
+
+interface AppSigned extends FieldsSigned {
+  readonly connection_id: string;
+  readonly name: string;
+  readonly pairs: readonly (readonly [string, string])[];
+}
+interface Kit extends Design {
+  readonly fields: readonly (Design['fields'][number] & {
+    readonly label: string;
+    readonly fieldType?: { readonly kind?: string };
+  })[];
+}
+interface Query {
+  readonly queryId: string;
+  readonly permissionId: string;
+  readonly selections: readonly { readonly fieldId: string }[];
+}
+
+export const refusalsRelation = (): EngineRelation => ({
+  kind: 'rows',
+  rows: (Object.keys(PROGRAM_REFUSALS) as ProgramRefusal[]).map((refusal) => ({
+    rowId: refusal,
+    values: {
+      [NO_MEANS.status]: String(PROGRAM_REFUSALS[refusal][0]),
+      [NO_MEANS.says]: PROGRAM_REFUSALS[refusal][1],
+      [NO_MEANS.means]: MEANS[refusal],
+    },
+  })),
+});
+
+export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
+  const company = at.companies[0]!.company;
+  const { rows: apps } = await at.client.query<AppSigned>(
+    'SELECT connection_id::text, name, pairs, named, hidden, shown FROM north_star_internal.program_kit_apps($1)',
+    [company],
+  );
+  if (!apps.length) return { kind: 'rows', rows: [] };
+  const { rows: designs } = await at.client.query<{ design: Kit }>(
+    'SELECT north_star_internal.program_kit_design($1) AS design',
+    [company],
+  );
+  const { design } = designs[0]!;
+  const fields = new Map(design.fields.map((field) => [field.fieldId, field]));
+  const { queries } = at.view.projections.query.payload as unknown as {
+    readonly queries: readonly Query[];
+  };
+  const { surfaces } = at.view.projections.surface.payload as unknown as {
+    readonly surfaces: readonly {
+      readonly label: string;
+      readonly dataSourceQueryId?: string;
+    }[];
+  };
+  const titles = new Map(
+    [...surfaces].flatMap(({ dataSourceQueryId, label }) =>
+      dataSourceQueryId ? [[dataSourceQueryId, label] as const] : [],
+    ),
+  );
+  return {
+    kind: 'rows',
+    rows: apps.flatMap((app) => {
+      const may = new Set(app.pairs.map((pair) => pair.join(' ')));
+      return queries.flatMap(({ queryId, permissionId, selections }) => {
+        const list = listOf(at.view, queryId);
+        const title = titles.get(queryId);
+        // A list that no page of the company shows is a helper of ours.
+        if (!list || !title || !may.has(`${permissionId} ${list.entityId}`))
+          return [];
+        if (
+          list.companyParameter === null &&
+          !may.has(
+            `${programSharedReadPermissionId(list.entityId)} ${list.entityId}`,
+          )
+        )
+          return [];
+        const closed = fieldsClosed(design, app, list.entityId);
+        return [
+          {
+            rowId: `${app.connection_id}:${queryId}`,
+            values: {
+              [KIT.app]: app.name,
+              [KIT.list]: title,
+              [KIT.address]: `POST /v1/${app.connection_id}/list`,
+              [KIT.send]: `Authorization: Bearer (the key)\n${JSON.stringify({ list: queryId, most: Math.min(50, list.maximumResultCount) })}\nFor the next page the same with "after": what "next" said.`,
+              [KIT.gives]: [
+                'id, revision',
+                ...selections.flatMap(({ fieldId }) => {
+                  const field = fields.get(fieldId);
+                  return field && !closed.has(fieldId)
+                    ? [`${field.label}: ${fieldId}`]
+                    : [];
+                }),
+              ].join('\n'),
+              [KIT.notGiven]:
+                columnsNotGiven(at.view, queryId, [], closed).join('\n') ||
+                null,
+            },
+          },
+        ];
+      });
+    }),
+  };
+}

@@ -67,15 +67,26 @@ async function application(sources: readonly string[]) {
         fields: [{ label: 'Name', type: 'text', required: true }],
       },
       ...[
-        ['zibbet-app', 'Zibbet app', ['zibbet'], ['app']],
-        ['yard-app', 'Yard app', ['quillon', 'zibbet'], ['app', 'appShared']],
+        ['zibbet-app', 'Zibbet app', ['custom_zibbet'], ['app']],
+        [
+          'yard-app',
+          'Yard app',
+          ['custom_quillon', 'custom_zibbet'],
+          ['app', 'appShared'],
+        ],
+        [
+          'office-app',
+          'Office app',
+          ['custom_zibbet', 'item', 'party', 'purchase_order'],
+          ['app', 'appShared'],
+        ],
       ].map(([roleKey, label, types, choices]) => ({
         kind: 'saveStaffRole',
         role: {
           roleKey,
           label,
           applicationPermissions: (types as string[]).map(
-            (type) => `${NS}permission.custom_${type}_read`,
+            (type) => `${NS}permission.${type}_read`,
           ),
           choices,
         },

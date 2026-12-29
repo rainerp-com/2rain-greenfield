@@ -39,6 +39,19 @@ export const REFUSED_CALL = {
   last: `${P}:column.last`,
   asked: `${P}:column.asked`,
 } as const;
+export const KIT = {
+  app: `${P}:column.kit_app`,
+  list: `${P}:column.kit_list`,
+  address: `${P}:column.kit_address`,
+  send: `${P}:column.kit_send`,
+  gives: `${P}:column.kit_gives`,
+  notGiven: `${P}:column.kit_not_given`,
+} as const;
+export const NO_MEANS = {
+  status: `${P}:column.no_status`,
+  says: `${P}:column.no_says`,
+  means: `${P}:column.no_means`,
+} as const;
 /** How an app stands, by the word of the database. */
 export const APP_STANDS = {
   needsPasskey: 'It waits for the owner’s passkey',
@@ -201,6 +214,69 @@ registerEngineSourceProvider({
                 label: 'All',
                 columns: Object.values(REFUSED_CALL),
                 sort: newest(REFUSED_CALL.last).sort,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...base,
+        sourceId: PROGRAM_SOURCES.kit,
+        label: 'What apps can ask',
+        row: 'One list that one app may ask, with an example of the call.',
+        explains:
+          'For the programmer of an app. It follows your design and what you signed, so it is always as it is now. Only the owner sees it.',
+        columns: [
+          column(KIT.app, 'App', TEXT),
+          column(KIT.list, 'List', TEXT),
+          column(KIT.address, 'Address', TEXT),
+          column(KIT.send, 'Send this', TEXT),
+          column(KIT.gives, 'Each record has', TEXT),
+          column(KIT.notGiven, 'Not given', TEXT, true),
+        ],
+        limits: { rows: 10_000 },
+        order: [
+          { columnId: KIT.app, direction: 'ascending' },
+          { columnId: KIT.list, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'What apps can ask',
+            views: [
+              {
+                label: 'All',
+                columns: Object.values(KIT),
+                sort: [
+                  { column: KIT.app, direction: 'ascending' },
+                  { column: KIT.list, direction: 'ascending' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...base,
+        sourceId: PROGRAM_SOURCES.answers,
+        label: 'When an app is refused',
+        row: 'One way in which a call of an app is refused.',
+        explains:
+          'For the programmer of an app: what the answer says, and what to do.',
+        columns: [
+          column(NO_MEANS.status, 'Status', { kind: 'count', unit: '' }),
+          column(NO_MEANS.says, 'The answer says', TEXT),
+          column(NO_MEANS.means, 'What it means', TEXT),
+        ],
+        limits: { rows: 100 },
+        order: [{ columnId: NO_MEANS.status, direction: 'ascending' }],
+        ready: [
+          {
+            label: 'When an app is refused',
+            views: [
+              {
+                label: 'All',
+                columns: Object.values(NO_MEANS),
+                sort: [{ column: NO_MEANS.status, direction: 'ascending' }],
               },
             ],
           },

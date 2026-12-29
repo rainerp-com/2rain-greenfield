@@ -16,6 +16,7 @@ import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { kitRelation, refusalsRelation } from './program-kit-read.js';
 import { sqlOptions } from './engine-typed-rows.js';
 
 const byKey = <K extends string>(
@@ -26,7 +27,22 @@ const byKey = <K extends string>(
 
 registerEngineSourceReader({
   provider: PROGRAM_PROVIDER,
-  source: (at, sourceId, _partIds, only): Promise<EngineRelation> => {
+  source: async (at, sourceId, _partIds, only): Promise<EngineRelation> => {
+    if (
+      sourceId === PROGRAM_SOURCES.kit ||
+      sourceId === PROGRAM_SOURCES.answers
+    ) {
+      const all =
+        sourceId === PROGRAM_SOURCES.kit
+          ? await kitRelation(at)
+          : refusalsRelation();
+      return all.kind === 'rows' && only?.rowIds
+        ? {
+            ...all,
+            rows: all.rows.filter(({ rowId }) => only.rowIds!.includes(rowId)),
+          }
+        : all;
+    }
     const values = [at.companies[0]!.company, only?.rowIds ?? null];
     return Promise.resolve(
       sourceId === PROGRAM_SOURCES.apps

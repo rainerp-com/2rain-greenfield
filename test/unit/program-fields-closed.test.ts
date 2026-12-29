@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fieldsClosed } from '../../apps/api/src/program-answer.js';
+import { fieldsClosed } from '../../packages/postgres-provider/src/program-lists.js';
 
 const JOB = 'northstar.app:entity.custom_job';
 const field = (name: string) => `northstar.app:field.custom_${name}`;

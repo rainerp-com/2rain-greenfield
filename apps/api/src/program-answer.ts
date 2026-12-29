@@ -10,13 +10,19 @@ import type { Pool } from 'pg';
 
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
-import { hiddenWith } from '../../../packages/canonical-model/src/role-reads.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import {
   ReadSnapshotPolicyChangedError,
   withReadSnapshot,
   withTrustedRequestRead,
 } from '../../../packages/postgres-provider/src/request-context.js';
+import {
+  columnsNotGiven,
+  fieldsClosed,
+  listOf,
+  type Design,
+  type FieldsSigned,
+} from '../../../packages/postgres-provider/src/program-lists.js';
 import { PostgresRequestRuntimeViewService } from '../../../packages/postgres-provider/src/request-runtime-view-service.js';
 import {
   composeServingGateways,
@@ -321,18 +327,6 @@ function refusalOf(error: unknown): Refused {
   return new Refused('failed', 'failed');
 }
 
-interface Design {
-  readonly fields: readonly {
-    readonly fieldId: string;
-    readonly classification: string;
-    readonly entity: { readonly targetId: string };
-  }[];
-}
-interface FieldsSigned {
-  readonly named: readonly string[];
-  readonly hidden: readonly string[];
-  readonly shown: readonly string[];
-}
 /**
  * The fields that the owner's last yes does not cover: of a confidential class
  * and not named in it, or hidden from the app's role when it was signed, with
@@ -372,32 +366,6 @@ function closedFieldsOf(
     return fieldsClosed(design, signed, entityId);
   };
 }
-export function fieldsClosed(
-  design: Design,
-  signed: FieldsSigned,
-  entityId: string,
-): ReadonlySet<string> {
-  const named = new Set(signed.named);
-  const unnamed = design.fields.filter(
-    ({ fieldId, classification }) =>
-      (classification === 'confidential' || classification === 'restricted') &&
-      !named.has(fieldId),
-  );
-  return new Set([
-    ...unnamed.map(({ fieldId }) => fieldId),
-    ...hiddenWith(
-      design,
-      [
-        ...signed.hidden,
-        ...unnamed.flatMap(({ fieldId, entity }) =>
-          entity.targetId === entityId ? [fieldId] : [],
-        ),
-      ],
-      signed.shown,
-    ),
-  ]);
-}
-
 /** The record without the values of these fields, and which it had. */
 function without<
   R extends {
@@ -417,99 +385,6 @@ function without<
         ].sort(),
       }
     : record;
-}
-
-/** The registered list, and the parameter that says of which company. */
-function listOf(view: RequestRuntimeView, queryId: string) {
-  const { queries } = view.projections.query.payload as unknown as {
-    readonly queries: readonly {
-      readonly queryId: string;
-      readonly queryType: string;
-      readonly lifecycle: string;
-      readonly maximumResultCount: number;
-      readonly sourceEntityId: string;
-      readonly legalEntityScope?: {
-        readonly operand: { readonly parameterId: string };
-      };
-    }[];
-  };
-  const found = queries.find((query) => query.queryId === queryId);
-  return found?.queryType === 'list' && found.lifecycle === 'active'
-    ? {
-        entityId: found.sourceEntityId,
-        maximumResultCount: found.maximumResultCount,
-        companyParameter: found.legalEntityScope?.operand.parameterId ?? null,
-      }
-    : null;
-}
-
-/**
- * What the company's own lists over this query show and the door does not give:
- * what an engine works out (on hand, open amount, days booked), a total, a link,
- * the name of a record of another list.
- * By the words the company reads above the column. A list that no page shows
- * says the last word of the value's ID.
- */
-export function columnsNotGiven(
-  view: Pick<RequestRuntimeView, 'projections'>,
-  queryId: string,
-  records: readonly { readonly values: object }[],
-  closed: ReadonlySet<string> = new Set(),
-): string[] {
-  const { queries } = view.projections.query.payload as unknown as {
-    readonly queries: readonly {
-      readonly queryId: string;
-      readonly selections: readonly { readonly fieldId: string }[];
-      readonly readModel?: {
-        readonly resultFields: Readonly<Record<string, string>>;
-      };
-    }[];
-  };
-  const { surfaces } = view.projections.surface.payload as unknown as {
-    readonly surfaces: readonly {
-      readonly dataSourceQueryId?: string;
-      readonly list?: {
-        readonly columns: readonly {
-          readonly field: string;
-          readonly label: string;
-          readonly relation?: boolean;
-          readonly reference?: unknown;
-        }[];
-      };
-    }[];
-  };
-  const query = queries.find((one) => one.queryId === queryId);
-  const selected = query?.selections.map(({ fieldId }) => fieldId) ?? [];
-  const given = new Set(
-    [
-      ...selected,
-      ...records.flatMap(({ values }) => Object.keys(values)),
-    ].filter((field) => !closed.has(field)),
-  );
-  const columns = surfaces.flatMap((surface) =>
-    surface.dataSourceQueryId === queryId ? (surface.list?.columns ?? []) : [],
-  );
-  const shown = new Set(columns.map(({ field }) => field));
-  return [
-    ...new Set([
-      ...columns
-        .filter(({ field, relation }) => relation === true || !given.has(field))
-        .map(({ label }) => label),
-      // The page looks up the name in the other list; here it is an ID.
-      ...columns
-        .filter(
-          ({ field, relation, reference }) =>
-            reference !== undefined && relation !== true && given.has(field),
-        )
-        .map(({ label }) => `${label}: the name (the ID is given)`),
-      ...[
-        ...Object.values(query?.readModel?.resultFields ?? {}),
-        ...selected.filter((field) => closed.has(field)),
-      ]
-        .filter((field) => !shown.has(field))
-        .map((field) => field.slice(field.lastIndexOf('.') + 1)),
-    ]),
-  ].sort();
 }
 
 /** At most `most` at once and `waiting` behind them, in the order they came. */

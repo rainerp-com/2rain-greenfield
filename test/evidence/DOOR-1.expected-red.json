@@ -589,7 +589,7 @@
       "claim": "A right that the last yes does not name is not there for the answering part.",
       "file": "db/migrations/0404_program_door.sql",
       "original": "\n  AND (SELECT north_star_internal.program_signed_now()) @> jsonb_build_array(jsonb_build_array(permission_id, resource_id)));",
-      "replacement": ");",
+      "replacement": "\n  );",
       "test": {
         "files": ["test/postgres/program-app-rights.test.ts"]
       },
@@ -689,7 +689,7 @@
     {
       "name": "door-1c-unhidden-is-not-given",
       "claim": "And the answer leaves it out until then.",
-      "file": "apps/api/src/program-answer.ts",
+      "file": "packages/postgres-provider/src/program-lists.ts",
       "original": "        ...signed.hidden,\n",
       "replacement": "",
       "test": {
@@ -706,7 +706,7 @@
     {
       "name": "door-1c-confidential-is-not-given",
       "claim": "A confidential field that no yes named is not given.",
-      "file": "apps/api/src/program-answer.ts",
+      "file": "packages/postgres-provider/src/program-lists.ts",
       "original": "      !named.has(fieldId),",
       "replacement": "      false,",
       "test": {

@@ -487,6 +487,28 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     CROSS JOIN LATERAL north_star_internal.staff_role_catalog(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) r
    WHERE may.owner AND r.grants @> '[["northstar.programs:permission.app_role"]]' ORDER BY r.label
 $$;
+-- What the page for a programmer is made of: per app what is signed and held, and the
+-- design as it runs. For the owner alone.
+CREATE FUNCTION north_star_internal.program_kit_apps(company uuid)
+RETURNS TABLE (connection_id uuid, name text, pairs jsonb, named jsonb, hidden jsonb, shown jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.connection_id, x.name, (SELECT coalesce(jsonb_agg(DISTINCT pair), '[]') FROM platform.current_policy_memberships m
+        JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id), LATERAL (SELECT jsonb_build_array(g.permission_id, g.resource_id) AS pair) one
+       WHERE (m.tenant_id, m.environment_id, m.principal_id) = (c.tenant_id, c.environment_id, c.service_principal) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+         AND y.grants @> jsonb_build_array(pair)), y.named_fields, y.hidden_fields, y.shown_fields
+    FROM north_star_internal.program_app_rights(company) may
+    JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
+    JOIN platform.connection_programs x USING (connection_id)
+    CROSS JOIN LATERAL (SELECT * FROM platform.connection_program_rights r WHERE r.connection_id = c.connection_id AND r.proof_id IS NOT NULL ORDER BY r.signed_at DESC, r.choice_id LIMIT 1) y
+   WHERE may.owner AND c.status IN ('active', 'paused')
+$$;
+CREATE FUNCTION north_star_internal.program_kit_design(company uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT platform.document_app(a.tenant_id, a.environment_id, a.release_id)
+    FROM north_star_internal.program_app_rights(company) may JOIN platform.active_release_pointers a
+      ON (a.tenant_id, a.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+   WHERE may.owner
+$$;
 CREATE FUNCTION north_star_internal.program_apps_read(company uuid)
 RETURNS TABLE (connection_id uuid, revision bigint, name text, made_by text, data_goes text, stands text, since timestamptz,
   key_made_at timestamptz, key_used_at timestamptz, old_key_ends_at timestamptz, reads text, waits text)
@@ -741,7 +763,7 @@ GRANT EXECUTE ON FUNCTION platform.connection_pass_take(text, bytea), platform.c
 GRANT EXECUTE ON FUNCTION platform.connection_key_put(uuid, uuid, bytea, timestamptz, uuid), platform.connection_key_end(uuid, uuid, uuid),
   platform.connection_key_end_all(uuid, uuid), platform.program_app_put(uuid, uuid, text, text, text), platform.program_app_role_put(uuid, uuid, uuid), platform.connection_calls_list(uuid) TO north_star_runtime;
 -- The lists are read by the reading half of the same process, as every list is.
-GRANT EXECUTE ON FUNCTION north_star_internal.program_app_rights(uuid), north_star_internal.program_app_roles(uuid), north_star_internal.program_apps_read(uuid),
+GRANT EXECUTE ON FUNCTION north_star_internal.program_app_rights(uuid), north_star_internal.program_app_roles(uuid), north_star_internal.program_kit_apps(uuid), north_star_internal.program_kit_design(uuid), north_star_internal.program_apps_read(uuid),
   north_star_internal.program_key_made(uuid, uuid, uuid), north_star_internal.program_refusals_read(uuid) TO north_star_module_runtime;
 
 -- ---------------------------------------------------------------------------
