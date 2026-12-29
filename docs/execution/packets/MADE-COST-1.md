@@ -38,10 +38,15 @@ A 900.00, 450.00 each, waiting account 0.00. B 1,080.00, 540.00 each. C 105.00. 
 4. Open the record of a finished unit, put "Becomes own equipment" on its page and press it: 45 months, 10.00 a month. Hand it over: no stock moves. Press "Back into stock" the same day: all is as before.
 
 ## Controls (`test/evidence/MADE-COST-1.expected-red.json`)
-Twelve: company, person's rate, rights, waiting cost, own equipment. The eight for parts 1, 2 and 4 were each run red and put back here, on a database that stood at 0401. Of the four for parts 3 and 5 only `mc-closest-match-counts` was run; its list of killed tests was completed after that run. 69 older controls name 0402, whose text it states again; five of them follow a changed line. Those were not run here.
+Twelve: company, a person's rate, rights, waiting cost, own equipment, write-off. The four for parts 3 and 5 were run with the repository's runner. The eight for parts 1, 2 and 4 were each run red and put back by hand, on a database that already stood at 0401; since then one of their tests has a new name and one a message of its own.
+69 older controls name 0402, whose text it states again; five of them follow a changed line. Of these the three of LABOUR-COST-2 that moved were run with the runner; the other 66 were not run here.
 
 ## Gates (this sandbox: Node 22.22.2, PostgreSQL 16 without Docker)
-GATES
+- **New, on PostgreSQL, from an empty database:** `made-cost` 10, `made-cost-corrections` 13 (a fourteenth, two lines in one press, was added after and is green on a prepared database), `own-equipment` 11, `rate-asks` 7, `write-off-any-cost` 1.
+- **Older PostgreSQL files beside it, all green:** company-moves 11, -step 11, -refused 12; stock-finish 3, -credit 1, -sources 5, -fleet 1, -refused 7, -people 6; batch-276-finish-rollback 3, batch-276-lost-beside 5; fixed-assets 24, -product 19; unit-exchange 20, unit-stock-books 7, unit-stock-custody 17, kind-count 6, booking-slot-ui-tasks 4; merge-records 15, merge-stock 12, merge-clocked-time 5; labour-cost 10, bill-price-finish 5, goods-marks-finished 4.
+- Types of both projects, eslint and prettier on touched files, boundaries, app and demo release check, language coverage, `regen-shared --check`, `check-expected-red.sh`: clean. Compiler 21 of 21 files. 45 unit files about buttons, words, kinds and lists: green.
+- `company-rule`: pins of what Customize and the assistant offer moved, compared line by line with the base: additions only. `write-off` and `fixed-asset-depreciation` were changed because their rule is wider now; both say what is still refused.
+- **Not possible in this sandbox (no Docker):** `repository-hygiene` "matrix lock and legacy-process waits" and three "matrix" container tests of `dependency-boundaries`. `owner-clicks-finish` has a new sentence to read and was not run.
 
 ## Open
 - **Cash basis:** CASH-BASIS-1 is not under this branch. When it is: the waiting accounts count as waiting in its `whole`, waiting and its undo are left out "when paid", own equipment stands apart from the profit, and A to E join its drawn test. Until then 247.00 of wages would count twice "when paid".
