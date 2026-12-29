@@ -9967,8 +9967,6 @@ async function startFromPlaces(
     );
   // A person has just set or taken away this very link.
   const setNow = linkTo !== undefined && relinks.has(fieldId);
-  // Left empty, or emptied, by a person: that is an answer too.
-  // So is one that was approved: nothing is added to it but these words.
   const { remembers } = rule;
   /** What was chosen before, as it can be chosen now, or what is in a place. */
   const wouldFill = async (): Promise<ImmutableJsonValue> => {
@@ -9985,6 +9983,8 @@ async function startFromPlaces(
     const found = places.length ? await look(0) : { value: null };
     return typeof found === 'string' ? null : found.value;
   };
+  // Left empty, or emptied, by a person: that is an answer too.
+  // So is one that was approved: nothing is added to it but these words.
   const emptied =
     current === null &&
     !(fill?.staged && isAmount) &&

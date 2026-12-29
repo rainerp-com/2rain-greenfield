@@ -309,10 +309,12 @@ test('a second company sees and gets nothing', async () => {
     { company: companyB },
   );
   for (const company of [COMPANY, companyB]) {
-    const { value, told: of } = reasonOf(
-      await form(s, customer, {}, { company }),
-    )!;
-    assert.deepEqual([value, of?.times], ['Ours', 1], 'counted over companies');
+    const found = reasonOf(await form(s, customer, {}, { company }));
+    assert.deepEqual(
+      [found?.value, found?.told?.times],
+      ['Ours', 1],
+      'counted over companies',
+    );
   }
 });
 
