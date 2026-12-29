@@ -190,10 +190,24 @@ async function everyKind(browser: Browser, width: number) {
 
       // Opened by a link: the mark and what was left stand where they belong.
       await page.goto(
-        `${baseUrl}/?linked=${encodeURIComponent(JSON.stringify({ price: '5', leaves: '2026-02-30' }))}`,
+        `${baseUrl}/?linked=${encodeURIComponent(JSON.stringify({ price: '5', leaves: '2026-02-30', 'lines.0.count': '2' }))}`,
       );
       await wellDrawn(page, width);
-      assert.equal(await page.locator('[data-from-link]').count(), 1);
+      const marks = await page
+        .locator('[data-from-link]')
+        .evaluateAll((all) =>
+          all.map(
+            (one) =>
+              one.getBoundingClientRect().top -
+              one.parentElement!.querySelector('input')!.getBoundingClientRect()
+                .bottom,
+          ),
+        );
+      assert.equal(marks.length, 2);
+      assert.ok(
+        marks.every((under) => under >= 0),
+        'a mark stands beside its box',
+      );
       assert.match(
         await page.locator('[data-link-filled]').innerText(),
         /nothing is done yet[^]*Leaves on/u,

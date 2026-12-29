@@ -1551,7 +1551,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 :is(.ask-actions,form)+p:has(>[data-step-back]),[data-tick-ask]+p{margin-top:12px}
 [data-asks] textarea{min-height:88px;padding:8px 10px;font:inherit;font-size:var(--t-body);resize:vertical}
 [data-asks] :is(.form-field__hint,.field-error){max-width:48rem}
-[data-asks] .form-fill__mark{display:inline-flex;align-items:center}
+[data-asks] .form-fill__mark{display:flex;width:max-content;align-items:center}
 .ask-search{display:flex;gap:8px;max-width:28rem}
 .ask-search>input{flex:1}
 .ask-search>button{flex:none}
