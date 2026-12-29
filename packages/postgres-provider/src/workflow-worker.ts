@@ -12,6 +12,7 @@ import {
   PostgresWorkflowExecution,
   type WorkflowBusinessClock,
 } from './workflow-execution.js';
+import { registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
@@ -20,6 +21,7 @@ export class PostgresWorkflowWorker {
   readonly #consumer: PostgresWorkflowConsumer;
   readonly #execution: PostgresWorkflowExecution;
   readonly #gateway: PostgresWorkflowGateway;
+  readonly #clocks: ScheduledWorker;
 
   constructor(
     private readonly workerPool: Pool,
@@ -35,6 +37,9 @@ export class PostgresWorkflowWorker {
       undefined,
       companyCodeHere,
     );
+    this.#clocks = registerWorkflowClocks((run, each, start) =>
+      this.#gateway.found(run, each, start),
+    )(workerPool);
     this.#execution = new PostgresWorkflowExecution(
       workerPool,
       runtimePool,
@@ -46,6 +51,12 @@ export class PostgresWorkflowWorker {
 
   async poll(): Promise<void> {
     const failures: unknown[] = [];
+    // START-1: what a clock starts, goes on in the same pass.
+    try {
+      await this.#clocks.poll();
+    } catch (error) {
+      failures.push(error);
+    }
     for (const scope of await this.#consumer.scopes()) {
       try {
         await this.#consumer.claim(scope);

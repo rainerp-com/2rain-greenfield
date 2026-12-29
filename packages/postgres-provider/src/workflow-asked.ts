@@ -46,9 +46,11 @@ export interface AskedRow {
  * of its run, or the run as a whole. */
 export interface ToldRow {
   readonly company_id: string;
-  /** The record it stands on: whoever may not read it is told nothing. */
-  readonly record_type: string;
-  readonly record_id: string;
+  /** The record it stands on: whoever may not read it is told nothing. Null for
+   * a run that a clock began without one: that is told to whose it is (`own`). */
+  readonly record_type: string | null;
+  readonly record_id: string | null;
+  readonly own?: boolean;
   /** What it does, as it would be done; null: it does nothing. */
   readonly act: string | null;
   readonly input: ImmutableJsonValue;

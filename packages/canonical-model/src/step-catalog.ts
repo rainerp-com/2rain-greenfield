@@ -41,8 +41,10 @@ import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
+import { CLOCK_SOURCE } from './clock-source.js';
 import {
   flowTypes,
+  WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
@@ -101,7 +103,12 @@ export type StepEngineKind =
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
-  | 'tryAgain';
+  | 'tryAgain'
+  | 'setClock'
+  | 'startNow'
+  | 'holdClock'
+  | 'giveWorkflow'
+  | 'answerFailed';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -931,6 +938,26 @@ const WORKFLOW_REFUSALS = {
   gone: 'A record it rests on is archived or gone. Nothing was done.',
   refused: 'The act cannot be done now. Nothing was done.',
   closed: 'Answering a workflow is not open in this company yet.',
+} as const;
+
+const LOOKED_AFTER =
+  'a person looks after the clocks, one at a time, and no rule or workflow does';
+/** On a list of the clocks; who may is the engine's to say for each row. */
+const looksAfter = ({ part }: DesignIndex): readonly StepOffer[] =>
+  part('workflows').length
+    ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
+    : [];
+const CLOCK_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'This workflow is not here for you to look after.',
+  notAllowed:
+    'Only who may stop a run, and whoever looks after this workflow, can do this. They also need an account of their own in this company.',
+  noCalendar:
+    'This company has no time zone yet, so no time can be set. Set it on the company first.',
+  noClock:
+    'A clock cannot start this workflow: it starts by something else. To let a clock start it, change how it starts in Customize.',
+  notYours:
+    'A clock goes on in the name of whoever set it, so only they can let it go on. Set the clock yourself, and it is yours.',
 } as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -1931,6 +1958,183 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it going on and changes nothing.',
       undo: { entry: 'stopRun' },
+      compared: 'underLocks',
+    },
+  }),
+  // START-1: the clock of a workflow is a row that a person looks after.
+  setClock: engine('setClock', ['state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Set the clock',
+      does: 'It says when a workflow of your own starts by itself: on which days and at what time, in the company’s time zone. It then works with the rights of whoever set the clock, as they are on that day, within what was approved for the workflow. Another clock of the same workflow ends.',
+      asks: [
+        {
+          id: 'days',
+          label: 'Days',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'at',
+          label: 'Time, such as 07:00',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 5,
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'late',
+          label: 'If the server was down then',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'overlap',
+          label: 'If the last one still runs',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: [
+        'which workflow it is and what became of its last time',
+        'the next three times, in the company’s time zone',
+      ],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds the clock set and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
+  startNow: engine('startNow', ['state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Start now',
+      does: 'It starts the workflow once, now, also when its clock is paused or not set. It works with the rights of whoever presses, within what was approved for the workflow.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and what became of its last time'],
+      refusals: CLOCK_REFUSALS,
+      again: 'One press starts it once, however often it is sent.',
+      undo: 'Stop the run on the list of what your workflows did.',
+      compared: 'underLocks',
+    },
+  }),
+  holdClock: engine('holdClock', ['state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Pause, go on or end',
+      does: 'It pauses a clock, lets it go on, or ends it. What was started stays as it is, and the times in between are not made up for.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which clock it is, whose, and when it comes next'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it done and changes nothing.',
+      undo: { entry: 'setClock' },
+      compared: 'underLocks',
+    },
+  }),
+  giveWorkflow: engine('giveWorkflow', ['person'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Give it to somebody',
+      does: 'It names one person for a workflow. They are told when it fails, may let it go on, and may set, pause and end its clock. They get no right to do what the workflow does.',
+      asks: [
+        {
+          id: 'person',
+          label: 'Who looks after it',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['who looks after it now'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press names the same person and changes nothing.',
+      undo: 'Give it to somebody else.',
+      compared: 'underLocks',
+    },
+  }),
+  answerFailed: engine('answerFailed', ['state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_FAILED_SOURCE },
+      label: 'Go on or put away',
+      does: 'It lets a run that failed go on from the step that failed, or puts it away. Nothing it did is done a second time. Where the program itself is wrong it cannot go on, and says so.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: {
+        byDesign: ({ part }) =>
+          part('workflows').length
+            ? [
+                {
+                  sourceId: WORKFLOW_FAILED_SOURCE,
+                  operationIds: [],
+                  needs: 'any',
+                },
+              ]
+            : [],
+      },
+      keys: 'derived',
+      reads: ['which run it is, why it failed and what it did before'],
+      refusals: {
+        ...CLOCK_REFUSALS,
+        notFound: 'This run is not here for you to look after.',
+        notAllowed: 'This run is not here for you to look after.',
+        changed:
+          'Something changed since you looked: the run went on or was put away, or a new version is live. Nothing was done.',
+      },
+      again: 'A second press finds it done and changes nothing.',
+      undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
   }),

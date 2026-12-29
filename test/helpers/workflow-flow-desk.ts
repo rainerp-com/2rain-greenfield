@@ -216,6 +216,7 @@ export async function flowDesk(
     environmentId,
     service,
     execution,
+    gateway,
     automate,
     publish,
     work,

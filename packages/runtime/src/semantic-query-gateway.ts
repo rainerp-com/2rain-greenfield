@@ -800,7 +800,7 @@ export class UnsupportedSemanticAggregateQueryError extends Error {
 }
 
 /** The most rows of an engine on one page, and in one file. */
-const SOURCE_LIST_PAGE = 100;
+export const SOURCE_LIST_PAGE = 100;
 /** The most rows of an engine one file holds. */
 export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over the rows of an engine. */

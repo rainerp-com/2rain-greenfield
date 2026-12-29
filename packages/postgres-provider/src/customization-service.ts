@@ -3,6 +3,7 @@ import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import { CLOCK_DUE_EVENT_TYPE } from '../../canonical-model/src/workflows.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   atZeroSentence,
@@ -3180,17 +3181,19 @@ export class PostgresCustomizationService {
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
-            : recordType && condition
-              ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
-              : recordType && fieldId && schedule
-                ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-                : recordType && factId && toState
-                  ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                  : recordType && toState
-                    ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                    : recordType
-                      ? `Record created: ${recordType}`
-                      : eventType,
+            : eventType === CLOCK_DUE_EVENT_TYPE
+              ? 'A clock, set on the list of clocks'
+              : recordType && condition
+                ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                : recordType && fieldId && schedule
+                  ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                  : recordType && factId && toState
+                    ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                    : recordType && toState
+                      ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                      : recordType
+                        ? `Record created: ${recordType}`
+                        : eventType,
       }),
     );
     return [

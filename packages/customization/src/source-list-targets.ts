@@ -26,6 +26,7 @@ import { stepOptions } from '../../canonical-model/src/popup-actions.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
 import { tickedButtonMember } from './ticked-button.js';
+import { sourcePageQuery } from './apply/list-view.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
 
@@ -164,7 +165,9 @@ export function sourceListTargets(
               surfaceId: surface,
               surfaceRole: 'list',
               label,
-              dataSource: { targetId: source.parts[0]!.rests.queryIds[0] },
+              dataSource: {
+                targetId: sourcePageQuery(source, design.queries as never),
+              },
               slots: [{ slot: 'title', slotId: slotOf('title') }],
               // Beside its rows, where the act is on a row of the source.
               list: { source: { sourceId: source.sourceId } },
@@ -248,6 +251,7 @@ export function sourceListTargets(
                 filters: [],
                 ...(view.conditions && { conditions: view.conditions }),
                 ...(view.totals && { totals: view.totals }),
+                ...(view.tells && { tells: view.tells }),
               })),
               ...buttonsOf(source, {
                 label,

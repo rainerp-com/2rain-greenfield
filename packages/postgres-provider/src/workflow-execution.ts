@@ -19,6 +19,7 @@ import type { Pool, PoolClient } from 'pg';
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
 import {
   CanonicalIdSchema,
+  ClockTriggerSchema,
   ConditionOnRecordTriggerSchema,
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,
@@ -80,6 +81,21 @@ interface FlowFacts {
 }
 /** One customer's runs take this long of a pass; the others then have a turn. */
 const PASS_MS = 10_000;
+/** START-1: so often is a step tried that ends on a fault nothing explains. */
+export const MOST_TRIES = 10;
+/** Whose clock began a run may not do any more what it needs. */
+export const CLOCK_NO_RIGHT = 'clock-person-no-right';
+const LONGEST_PAUSE_S = 900;
+const TRY_FAILED = 'try-failed';
+/** Of the run `r`: the failed tries since its last step, or since a person let it
+ * go on. The journal keeps them; the run has no counter to go wrong. */
+const TRIES = `SELECT count(*)::integer AS tries, max(f.recorded_at) AS last
+  FROM platform.workflow_journal AS f
+ WHERE (f.tenant_id, f.environment_id, f.run_id, f.kind) = (r.tenant_id, r.environment_id, r.run_id, 'CONTROL')
+   AND convert_from(f.canonical_bytes, 'UTF8')::jsonb->>'reason' = '${TRY_FAILED}'
+   AND f.recorded_at > coalesce((SELECT max(p.recorded_at) FROM platform.workflow_journal AS p
+     WHERE (p.tenant_id, p.environment_id, p.run_id) = (r.tenant_id, r.environment_id, r.run_id)
+       AND (p.kind <> 'CONTROL' OR convert_from(p.canonical_bytes, 'UTF8')::jsonb->>'reason' IN ('goes-on', 'same-pin-retry'))), '-infinity')`;
 /** So many waits are looked at in one pass, in turns (0394). */
 const WAITS_A_PASS = 200;
 
@@ -98,7 +114,8 @@ interface WorkflowUnattendedProof {
 interface TriggerScope {
   readonly trigger_principal_id: string;
   readonly legal_entity_id: string;
-  readonly trigger_record_id: string;
+  /** Null for a run that a clock started without a record. */
+  readonly trigger_record_id: string | null;
   readonly record_type: string | null;
   readonly event_id: string;
   /** 'created', 'transitioned' or 'engineFact' for an occurrence; null for a receipt. */
@@ -154,6 +171,7 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
     readonly condition: unknown;
     readonly rearm: unknown;
   } | null;
+  readonly definition_clock: { readonly each?: unknown } | null;
   readonly retry_authorized: boolean;
   readonly workflow_id: string;
   readonly status:
@@ -251,9 +269,13 @@ export class PostgresWorkflowExecution {
       async (client) =>
         (
           await client.query<{ run_id: string }>(
+            // START-1: one that failed for no known reason waits longer after
+            // each try; a step that was made begins the count anew.
             `WITH batch AS MATERIALIZED (
-               SELECT run_id, poll_order, created_at FROM platform.workflow_runs
+               SELECT run_id, poll_order, created_at FROM platform.workflow_runs AS r
                 WHERE tenant_id = $1 AND environment_id = $2 AND status = 'RUNNABLE'
+                  AND NOT EXISTS (SELECT FROM (${TRIES}) AS t
+                    WHERE t.tries > 0 AND t.last + least(power(2, t.tries - 1), $3) * interval '1 second' > $4)
                 ORDER BY poll_order, created_at, run_id LIMIT 16 FOR UPDATE SKIP LOCKED
              ), rotated AS (
                UPDATE platform.workflow_runs AS r
@@ -262,7 +284,12 @@ export class PostgresWorkflowExecution {
                 WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.run_id = batch.run_id
              )
              SELECT run_id FROM batch ORDER BY poll_order, created_at, run_id`,
-            [scope.tenant_id, scope.environment_id],
+            [
+              scope.tenant_id,
+              scope.environment_id,
+              LONGEST_PAUSE_S,
+              await this.businessClock(client),
+            ],
           )
         ).rows,
     );
@@ -274,10 +301,42 @@ export class PostgresWorkflowExecution {
         await this.step(scope, run_id);
       } catch (error) {
         failures.push(error);
+        try {
+          await this.#tried(scope, run_id);
+        } catch (unwritten) {
+          failures.push(unwritten);
+        }
       }
     }
     if (failures.length)
       throw new AggregateError(failures, 'Workflow run batch failed');
+  }
+
+  /**
+   * START-1: a step ended on a fault that nothing explains. It is written down
+   * and tried again later, a limited number of times: then the run has failed,
+   * is told as such, and keeps its place for a person to let it go on.
+   */
+  async #tried(scope: WorkflowScope, runId: string): Promise<void> {
+    await withWorkflowTransaction(this.workerPool, scope, async (client) => {
+      const key = [scope.tenant_id, scope.environment_id, runId];
+      const run = (
+        await client.query<RunKey & Pick<Run, 'execution_fence'>>(
+          `SELECT tenant_id, environment_id, run_id, execution_fence FROM platform.workflow_runs
+            WHERE (tenant_id, environment_id, run_id, status) = ($1, $2, $3, 'RUNNABLE') FOR UPDATE SKIP LOCKED`,
+          key,
+        )
+      ).rows[0];
+      if (!run) return;
+      await recordControl(client, run, TRY_FAILED, null);
+      const { rows } = await client.query<{ tries: number }>(
+        `SELECT t.tries FROM platform.workflow_runs AS r CROSS JOIN LATERAL (${TRIES}) AS t
+          WHERE (r.tenant_id, r.environment_id, r.run_id) = ($1, $2, $3)`,
+        key,
+      );
+      if (rows[0]!.tries >= MOST_TRIES)
+        await setStatus(client, run, 'QUARANTINED', 'kept-failing');
+    });
   }
 
   async #wakeWaiting(scope: WorkflowScope): Promise<void> {
@@ -336,6 +395,9 @@ export class PostgresWorkflowExecution {
     if (!snapshot || snapshot.run.status !== 'RUNNABLE') return;
     const { run, journal } = snapshot;
     const scopedRun = run.trigger_scope && { ...run, ...run.trigger_scope };
+    // START-1: asked before every step of a run by the clock, whatever it is.
+    const personGone =
+      scopedRun?.kind === 'clock' && scopedRun.to_state !== null;
     const pending = run.retry_authorized ? pendingDispatch(run, journal) : null;
     const recovered = pending && (await this.#readReceipt(pending));
     const attempts: string[] = [];
@@ -344,6 +406,7 @@ export class PostgresWorkflowExecution {
       journal.invalid ||
       recovered ||
       !scopedRun ||
+      personGone ||
       !matchesPin(run, snapshot.pointer)
         ? null
         : await this.#replay(scopedRun, journal, attempts);
@@ -380,6 +443,10 @@ export class PostgresWorkflowExecution {
               'SUSPENDED',
               'unavailable-receipt-source',
             );
+          return null;
+        }
+        if (personGone) {
+          await setStatus(client, current, 'SUSPENDED', CLOCK_NO_RIGHT);
           return null;
         }
         if (!decision) return null;
@@ -976,63 +1043,77 @@ export class PostgresWorkflowExecution {
       }
       if (sha256(sdk.declarations) !== run.sdk_digest)
         throw new WorkflowEffectRefusal('unavailable-sdk-artifact');
-      const event: WorkflowEvent = run.record_type
-        ? run.kind === 'condition'
+      const recordId = run.trigger_record_id ?? '';
+      const event: WorkflowEvent =
+        run.kind === 'clock'
           ? {
-              type: 'conditionOnRecord',
+              type: 'clock',
               eventId: run.event_id,
-              recordTypeId: run.record_type,
-              recordId: run.trigger_record_id,
-              edgeGeneration: String(run.edge_generation),
-              revision: String(run.edge_revision),
+              clockId: run.subject_id!,
+              day: run.anchor!,
+              dueAt: new Date(run.due_at!).toISOString(),
+              late: run.edge_generation === 1 ? 'true' : 'false',
+              recordTypeId: run.record_type ?? '',
+              recordId,
               legalEntityId: run.legal_entity_id,
             }
-          : run.kind === 'scheduled'
-            ? {
-                type: 'scheduledOnField',
-                eventId: run.event_id,
-                recordTypeId: run.record_type,
-                recordId: run.trigger_record_id,
-                fieldId: run.field_id!,
-                anchor: run.anchor!,
-                dueAt: new Date(run.due_at!).toISOString(),
-                legalEntityId: run.legal_entity_id,
-              }
-            : run.kind === 'engineFact'
+          : run.record_type
+            ? run.kind === 'condition'
               ? {
-                  type: 'engineFactChanged',
+                  type: 'conditionOnRecord',
                   eventId: run.event_id,
-                  factId: run.fact_id!,
                   recordTypeId: run.record_type,
-                  recordId: run.trigger_record_id,
-                  subjectId: run.subject_id!,
-                  fromValueId: run.from_state!,
-                  toValueId: run.to_state!,
+                  recordId,
+                  edgeGeneration: String(run.edge_generation),
+                  revision: String(run.edge_revision),
                   legalEntityId: run.legal_entity_id,
                 }
-              : run.kind === 'transitioned'
+              : run.kind === 'scheduled'
                 ? {
-                    type: 'recordTransitioned',
+                    type: 'scheduledOnField',
                     eventId: run.event_id,
                     recordTypeId: run.record_type,
-                    recordId: run.trigger_record_id,
-                    fromStateId: run.from_state!,
-                    toStateId: run.to_state!,
+                    recordId,
+                    fieldId: run.field_id!,
+                    anchor: run.anchor!,
+                    dueAt: new Date(run.due_at!).toISOString(),
                     legalEntityId: run.legal_entity_id,
                   }
-                : {
-                    type: 'recordCreated',
-                    eventId: run.event_id,
-                    recordTypeId: run.record_type,
-                    recordId: run.trigger_record_id,
-                    legalEntityId: run.legal_entity_id,
-                  }
-        : {
-            type: 'goodsReceiptPosted',
-            eventId: run.event_id,
-            legalEntityId: run.legal_entity_id,
-            receiptId: run.trigger_record_id,
-          };
+                : run.kind === 'engineFact'
+                  ? {
+                      type: 'engineFactChanged',
+                      eventId: run.event_id,
+                      factId: run.fact_id!,
+                      recordTypeId: run.record_type,
+                      recordId,
+                      subjectId: run.subject_id!,
+                      fromValueId: run.from_state!,
+                      toValueId: run.to_state!,
+                      legalEntityId: run.legal_entity_id,
+                    }
+                  : run.kind === 'transitioned'
+                    ? {
+                        type: 'recordTransitioned',
+                        eventId: run.event_id,
+                        recordTypeId: run.record_type,
+                        recordId,
+                        fromStateId: run.from_state!,
+                        toStateId: run.to_state!,
+                        legalEntityId: run.legal_entity_id,
+                      }
+                    : {
+                        type: 'recordCreated',
+                        eventId: run.event_id,
+                        recordTypeId: run.record_type,
+                        recordId,
+                        legalEntityId: run.legal_entity_id,
+                      }
+            : {
+                type: 'goodsReceiptPosted',
+                eventId: run.event_id,
+                legalEntityId: run.legal_entity_id,
+                receiptId: recordId,
+              };
       const workflow = { executable: run.executable.toString(), sdk };
       const base = new InMemoryWorkflowRun(workflow, event);
       const decision = await retryWorkflowStep(
@@ -1221,8 +1302,15 @@ function runTrigger(
     | 'definition_field_id'
     | 'definition_schedule'
     | 'definition_condition'
+    | 'definition_clock'
   >,
 ): WorkflowTrigger {
+  if (run.definition_clock)
+    return ClockTriggerSchema.parse({
+      kind: 'clock',
+      triggerVersion: 'v1',
+      ...run.definition_clock,
+    });
   if (!run.definition_record_type) return 'goodsReceiptPosted';
   const recordTypeId = CanonicalIdSchema.parse(run.definition_record_type);
   if (run.definition_condition !== null)
@@ -1280,7 +1368,7 @@ async function loadRun(
         `SELECT r.*, d.record_type AS definition_record_type, d.to_state AS definition_to_state,
              d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
              d.field_id AS definition_field_id, d.schedule AS definition_schedule,
-             d.condition AS definition_condition, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.condition AS definition_condition, d.clock AS definition_clock, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
              d.automation_principal_id,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(
@@ -1293,7 +1381,7 @@ async function loadRun(
                'fact_id', NULL, 'subject_id', NULL,
                'field_id', NULL, 'anchor', NULL, 'due_at', NULL,
                'edge_generation', NULL, 'edge_revision', NULL
-             ) WHEN created.trigger_record_id IS NOT NULL THEN jsonb_build_object(
+             ) WHEN created.event_id IS NOT NULL THEN jsonb_build_object(
                'legal_entity_id', created.legal_entity_id,
                'trigger_record_id', created.trigger_record_id,
                'record_type', created.record_type,
@@ -1339,8 +1427,8 @@ async function loadRun(
              (event.release_id, event.release_content_hash, event.action_id)
          AND change.record_type = $7
         LEFT JOIN LATERAL platform.workflow_record_trigger_scope(i.instance_id) AS created
-          ON (created.release_id, created.release_content_hash, created.record_type) =
-             (r.release_id, r.release_root, d.record_type)
+          ON (created.release_id, created.release_content_hash) = (r.release_id, r.release_root)
+         AND created.record_type IS NOT DISTINCT FROM coalesce(d.record_type, d.clock #>> '{each,recordTypeId}')
         JOIN platform.workflow_activation_watermarks AS w
           ON w.tenant_id = r.tenant_id AND w.environment_id = r.environment_id
          AND w.pointer_id = r.pointer_id AND w.fence = r.initial_fence

@@ -59,7 +59,25 @@ const calendarOf = (rows: readonly CalendarRow[]): ScheduleCalendarVersion[] =>
 const CALENDAR_COLUMNS =
   "calendar_id, version, nullif(effective_from, '-infinity') AS effective_from, time_zone, business_day_boundary::text AS business_day_boundary, week_start";
 
-export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
+/** The calendar of a company, read as a member of it. */
+export const companyCalendar = async (
+  client: PoolClient,
+  companyId: string,
+): Promise<readonly ScheduleCalendarVersion[]> =>
+  calendarOf(
+    (
+      await client.query<CalendarRow>(
+        `SELECT ${CALENDAR_COLUMNS} FROM platform.schedule_calendar($1)`,
+        [companyId],
+      )
+    ).rows,
+  );
+
+export function postgresScheduleWorkPort(
+  pool: Pool,
+  /** Only these are claimed; without it every kind of the store. */
+  only?: readonly string[],
+): ScheduleWorkPort {
   const workflowScope = (scope: ScheduleScope) => ({
     tenant_id: scope.tenantId,
     environment_id: scope.environmentId,
@@ -76,6 +94,11 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
         pool,
         workflowScope(scope),
         async (client) => {
+          if (only)
+            await client.query(
+              "SELECT set_config('north_star.schedule_kinds', $1, true)",
+              [only.join(',')],
+            );
           const { rows } = await client.query<{
             company_id: string;
             schedule_id: string;
@@ -253,7 +276,10 @@ export function scheduleWorkRegistration(
   options: ScheduleWorkOptions,
 ): (workerPool: Pool) => ScheduledWorker {
   return (workerPool) => {
-    const port = postgresScheduleWorkPort(workerPool);
+    const port = postgresScheduleWorkPort(
+      workerPool,
+      options.ownKindsOnly ? options.kinds.map(({ id }) => id) : undefined,
+    );
     return {
       async poll() {
         await runSchedulePass(port, options);

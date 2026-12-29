@@ -375,6 +375,9 @@ export interface ScheduleWorkPort {
 export interface ScheduleWorkOptions {
   readonly kinds: readonly ScheduleKindHandler[];
   readonly recurrence: ScheduleRecurrence;
+  /** START-1: another host runs the other kinds of this store: leave them to it.
+   * Without it a kind nobody registered here is ended as unknown. */
+  readonly ownKindsOnly?: true;
   /** The schedule clock; timing tests inject it (AGENTS §5). Null: the database clock. */
   readonly clock?: () => Date | null;
   /** Monotonic milliseconds for the pass budget (AGENTS §5). */

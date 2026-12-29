@@ -24,10 +24,11 @@ import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-r
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SOURCE_LIST_PAGE,
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { NAME_KEPT } from './engine-read-common.js';
+import { NAME_KEPT, SourceListRefusal } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
   type EnginePrepareAsk,
@@ -41,7 +42,8 @@ import { withTrustedRequestRead } from './request-context.js';
 const AT_ONCE = 4;
 
 interface Told {
-  readonly entityId: string;
+  /** Null: rows of an engine, which are of no record type. */
+  readonly entityId: string | null;
   readonly view: TellingView['view'];
   readonly records: readonly SemanticRecordDto[];
   readonly title: string | undefined;
@@ -49,15 +51,20 @@ interface Told {
   readonly unnamed: boolean;
 }
 class TooMany extends Error {}
+type Engines = EngineShownAt['view']['engines'];
 
 type Page = ReturnType<typeof requireSharedListResult<SemanticRecordDto>>;
 type Query = NonNullable<ReturnType<typeof registeredQueryFromPinnedView>>;
 
 /** Pages of one view, asked as its own page asks them for this person. */
-function pagesOf(
-  { view: request, company, queryGateway }: EngineShownAt,
+export function pagesOf(
+  {
+    view: request,
+    company,
+    queryGateway,
+  }: Pick<EngineShownAt, 'view' | 'company' | 'queryGateway'>,
   query: Query,
-  { view, list }: TellingView,
+  { view, list }: Pick<TellingView, 'view' | 'list'>,
 ): (cursor: string | null, pageSize: number) => Promise<Page> {
   const scope = query.legalEntityScope;
   const engine = comparedFigures(view.conditions);
@@ -103,12 +110,20 @@ function pagesOf(
             }),
             ...(linked.length && { linkedFilters: linked }),
             ...(view.conditions && { conditions: view.conditions }),
+            // START-1: the rows of an engine, by the list a page makes of them.
+            ...(list.source && {
+              source: list.source.sourceId,
+              ...(list.source.days && { sourceDays: list.source.days }),
+            }),
             ...(engine.length && { engine }),
           },
         } as never,
       }),
     );
 }
+
+const isTooMany = (error: unknown): boolean =>
+  error instanceof SourceListRefusal && error.code === 'SOURCE_LIST_TOO_MANY';
 
 /** Null where something the view goes by is not this person's to see. */
 async function orKept<T>(read: () => Promise<T>): Promise<T | null> {
@@ -140,7 +155,12 @@ async function recordsOf(
     for (let cursor: string | null = null, more = true; more;) {
       if (at.remaining() <= 1 || found.length > NOTICE_LIMIT)
         throw new TooMany();
-      const page: Page = await pageOf(cursor, query.maximumResultCount);
+      const page: Page = await pageOf(
+        cursor,
+        list.source
+          ? Math.min(SOURCE_LIST_PAGE, query.maximumResultCount)
+          : query.maximumResultCount,
+      );
       found.push(...page.records);
       cursor = page.listCoverage.nextCursor;
       more = cursor !== null;
@@ -148,6 +168,12 @@ async function recordsOf(
     return found;
   });
   if (!records) return null;
+  if (list.source) {
+    // Its columns were asked for by the list itself: one that is kept from the
+    // person is not among the values, and its name neither.
+    const named = list.columns.find(({ role }) => role === 'title')?.field;
+    return { entityId: null, view, records, title: named, unnamed: false };
+  }
   const title = list.columns.find(({ role }) => role === 'title')?.field;
   const hidden = await at.queryGateway.previewWithheldFields(
     at.view as never,
@@ -168,7 +194,7 @@ async function lastChanged(
   { view, pool }: EnginePrepareAsk,
   told: Told,
 ): Promise<ReadonlyMap<string, string>> {
-  if (told.records.length === 0) return new Map();
+  if (told.records.length === 0 || told.entityId === null) return new Map();
   const { filters, linked, conditions } = told.view;
   const goesBy = [
     ...new Set(
@@ -214,6 +240,12 @@ function viewsAsked({ view }: Pick<EngineShownAt, 'view'>): readonly {
   readonly queryId: string | undefined;
   readonly telling: TellingView;
 }[] {
+  const { surfaces } = view.projections.surface.payload as unknown as {
+    readonly surfaces: readonly {
+      readonly surfaceId: string;
+      readonly dataSourceQueryId?: string;
+    }[];
+  };
   const parts = new Map(
     (view.engines?.sources ?? [])
       .filter(({ provider }) => provider === NOTICE_PROVIDER)
@@ -221,17 +253,35 @@ function viewsAsked({ view }: Pick<EngineShownAt, 'view'>): readonly {
         parts.map(({ partId, rests }) => [partId, rests.queryIds[0]!] as const),
       ),
   );
-  return tellingViews(
-    (
-      view.projections.surface.payload as unknown as {
-        readonly surfaces: readonly unknown[];
-      }
-    ).surfaces,
-  ).map((telling) => {
+  return tellingViews(surfaces).map((telling) => {
     const partId = noticePartId(telling.view.viewId);
-    return { partId, queryId: parts.get(partId), telling };
+    return {
+      partId,
+      queryId: telling.list.source
+        ? surfaces.find((one) => one.surfaceId === telling.surfaceId)
+            ?.dataSourceQueryId
+        : parts.get(partId),
+      telling,
+    };
   });
 }
+
+/** When a row of an engine is from: its own first moment that the view shows. */
+const momentOf = (
+  { view, engines }: { readonly view: TellingView; readonly engines: Engines },
+  values: SemanticRecordDto['values'],
+): string | null => {
+  const source = engines?.sources?.find(
+    ({ sourceId }) => sourceId === view.list.source?.sourceId,
+  );
+  const column = source?.columns.find(
+    ({ columnId, value }) =>
+      value.kind === 'instant' && typeof values[columnId] === 'string',
+  );
+  return column
+    ? new Date(String(values[column.columnId])).toISOString()
+    : null;
+};
 
 registerEngineSourceReader({
   provider: NOTICE_PROVIDER,
@@ -250,39 +300,59 @@ registerEngineSourceReader({
     const rows: Extract<EngineRelation, { kind: 'rows' }>['rows'][number][] =
       [];
     const kept = new Set<string>();
-    const one = async ({ queryId, telling }: (typeof views)[number]) => {
-      const told = queryId ? await recordsOf(at, queryId, telling) : null;
+    /** Views with more than can be told at once. Each is named, and none of them
+     * keeps the others from being told. */
+    const unread = new Set<string>();
+    const one = async ({
+      partId,
+      queryId,
+      telling,
+    }: (typeof views)[number]) => {
+      let told: Told | null;
+      try {
+        told = queryId ? await recordsOf(at, queryId, telling) : null;
+      } catch (error) {
+        if (!(error instanceof TooMany || isTooMany(error))) throw error;
+        unread.add(partId);
+        return;
+      }
       if (!told) {
         kept.add(telling.view.viewId);
         return;
       }
       const since = await lastChanged(at, told);
+      if (rows.length + told.records.length > NOTICE_LIMIT) {
+        unread.add(partId);
+        return;
+      }
       for (const { recordId, displayValues, values } of told.records) {
         const name =
           told.title && (displayValues?.[told.title] ?? values[told.title]);
         rows.push({
           rowId: `${telling.view.viewId} ${recordId}`,
           values: {
-            [NOTICE.record]: `${told.entityId} ${recordId}`,
+            [NOTICE.record]: told.entityId && `${told.entityId} ${recordId}`,
             [NOTICE.title]: told.unnamed
               ? NAME_KEPT
               : typeof name === 'string' && name
                 ? name
                 : null,
             [NOTICE.words]: telling.view.tells!,
-            [NOTICE.type]: told.entityId,
-            [NOTICE.since]: since.get(recordId) ?? null,
+            [NOTICE.type]: told.entityId ?? telling.surfaceId,
+            [NOTICE.since]: told.entityId
+              ? (since.get(recordId) ?? null)
+              : momentOf({ view: telling, engines: at.view.engines }, values),
           },
         });
       }
     };
-    try {
-      for (let from = 0; from < views.length; from += AT_ONCE)
-        await Promise.all(views.slice(from, from + AT_ONCE).map(one));
-    } catch (error) {
-      if (error instanceof TooMany) return { kind: 'tooMany' };
-      throw error;
-    }
-    return { kind: 'rows', rows, ...(kept.size && { partly: true as const }) };
+    for (let from = 0; from < views.length; from += AT_ONCE)
+      await Promise.all(views.slice(from, from + AT_ONCE).map(one));
+    return {
+      kind: 'rows',
+      rows,
+      ...(kept.size && { partly: true as const }),
+      ...(unread.size && { unread: [...unread] }),
+    };
   },
 });

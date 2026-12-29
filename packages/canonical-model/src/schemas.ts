@@ -4243,6 +4243,25 @@ export const ConditionOnRecordTriggerSchema = z.strictObject({
   condition: ConditionPredicateSchema,
   rearm: z.enum(['once', 'eachTimeTurnsTrue']),
 });
+/**
+ * START-1: a clock of the company starts it. WHEN is no part of the release: it
+ * is a row of the shared schedule store that names this workflow, which a person
+ * makes, changes, pauses and ends without a new version (ADR-0073). The member
+ * only says that a clock may. With `each` it starts one run for every record
+ * that a saved view of the type finds at that moment: `once` for a record ever,
+ * or each time the clock finds it.
+ */
+export const ClockTriggerSchema = z.strictObject({
+  kind: z.literal('clock'),
+  triggerVersion: z.literal('v1'),
+  each: z
+    .strictObject({
+      recordTypeId: CanonicalIdSchema,
+      viewId: CanonicalIdSchema,
+      again: z.enum(['once', 'eachTime']),
+    })
+    .optional(),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
@@ -4250,6 +4269,7 @@ export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   engineFactChanged: EngineFactChangedTriggerSchema,
   scheduledOnField: ScheduledOnFieldTriggerSchema,
   conditionOnRecord: ConditionOnRecordTriggerSchema,
+  clock: ClockTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -4258,6 +4278,7 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
   WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
+  WORKFLOW_TRIGGER_MEMBERS.clock,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -4266,6 +4287,16 @@ export function workflowTriggerMember(
 ): WorkflowTriggerMember {
   return typeof trigger === 'string' ? trigger : trigger.kind;
 }
+/** The record type whose records start it; none: a posted receipt, or a clock
+ * that looks for no record. */
+export const workflowTriggerRecordType = (
+  trigger: WorkflowTrigger,
+): string | undefined =>
+  typeof trigger === 'string'
+    ? undefined
+    : trigger.kind === 'clock'
+      ? trigger.each?.recordTypeId
+      : trigger.recordTypeId;
 export const WorkflowDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   workflowId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),

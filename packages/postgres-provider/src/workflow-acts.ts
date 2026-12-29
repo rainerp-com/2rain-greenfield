@@ -13,6 +13,7 @@ import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { runEnd } from '../../canonical-model/src/run-ends.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -63,24 +64,9 @@ export const actLabel = (view: RequestRuntimeView, act: string): string =>
     ) as (RegisteredOperationDefinition & { label?: string }) | undefined
   )?.label ?? wordsOf(act);
 
-const STOPS: Readonly<Record<string, string>> = {
-  'stale-release-pin': 'Your design changed while it was open.',
-  'stopped-by-person': 'A person stopped it.',
-  'operator-cancelled': 'A person stopped it.',
-  'cpu-limit-exceeded': 'Its program took too long.',
-  'host-watchdog-expired': 'Its program did not answer in time.',
-  'permanent-guest-failure': 'Its program failed.',
-  'current-policy-refused':
-    'The workflow, or who approved it, no longer has a right it needs.',
-  'company-query-gave-no-rows':
-    'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.',
-};
 /** Why a run stopped, in words. */
 export const stopWords = (reason: string | null): string | null =>
-  reason === null
-    ? null
-    : (STOPS[reason] ??
-      'It could not go on. Nothing more was done from then on.');
+  reason === null ? null : runEnd(reason).words;
 
 /** One step of a run in words: what it read, made, asked or waited for. */
 export function stepWords(
@@ -222,6 +208,11 @@ export function workflowEngines(
       ? ((await answers.runs(view, { run })).runs[0] ?? null)
       : null;
   };
+  const failedOf = async (view: RequestRuntimeView, thing: StepThing) =>
+    UUID.test(thing.rowId ?? '')
+      ? ((await answers.runs(view, { run: thing.rowId!, failed: true }))
+          .runs[0] ?? null)
+      : null;
   /** What a form did is told only to who did it, and only of this proposal. */
   const didOf =
     (answer: FlowAnswered['answer']) =>
@@ -405,8 +396,20 @@ export function workflowEngines(
         { label: 'Workflow', value: run.workflowId },
         {
           label: 'Started by',
-          value: await named(view, run.record, run.company),
+          value: run.record
+            ? await named(view, run.record, run.company)
+            : run.kept
+              ? 'A record that is not shown to you'
+              : 'The clock',
         },
+        ...(run.clock?.late
+          ? [
+              {
+                label: 'It came late',
+                value: 'The server was down at its time',
+              },
+            ]
+          : []),
         ...(stopWords(run.reason)
           ? [{ label: 'It stands still', value: stopWords(run.reason)! }]
           : []),
@@ -457,9 +460,61 @@ export function workflowEngines(
     },
   });
 
+  /** START-1: on the list of what failed, for whose run it is as well. */
+  const answerFailed: StepEngine = {
+    kind: 'answerFailed',
+    may: async (view, thing) =>
+      thing.rowId === null || (await failedOf(view, thing)) !== null,
+    did: () => Promise.resolve(null),
+    async read(view, thing, given, { filled }) {
+      const run = await failedOf(view, thing);
+      if (!run) return refused('notFound');
+      const can = [
+        ...(run.mayGoOn
+          ? [{ id: 'goOn', label: 'Let it go on from the step that failed' }]
+          : []),
+        { id: 'putAway', label: 'Put it away: it goes on no more' },
+      ];
+      const what = can.find(({ id }) => id === given.what)?.id;
+      const parts = await runParts(view, run);
+      if (!filled || !what)
+        return {
+          kind: 'ask',
+          parts,
+          starts: { what: can[0]!.id },
+          choices: { what: can },
+          problem: filled ? 'Choose what should happen.' : null,
+        };
+      const says =
+        what === 'goOn'
+          ? 'It goes on where it stood. What it did before is not done again.'
+          : 'It is put away. What it did stays, and it is told no longer.';
+      return {
+        kind: 'review',
+        parts: [...parts, { kind: 'follows', sentences: [says] }],
+        agreed: {
+          run: run.runId,
+          status: run.status,
+          reason: run.reason,
+          what,
+          steps: run.steps.map(({ cursor, finished }) => [cursor, finished]),
+        },
+        locks: null,
+        run: async () =>
+          (await (what === 'goOn' ? answers.tryAgain : answers.stop)(
+            view,
+            run.runId,
+          ))
+            ? { kind: 'done', says: [says] }
+            : refused('changed'),
+      };
+    },
+  };
+
   return [
     sayYes,
     sayNo,
+    answerFailed,
     onRun(
       'stopRun',
       ({ status }) =>

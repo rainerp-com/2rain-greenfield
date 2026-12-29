@@ -65,8 +65,26 @@ import {
 } from './company-query-read.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
-import { readEngine } from './workflow-engine-reads.js';
+import { mayReadRestsWhole, readEngine } from './workflow-engine-reads.js';
+import {
+  clockView,
+  clockViewProblem,
+} from '../../canonical-model/src/clock-start.js';
+import { viewRests } from '../../canonical-model/src/notice-source.js';
+import { pagesOf } from './notice-read.js';
+import type { ClockEach, ClockFound } from './workflow-clock-found.js';
 import type { WorkflowCall } from './workflow-sdk.js';
+
+/** What is asked with the rights of a run: a call of its body, or, before there
+ * is a run, the records its clock looks for. */
+type Asked =
+  | Extract<WorkflowCall, { kind: 'query' | 'operation' }>
+  | {
+      readonly kind: 'find';
+      readonly id: string;
+      readonly named: NonNullable<ReturnType<typeof clockView>>;
+      readonly start: (recordIds: readonly string[]) => Promise<void>;
+    };
 
 /** The worker gets only the same Semantic gateways a request would use. */
 export class PostgresWorkflowGateway implements WorkflowGateway {
@@ -133,24 +151,102 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     );
   }
 
+  /**
+   * START-1: the records a clock starts a run for: those that a saved view finds
+   * now, in the one company of the clock, asked with the rights a run of it has.
+   * A view of which the person is told a part is not asked: a record that is
+   * kept from them would pass for one that did happen.
+   */
+  async found(
+    run: WorkflowRunPin,
+    { recordTypeId, viewId }: ClockEach,
+    /** Each page as it is read: a long view is gone through to its end. */
+    start: (recordIds: readonly string[]) => Promise<void>,
+  ): Promise<ClockFound> {
+    const view = await this.loadView({
+      tenantId: run.tenant_id,
+      environmentId: run.environment_id,
+      principalId: run.automation_principal_id,
+    });
+    const named = clockView(
+      {
+        ...(view.projections.surface.payload as object),
+        ...(view.projections.query.payload as object),
+      },
+      recordTypeId,
+      viewId,
+    );
+    if (!named || clockViewProblem(named.view)) return { why: 'viewGone' };
+    try {
+      return (await this.#asked(
+        run,
+        { kind: 'find', id: named.queryId, named, start },
+        '',
+      )) as unknown as ClockFound;
+    } catch (error) {
+      if (
+        error instanceof WorkflowEffectRefusal &&
+        error.message !== 'stale-release-pin'
+      )
+        return { why: 'noRight' };
+      throw error;
+    }
+  }
+
   async dispatch(
     run: WorkflowRunPin,
     call: Extract<WorkflowCall, { kind: 'query' | 'operation' }>,
     idempotencyKey: string,
   ): Promise<ImmutableJsonValue> {
+    return this.#asked(run, call, idempotencyKey);
+  }
+
+  async #asked(
+    run: WorkflowRunPin,
+    call: Asked,
+    idempotencyKey: string,
+  ): Promise<ImmutableJsonValue> {
+    try {
+      return await this.#ask(run, call, idempotencyKey);
+    } catch (error) {
+      if (
+        run.kind === 'clock' &&
+        error instanceof WorkflowEffectRefusal &&
+        error.message === 'current-policy-refused'
+      )
+        throw new WorkflowEffectRefusal('clock-person-no-right', {
+          cause: error,
+        });
+      throw error;
+    }
+  }
+
+  async #ask(
+    run: WorkflowRunPin,
+    call: Asked,
+    idempotencyKey: string,
+  ): Promise<ImmutableJsonValue> {
     const declared =
-      call.kind === 'query'
-        ? [...run.grants.queries, ...(run.grants.reads ?? [])]
-        : run.grants.operations;
+      call.kind === 'operation'
+        ? run.grants.operations
+        : [...run.grants.queries, ...(run.grants.reads ?? [])];
     if (!declared.includes(call.id))
       throw new WorkflowEffectRefusal('definition-grant-refused');
     const scope = {
       tenantId: run.tenant_id,
       environmentId: run.environment_id,
     };
+    // START-1 (ADR-0073, 11 December 2026): a run that a clock began has the
+    // rights of today of the person whose clock it is, cut to what whoever
+    // approved the workflow held on that day. Any other run has its robot's,
+    // within what its approver may today.
+    const byClock = run.kind === 'clock';
     const [actor, approver] = await Promise.all([
       this.loadView({ ...scope, principalId: run.automation_principal_id }),
-      this.loadView({ ...scope, principalId: run.approver_id }),
+      this.loadView({
+        ...scope,
+        principalId: byClock ? run.trigger_principal_id : run.approver_id,
+      }),
     ]);
     for (const view of [actor, approver]) {
       if (
@@ -220,6 +316,29 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         const ofRule =
           asObject(decisionInput).kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
         if (
+          byClock &&
+          (!binding ||
+            scope.status !== 'valid' ||
+            !scope.legalEntityIds.every((id) => id === run.legal_entity_id) ||
+            !run.approver_grants.some(
+              ([permission, resource, company]) =>
+                permission === binding.permissionId &&
+                resource === binding.resourceId &&
+                (company === null ||
+                  (company === run.legal_entity_id &&
+                    scope.legalEntityIds.length > 0)),
+            ))
+        )
+          return { ...actorDecision, decision: 'DENY' };
+        if (byClock)
+          // The answer of the person, as they are today, and nothing of the robot.
+          return authorizeCurrentPolicy(
+            current,
+            approver,
+            request.permissionId,
+            request.decisionInput,
+          );
+        if (
           !binding ||
           scope.status !== 'valid' ||
           !scope.legalEntityIds.every((id) => id === run.legal_entity_id) ||
@@ -268,7 +387,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
             principalId: context.principalId,
           },
           subject: null,
-          initiatingHumanId: null,
+          initiatingHumanId: byClock ? run.trigger_principal_id : null,
           approvingHumanId: null,
           delegation: null,
         };
@@ -293,6 +412,41 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     if (this.queryPolicyNarrowing !== undefined)
       interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
+      if (call.kind === 'find') {
+        const queryGateway = new SemanticQueryGateway(
+          intersection,
+          interpreter,
+        );
+        const query = registeredSemanticQueryFromPinnedView(actor, call.id);
+        const { view, list } = call.named;
+        if (
+          !query ||
+          !(await mayReadRestsWhole(
+            { gateway: queryGateway, policy: intersection },
+            actor,
+            [viewRests(view, list, call.id)],
+            run.legal_entity_id,
+          ))
+        )
+          throw new WorkflowEffectRefusal('current-policy-refused');
+        const pages = pagesOf(
+          { view: actor, company: run.legal_entity_id, queryGateway },
+          query as never,
+          { view, list },
+        );
+        let found = 0;
+        for (let cursor: string | null = null, more = true; more;) {
+          const page: Awaited<ReturnType<typeof pages>> = await pages(
+            cursor,
+            query.maximumResultCount,
+          );
+          found += page.records.length;
+          await call.start(page.records.map(({ recordId }) => recordId));
+          cursor = page.listCoverage.nextCursor;
+          more = cursor !== null;
+        }
+        return { found };
+      }
       if (call.kind === 'query' && run.grants.reads?.includes(call.id)) {
         const queryGateway = new SemanticQueryGateway(
           intersection,

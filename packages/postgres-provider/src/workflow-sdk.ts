@@ -105,6 +105,18 @@ export type WorkflowEvent =
       readonly edgeGeneration: string;
       readonly revision: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'clock';
+      readonly eventId: string;
+      readonly clockId: string;
+      readonly day: string;
+      readonly dueAt: string;
+      readonly late: 'true' | 'false';
+      /** Empty where the clock looks for no record. */
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
