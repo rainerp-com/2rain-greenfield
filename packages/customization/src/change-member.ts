@@ -161,6 +161,7 @@ const KIND_EFFECTS: Readonly<
   declareClockStages: LIFECYCLE,
   declareClockStart: LIFECYCLE,
   declareClockAsks: LIFECYCLE,
+  declareCostLines: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
   declareDayClock: PERMISSION,
   // MONEY-ASKS-1: more than the price is refused, or shown.
@@ -276,6 +277,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareClockStages: 'Limits where a clock may start',
   declareClockStart: 'Says how a clock starts',
   declareClockAsks: 'Says what a clock asks',
+  declareCostLines: 'Says what goes into the cost of what is made',
   declareTimeCorrections: 'Lets named people correct time',
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',

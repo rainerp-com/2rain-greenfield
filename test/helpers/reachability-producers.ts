@@ -166,6 +166,8 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/stored-release-reads-shipped.test.ts',
     'test/unit/tax-in-cost.test.ts',
+    'test/unit/gathered-cost.test.ts',
+    'test/unit/rate-asks.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

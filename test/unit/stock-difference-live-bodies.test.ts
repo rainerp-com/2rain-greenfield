@@ -256,6 +256,11 @@ const LATER: Readonly<Record<string, readonly string[]>> = {
     'GROUP BY 1,worth.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND worth.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta',
     'OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-worth.minor)),',
   ],
+  // A piece that became own equipment, or came back, has an entry of its own that names it: both lines stand again beside that (MADE-COST-1).
+  'made_cost.sql': [
+    "WHERE f.effect IN ('count','correction','adjustment') AND (f.minor IS NULL OR (f.minor<>0 AND NOT EXISTS (",
+    'WHERE (z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l',
+  ],
 };
 
 test('every later statement of the check of stock against the books keeps each clause of the one before', () => {

@@ -2,7 +2,13 @@ import {
   TIME_CAPABILITY,
   TIME_ENTRY_BINDING_VERSION,
 } from '@north-star/canonical-model';
+import {
+  type RateAsk,
+  rateAskArgument,
+  rateAskFields,
+} from '../../../canonical-model/src/rate-asks.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
 import { clockedLines, LINE_HOURS_SENTENCES } from '../line-hours.js';
 import { linkTarget, recordComposition } from './editor.js';
 import {
@@ -39,6 +45,10 @@ export const LABOUR_COST_SENTENCES = {
     'Pay rates need a record type you built that records time and is a cost object.',
   person: 'Choose the record type sign-ins are linked to as workers.',
   declared: '{Type} already has pay rates.',
+  otherPeople:
+    'The people of the pay rates of {Type} cannot be changed: rates and clocked time name them.',
+  work: 'Choose at most 3 things a rate of {Type} may name, each once, from its choices and links: {names}.',
+  workFirst: 'Say first that a rate of {Type} may be for work.',
   taken: '{Type} already has a member this change did not create ({id}).',
   pageFull:
     'The {Type} page already shows {count} actions; pay rates need 1 more.',
@@ -133,10 +143,106 @@ export function labourCostPeople(authored: Readonly<Json>) {
   );
 }
 
+/** MADE-COST-1: what a rate of this type may be for: its choices, and its links
+ * to a type that has a list to pick from. */
+export interface RateWork {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly kind: RateAsk['kind'];
+  /** Where a link is picked from; null for a choice. */
+  readonly pick: {
+    readonly queryId: string;
+    readonly fieldId: string;
+  } | null;
+}
+export function labourCostWork(
+  authored: Readonly<Json>,
+  entityId: string,
+): readonly RateWork[] {
+  const words = relationLabels(authored);
+  return rateAskFields(authored, entityId).flatMap<RateWork>((one) => {
+    if (one.kind === 'choice') return [{ ...one, pick: null }];
+    const relation = list(authored, 'relations').find(
+      ({ relationId }) => relationId === one.fieldId,
+    )!;
+    const pick = linkTarget(authored, String(target(relation.targetEntity)));
+    return pick
+      ? [{ ...one, label: words(one.fieldId) || one.label, pick }]
+      : [];
+  });
+}
+
+/** Writes what a rate may be for into the binding and the Task: the person is
+ * no longer required, and each link is asked. The choices of the type are asked
+ * where a release is compiled (`withRateAsks`). */
+function rateForWork(
+  authored: Json,
+  entityId: string,
+  by: readonly RateWork[] | null,
+): void {
+  const ids = labourCostIds(entityId);
+  const operation = list(authored, 'operations').find(
+    (o) => o.operationId === ids.operationId,
+  )!;
+  const binding = { ...(operation.timeClock as Json) };
+  delete binding.by;
+  operation.timeClock = {
+    ...binding,
+    ...(by && {
+      by: by.map(({ fieldId, kind, label }): RateAsk => ({
+        fieldId,
+        kind,
+        ...(kind === 'link' && { label }),
+      })),
+    }),
+  };
+  const page = list(authored, 'surfaces').find(
+    (s) => s.surfaceId === ids.page && s.lifecycle !== 'retired',
+  )!;
+  const action = (
+    recordComposition(authored, page, entityId).actions as Json[]
+  ).find((a) => a.actionId === ids.taskId)!;
+  const linkInput = ids.taskId.replace(':action.', ':input.') + '_link_';
+  const step = (action.steps as Json[])[0]!;
+  const links = (by ?? []).filter(({ pick }) => pick);
+  const inputs = (action.inputs as Json[]).filter(
+    ({ inputId }) => !String(inputId).startsWith(linkInput),
+  );
+  action.inputs = [
+    ...inputs.map((input) =>
+      input.inputId === ids.inputs.person
+        ? {
+            ...input,
+            label: by ? 'Person (empty: whoever does the work)' : 'Person',
+            required: !by,
+          }
+        : input,
+    ),
+    ...links.map(({ label, pick }, at) => ({
+      inputId: `${linkInput}${String(at + 1)}`,
+      label: `Only for this ${label} (empty: for every one)`,
+      orderKey: nextOrder(inputs) + at,
+      type: 'reference',
+      required: false,
+      query: ref('queryReference', pick!.queryId),
+      labelField: ref('fieldReference', pick!.fieldId),
+    })),
+  ];
+  step.bindings = [
+    ...(step.bindings as Json[]).filter(
+      ({ path }) =>
+        !(path as readonly string[])[1]?.startsWith(rateAskArgument('')),
+    ),
+    ...links.map(({ fieldId }, at) => ({
+      path: ['arguments', rateAskArgument(fieldId)],
+      value: { source: 'input', inputId: `${linkInput}${String(at + 1)}` },
+    })),
+  ];
+}
+
 export function applyLabourCost(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareLabourCost' }>,
-  previous: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
   const fail = (sentence: string) =>
     refusal('CUSTOMIZE_LABOUR_COST_INVALID', sentence);
@@ -159,13 +265,39 @@ export function applyLabourCost(
       (out, [key, value]) => out.replaceAll('{' + key + '}', value),
       text,
     );
-  if (
-    hasLabourCost(authored, patch.entity) ||
-    previous.some(
-      (p) => p.kind === 'declareLabourCost' && p.entity === patch.entity,
+  // MADE-COST-1: what a rate may be for, beside its person.
+  const work = labourCostWork(authored, patch.entity);
+  const named = (patch.by ?? []).map((id) =>
+    work.find(({ fieldId }) => fieldId === id),
+  );
+  if (named.length && !patch.forWork)
+    return fail(words(LABOUR_COST_SENTENCES.workFirst));
+  if (named.some((one) => !one) || new Set(named).size !== named.length)
+    return fail(
+      words(LABOUR_COST_SENTENCES.work, {
+        names: work.map(({ label }) => label).join(', ') || 'it has none yet',
+      }),
+    );
+  const by = patch.forWork ? named.map((one) => one!) : null;
+  if (hasLabourCost(authored, patch.entity)) {
+    const now = list(authored, 'operations').find(
+      (op) =>
+        active(op) &&
+        (op.timeClock as Json | undefined)?.operation === 'setRate' &&
+        (op.timeClock as Json).entityId === patch.entity,
+    )!.timeClock as Json;
+    if (now.workerEntityId !== patch.worker)
+      return fail(words(LABOUR_COST_SENTENCES.otherPeople));
+    const was = now.by as readonly RateAsk[] | undefined;
+    if (
+      (was === undefined) === (by === null) &&
+      (was ?? []).map(({ fieldId }) => fieldId).join() ===
+        (by ?? []).map(({ fieldId }) => fieldId).join()
     )
-  )
-    return fail(words(LABOUR_COST_SENTENCES.declared));
+      return fail(words(LABOUR_COST_SENTENCES.declared));
+    rateForWork(authored, patch.entity, by);
+    return null;
+  }
   const person = labourCostPeople(authored).find(
     (candidate) => candidate.entityId === patch.worker,
   );
@@ -317,5 +449,6 @@ export function applyLabourCost(
       },
     ],
   });
+  if (by) rateForWork(authored, patch.entity, by);
   return null;
 }

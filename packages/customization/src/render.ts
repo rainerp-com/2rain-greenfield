@@ -4934,7 +4934,10 @@ function finishChangeSentence(to: DiffDefinition, operation: Json): string {
     'entityId',
     (bill?.stockCost as Json | undefined)?.entityId,
   );
-  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. Nothing else counts, and hours of own staff are not in it. The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
+  const lines = ((gathers.lines as Json[] | undefined) ?? []).map(
+    (one) => `"${String(one.label)}"`,
+  );
+  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. ${lines.length ? `Where the company chose so, ${lines.join(', ')} too, each from the account it names.` : 'Nothing else counts, and hours of own staff are not in it.'} The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
 }
 
 function lineStockDraftOf(

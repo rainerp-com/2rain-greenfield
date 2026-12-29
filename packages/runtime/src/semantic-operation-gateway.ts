@@ -126,6 +126,10 @@ import {
   StockCostBinding,
 } from '../../canonical-model/src/stock-cost.js';
 import {
+  GATHERED_COST_CAPABILITIES,
+  GatheredCostBinding,
+} from '../../canonical-model/src/gathered-cost.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -451,6 +455,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly workLog?: WorkLogOperationBinding;
   /** FREIGHT-COST-1: add a bill's cost to stock, or undo it. */
   readonly stockCost?: StockCostBinding;
+  readonly gatheredCost?: GatheredCostBinding;
   /**
    * MARK-SENT-1: "Mark as sent" and its undo. Never in a release: derived
    * from the type's own Issue when the catalog is read.
@@ -9950,6 +9955,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'stockCost') ? ['stockCost'] : []),
+      ...(Object.hasOwn(value, 'gatheredCost') ? ['gatheredCost'] : []),
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
@@ -10239,6 +10245,20 @@ export function assertPinnedOperationDefinition(
       value.confirmation !== 'humanRequired'
     )
       throw invalid('a stock-cost binding rides its confirmed operation');
+  }
+  if (Object.hasOwn(value, 'gatheredCost')) {
+    // MADE-COST-1: only on its own act's capability, confirmed by a person.
+    const parsed = GatheredCostBinding.safeParse(value.gatheredCost);
+    if (
+      !parsed.success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !==
+        GATHERED_COST_CAPABILITIES[parsed.data.act] ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired'
+    )
+      throw invalid('a gathered-cost binding rides its confirmed operation');
   }
   if (
     Object.hasOwn(value, 'workLog') ||

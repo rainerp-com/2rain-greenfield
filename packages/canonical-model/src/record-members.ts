@@ -477,6 +477,12 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.openitem:credit.written_off',
       label: 'Written off: what the customer never pays',
     },
+    // MADE-COST-1: the same, where a company keeps such a loss among its other
+    // costs too. Each credit names its account, and the account says the kind.
+    {
+      role: 'northstar.openitem:credit.written_off_any_cost',
+      label: 'Written off, on any cost account you name',
+    },
     // CREDIT-PART-1: not one account but the invoice's own, line by line.
     {
       role: 'northstar.openitem:credit.invoice_lines',
@@ -493,6 +499,13 @@ export const CREDIT_INVOICE_LINES =
 export const CREDIT_WRITTEN_OFF =
   'northstar.openitem:credit.written_off' as const;
 export const WRITTEN_OFF_ROLE = 'northstar.ledger:role.other_expense' as const;
+/** MADE-COST-1: the choice whose credit may name an account of either kind. */
+export const CREDIT_WRITTEN_OFF_ANY_COST =
+  'northstar.openitem:credit.written_off_any_cost' as const;
+export const WRITTEN_OFF_ROLES = [
+  'northstar.ledger:role.expense',
+  WRITTEN_OFF_ROLE,
+] as const;
 
 /** The account's words when `role` may be used in that direction. */
 export function staffCreditRoleLabel(

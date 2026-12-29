@@ -60,6 +60,7 @@ import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
 import { ClockAsksPatch } from './change-kinds/declare-clock-asks.js';
+import { CostLinesPatch } from './change-kinds/declare-cost-lines.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -1087,6 +1088,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   FollowerPatch,
   ClockStartPatch,
   ClockAsksPatch,
+  CostLinesPatch,
   OwnCompanyBillsPatch,
   ResultMarkPatch,
   FarDatesPatch,

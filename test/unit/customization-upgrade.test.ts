@@ -69,6 +69,7 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { clockedJobs, COST_LINES } from '../helpers/made-cost-designs.js';
 import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -714,6 +715,15 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// MADE-COST-1: jobs whose hours have a cost rate, and the same retired.
+const clockedBase = clockedJobs() as Base;
+const retiredClockedBase = structuredClone(clockedBase);
+declaration(
+  retiredClockedBase,
+  'entities',
+  'entityId',
+  COST_LINES.entity as string,
+).lifecycle = 'retired';
 // BOOKS-MONTH-1: the journal draft, and the same retired.
 const retiredJournal = structuredClone(base);
 declaration(
@@ -2220,6 +2230,13 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  declareCostLines: {
+    source: clockedBase,
+    conflict: retiredClockedBase,
+    change: COST_LINES,
+    code: 'RETIRED_TARGET',
+    subject: COST_LINES.entity as string,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

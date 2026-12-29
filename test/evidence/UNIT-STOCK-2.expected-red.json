@@ -240,7 +240,7 @@
       "name": "unit-stock-stale-review",
       "claim": "A person is told that a press moves no stock only when that is so. Without the refusal, a booking that is no longer live reads as one that moves none.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "return found && (found.inUse || exchange || correction)\n        ? null\n        : refused();",
+      "original": "return found &&\n        (found.inUse ||\n          exchange ||\n          correction ||\n          // Own equipment goes out and moves no stock.\n          found.moves.some((m) => m.subject.phase === 'out'))\n        ? null\n        : refused();",
       "replacement": "return null;",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],

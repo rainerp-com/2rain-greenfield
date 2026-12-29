@@ -205,6 +205,7 @@ export const ACTION_KEYS: Readonly<
   stagedChangeWriter: reaches,
   stockBinding: reaches,
   stockCost: reaches,
+  gatheredCost: reaches,
   structure: reaches,
   tier: plainKeys,
   // Both start with the person's own read of the record.

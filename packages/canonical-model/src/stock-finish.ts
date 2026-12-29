@@ -14,6 +14,8 @@ export interface FinishAccount {
   readonly share: string;
   /** SHOP-RESULT-2: the shop, department or place it was booked for. */
   readonly for?: string;
+  /** MADE-COST-1: the cost line it is, by the company's name for it. */
+  readonly line?: string;
 }
 
 /** An entry that names the record and is no cost of what it makes. */
@@ -37,6 +39,15 @@ export type FinishStanding =
       /** Cost that stands on the record and is in no finished goods. */
       readonly held: readonly Omit<FinishOther, 'entry'>[];
       readonly other: FinishOthers;
+      /** MADE-COST-1: by the company's choice of its cost lines. */
+      readonly waits?: readonly (Omit<FinishOther, 'entry'> & {
+        readonly on: string;
+      })[];
+      readonly told?: CostTold;
+      readonly currency?: string;
+      readonly scale?: number;
+      /** Why its cost cannot be told, as the ledger names it. */
+      readonly problem?: string;
     };
 
 export interface FinishPlan {
@@ -58,6 +69,8 @@ export interface FinishPlan {
   readonly other: FinishOthers;
   readonly date: string;
   readonly accounts: readonly FinishAccount[];
+  /** MADE-COST-1: absent while the company has chosen no cost lines. */
+  readonly told?: CostTold;
   /** NUMBERS-MANY-1: the cents each line takes, in the order of its numbers. */
   readonly parts: readonly FinishPart[];
 }
@@ -102,7 +115,97 @@ export function finishMoney(
   return `${plan.currency ?? ''} ${sign}${whole}${scale ? '.' + digits.slice(-scale) : ''}`.trim();
 }
 
-/** Where hours of own staff would stand; the owner has not decided them. */
+/** MADE-COST-1: what the ledger tells of the cost lines beside the amount. */
+export interface CostTold {
+  readonly lines: readonly {
+    readonly label: string;
+    readonly kind?: string;
+    readonly came: string;
+    readonly took: string;
+    readonly waits: string;
+    /** What goods took and it no longer comes to: named, never booked. */
+    readonly over: string;
+  }[];
+  /** Lines of the design this company does not use. */
+  readonly off: readonly { readonly label: string; readonly kind: string }[];
+  /** In seconds; absent where the type counts none. */
+  readonly hours: {
+    readonly seconds: number;
+    readonly missing: number;
+    readonly otherCurrency: number;
+    readonly currencies: readonly string[];
+    readonly otherCompany: number;
+    /** Left out of an amount an hour: their day has an older choice in another currency. */
+    readonly older: readonly {
+      readonly label: string;
+      readonly day: string;
+      readonly currency: string;
+      readonly seconds: number;
+    }[];
+    readonly running: number;
+  } | null;
+  /** Dated after the day, so in no figure. */
+  readonly later: readonly {
+    readonly day: string;
+    readonly currency: string;
+    /** Of its own currency, which need not be that of the record. */
+    readonly scale: number;
+    readonly amount: string;
+  }[];
+}
+const inHours = (seconds: number) => (seconds / 3600).toFixed(2);
+/** Everything that is in the figure of a line, and all that is left out. */
+export function costTold(
+  told: CostTold,
+  plan: { readonly currency: string | null; readonly scale: number | null },
+): string[] {
+  const { lines, off, hours, later } = told;
+  const money = (minor: string) => finishMoney(minor, plan);
+  return [
+    ...lines
+      .filter(({ came }) => came !== '0')
+      .map(
+        ({ label, kind, came }) =>
+          `${label}: ${money(came)}${kind === 'hours' && hours ? ` for ${inHours(hours.seconds)} hours` : ''} in all.`,
+      ),
+    ...lines
+      .filter(({ over }) => over !== '0')
+      .map(
+        ({ label, over }) =>
+          `Goods that are finished carry ${money(over)} more of ${label} than it comes to now. That stays in them; to take it out, take them out of stock again and finish once more.`,
+      ),
+    ...off.map(({ label }) => `No ${label.toLowerCase()} is in this figure.`),
+    ...(hours && hours.otherCurrency > 0
+      ? [
+          `${inHours(hours.otherCurrency)} hours have a cost rate in ${hours.currencies.join(', ')} and are left out.`,
+        ]
+      : []),
+    ...[
+      ...Map.groupBy(hours?.older ?? [], (one) =>
+        JSON.stringify([one.label, one.currency]),
+      ).values(),
+    ].map(
+      (days) =>
+        `“${days[0]!.label}” leaves out ${days.map(({ day, seconds }) => `${inHours(seconds)} hours of ${day}`).join(', ')}: an older amount in ${days[0]!.currency} counts for ${days.length === 1 ? 'that day' : 'those days'}.`,
+    ),
+    ...(hours && hours.otherCompany > 0
+      ? [
+          `${inHours(hours.otherCompany)} hours belong to another company and are left out.`,
+        ]
+      : []),
+    ...(hours && hours.running > 0
+      ? [
+          `${hours.running === 1 ? 'One clock still runs' : `${String(hours.running)} clocks still run`} on this record; what they count comes later.`,
+        ]
+      : []),
+    ...later.map(
+      ({ day, currency, scale, amount }) =>
+        `${finishMoney(amount, { currency, scale })} of ${day} is not in this figure.`,
+    ),
+  ];
+}
+
+/** Where hours of own staff would stand while a company has chosen nothing. */
 export const FINISH_HOURS =
   'Hours of your own staff are not in this cost: they are not in the books.';
 
@@ -163,8 +266,8 @@ export function finishSentence(
         ]
       : []),
     ...(plan.other.length ? [finishOther(plan.other)] : []),
-    `Debit inventory ${money(plan.amount)}; credit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}${a.for === undefined ? '' : ` of ${a.for}`}`).join(', ')}, on ${words.record}.`,
-    FINISH_HOURS,
+    `Debit inventory ${money(plan.amount)}; credit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}${a.for === undefined ? '' : ` of ${a.for}`}${a.line === undefined ? '' : ` for ${a.line}`}`).join(', ')}, on ${words.record}.`,
+    ...(plan.told ? costTold(plan.told, plan) : [FINISH_HOURS]),
   ].join(' ');
 }
 
@@ -198,7 +301,27 @@ export function finishStandingWords(
         ]
       : []),
     ...(other.length ? [finishOther(other)] : []),
-    FINISH_HOURS,
+    ...(standing.waits ?? []).map(
+      (one) => `${finishMoney(one.amount, one)} of it waits on ${one.on}.`,
+    ),
+    ...(standing.problem
+      ? [
+          stockFinishSentence(standing.problem) ??
+            'Its cost cannot be told now.',
+        ]
+      : standing.told
+        ? [
+            ...costTold(standing.told, {
+              currency: standing.currency ?? null,
+              scale: standing.scale ?? null,
+            }),
+            ...(standing.told.hours && standing.told.hours.missing > 0
+              ? [
+                  `${inHours(standing.told.hours.missing)} hours have no cost rate of work, so this cannot be finished yet.`,
+                ]
+              : []),
+          ]
+        : [FINISH_HOURS]),
   ];
 }
 
@@ -233,6 +356,13 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'Parts were taken for this record, and their cost is not in the books yet. Release the waiting postings first, then finish.',
   partsUnnamed:
     'Parts were taken for this record without recording their cost on it, so what these goods cost would be too low. Let the lines record part costs, put those parts back and take them again, then finish.',
+  nothingNew: 'There is nothing new to put on its account.',
+  cancels:
+    'There is nothing to post here: the changes of its costs cancel each other on the same accounts. A finish still asks for each cost to be right. Press “Take waiting cost back” for all of it, then put the cost so far on its account again.',
+  stillWaits:
+    'Some of its cost waits on an account while it is being made. Take that back on its page first.',
+  nothingWaits: 'Nothing of this record waits, so nothing can go back.',
+  amountInvalid: 'Type an amount above zero, for example 40.00.',
   itemWaits:
     'This item has stock movements that are not in the books yet, so what is in stock cannot be stated. Release the waiting postings first.',
   noCost:
@@ -274,6 +404,30 @@ export function stockFinishSentence(message: string): string | null {
       const [least = '', most = ''] = detail.split(' ');
       return `Say that the cost so far was for at least ${least} and at most ${most}: at least what you finish now, at most what is still to finish. Leave it empty for all of them.`;
     }
+    case 'waitsMore': {
+      const [minor = '0', currency = '', scale = '0'] = detail.split(' ');
+      return `${finishMoney(minor, { currency, scale: Number(scale) })} more waits here than this record still has of cost. Give it back first: put the cost so far on its account once more, and that much goes back.`;
+    }
+    case 'onlyWaits': {
+      const [minor = '0', currency = '', scale = '0'] = detail.split(' ');
+      return `Only ${finishMoney(minor, { currency, scale: Number(scale) })} waits here.`;
+    }
+    case 'beforePress':
+      return `The cost of this record was put aside or finished on ${detail}. Name that day or a later one.`;
+    case 'afterToday':
+      return `Today is ${detail}. Name that day or an earlier one.`;
+    case 'hoursWithoutRate':
+      return `${inHours(Number(detail))} hours have no cost rate of work. Add one, or leave hours out of the cost.`;
+    case 'noAccount':
+      return `No account is named for “${detail}” in this company. Name it under “How cost is gathered”.`;
+    case 'waitingAccount':
+      return `“${detail === 'parts' ? 'Parts and bills' : detail}” can wait only on an account in use of the kind Other current asset.`;
+    case 'wayValue':
+      return `Say how much “${detail === 'parts' ? 'Parts and bills' : detail}” is, with at most four decimals, and its currency where it is an amount.`;
+    case 'belowZero':
+      return `“${detail}” is below zero on this record, and a cost cannot be. Correct it first.`;
+    case 'chosenFrom':
+      return `Something else is chosen from ${detail}. Name that day or a later one.`;
     case 'currencies':
       return `The cost of this record stands in more than one currency (${detail}), so it cannot be put on one item.`;
     case 'beforeCost':
