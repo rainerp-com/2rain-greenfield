@@ -136,12 +136,12 @@ export async function countedAfter<Stock extends CountedStock>(
   const { rows } = await client.query<{
     item: string;
     location: string;
-    number: string | null;
+    trackingNumber: string | null;
     countId: string;
     countedAt: Date;
   }>(
     `SELECT l.${line.item}::text AS item, c.${head.place}::text AS location,
-            ${line.number} AS number,
+            ${line.number} AS "trackingNumber",
             c.${head.id}::text AS "countId", c.${head.countedAt} AS "countedAt"
        FROM ${line.table} l
        JOIN ${head.table} c
@@ -180,7 +180,7 @@ export async function countedAfter<Stock extends CountedStock>(
       keyOf({
         itemId: row.item,
         locationId: row.location,
-        trackingNumber: row.number,
+        trackingNumber: row.trackingNumber,
       }),
       { countId: row.countId, countedAt: row.countedAt.toISOString() },
     ]),
