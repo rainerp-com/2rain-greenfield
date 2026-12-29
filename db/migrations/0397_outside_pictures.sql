@@ -10,8 +10,9 @@ CREATE TABLE platform.outside_pictures (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   record_id uuid NOT NULL, field_id text NOT NULL,
   original text NOT NULL CHECK (original ~ '^[0-9a-f]{64}$'),
-  -- As the worker writes a JPEG: after these bytes come the tables its points
-  -- are packed by, so no note of a camera and no comment can stand there.
+  -- How a copy of the worker begins. It says nothing of what follows: that no
+  -- note of a camera and no comment stands in it is the work of the program
+  -- (small-picture-worker.mjs) and of its control.
   copy bytea CHECK (octet_length(copy) <= 524288
     AND substring(copy FROM 1 FOR 24) = '\xffd8ffe000104a46494600010100000100010000ffdb0084'),
   why text CHECK (why IN ('kind','broken','large')),
@@ -211,65 +212,161 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET
   SELECT north_star_internal.outside_picture_window(door, view, record, field)
 $$;
 
--- 5. Which small copies there should be now: of each shown record of each open
--- door for everyone, and of one an owner wrote down in the last hour to sign
--- it, so that they see the copies before their yes. A door that is dark only
--- until its new design is checked keeps what it has: that is the row without a
--- record. No tenant is asked for; each door is read as its own.
-CREATE FUNCTION north_star_internal.outside_pictures_wanted()
-RETURNS TABLE (t uuid, e uuid, c uuid, scope text, r uuid, f text, digest text)
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
-DECLARE d platform.outside_doors; goes jsonb; kept jsonb; place jsonb; picture jsonb; storage jsonb; shown uuid[]; BEGIN
-  FOR d IN SELECT * FROM platform.outside_doors x WHERE x.audience = 'everyone'
-      AND (x.state = 'live' OR x.state = 'prepared' AND x.prepared_at > clock_timestamp() - interval '1 hour') ORDER BY x.door_id LOOP
-    PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);
-    t := d.tenant_id; e := d.environment_id; c := d.company_id; r := NULL; f := NULL; digest := NULL;
-    IF d.state = 'live' THEN
-      goes := north_star_internal.outside_out(d);
-      IF goes IS NULL AND north_star_internal.outside_dark(d) = 'checking' THEN RETURN NEXT; END IF;
-      SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
-    ELSE
-      storage := platform.document_storage(d.tenant_id, d.environment_id);
-      goes := CASE WHEN north_star_internal.outside_word(d.tenant_id, d.environment_id) AND north_star_internal.outside_holder_lapse(d) IS NULL
-        AND EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)
-          = (d.tenant_id, d.environment_id, d.release_id, d.fence))
-        AND north_star_internal.outside_company_live(north_star_internal.outside_company(storage), d.tenant_id, d.environment_id, d.company_id, false) THEN d.signed END;
-      kept := CASE WHEN goes IS NOT NULL THEN north_star_internal.outside_reads(goes, storage) END; END IF;
-    CONTINUE WHEN goes IS NULL OR kept IS NULL;
-    FOR place IN SELECT p.place FROM jsonb_object_keys(kept) k CROSS JOIN LATERAL (SELECT north_star_internal.outside_place(goes, kept, k) AS place) p
-        WHERE p.place IS NOT NULL LOOP
-      FOR picture IN SELECT p FROM jsonb_array_elements(place->'pictures') p LOOP
-        scope := CASE WHEN place->>'company' IS NULL THEN 'shared' ELSE c::text END;
-        shown := north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, place, ARRAY(SELECT DISTINCT v.record_id
-          FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.owner_scope, v.field_id)
-            = (d.tenant_id, d.environment_id, place->>'entity', scope, picture->>'field')));
-        f := picture->>'field';
-        FOR r, digest IN SELECT o.record, o.original FROM north_star_internal.outside_originals(
-            d.tenant_id, d.environment_id, d.company_id, place, picture, shown) o LOOP RETURN NEXT; END LOOP; END LOOP; END LOOP; END LOOP; END $$;
+-- 5. Which small copies there should be. Asked for one door, and for some
+-- records of one field, never for everything there is.
+--
+-- A door for everyone wants copies while it is open, and for an hour after an
+-- owner wrote it down to sign it, so that they see the copies before their yes.
+CREATE FUNCTION north_star_internal.outside_picture_door(d platform.outside_doors) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT d.audience = 'everyone' AND (d.state = 'live' OR d.state = 'prepared' AND d.prepared_at > clock_timestamp() - interval '1 hour')
+$$;
+-- The pictures this door shows, each with its view, as [{place, picture}]; none
+-- where nothing goes out. Null: dark only until its new design is checked, so
+-- its company keeps the copies it has. From here on the connection reads as the
+-- tenant of the door; the functions that ask this put back what was there.
+CREATE FUNCTION north_star_internal.outside_picture_places(d platform.outside_doors) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE goes jsonb; kept jsonb; storage jsonb; BEGIN
+  PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);
+  IF d.state = 'live' THEN
+    goes := north_star_internal.outside_out(d);
+    IF goes IS NULL AND north_star_internal.outside_dark(d) = 'checking' THEN RETURN NULL; END IF;
+    SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
+  ELSE
+    storage := platform.document_storage(d.tenant_id, d.environment_id);
+    goes := CASE WHEN north_star_internal.outside_word(d.tenant_id, d.environment_id) AND north_star_internal.outside_holder_lapse(d) IS NULL
+      AND EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)
+        = (d.tenant_id, d.environment_id, d.release_id, d.fence))
+      AND north_star_internal.outside_company_live(north_star_internal.outside_company(storage), d.tenant_id, d.environment_id, d.company_id, false) THEN d.signed END;
+    kept := CASE WHEN goes IS NOT NULL THEN north_star_internal.outside_reads(goes, storage) END; END IF;
+  IF goes IS NULL OR kept IS NULL THEN RETURN '[]'; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('place', p.place, 'picture', f.value) ORDER BY k, f.ordinality), '[]')
+    FROM jsonb_object_keys(kept) k CROSS JOIN LATERAL (SELECT north_star_internal.outside_place(goes, kept, k) AS place OFFSET 0) p
+      CROSS JOIN LATERAL jsonb_array_elements(p.place->'pictures') WITH ORDINALITY f WHERE p.place IS NOT NULL); END $$;
+-- Of these records, the pictures that this door shows in this field.
+CREATE FUNCTION north_star_internal.outside_pictures_wanted(d platform.outside_doors, places jsonb, field text, records uuid[])
+RETURNS TABLE (record uuid, original text) LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT o.record, o.original FROM jsonb_array_elements(places) x
+    CROSS JOIN LATERAL north_star_internal.outside_originals(d.tenant_id, d.environment_id, d.company_id, x.value->'place', x.value->'picture',
+      north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records)) o
+   WHERE x.value #>> '{picture,field}' = field
+$$;
 
--- Worker: takes away each copy that nobody may see any more, and gives one
--- picture that has none yet. Any one, so that none can stand before the others.
-CREATE FUNCTION platform.outside_picture_due()
-RETURNS TABLE (tenant uuid, environment uuid, company uuid, record uuid, field text, original text, bytes bytea)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH w AS MATERIALIZED (SELECT DISTINCT * FROM north_star_internal.outside_pictures_wanted()),
-  gone AS (DELETE FROM platform.outside_pictures p WHERE NOT EXISTS (SELECT FROM w WHERE (w.t, w.e, w.c) = (p.tenant_id, p.environment_id, p.company_id)
-    AND (w.r IS NULL OR (w.r, w.f, w.digest) = (p.record_id, p.field_id, p.original))))
-  SELECT w.t, w.e, w.c, w.r, w.f, w.digest, b.bytes FROM w JOIN platform.document_blobs b
-      ON (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (w.t, w.e, w.scope, w.digest)
-   WHERE NOT EXISTS (SELECT FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)
-      = (w.t, w.e, w.c, w.r, w.f, w.digest))
-   ORDER BY random() LIMIT 1
-$$;
--- Worker: keeps what came of it, if that very picture is still to be shown.
-CREATE FUNCTION platform.outside_picture_keep(tenant uuid, environment uuid, company uuid, record uuid, field text, original text, small bytea, reason text)
-RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH kept AS (INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)
-    SELECT DISTINCT w.t, w.e, w.c, w.r, w.f, w.digest, $7, $8 FROM north_star_internal.outside_pictures_wanted() w
-     WHERE (w.t, w.e, w.c, w.r, w.f, w.digest) = ($1, $2, $3, $4, $5, $6)
-    ON CONFLICT DO NOTHING RETURNING 1)
-  SELECT EXISTS (SELECT FROM kept)
-$$;
+-- Worker: some pictures of ONE door that have no copy yet, among the records of
+-- at most 500 files, read in the order of their index. It says where the next
+-- turn of this door goes on, and whose turn is next, after the last the first. What
+-- the caller hands in only says where to look: tenant, company, field and
+-- records come from a door that wants copies, whatever is named. An error is
+-- told by its number and the door, and the others have their turns; no table is
+-- waited for longer than a second.
+CREATE FUNCTION platform.outside_picture_due(of_door uuid, of_field text, after uuid)
+RETURNS TABLE (door uuid, on_field text, on_after uuid, next_door uuid, failed text, record uuid, field text, original text, bytes bytea)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s'
+SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
+DECLARE at_most constant integer := 500; none constant uuid := '00000000-0000-0000-0000-000000000000';
+  d platform.outside_doors; places jsonb; entity text; scope text; stretch uuid[]; found_ones uuid[]; originals text[]; files bytea[]; BEGIN
+  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id >= coalesce(of_door, none) AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1;
+  IF NOT FOUND THEN SELECT * INTO d FROM platform.outside_doors x WHERE north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1; END IF;
+  IF NOT FOUND THEN RETURN; END IF;
+  door := d.door_id;
+  next_door := coalesce((SELECT x.door_id FROM platform.outside_doors x WHERE x.door_id > d.door_id AND north_star_internal.outside_picture_door(x)
+      ORDER BY x.door_id LIMIT 1),
+    (SELECT x.door_id FROM platform.outside_doors x WHERE north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1));
+  -- A place in another door is none in this one.
+  IF door IS DISTINCT FROM of_door THEN of_field := NULL; after := NULL; END IF; BEGIN
+    places := north_star_internal.outside_picture_places(d);
+    SELECT x.value #>> '{picture,field}', x.value #>> '{place,entity}', CASE WHEN x.value #>> '{place,company}' IS NULL THEN 'shared' ELSE d.company_id::text END
+      INTO field, entity, scope FROM jsonb_array_elements(places) x
+      ORDER BY x.value #>> '{picture,field}' >= coalesce(of_field, '') DESC, x.value #>> '{picture,field}' LIMIT 1;
+    IF field IS NOT NULL THEN
+      IF field IS DISTINCT FROM of_field THEN after := NULL; END IF;
+      stretch := ARRAY(SELECT v.record_id FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.entity_id)
+        = (d.tenant_id, d.environment_id, entity) AND v.record_id > coalesce(after, none) ORDER BY v.record_id LIMIT at_most);
+      IF cardinality(stretch) = at_most THEN on_field := field; on_after := stretch[at_most];
+      ELSE on_field := (SELECT min(x.value #>> '{picture,field}') FROM jsonb_array_elements(places) x WHERE x.value #>> '{picture,field}' > field); END IF;
+      -- First those with a file whose copy is not there: the others cost no more.
+      stretch := ARRAY(SELECT DISTINCT v.record_id FROM platform.document_versions v
+        WHERE (v.tenant_id, v.environment_id, v.entity_id, v.owner_scope, v.field_id) = (d.tenant_id, d.environment_id, entity, scope, outside_picture_due.field)
+          AND v.record_id = ANY(stretch) AND NOT EXISTS (SELECT FROM platform.outside_pictures p
+            WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)
+              = (v.tenant_id, v.environment_id, d.company_id, v.record_id, v.field_id, v.digest)));
+      -- At most ten, and of more than one no more than 20 MB together; any of
+      -- them, so that none can stand before the others.
+      IF stretch <> '{}' THEN
+        SELECT array_agg(m.record), array_agg(m.original), array_agg(b.bytes) INTO found_ones, originals, files
+          FROM (SELECT o.*, sum(o.byte_length) OVER (ORDER BY o.n) AS together FROM (
+              SELECT w.record, w.original, f.byte_length, row_number() OVER (ORDER BY random()) AS n
+                FROM north_star_internal.outside_pictures_wanted(d, places, outside_picture_due.field, stretch) w
+                JOIN platform.document_blobs f ON (f.tenant_id, f.environment_id, f.owner_scope, f.digest) = (d.tenant_id, d.environment_id, scope, w.original)
+               WHERE NOT EXISTS (SELECT FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)
+                 = (d.tenant_id, d.environment_id, d.company_id, w.record, outside_picture_due.field, w.original))) o) m
+          JOIN platform.document_blobs b ON (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (d.tenant_id, d.environment_id, scope, m.original)
+         WHERE m.n = 1 OR m.n <= 10 AND m.together <= 20971520; END IF; END IF;
+  EXCEPTION WHEN OTHERS THEN failed := SQLSTATE; on_field := of_field; on_after := after; found_ones := NULL; END;
+  IF found_ones IS NULL THEN field := NULL; RETURN NEXT; RETURN; END IF;
+  FOR record, original, bytes IN SELECT * FROM unnest(found_ones, originals, files) LOOP RETURN NEXT; END LOOP; END $$;
+
+-- Worker: keeps what came of one of them, if this door still shows that very
+-- picture. It asks for this one alone.
+CREATE FUNCTION platform.outside_picture_keep(of_door uuid, record uuid, field text, original text, small bytea, reason text)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s'
+SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
+DECLARE d platform.outside_doors; BEGIN
+  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = of_door AND north_star_internal.outside_picture_door(x);
+  IF NOT FOUND THEN RETURN false; END IF; BEGIN
+    IF NOT EXISTS (SELECT FROM north_star_internal.outside_pictures_wanted(d, north_star_internal.outside_picture_places(d), $3, ARRAY[$2]) w
+      WHERE w.original = $4) THEN RETURN false; END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE USING ERRCODE = SQLSTATE; END;
+  INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)
+    VALUES (d.tenant_id, d.environment_id, d.company_id, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING;
+  RETURN FOUND; END $$;
+
+-- Worker: takes away what nobody may see any more, of the next 500 copies of ONE
+-- company, in the order of their own key. So a copy is come to whatever became
+-- of its record, field, view or door. It says where the next turn goes on; what
+-- the caller hands in only says where to look, and no copy that is wanted goes.
+-- While one door of a company cannot be asked, its copies stay.
+CREATE FUNCTION platform.outside_picture_gone(of_tenant uuid, of_environment uuid, of_company uuid, after uuid)
+RETURNS TABLE (tenant uuid, environment uuid, company uuid, on_after uuid, gone integer, doors uuid[], door uuid, failed text)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s'
+SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
+DECLARE at_most constant integer := 500; d platform.outside_doors; places jsonb; one text; taken uuid[]; keeps boolean := false; shows boolean := false;
+  records uuid[] := '{}'; fields text[] := '{}'; originals text[] := '{}'; more_records uuid[]; more_originals text[]; BEGIN
+  SELECT p.tenant_id, p.environment_id, p.company_id INTO tenant, environment, company FROM platform.outside_pictures p
+    WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id) > (of_tenant, of_environment, of_company, after)
+    ORDER BY p.tenant_id, p.environment_id, p.company_id, p.record_id LIMIT 1;
+  IF NOT FOUND THEN SELECT p.tenant_id, p.environment_id, p.company_id INTO tenant, environment, company FROM platform.outside_pictures p
+    ORDER BY p.tenant_id, p.environment_id, p.company_id, p.record_id LIMIT 1; after := NULL; END IF;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF (tenant, environment, company) IS DISTINCT FROM (of_tenant, of_environment, of_company) THEN after := NULL; END IF;
+  taken := ARRAY(SELECT p.record_id FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)
+    AND p.record_id > coalesce(after, '00000000-0000-0000-0000-000000000000') ORDER BY p.record_id LIMIT at_most);
+  -- After its last one comes the next company.
+  on_after := CASE WHEN cardinality(taken) = at_most THEN taken[at_most] ELSE 'ffffffff-ffff-ffff-ffff-ffffffffffff' END;
+  gone := 0; doors := '{}'; BEGIN
+    FOR d IN SELECT * FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id) = (tenant, environment, company)
+        AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LOOP
+      door := d.door_id; doors := doors || door;
+      places := north_star_internal.outside_picture_places(d);
+      IF places IS NULL THEN keeps := true; CONTINUE; END IF;
+      FOR one IN SELECT DISTINCT p.field_id FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)
+          AND p.record_id = ANY(taken) AND places @> jsonb_build_array(jsonb_build_object('picture', jsonb_build_object('field', p.field_id))) LOOP
+        shows := true;
+        SELECT coalesce(array_agg(w.record), '{}'), coalesce(array_agg(w.original), '{}') INTO more_records, more_originals
+          FROM north_star_internal.outside_pictures_wanted(d, places, one, taken) w;
+        records := records || more_records; originals := originals || more_originals;
+        fields := fields || array_fill(one, ARRAY[cardinality(more_records)]); END LOOP; END LOOP;
+    door := NULL;
+    IF NOT keeps AND NOT shows THEN
+      DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company);
+    ELSIF NOT keeps THEN
+      DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)
+        AND NOT EXISTS (SELECT FROM unnest(records, fields, originals) w(record, field, original)
+          WHERE (w.record, w.field, w.original) = (p.record_id, p.field_id, p.original)); END IF;
+    IF NOT keeps THEN GET DIAGNOSTICS gone = ROW_COUNT; END IF;
+  EXCEPTION WHEN OTHERS THEN failed := SQLSTATE; gone := 0; END;
+  RETURN NEXT; END $$;
 
 -- 6. Runtime: the same small copy for staff in the preview, or why there is
 -- none, for a person of the company who may open the file itself: by the
@@ -332,6 +429,6 @@ DO $$ DECLARE fn regprocedure; BEGIN
       AND (p.proname LIKE 'outside\_picture%' OR p.proname IN ('outside_which','outside_originals','outside_copies')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.outside_picture(uuid, text, uuid, text) TO north_star_visitor;
-GRANT EXECUTE ON FUNCTION platform.outside_picture_due(),
-  platform.outside_picture_keep(uuid, uuid, uuid, uuid, text, text, bytea, text) TO north_star_workflow_worker;
+GRANT EXECUTE ON FUNCTION platform.outside_picture_due(uuid, text, uuid), platform.outside_picture_gone(uuid, uuid, uuid, uuid),
+  platform.outside_picture_keep(uuid, uuid, text, text, bytea, text) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.outside_picture_preview(uuid, text, text, uuid, uuid, uuid) TO north_star_runtime;

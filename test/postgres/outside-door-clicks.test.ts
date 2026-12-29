@@ -26,8 +26,12 @@ import {
   viewIdOf,
 } from '../helpers/outside-fixture.js';
 import { looked, photo } from '../helpers/made-pictures.js';
-import { PICTURES, putPicture } from '../helpers/outside-pictures-world.js';
-import { makeOutsidePicture } from '../../packages/postgres-provider/src/outside-pictures.js';
+import {
+  lookedRound,
+  PICTURES,
+  putPicture,
+} from '../helpers/outside-pictures-world.js';
+import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import {
   entity,
   field,
@@ -129,9 +133,7 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           connectionString: review.databaseUrl('north_star_workflow_worker'),
           max: 1,
         });
-        const makeSmall = async () => {
-          while (await makeOutsidePicture(cleaner));
-        };
+        const makeSmall = () => lookedRound(pool, outsidePictureLooks(cleaner));
 
         const jobs = (storageOf().entities as Json[]).find(
           ({ entityId }) => entityId === entity(JOB),

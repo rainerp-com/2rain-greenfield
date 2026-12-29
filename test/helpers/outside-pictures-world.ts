@@ -11,7 +11,7 @@ import pg from 'pg';
 
 import { DOCUMENT_PERMISSIONS } from '../../packages/canonical-model/src/documents.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
-import { makeOutsidePicture } from '../../packages/postgres-provider/src/outside-pictures.js';
+import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import type { Json } from './outside-door-world.js';
 import { jobStage, SITE, viewIdOf } from './outside-fixture.js';
 import {
@@ -158,6 +158,24 @@ export async function putPicture(
   return link;
 }
 
+/** Looks of the worker until it has been round every open door and every copy
+ * and found nothing more to do. */
+export async function lookedRound(
+  admin: pg.Pool,
+  look: ReturnType<typeof outsidePictureLooks>,
+) {
+  const { rows } = await admin.query<{ round: number }>(
+    `SELECT (SELECT count(*) FROM platform.outside_doors WHERE state IN ('live','prepared')) * $1::integer
+        + (SELECT count(DISTINCT (tenant_id, environment_id, company_id)) FROM platform.outside_pictures) + 1 AS round`,
+    [Object.keys(PICTURES).length],
+  );
+  for (let idle = 0; idle < Number(rows[0]!.round);) {
+    const { busy, failed, broke } = await look();
+    assert.deepEqual([failed, broke], [[], undefined]);
+    idle = busy ? 0 : idle + 1;
+  }
+}
+
 export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
   const w = await visitorWorld(admin, connection, pictureShop);
   const cleaner = new pg.Pool({
@@ -198,9 +216,7 @@ export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     assert.equal(rowCount, 1);
   };
   /** Looks of the worker until nothing is left to make. */
-  const make = async () => {
-    while (await makeOutsidePicture(cleaner));
-  };
+  const make = () => lookedRound(admin, outsidePictureLooks(cleaner));
   const small = async (
     door: string | null,
     record: string | null,

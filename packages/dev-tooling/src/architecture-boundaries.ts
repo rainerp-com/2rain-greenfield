@@ -449,7 +449,8 @@ function scanPlainAuthorityViolations(
     repoPath === 'db/schema.snapshot.json';
   // OUTSIDE-1: a small copy of a picture is made anew from the file at any
   // time; only the look of the worker that takes away what nobody may see any
-  // more, and its generated schema definition, may delete one.
+  // more, among the copies it took, and its generated schema definition, may
+  // delete one.
   const copyRetention =
     /^db\/migrations\/\d{4}_outside_pictures\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
@@ -491,7 +492,7 @@ function scanPlainAuthorityViolations(
     if (
       copyRetention &&
       source.startsWith(
-        'DELETE FROM platform.outside_pictures p WHERE NOT EXISTS (SELECT FROM w WHERE',
+        'DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)',
         match.index,
       )
     )

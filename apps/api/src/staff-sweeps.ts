@@ -1,9 +1,11 @@
+import { setTimeout as pause } from 'node:timers/promises';
+
 import pg from 'pg';
 import { rolePool } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
 import { endOutsideSessions } from '../../../packages/postgres-provider/src/outside-door.js';
-import { makeOutsidePicture } from '../../../packages/postgres-provider/src/outside-pictures.js';
+import { outsidePictureLooks } from '../../../packages/postgres-provider/src/outside-pictures.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { assertExactLogin } from './staff-publisher.js';
@@ -55,51 +57,64 @@ export function watchOutsideSessions(
   };
 }
 
-/** OUTSIDE-1: how often the small copies of pictures are looked at. One look
- * takes away what nobody may see any more and makes one copy, which takes at
- * most forty seconds, so a copy nobody may see is gone within a minute. */
+/** OUTSIDE-1: the least rest after a look for small copies that found nothing to
+ * do, and after one that failed. */
 export const OUTSIDE_PICTURES_EVERY_MILLISECONDS = 5_000;
+/** After each look the loop rests this many times as long as the database worked
+ * for it, also while copies are missing: at most a tenth of one connection. */
+export const OUTSIDE_PICTURES_REST = 10;
 
 /**
- * OUTSIDE-1: makes those copies, one after the other, on a connection and a
- * clock of its own. A failure is reported once until one look succeeds; a
- * picture that cannot be made small is none.
+ * OUTSIDE-1: makes the small copies, one after the other, and takes away what
+ * nobody may see any more, on a connection and a clock of its own. A copy is out
+ * of reach with the commit that hides its picture, whatever stands here; the row
+ * itself goes when the round comes to it. That takes some seconds in a small
+ * shop and minutes in a large one (docs/execution/packets/OUTSIDE-1-PICTURES.md).
+ * A door that cannot be asked is reported once, by its number, until it can, and
+ * the others go on; a look that fails as a whole, once until one succeeds.
  */
 export function watchOutsidePictures(
   pool: pg.Pool,
   report: (line: string) => void,
-  every = OUTSIDE_PICTURES_EVERY_MILLISECONDS,
-  make: typeof makeOutsidePicture = makeOutsidePicture,
+  look: ReturnType<typeof outsidePictureLooks> = outsidePictureLooks(pool),
+  rest: (milliseconds: number, signal: AbortSignal) => Promise<unknown> = (
+    milliseconds,
+    signal,
+  ) => pause(milliseconds, undefined, { signal }),
 ) {
   const stopped = new AbortController();
-  let looking: Promise<void> | undefined;
-  let failed = false;
-  const look = async () => {
-    try {
-      while (!stopped.signal.aborted && (await make(pool, stopped.signal)));
-      failed = false;
-    } catch (error) {
-      if (!failed && !stopped.signal.aborted)
+  const { signal } = stopped;
+  let broken = false;
+  const run = async () => {
+    let next = OUTSIDE_PICTURES_EVERY_MILLISECONDS;
+    for (;;) {
+      await rest(next, signal).catch(() => undefined);
+      if (signal.aborted) return;
+      const { busy, took, failed, broke } = await look(signal);
+      for (const { door, number } of failed)
         report(
-          'STAFF_OUTSIDE_PICTURES_FAILED ' +
-            JSON.stringify({
-              reason: error instanceof Error ? error.message : String(error),
-            }) +
+          'STAFF_OUTSIDE_PICTURES_DOOR_FAILED ' +
+            JSON.stringify({ door, number }) +
             '\n',
         );
-      failed = true;
+      if (broke !== undefined && !broken && !signal.aborted)
+        report(
+          'STAFF_OUTSIDE_PICTURES_FAILED ' +
+            JSON.stringify({ reason: broke }) +
+            '\n',
+        );
+      broken = broke !== undefined;
+      next = Math.max(
+        took * OUTSIDE_PICTURES_REST,
+        busy && !broken ? 0 : OUTSIDE_PICTURES_EVERY_MILLISECONDS,
+      );
     }
   };
-  const timer = setInterval(() => {
-    looking ??= look().finally(() => {
-      looking = undefined;
-    });
-  }, every);
+  const running = run();
   return {
     async close() {
-      clearInterval(timer);
       stopped.abort();
-      await looking;
+      await running;
     },
   };
 }

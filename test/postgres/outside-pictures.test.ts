@@ -13,7 +13,7 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { makeOutsidePicture } from '../../packages/postgres-provider/src/outside-pictures.js';
+import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import {
   alike,
   BLUE,
@@ -28,6 +28,7 @@ import {
 } from '../helpers/made-pictures.js';
 import { outcomeOf, type Json } from '../helpers/outside-door-world.js';
 import {
+  lookedRound,
   picturesWorld,
   pictureShop,
   PICTURES,
@@ -645,9 +646,24 @@ pictureTest(
       );
     }
     // It is not tried again.
-    assert.equal(await makeOutsidePicture(w.cleaner), false);
+    let tried = 0;
+    const again = outsidePictureLooks(w.cleaner, async () => {
+      tried += 1;
+      return { why: 'kind' };
+    });
+    await lookedRound(w.admin, again);
+    assert.equal(tried, 0);
   },
 );
+
+/** Looks until one finds something to do: each takes one field of one door. */
+const toWork = async (look: ReturnType<typeof outsidePictureLooks>) => {
+  for (let n = 0; n < 6; n += 1) {
+    const one = await look();
+    if (one.busy || one.broke !== undefined) return one;
+  }
+  return assert.fail('there was nothing to do');
+};
 
 pictureTest(
   'a worker that is killed in the middle leaves nothing, and the next one makes it',
@@ -659,28 +675,36 @@ pictureTest(
       'SELECT pg_backend_pid() AS pid',
     );
     let state: string | undefined;
-    await assert.rejects(
-      makeOutsidePicture(w.cleaner, undefined, async (bytes) => {
+    const alter = `ALTER TABLE north_star_module."${storedType(MACHINE).physicalTableName}"`;
+    const { broke } = await toWork(
+      outsidePictureLooks(w.cleaner, async (bytes) => {
         assert.deepEqual(bytes, plain(1));
-        // No transaction stands open while the points are worked on.
+        // No transaction stands open while the points are worked on, so a change
+        // of the design comes to the table of the records.
         state = (
           await w.admin.query<{ state: string }>(
             'SELECT state FROM pg_stat_activity WHERE pid=$1',
             [login[0]!.pid],
           )
         ).rows[0]!.state;
+        await w.admin.query(
+          `BEGIN; SET LOCAL lock_timeout = '50ms'; ${alter} ADD COLUMN made_later text; ${alter} DROP COLUMN made_later; COMMIT`,
+        );
         throw new Error('killed');
       }),
-      /killed/u,
     );
+    assert.equal(broke, 'killed');
     assert.equal(state, 'idle');
     assert.deepEqual(await w.kept(), []);
     assert.equal(await w.small(door, id), null);
     // What is not to be shown any more when it is ready is not kept.
-    await makeOutsidePicture(w.cleaner, undefined, async () => {
-      await w.change(MACHINE, id, `"${columnOf(MACHINE, SITE)}"=false`);
-      return { why: 'broken' };
-    });
+    const { busy } = await toWork(
+      outsidePictureLooks(w.cleaner, async () => {
+        await w.change(MACHINE, id, `"${columnOf(MACHINE, SITE)}"=false`);
+        return { why: 'broken' };
+      }),
+    );
+    assert.equal(busy, true);
     assert.deepEqual(await w.kept(), []);
     await w.change(MACHINE, id, `"${columnOf(MACHINE, SITE)}"=true`);
     await w.make();
@@ -723,32 +747,54 @@ pictureTest(
         // It cannot sign in; it holds what the visitor's login holds (0396).
         'north_star_visitor_sessions outside_picture',
         'north_star_workflow_worker outside_picture_due',
+        'north_star_workflow_worker outside_picture_gone',
         'north_star_workflow_worker outside_picture_keep',
       ],
     );
     // Only pictures of shown records are given, one at a time.
     const { rows: due } = await w.cleaner.query<Record<string, unknown>>(
-      'SELECT * FROM platform.outside_picture_due()',
+      'SELECT * FROM platform.outside_picture_due($1,$2,NULL)',
+      [door, PICTURES.machine.fieldId],
     );
     assert.deepEqual(
       due.map(({ record }) => record),
       [id],
     );
-    const keep = (record: string, copy: Buffer | null, why: string | null) =>
-      w.cleaner.query<{ kept: boolean }>(
-        'SELECT platform.outside_picture_keep($1,$2,$3,$4,$5,$6,$7,$8) AS kept',
-        [
-          due[0]!.tenant,
-          due[0]!.environment,
-          due[0]!.company,
-          record,
-          due[0]!.field,
-          due[0]!.original,
-          copy,
-          why,
-        ],
-      );
-    assert.equal((await keep(hidden, null, 'kind')).rows[0]!.kept, false);
+    const keep = async (
+      copy: Buffer | null,
+      why: string | null,
+      other: Record<string, unknown> = {},
+    ) => {
+      const one = { ...due[0]!, ...other };
+      return (
+        await w.cleaner.query<{ kept: boolean }>(
+          'SELECT platform.outside_picture_keep($1,$2,$3,$4,$5,$6) AS kept',
+          [one.door, one.record, one.field, one.original, copy, why],
+        )
+      ).rows[0]!.kept;
+    };
+    // Only that very picture: this door, record, field and original.
+    const east = await w.open(w.ben, w.east);
+    const digest = async (record: string) =>
+      (
+        await w.admin.query<{ digest: string }>(
+          'SELECT digest FROM platform.document_versions WHERE record_id=$1',
+          [record],
+        )
+      ).rows[0]!.digest;
+    for (const [what, other] of Object.entries({
+      'a record that is not shown': {
+        record: hidden,
+        original: await digest(hidden),
+      },
+      'a door of another company': { door: east },
+      'a door that is not there': { door: randomUUID() },
+      'another original': { original: await digest(hidden) },
+      'another field': { field: PICTURES.inside.fieldId },
+      'no record': { record: null },
+      'no original': { original: null },
+    }))
+      assert.equal(await keep(null, 'kind', other), false, what);
     // Not the file itself, nor one with a note of a camera, nor nothing.
     for (const [copy, why] of [
       [plain(1), null],
@@ -757,10 +803,289 @@ pictureTest(
       [null, 'because'],
     ] as const)
       assert.match(
-        await outcomeOf(keep(id, copy, why)),
+        await outcomeOf(keep(copy, why)),
         /violates check constraint/u,
       );
     assert.deepEqual(await w.kept(), []);
     assert.equal(await w.small(door, id), null);
+  },
+);
+
+/** What a look for missing pictures answers, asked as the worker asks it. */
+interface Turn {
+  readonly door: string;
+  readonly on_field: string | null;
+  readonly on_after: string | null;
+  readonly next_door: string | null;
+  readonly failed: string | null;
+  readonly record: string | null;
+}
+const turnOf = async (
+  w: PicturesWorld,
+  door: string | null,
+  wanted: string | null = null,
+  after: string | null = null,
+) =>
+  (
+    await w.cleaner.query<Turn>(
+      'SELECT * FROM platform.outside_picture_due($1,$2,$3)',
+      [door, wanted, after],
+    )
+  ).rows;
+
+pictureTest(
+  'whatever place is handed in, only pictures that a door shows are given',
+  async (w) => {
+    const { pool, connection } = await database;
+    const other = await picturesWorld(pool, connection);
+    try {
+      const west = await w.open();
+      const closed = await other.open();
+      const shown = await w.machine();
+      await w.put('machine', shown, plain(1));
+      // Not shown, in a field nobody shows, and of a door that is closed.
+      const hidden = await w.machine({ [SITE]: false });
+      await w.put('machine', hidden, plain(2));
+      await w.put('inside', shown, plain(3));
+      const theirs = await other.machine();
+      await other.put('machine', theirs, plain(4));
+      await other.close();
+      // Of a company without a door, and nobody signed this one.
+      const east = await w.machine({}, w.east);
+      await w.put('machine', east, plain(5), { scope: w.east });
+      const given = new Set<string>();
+      const before = (id: string) =>
+        id.slice(0, -1) + (id.endsWith('0') ? '0' : '1');
+      for (const door of [west, closed, randomUUID(), null])
+        for (const wanted of [
+          PICTURES.machine.fieldId,
+          PICTURES.inside.fieldId,
+          NAME,
+          'zzz',
+          '',
+          null,
+        ])
+          for (const after of [
+            ...[shown, hidden, theirs, east].map(before),
+            '00000000-0000-0000-0000-000000000000',
+            'ffffffff-ffff-ffff-ffff-ffffffffffff',
+            null,
+          ])
+            for (const { door: of, record } of await turnOf(
+              w,
+              door,
+              wanted,
+              after,
+            )) {
+              assert.equal(of, west);
+              if (record) given.add(record);
+            }
+      assert.deepEqual([...given], [shown]);
+      // And of the copies, only those go that nobody may see.
+      await w.make();
+      const [kept] = await w.kept();
+      assert.equal(kept!.record, shown);
+      for (const [tenant, company, after] of [
+        [w.scope.tenantId, w.west, null],
+        [w.scope.tenantId, w.west, shown],
+        [other.scope.tenantId, other.west, shown],
+        [null, null, null],
+      ])
+        await w.cleaner.query(
+          'SELECT * FROM platform.outside_picture_gone($1,$2,$3,$4)',
+          [tenant, w.scope.environmentId, company, after],
+        );
+      assert.deepEqual(await w.kept(), [kept]);
+    } finally {
+      await other.end();
+    }
+  },
+);
+
+/** Machines with a picture each, all at once. */
+const manyMachines = async (
+  w: PicturesWorld,
+  count: number,
+  company = w.west,
+) => {
+  const first = await w.machine({}, company);
+  const link = await w.put('machine', first, plain(1), { scope: company });
+  const table = `north_star_module."${storedType(MACHINE).physicalTableName}"`;
+  await w.admin.query(
+    `INSERT INTO ${table} (tenant_id, environment_id, legal_entity_id, record_id, "${columnOf(MACHINE, NAME)}", "${columnOf(MACHINE, SITE)}")
+     SELECT tenant_id, environment_id, legal_entity_id, gen_random_uuid(), 'Digger', true FROM ${table}, generate_series(2, $2::integer) WHERE record_id = $1`,
+    [first, count],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id,
+       record_id, record_revision, field_id, category_id, retention_class, file_name, actor_id, release_id, scan_policy_version)
+     SELECT v.tenant_id, v.environment_id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), v.owner_scope, v.digest, v.entity_id,
+       m.record_id, 1, v.field_id, v.category_id, v.retention_class, v.file_name, v.actor_id, v.release_id, v.scan_policy_version
+       FROM platform.document_versions v JOIN ${table} m ON (m.tenant_id, m.legal_entity_id) = (v.tenant_id, $2)
+      WHERE v.link_id = $1 AND m.record_id <> v.record_id`,
+    [link, company],
+  );
+};
+
+pictureTest(
+  'a look has a ceiling, a small door does not wait behind a big one, and every copy is come to',
+  async (w) => {
+    const big = await w.open();
+    const small = await w.open(w.ben, w.east);
+    await manyMachines(w, 1_200);
+    const id = await w.machine({}, w.east);
+    await w.put('machine', id, plain(2), { scope: w.east });
+    // At most ten are handed over, and the door goes on after 500 files.
+    const looks = await turnOf(w, big, PICTURES.machine.fieldId);
+    assert.equal(looks.length, 10, 'pictures of one look');
+    const { rows: at } = await w.admin.query<{ record: string }>(
+      `SELECT record_id AS record FROM platform.document_versions WHERE (tenant_id, field_id) = ($1, $2) ORDER BY record_id OFFSET 499 LIMIT 1`,
+      [w.scope.tenantId, PICTURES.machine.fieldId],
+    );
+    assert.equal(looks[0]!.on_after, at[0]!.record, 'files of one look');
+    // The small one has its picture while the big one has hundreds to go.
+    const doors = new Set<string>();
+    const look = outsidePictureLooks(w.cleaner, async () => ({ why: 'kind' }));
+    for (let n = 0; n < 6; n += 1) await look();
+    assert.ok((await w.kept()).length < 100);
+    assert.ok((await w.kept()).some(({ record }) => record === id));
+    for (let door: string | null = null, n = 0; n < 2; n += 1) {
+      const [one]: Turn[] = await turnOf(w, door);
+      doors.add(one!.door);
+      door = one!.next_door;
+    }
+    assert.deepEqual([...doors].sort(), [big, small].sort());
+    // All of them there, then the door closed: 500 at most go with each look.
+    await w.admin.query(
+      `INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, why)
+       SELECT tenant_id, environment_id, $2, record_id, field_id, digest, 'kind' FROM platform.document_versions
+        WHERE (tenant_id, owner_scope) = ($1, $2::uuid::text) ON CONFLICT DO NOTHING`,
+      [w.scope.tenantId, w.west],
+    );
+    await w.make();
+    assert.equal((await w.kept()).length, 1_201);
+    await w.close();
+    const left = [(await w.kept()).length];
+    const taker = outsidePictureLooks(w.cleaner, async () => ({ why: 'kind' }));
+    while (left.at(-1)! > 1 && left.length < 12) {
+      await taker();
+      const now = (await w.kept()).length;
+      if (now !== left.at(-1)) left.push(now);
+    }
+    assert.deepEqual(left, [1_201, 701, 201, 1], 'copies of one look');
+  },
+);
+
+pictureTest(
+  'a door that cannot be asked is told once by its number, wherever it stands, and the others have their pictures',
+  async (w) => {
+    const { pool, connection } = await database;
+    const worlds = [
+      w,
+      await picturesWorld(pool, connection),
+      await picturesWorld(pool, connection),
+    ];
+    // The plan of one door names a table that is not there.
+    const table = async (door: string, from: string, to: string) => {
+      const plans = 'ALTER TABLE platform.outside_plans';
+      await pool.query(`${plans} DISABLE TRIGGER outside_plan_reads`);
+      try {
+        const { rowCount } = await pool.query(
+          'UPDATE platform.outside_plans SET reads = replace(reads::text, $2, $3)::jsonb WHERE door_id = $1',
+          [door, from, to],
+        );
+        assert.equal(rowCount, 1);
+      } finally {
+        await pool.query(`${plans} ENABLE TRIGGER outside_plan_reads`);
+      }
+    };
+    const real = storedType(MACHINE).physicalTableName;
+    try {
+      const doors: { world: PicturesWorld; door: string }[] = [];
+      for (const world of worlds)
+        doors.push({ world, door: await world.open() });
+      doors.sort((one, two) => (one.door < two.door ? -1 : 1));
+      for (const [place, broken] of doors.entries()) {
+        const what = ['first', 'in the middle', 'last'][place]!;
+        // Each has a copy that must go and a picture that has none.
+        const ids: string[] = [];
+        for (const { world } of doors) {
+          const gone = await world.machine();
+          await world.put('machine', gone, plain(50 + place));
+          await world.make();
+          await world.change(
+            MACHINE,
+            gone,
+            `"${columnOf(MACHINE, SITE)}"=false`,
+          );
+          const id = await world.machine();
+          await world.put('machine', id, plain(100 + place));
+          ids.push(id);
+        }
+        await table(broken.door, real, 'nsm_not_there');
+        const told: unknown[] = [];
+        const look = outsidePictureLooks(w.cleaner);
+        // Three fields of three doors, twice.
+        for (let n = 0; n < 18; n += 1) {
+          const { failed, broke } = await look();
+          assert.equal(broke, undefined, what);
+          told.push(...failed);
+        }
+        // Once as pictures are looked for and once as copies are.
+        const line = { door: broken.door, number: '42P01' };
+        assert.deepEqual(told, [line, line], what);
+        for (const [n, { world, door }] of doors.entries())
+          assert.equal(
+            (await world.small(door, ids[n]!).catch(() => null)) !== null,
+            n !== place,
+            `${what}: ${String(n)}`,
+          );
+        // The copy to go is gone but at the broken door, and only there is
+        // none made; so each holds one more than the rounds before.
+        assert.deepEqual(
+          await Promise.all(
+            doors.map(async ({ world }) => (await world.kept()).length),
+          ),
+          doors.map(() => place + 1),
+          what,
+        );
+        // At its next turn it is asked again.
+        await table(broken.door, 'nsm_not_there', real);
+        await lookedRound(pool, look);
+        for (const [n, { world, door }] of doors.entries())
+          assert.ok(await world.small(door, ids[n]!), `${what}: again`);
+      }
+    } finally {
+      for (const world of worlds.slice(1)) {
+        await world.close();
+        await world.end();
+      }
+    }
+  },
+);
+
+pictureTest(
+  'a look waits a second at most for a table that is being altered, and goes on when it is free',
+  async (w) => {
+    const door = await w.open();
+    const id = await w.machine();
+    await w.put('machine', id, plain(1));
+    const look = outsidePictureLooks(w.cleaner);
+    const holding = await w.admin.connect();
+    try {
+      await holding.query('BEGIN');
+      await holding.query(
+        `LOCK TABLE north_star_module."${storedType(MACHINE).physicalTableName}" IN ACCESS EXCLUSIVE MODE`,
+      );
+      const told: unknown[] = [];
+      for (let n = 0; n < 6; n += 1) told.push(...(await look()).failed);
+      assert.deepEqual(told, [{ door, number: '55P03' }]);
+      assert.deepEqual(await w.kept(), []);
+    } finally {
+      await holding.query('ROLLBACK');
+      holding.release();
+    }
+    await lookedRound(w.admin, look);
+    assert.ok(await w.small(door, id));
   },
 );
