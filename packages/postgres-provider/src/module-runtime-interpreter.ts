@@ -5099,15 +5099,30 @@ export class PostgresModuleRuntimeInterpreter
                             ]
                           : []),
                         ...(moving ? [{ [moving.relationId]: moving.to }] : []),
+                        // A button that makes several: for all of them at once.
+                        ...(raised?.further ?? []).flatMap(({ request }) =>
+                          isRecord(request.input) &&
+                          isRecord(request.input.relations)
+                            ? [
+                                request.input.relations as Record<
+                                  string,
+                                  string
+                                >,
+                              ]
+                            : [],
+                        ),
                       ],
                     },
                     ...(raised?.lines
                       ? [
                           {
                             entityId: raised.lines.lineEntityId,
-                            links: raised.rows.map(
-                              (row) => row.relations ?? {},
-                            ),
+                            links: [
+                              ...raised.rows,
+                              ...(raised.further ?? []).flatMap(
+                                ({ rows }) => rows,
+                              ),
+                            ].map((row) => row.relations ?? {}),
                           },
                         ]
                       : []),

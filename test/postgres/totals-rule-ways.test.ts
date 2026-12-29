@@ -289,7 +289,7 @@ test(
             assert.equal(july.said, 'done', 'outside its dates it takes none');
             assert.match(
               await edit('plan', plan, { until: '2027-07-31' }),
-              /^Too much of the plan\. .*“Used” is 680 already, more than “Agreed”/u,
+              /^Too much of the plan\. Half a year: “Used” would be 680, and “Agreed” is 500\.$/u,
             );
             assert.equal(await shown('plan', plan, 'used'), '480.00');
             // The day of what is counted is asked just so.
