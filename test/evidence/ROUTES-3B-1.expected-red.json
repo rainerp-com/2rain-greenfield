@@ -19,6 +19,11 @@
         },
         {
           "file": "test/postgres/booking-set-times.test.ts",
+          "name": "all of them move, each to its own time, and the dates of the record once",
+          "expected": "booking\\."
+        },
+        {
+          "file": "test/postgres/booking-set-times.test.ts",
           "name": "what the link names now is another one: no change and no yes, only Cancel",
           "expected": "booking.setLinkDiffers"
         }
@@ -37,7 +42,7 @@
         {
           "file": "test/postgres/booking-set-times.test.ts",
           "name": "nobody has the new right until it is given",
-          "expected": "succeeded"
+          "expected": "booking.endpointUnavailable"
         }
       ]
     },

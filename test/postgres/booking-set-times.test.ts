@@ -138,11 +138,21 @@ test('nobody has the new right until it is given', async () => {
       WHERE p->>'operationId' = $1`,
     [memberOp(NORP, 'changeInterval')],
   );
+  assert.equal(rows.length, 1);
   await w.holdsOnly(w.ben, {
     key: 'no-role',
     may: (id) => all(id) && id !== rows[0]!.id,
   });
-  assert.notEqual(await asked(), 'succeeded');
+  assert.equal(await asked(), 'booking.endpointUnavailable');
+  // With all of them it is only the time that is not free.
+  const busy = await w.flim('Busy', { quax: q2 });
+  await w.hold(busy, {
+    [QUAX]: [q2, ['11:30', '13:00']],
+    [NORP]: [n1, ['11:30', '13:00']],
+  });
+  await w.holdsOnly(w.ben, { key: 'mover', may: all });
+  assert.equal(await asked(), 'booking.noLongerAvailable');
+  await w.change(busy, 'cancel');
   assert.deepEqual(await state(trip), before);
 });
 
