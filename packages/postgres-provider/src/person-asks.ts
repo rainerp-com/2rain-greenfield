@@ -105,17 +105,21 @@ export function personAsks(pool: Pool, view: RequestRuntimeView) {
           ? { entityId: row.body.recordType, recordId: row.body.recordId }
           : null,
     }));
+  const waiting = async (company: string | null = null) => {
+    const found = await rows(company, null);
+    const some = (message: boolean) => {
+      const of = found.filter(({ kind }) => (kind === 'read') === message);
+      return { rows: of.slice(0, MOST), more: of.length > MOST };
+    };
+    return { questions: some(false), messages: some(true) };
+  };
   return {
-    /** The questions that wait for this person, oldest first, and beside them
-     * the messages that they have not read. */
-    async open(company: string | null = null) {
-      const found = await rows(company, null);
-      const some = (message: boolean) => {
-        const of = found.filter(({ kind }) => (kind === 'read') === message);
-        return { rows: of.slice(0, MOST), more: of.length > MOST };
-      };
-      return { ...some(false), messages: some(true) };
-    },
+    /** What stands in the list of this person, oldest first: the questions that
+     * wait, and the messages that they have not read. */
+    waiting,
+    /** The questions alone. */
+    open: async (company: string | null = null) =>
+      (await waiting(company)).questions,
     /** One, however it stands; null: there is none for them. */
     one: async (askId: string): Promise<PersonAsk | null> =>
       UUID.test(askId) ? ((await rows(null, askId))[0] ?? null) : null,

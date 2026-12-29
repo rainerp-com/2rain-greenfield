@@ -71,10 +71,10 @@ async function openRows(
   const types = partIds.filter((one) => !toViewer.includes(one));
   // Questions and messages to this very person; they are rows about no record.
   if (ask.pool && types.length < partIds.length && !records) {
-    const asked = await personAsks(ask.pool, view).open(company);
+    const asked = await personAsks(ask.pool, view).waiting(company);
     // Too many of one kind hide none of the other.
     for (const [part, own] of [
-      [WORKFLOW_ASKS_PART, asked],
+      [WORKFLOW_ASKS_PART, asked.questions],
       [WORKFLOW_TELLS_PART, asked.messages],
     ] as const) {
       if (!partIds.includes(part)) continue;

@@ -1060,8 +1060,11 @@ export function composeServingGateways(
           ).length +
           (
             await personAsks(runtimePool, view)
-              .open()
-              .then(({ rows, messages }) => [...rows, ...messages.rows])
+              .waiting()
+              .then(({ questions, messages }) => [
+                ...questions.rows,
+                ...messages.rows,
+              ])
           ).filter((one) => one.company !== company).length,
       }),
       // The same worklist and right as the record's page asks.

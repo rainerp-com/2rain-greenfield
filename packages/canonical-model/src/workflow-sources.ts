@@ -386,6 +386,8 @@ registerEngineSourceProvider({
                 {
                   label: 'Not read',
                   columns: [
+                    ...(acted.length ? [WORKFLOW_COLUMN.title] : []),
+                    WORKFLOW_COLUMN.act,
                     WORKFLOW_COLUMN.says,
                     WORKFLOW_COLUMN.asker,
                     WORKFLOW_COLUMN.since,
