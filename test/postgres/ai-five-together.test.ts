@@ -15,7 +15,12 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
-import { chromium, type Locator, type Page } from '@playwright/test';
+import {
+  chromium,
+  type FrameLocator,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 import {
   AI_CHATS_SOURCE,
@@ -36,10 +41,12 @@ import {
 } from '../helpers/monthly-books-world.js';
 import { ADD_LIMIT, COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { questionList } from '../helpers/question-list.js';
+import { tickedButton } from '../helpers/ticked-buttons.js';
 
 const N = 'northstar.app:';
 const BARRELS = 'custom_barrels';
 const PRICE = `${N}field.${BARRELS}_prix`;
+const WOOD = `${N}field.${BARRELS}_wood`;
 const [ANA, BEN] = ['Ana Birch', 'Ben Cole'];
 const MANY = 400;
 const LIST = `list ${N}surface.${BARRELS}_list`;
@@ -145,7 +152,7 @@ test(
   async (t) => {
     const asks = questionList(booksAuthored([]));
     const limits = aiLimitButtons(booksAuthored([]));
-    const chain = [
+    const plain = [
       ...asks.patches,
       ...limits,
       {
@@ -160,6 +167,7 @@ test(
             type: 'money',
             currency: { kind: 'fixed', code: 'CAD' },
           },
+          { label: 'Wood', type: 'choice', options: ['Oak', 'Pine'] },
         ],
       },
       {
@@ -185,6 +193,20 @@ test(
         parts: [LIST, TALK, CHATS],
       },
     ] as unknown as readonly Json[];
+    // The company's own button over its list, as Customize makes it.
+    const chain = [
+      ...plain,
+      tickedButton(
+        booksAuthored(plain) as Record<string, unknown>,
+        {
+          list: `${N}surface.${BARRELS}_list`,
+          label: 'Reprice',
+          action: `${N}operation.${BARRELS}_update`,
+          together: 'each',
+          askOnce: [PRICE],
+        } as never,
+      ) as unknown as Json,
+    ];
     await withMonthlyBooks(
       'ai-five',
       chain,
@@ -212,12 +234,13 @@ test(
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
           return recordId;
         };
-        const barrel = (name: string, legalEntityId: string) =>
+        const barrel = (name: string, legalEntityId: string, wood = 'pine') =>
           made(BARRELS, {
             legalEntityId,
             values: {
               [`${N}field.${BARRELS}_name`]: name,
               [PRICE]: '100',
+              [WOOD]: `${N}option.${BARRELS}_wood_${wood}`,
             },
           });
         const second = await made('legal_entity', {
@@ -231,7 +254,11 @@ test(
         for (let at = 0; at < MANY; at += 8)
           await Promise.all(
             Array.from({ length: 8 }, (_, more) =>
-              barrel(`Barrel ${String(at + more)}`, COMPANY),
+              barrel(
+                `Barrel ${String(at + more)}`,
+                COMPANY,
+                at === 0 ? 'oak' : 'pine',
+              ),
             ),
           );
         await barrel('Abroad', second);
@@ -596,8 +623,66 @@ test(
             },
           );
 
+          await part(
+            'the same change by a button of the list means what the list shows: narrowed by a bar, and beside a page of the company',
+            async () => {
+              const read = async (where: Locator | FrameLocator) => {
+                await where.getByLabel('Prix: how').selectOption('percentUp');
+                await where.getByLabel('Prix', { exact: true }).fill('10');
+                await where
+                  .getByRole('button', { name: 'Read what will happen' })
+                  .click();
+              };
+              // As a pressed bar narrows it: only the eight of oak are meant.
+              const list = new URLSearchParams({
+                surface: `${N}surface.${BARRELS}_list`,
+                [`${N}parameter.${BARRELS}_list_legal_entity_scope`]: COMPANY,
+                is: `${WOOD}~${N}option.${BARRELS}_wood_oak`,
+              });
+              await go(ana, `/?${list.toString()}`);
+              const main = ana.locator('main');
+              await main.locator('.record-selector__input').first().check();
+              await main
+                .getByRole('button', { name: 'Reprice: all 8 that match' })
+                .click();
+              await read(main);
+              await has(main, /8 records of 8 will change/u);
+              await main
+                .getByRole('button', { name: 'Confirm: Reprice, 8 records' })
+                .click();
+              for (let tries = 0; ; tries += 1) {
+                if ((await jobs()).at(-1)!.state === 'done') break;
+                assert.ok(tries < 2_000, JSON.stringify(await jobs()));
+                await new Promise((done) => setTimeout(done, 10));
+              }
+              assert.deepEqual(await prices(), { 100: MANY - 8, 110: 8 });
+              // From the page of the company it opens beside that page.
+              await go(ana, cellarPage(COMPANY));
+              await main.locator('.record-selector__input').first().check();
+              await main
+                .getByRole('button', {
+                  name: `Reprice: all ${String(MANY)} that match`,
+                })
+                .click();
+              const beside = ana.frameLocator(
+                '[data-own-panel] iframe:not([data-own-coming])',
+              );
+              await read(beside);
+              await beside
+                .getByText(
+                  `${String(MANY)} records of ${String(MANY)} will change`,
+                )
+                .waitFor();
+              assert.ok(ana.url().includes('own='), ana.url());
+              assert.deepEqual(await prices(), { 100: MANY - 8, 110: 8 });
+            },
+          );
+
           await part('the second company sees nothing of it', async () => {
             await go(ana, cellarPage(second));
+            // The record beside the page had taken the place of the panel.
+            if (!(await side(ana).isVisible()))
+              await ana.locator('[data-side-toggle]').click();
             for (const where of [side(ana), ana.locator('main')]) {
               await has(where, /Abroad/u);
               await has(where, /Cha[tT]/iu);
