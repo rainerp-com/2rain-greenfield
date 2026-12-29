@@ -291,7 +291,17 @@
         {
           "file": "test/postgres/expected-need-what-if.test.ts",
           "name": "both side by side, and nothing changes",
-          "expected": "."
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "an archived plan counts nowhere",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "it comes true by one yes of one person",
+          "expected": "Tick the rows first"
         }
       ]
     },
@@ -308,7 +318,7 @@
         {
           "file": "test/unit/expected-need.test.ts",
           "name": "the number that counted when a week began is judged, none kept afterwards",
-          "expected": "."
+          "expected": "'14' !== '10'"
         }
       ]
     },
@@ -325,7 +335,7 @@
         {
           "file": "test/unit/declare-expected-need-customize.test.ts",
           "name": "numbers that are only tried stay apart, whatever is done to the design",
-          "expected": "."
+          "expected": "\\{\"authored\""
         }
       ]
     }
