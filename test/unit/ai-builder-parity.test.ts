@@ -1718,6 +1718,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
   // asserted in first-page-customize.test.ts.
   'declareFirstPage',
+  // MENU-COUNT-1: and in declare-menu-count-customize.test.ts.
+  'declareMenuCount',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.
   'declareCompanyLook',
   'declareStepDeadline',

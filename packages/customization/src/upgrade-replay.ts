@@ -135,6 +135,13 @@ function referencedIds(
     if ((value as { kind?: unknown }).kind === 'declareFirstPage')
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    // MENU-COUNT-1: what is counted is named in the same one word.
+    if ((value as { kind?: unknown }).kind === 'declareMenuCount')
+      referencedIds(
+        (value as { counts?: string }).counts?.split(/ (?:view=)?/u),
+        out,
+        skipped,
+      );
     const { kind } = value as { kind?: unknown };
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.

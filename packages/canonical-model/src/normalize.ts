@@ -773,6 +773,13 @@ function normalizeParsed(
           compareCodeUnits(left.roleKey, right.roleKey),
         ),
       }),
+    // MENU-COUNT-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.menuCounts && {
+        menuCounts: [...authored.menuCounts].sort((left, right) =>
+          compareCodeUnits(left.entry, right.entry),
+        ),
+      }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.companyLook && { companyLook: { ...authored.companyLook } }),

@@ -2391,6 +2391,16 @@ part(
   },
 );
 part(
+  'menu.count',
+  'The menu says how many jobs there are',
+  'declareMenuCount',
+  {
+    kind: 'declareMenuCount',
+    entry: `${NS}:surface.${JOB}_list`,
+    counts: `card ${NS}:surface.${JOB}_list`,
+  },
+);
+part(
   'stage.late',
   'A job under way is late after two working days',
   'declareStepDeadline',

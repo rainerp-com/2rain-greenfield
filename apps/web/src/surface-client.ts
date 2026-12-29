@@ -77,6 +77,64 @@ export const SURFACE_CLIENT_SCRIPT =
   wide.addEventListener('change', apply);
 })();
 (() => {
+  // MENU-COUNT-1: how many there are beside an entry of the menu. All numbers
+  // are asked at once, after the page is drawn, after a press answered in
+  // place, and each minute while the page is in view; never in the background.
+  // An answer without a number takes the old one away: none is better than an
+  // old one that nobody marks as old.
+  const nav = document.querySelector('nav[data-menu-counts]');
+  if (!nav || typeof fetch !== 'function') return;
+  const MINUTE = 60000;
+  let timer;
+  let turn = 0;
+  let last = -Infinity;
+  const show = (counts) => {
+    for (const old of document.querySelectorAll('[data-menu-count]')) old.remove();
+    for (const link of document.querySelectorAll('.sidebar a[data-nav-id]')) {
+      const said = Object.hasOwn(counts, link.dataset.navId) ? counts[link.dataset.navId] : null;
+      if (!said) continue;
+      const mark = document.createElement('span');
+      mark.className = 'queue-count';
+      mark.dataset.menuCount = '';
+      mark.title = said.full;
+      const seen = document.createElement('span');
+      seen.setAttribute('aria-hidden', 'true');
+      seen.textContent = said.text;
+      const read = document.createElement('span');
+      read.className = 'sr-only';
+      read.textContent = said.full;
+      mark.append(seen, read);
+      if (said.text === '0') mark.dataset.zero = '';
+      link.append(mark);
+    }
+  };
+  const ask = async () => {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const mine = ++turn;
+    last = performance.now();
+    let counts = {};
+    try {
+      const company = nav.dataset.menuCounts;
+      const response = await fetch('/?' + new URLSearchParams({ menuCounts: '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', headers: { accept: 'application/json' } });
+      if (response.ok) counts = await response.json();
+    } catch { /* No number, and the menu stays. */ }
+    if (mine !== turn) return;
+    show(counts);
+    if (!document.hidden) timer = setTimeout(ask, MINUTE);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return clearTimeout(timer);
+    const age = performance.now() - last;
+    // What stood there while nobody looked can be old by now.
+    if (age >= MINUTE) { show({}); void ask(); }
+    else timer = setTimeout(ask, MINUTE - age);
+  });
+  window.addEventListener('pageshow', (event) => { if (event.persisted) { show({}); void ask(); } });
+  for (const pressed of ['northstar-form-ready', 'files-turned']) document.addEventListener(pressed, () => void ask());
+  void ask();
+})();
+(() => {
   // SCREENS-UPGRADE-1: a field a company shows only for some answers of
   // another waits, still in the form and still empty, until one is chosen. One
   // that holds a value is never hidden, and nothing is cleared or refused here.

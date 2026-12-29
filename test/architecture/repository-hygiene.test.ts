@@ -219,6 +219,7 @@ const suiteDefinitions = [
       'test/unit/declare-journal-tax-customize.test.ts',
       'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-made-plan-customize.test.ts',
+      'test/unit/declare-menu-count-customize.test.ts',
       'test/unit/declare-monthly-books-customize.test.ts',
       'test/unit/declare-numbering-customize.test.ts',
       'test/unit/declare-ordered-cost-customize.test.ts',

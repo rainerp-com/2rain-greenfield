@@ -137,6 +137,7 @@ import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
+import { MENU_COUNT_SURFACE_READER } from './menu-count.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -648,6 +649,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   PRESENTATION_PAGE_SURFACE_READER,
   REPORT_CHART_GRID_SURFACE_READER,
   COMPANY_LOOK_SURFACE_READER,
+  MENU_COUNT_SURFACE_READER,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,

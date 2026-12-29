@@ -161,6 +161,7 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -1020,6 +1021,23 @@ function compileApplicationInternal(
             deadline?.subject ?? page!.subject,
           ),
           rule: deadline?.message ?? page!.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // MENU-COUNT-1: the same check Customize apply calls.
+  const menuCount = menuCountProblem(packageRevision);
+  if (menuCount)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.menuCounts',
+            menuCount.subject,
+          ),
+          rule: menuCount.rule,
         },
       ],
       maximumDiagnostics,

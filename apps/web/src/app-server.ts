@@ -159,6 +159,8 @@ import {
   renderDailyStock,
   renderTaxSettings,
   loadShellMenu,
+  MENU_COUNTS_PARAMETER,
+  readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
@@ -1683,6 +1685,21 @@ async function handleRequest(
           url.pathname + url.search,
         ),
       );
+      return;
+    }
+    // MENU-COUNT-1: the numbers of the menu, after its page was drawn. Each is
+    // a read of its own, so no snapshot is held while they are counted.
+    if (
+      gateways &&
+      request.method === 'GET' &&
+      url.pathname === '/' &&
+      url.searchParams.has(MENU_COUNTS_PARAMETER)
+    ) {
+      const counts = await entry.run({ headers: request.headers }, (view) =>
+        readMenuCounts(view, url, gateways),
+      );
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(counts));
       return;
     }
     // ONE-SHOP-ROLE-1.

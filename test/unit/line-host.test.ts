@@ -55,6 +55,7 @@ import {
   WORK_PLAN_TOGETHER_READER,
 } from '../../packages/canonical-model/src/resource-timeline.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -545,6 +546,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESENTATION_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
+    // MENU-COUNT-1, in the family of pages.
+    MENU_COUNT_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

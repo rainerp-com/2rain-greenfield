@@ -2238,6 +2238,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
   },
+  // MENU-COUNT-1: a list the destination took away cannot be counted.
+  declareMenuCount: {
+    source: repairOrders,
+    conflict: withoutRepairList,
+    change: {
+      kind: 'declareMenuCount',
+      entry: id('surface.item_list'),
+      counts: `card ${id('surface.custom_repair_order_list')}`,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('surface.custom_repair_order_list'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {
