@@ -81,6 +81,12 @@ const ask = (visits: typeof VISITS, reads: boolean, live = visits.length) => {
         Promise.resolve(reads ? `Visit ${id}` : null),
       state: (_of: string, id: string) => id,
       mayRead: () => reads,
+      told: () =>
+        Promise.resolve((_of: string, id: string) =>
+          reads ? { title: `Visit ${id}` } : null,
+        ),
+      isTheirs: () => Promise.resolve(reads),
+      onlyTheirs: () => false,
     },
   ] as const;
 };

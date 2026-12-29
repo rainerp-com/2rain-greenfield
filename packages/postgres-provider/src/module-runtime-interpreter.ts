@@ -608,7 +608,11 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
-import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
+import {
+  hasOwnRecords,
+  ownRecordsFor,
+  type OwnRecords,
+} from '../../runtime/src/role-reads.js';
 import {
   RULE_READ_REFUSED,
   RULE_READ_UNSURE,
@@ -678,6 +682,30 @@ const mayReadForRule = (
   isUnitOfItem(path.targetEntityId, path.fieldId) || reads.has(ruleField(path));
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
+/** OWN-NAMES-1: the types of which this person sees only their own records,
+ * beside the reads they were granted. Absent: not known, so nothing is theirs. */
+const ownAmong = new WeakMap<ReadonlySet<string>, OwnRecords>();
+/** Reads that were granted, taken over with whose records they show. */
+const takeReads = (to: Set<string>, granted: ReadonlySet<string>) => {
+  for (const one of granted) to.add(one);
+  const own = ownAmong.get(granted);
+  if (own) ownAmong.set(to, own);
+  return to;
+};
+/** Of these reads, the ones that show this person every record: figures over
+ * all of them are told through no other. */
+const wholeReads = (
+  view: RequestRuntimeView,
+  granted: ReadonlySet<string>,
+): ReadonlySet<string> => {
+  const own = ownAmong.get(granted);
+  return new Set(
+    [...granted].filter((queryId) => {
+      const read = registeredSemanticQueryFromPinnedView(view, queryId);
+      return own && read && !own.has(read.sourceEntityId);
+    }),
+  );
+};
 /** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
 const pressedOn = new WeakMap<
   object,
@@ -2682,10 +2710,32 @@ export class PostgresModuleRuntimeInterpreter
           return true;
         return madeByPerson(client, context, line);
       });
+    const isTheirs: QuantityGrant['isTheirs'] = async (
+      client,
+      storage,
+      { entityId, recordId },
+      company,
+    ) => {
+      if (!hasOwnRecords(view)) return true;
+      const own = await this.#decideOnWrite(client, context, async () =>
+        this.#validationReadPolicy
+          ? ownRecordsFor(
+              await this.#validationReadPolicy(view.release.releaseId),
+              view,
+              [company],
+            )
+          : null,
+      );
+      const plans = own?.get(entityId);
+      return (
+        own !== null &&
+        (!plans || (await isOwnRecord(client, storage, recordId, plans)))
+      );
+    };
     return Object.assign(
       (client: PoolClient, queryId: string, company: string) =>
         this.#decideOnWrite(client, context, () => decide(queryId, company)),
-      { mayTouchLine },
+      { mayTouchLine, isTheirs },
     );
   }
 
@@ -3667,12 +3717,11 @@ export class PostgresModuleRuntimeInterpreter
         );
         return withModuleRuntimeRole(client, async () => {
           const names = recordNames(client, storage, reads, readable, company);
-          const words: string[] = [];
-          for (const { entityId, recordId } of ones) {
-            const title = await names.title(entityId, recordId);
-            words.push(`${names.type(entityId)}${title ? ` “${title}”` : ''}`);
-          }
-          return words;
+          const told = await names.told(ones);
+          return ones.map(({ entityId, recordId }) => {
+            const title = told(entityId, recordId)?.title;
+            return `${names.type(entityId)}${title ? ` “${title}”` : ''}`;
+          });
         });
       };
       if (merged) {
@@ -4281,7 +4330,8 @@ export class PostgresModuleRuntimeInterpreter
         context,
         () => this.#grantedReads(view, permissions, company, null, new Set()),
       );
-      if (![...reads.keys()].every((one) => readable.has(one))) return [];
+      const whole = wholeReads(view, readable);
+      if (![...reads.keys()].every((one) => whole.has(one))) return [];
       return withModuleRuntimeRole(client, async () => {
         const { bills } = await readPaid(
           {
@@ -4299,21 +4349,29 @@ export class PostgresModuleRuntimeInterpreter
           },
           false,
         );
-        const names = recordNames(client, storage, reads, readable, company);
-        return Promise.all(
-          bills
-            .filter((one) => one.draft || one.owes > 0n)
-            .slice(0, 10)
-            .map(async (one) => ({
-              entityId: one.entityId,
-              recordId: one.id,
-              name:
-                one.number?.trim() ||
-                (await names.own(one.entityId, one.id)) ||
-                null,
-              draft: one.draft,
-            })),
+        const names = recordNames(
+          client,
+          storage,
+          new Map(
+            [...reads.keys()].flatMap((queryId) => {
+              const get = registeredSemanticQueryFromPinnedView(view, queryId);
+              return get ? [[get.sourceEntityId, queryId] as const] : [];
+            }),
+          ),
+          readable,
+          company,
         );
+        const open = bills
+          .filter((one) => one.draft || one.owes > 0n)
+          .slice(0, 10)
+          .map((one) => ({ ...one, recordId: one.id }));
+        const told = await names.told(open);
+        return open.map(({ entityId, recordId, number, draft }) => ({
+          entityId,
+          recordId,
+          name: number?.trim() || told(entityId, recordId)?.title || null,
+          draft,
+        }));
       });
     });
   }
@@ -4333,21 +4391,24 @@ export class PostgresModuleRuntimeInterpreter
     if (!handed.length) return;
     const ask = await goingOut(
       (queryIds) =>
-        onWriteClient(() =>
-          this.#grantedReads(
+        onWriteClient(async () =>
+          wholeReads(
             view,
-            new Map(
-              queryIds.flatMap((queryId) => {
-                const get = registeredSemanticQueryFromPinnedView(
-                  view,
-                  queryId,
-                );
-                return get ? [[queryId, get.permissionId] as const] : [];
-              }),
+            await this.#grantedReads(
+              view,
+              new Map(
+                queryIds.flatMap((queryId) => {
+                  const get = registeredSemanticQueryFromPinnedView(
+                    view,
+                    queryId,
+                  );
+                  return get ? [[queryId, get.permissionId] as const] : [];
+                }),
+              ),
+              company,
+              null,
+              new Set(),
             ),
-            company,
-            null,
-            new Set(),
           ),
         ),
       view,
@@ -6061,18 +6122,20 @@ export class PostgresModuleRuntimeInterpreter
           // G16 N2: decided on this write's locked client, so an update
           // never holds one connection while waiting for a second.
           if (deferValidationReads)
-            for (const queryId of await withRecordCompanyPolicyClient(
-              this.pool,
-              client,
-              request.context,
-              () =>
-                this.#authorizeValidationReads(
-                  request,
-                  parsedInput,
-                  recordCompany,
-                ),
-            ))
-              authorizedValidationReads.add(queryId);
+            takeReads(
+              authorizedValidationReads,
+              await withRecordCompanyPolicyClient(
+                this.pool,
+                client,
+                request.context,
+                () =>
+                  this.#authorizeValidationReads(
+                    request,
+                    parsedInput,
+                    recordCompany,
+                  ),
+              ),
+            );
         },
         async (client, stored) => {
           // Older receipts do not carry an owner. If a UUID was reused, a
@@ -6973,7 +7036,8 @@ export class PostgresModuleRuntimeInterpreter
     );
     // Amendment 1a: the guard read set for B's definition in B's locked
     // company, decided on this write's client at A's (locked) epoch.
-    const authorizedValidationReads = new Set(
+    const authorizedValidationReads = takeReads(
+      new Set(),
       await withRecordCompanyPolicyClient(
         this.pool,
         client,
@@ -7451,8 +7515,11 @@ export class PostgresModuleRuntimeInterpreter
     authorized: Set<string>,
   ) {
     if (!reads.size) return authorized;
-    if (this.#documentNumbers === 'verificationSentinel')
-      return new Set([...reads.keys(), CREDIT_AMOUNTS]);
+    if (this.#documentNumbers === 'verificationSentinel') {
+      const all = new Set([...reads.keys(), CREDIT_AMOUNTS]);
+      ownAmong.set(all, new Map());
+      return all;
+    }
     if (!this.#validationReadPolicy) return authorized;
     const current = (decided: string) =>
       policyVersion === null || decided === policyVersion;
@@ -7514,6 +7581,12 @@ export class PostgresModuleRuntimeInterpreter
         if (decision.decision === 'ALLOW' && current(decision.policyVersion))
           authorized.add(queryId);
       }
+      ownAmong.set(
+        authorized,
+        hasOwnRecords(view)
+          ? await ownRecordsFor(policy, view, company === null ? [] : [company])
+          : new Map(),
+      );
       // An amount that is worked out from an agreed rate is not told in a
       // limit's figures either (EXT-FIELDS-1).
       const rules = creditLimitRules(view.projections.operation.payload);
@@ -13597,7 +13670,8 @@ async function prepareMutationOnClient(
         },
         {
           figures: (kept) => keptFigures(client, storage, request.view, kept),
-          mayOpen: async (entityId, company) => {
+          mayOpen: async (linked, company) => {
+            const { entityId } = linked;
             // Whoever may open one of them holds the right of its plain list.
             const own = (
               request.view.projections.query.payload as unknown as {
@@ -13618,7 +13692,11 @@ async function prepareMutationOnClient(
                     get.permissionId === query.permissionId,
                 ),
             );
-            return list !== undefined && grant(client, list.queryId, company);
+            return (
+              list !== undefined &&
+              (await grant(client, list.queryId, company)) &&
+              (await grant.isTheirs(client, storage, linked, company))
+            );
           },
         },
         (message) =>
@@ -15170,11 +15248,10 @@ async function guardMoveRefusal(
   };
   // A8: the person's grant on the target's get (the guard's own decision).
   if (!authorizedQueries.has(path.readQueryId)) return unnamed;
-  const targetTitle = titleColumn(target, path.readQueryId);
   const stateColumn = target.columns.find(
     (column) => column.canonicalFieldId === shape.fieldId,
   );
-  if (!targetTitle || !stateColumn) return unnamed;
+  if (!stateColumn) return unnamed;
   // G16: a company-owned target is read in the source record's company,
   // over a link whose foreign key carries the company; otherwise unnamed.
   const targetScope = legalEntityReadScopeRequirement(target);
@@ -15196,8 +15273,8 @@ async function guardMoveRefusal(
   const sameCompany = targetScope
     ? ` AND (${qualified('t', targetScope.column)} ${guardNamingCompanyTest} $${String(values.push(company))}::uuid)`
     : '';
-  const blocker = await client.query<{ title: string | null; state: string }>(
-    `SELECT ${qualified('t', targetTitle.physicalName)}::text AS title,
+  const blocker = await client.query<{ id: string; state: string }>(
+    `SELECT ${qualified('t', target.recordIdentity.column)}::text AS id,
             ${qualified('t', stateColumn.physicalName)}::text AS state
        FROM north_star_module.${quoted(target.physicalTableName)} AS t
       WHERE ${qualified('t', target.recordIdentity.column)} = (
@@ -15209,8 +15286,15 @@ async function guardMoveRefusal(
     values,
   );
   const row = blocker.rows[0];
-  const title = row?.title?.trim();
-  if (!row || !title || shape.stateIds.includes(row.state)) return unnamed;
+  if (!row || shape.stateIds.includes(row.state)) return unnamed;
+  const title = await recordNames(
+    client,
+    storage,
+    new Map([[target.entityId, path.readQueryId]]),
+    authorizedQueries,
+    company,
+  ).title(target.entityId, row.id);
+  if (!title) return unnamed;
   const stage = stateLabel(row.state);
   if (!stage) return unnamed;
   return {
@@ -18719,37 +18803,73 @@ function recordNames(
   readonly own: (entityId: string, recordId: string) => Promise<string>;
 } {
   const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
-  const own = async (entityId: string, recordId: string, queryId?: string) => {
-    const of = requiredEntity(storage, entityId);
-    const column = labels && listTitleColumn(labels, of, queryId);
-    const named = queryId !== undefined;
-    if (!column || (named && of.legalEntity && company === null)) return '';
-    const values: unknown[] = [recordId];
-    const inCompany = named
-      ? approvalCompanyPredicate(of, company, values)
-      : '';
-    const { rows } = await client.query<{ title: string | null }>(
-      `SELECT ${quoted(column.physicalName)}::text AS title
-         FROM north_star_module.${quoted(of.physicalTableName)}
-        WHERE ${quoted(of.recordIdentity.column)} = $1${inCompany}`,
-      values,
-    );
-    return rows[0]?.title?.trim() ?? '';
+  const kept = ownAmong.get(readable);
+  /** One question for each record type, whatever number of records. */
+  const told: ConditionNames['told'] = async (ones) => {
+    const ids = new Map<string, Set<string>>();
+    for (const { entityId, recordId } of ones)
+      ids.set(entityId, (ids.get(entityId) ?? new Set()).add(recordId));
+    const found = new Map<string, { readonly title: string | null }>();
+    for (const [entityId, records] of kept ? ids : []) {
+      const queryId = reads.get(entityId);
+      if (!queryId || !readable.has(queryId)) continue;
+      const of = requiredEntity(storage, entityId);
+      if (of.legalEntity && company === null) continue;
+      const column = labels && listTitleColumn(labels, of, queryId);
+      const values: unknown[] = [[...records]];
+      const theirs: string[] = [];
+      appendQueryFilterPredicates(
+        of,
+        (kept!.get(entityId) ?? []).map((plan) =>
+          resolveOwnRecords(storage, plan),
+        ),
+        values,
+        theirs,
+      );
+      const { rows } = await client.query<{ id: string; title: string | null }>(
+        `SELECT ${quoted(of.recordIdentity.column)}::text AS id,
+                ${column ? `${quoted(column.physicalName)}::text` : 'NULL::text'} AS title
+           FROM north_star_module.${quoted(of.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(of.recordIdentity.column)} = ANY($1::uuid[])
+            ${theirs.map((one) => `AND ${one}`).join(' ')}${approvalCompanyPredicate(of, company, values)}`,
+        values,
+      );
+      for (const { id, title } of rows)
+        found.set(`${entityId} ${id}`, { title: title?.trim() || null });
+    }
+    return (entityId, recordId) =>
+      found.get(`${entityId} ${recordId.toLowerCase()}`) ?? null;
   };
+  const one = async (entityId: string, recordId: string) =>
+    (await told([{ entityId, recordId }]))(entityId, recordId);
   return {
-    own: (entityId, recordId) => own(entityId, recordId),
+    // The record the person acts on: they were let in to it before.
+    own: async (entityId, recordId) => {
+      const of = requiredEntity(storage, entityId);
+      const column = labels && listTitleColumn(labels, of);
+      if (!column) return '';
+      const { rows } = await client.query<{ title: string | null }>(
+        `SELECT ${quoted(column.physicalName)}::text AS title
+           FROM north_star_module.${quoted(of.physicalTableName)}
+          WHERE ${quoted(of.recordIdentity.column)} = $1`,
+        [recordId],
+      );
+      return rows[0]?.title?.trim() ?? '';
+    },
     mayRead: (queryId) => readable.has(queryId),
+    onlyTheirs: (entityId) => kept?.has(entityId) ?? true,
+    told,
+    isTheirs: async (entityId, recordId) =>
+      (await one(entityId, recordId)) !== null,
     type: (entityId) =>
       String(
         labels?.entities.find((e) => e.entityId === entityId)?.label ??
           'record',
       ),
-    title: async (entityId, recordId) => {
-      const queryId = reads.get(entityId);
-      return queryId && readable.has(queryId)
-        ? (await own(entityId, recordId, queryId)) || null
-        : null;
-    },
+    title: async (entityId, recordId) =>
+      (await one(entityId, recordId))?.title ?? null,
     state: (entityId, stateId) =>
       String(
         labels?.stateMachines
@@ -19294,12 +19414,11 @@ async function holderTitles(
   names: ConditionNames,
   holders: readonly RecordHolder[],
 ): Promise<readonly (string | null)[]> {
-  const titles = [];
-  for (const one of holders) {
-    const title = await names.title(one.entityId, one.recordId);
-    titles.push(title ? `${names.type(one.entityId)} ${title}` : null);
-  }
-  return titles;
+  const told = await names.told(holders);
+  return holders.map(({ entityId, recordId }) => {
+    const title = told(entityId, recordId)?.title;
+    return title ? `${names.type(entityId)} ${title}` : null;
+  });
 }
 
 async function setArchiveState(
