@@ -1,0 +1,59 @@
+# DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
+
+Status: DESIGN READY, nothing built. Branch `packet/DOOR-1`, on 1c (CODE FINAL, being read). Critical: rights, company separation, once only. CI tier: pull request.
+Built in two parts, each closed and read by itself: **2a Do**, **2b Ask**. Rules of DOOR-1 section 3 hold; here stands how the database holds them.
+
+## For the owner: what would be new (nothing lands before your yes)
+| New or changed | Who | In plain words |
+|---|---|---|
+| ticks "Does" and "Asks" beside each act of a role for an app | a role you make in Customize | "Does": only where you may allow it at all (section 1). "Asks": a person of yours says yes each time. |
+| `program_act_begin` (2a) | the part that answers | It opens one act of the app that is calling, on one record. Without it the database takes no change from this login. |
+| it may write the record tables, and six tables beside them (section 2) (2a) | the same | Only inside such an act, only that one record, only the fields of that act. |
+| `connection_ask_open`, `_state`, `_withdraw` (2b) | the same | An app puts a request in your list, sees how its own stand, takes one back. |
+| `workflow_proposals` and its functions learn the asker `app` (2b) | as today | The one list shows what an app asks. The yes is yours, by your own right, on our page. |
+
+No new login. The part that answers still can say no yes, book nothing, give no right. Money, stock, bookings, moves and sending always ask.
+
+## RULE ZERO: which blocks make this, and can a company build the same without us?
+The role block with two more answers for each act, the one list that waits for a yes, the acts the design has. No type is named. A company makes, moves and takes off each in Customize.
+
+## 1. What an app may do alone, decided once and by the design
+- The compiler writes one line beside each act of the operation catalogue: `alone: { fields, whileFirstStage }`, or nothing. It is there only when every question of DOOR-1 section 3 has a yes: makes or changes one record; no approval, confirmation, booking, move, link or second record; can be undone; no amount or quantity on a record that exists; no field that a gate or a rule reads. **Nothing written means Ask.** Modules get no exception by name.
+- The role block shows "Does" only for such an act. The gateway and the database read that same line of the running design, at each call. A change of the design can take it away: the app reads "This needs a person's yes. Ask for it instead."
+- **The yes of 1c covers acts as it covers reads:** kept are the pairs and, for each act, its fields. An act or a field that came later waits for a new yes. Never on a type that all companies share.
+
+## 2. How the database holds Do (the four additions of the read)
+- **Counted first (d), with a trigger on every table:** making or changing a record writes nine tables, the same for a type a company made and for a sales order. By the login itself: the record, the trail row, `trust_business_change_documents`, `trust_domain_events`, `trust_outbox`, `semantic_operation_receipts`. By triggers with rights of their own: `workflow_event_sources`, and for a new record `record_creation_batches` and `record_creation_occurrences`. It runs one function more: `hold_business_write_fence`; an order also reads the calendar. An act that needs more is Ask until it is added here.
+- **`program_act_begin(handle, request, act, record, revision, key)`** runs with rights of its own: the call is live and its connection held; the act is ticked, signed and `alone` in the running design; the record is of this company, at that revision, in its first stage, and so is its parent, each locked. It writes one row in `connection_acts` with the number of the transaction. One act for a call.
+- **Every rule for writing asks for that row**, once for each statement, as reading asks for the call: `(tenant, environment, company) = (SELECT ... FROM program_act('<type>'))`. The builder writes it beside the rule for reading, also on tables that stand.
+- **(a) `program_never_writes` asks the same question** for the eight tables beside the record, so that the triggers with more rights pass inside an act and are refused outside one. Every other table refuses as today.
+- **Not more than the act:** one trigger for each statement of this login compares the rows before and after: exactly one row, the act's record, only the fields that the yes and the design name, still in its first stage. Staff statements meet one test of the login's name.
+- **(b) and (c) at the end of the transaction:** a check that waits until the commit wants the act's own trail row to say SUCCEEDED, and its change document to name exactly that record. Otherwise all of it is undone.
+- **So a taken-over part** can make and change drafts, of acts you ticked "Does", with wrong values, under the name of the app that is calling. It cannot touch another record, field, stage or company, nor hide a change.
+
+## 3. Once
+The app sends a key with each act. Kept is a digest of connection, act and key, unique by the receipts that exist. Same key and content: the first answer. Same key, other content: refused. Two at once: one waits, then reads the first answer. A change names the revision it read; somebody was faster: "Somebody changed this record. Read it again." Whether the app may do it is asked before any of these, so none tells that a record exists.
+
+## 4. Ask, in the one list
+- **The shape of ASK-PERSON-1:** one more kind in its CHECK. `WHEN 'app'`: connection, act, type, the record (none for a new one), the app's input, its revisions and the digest of the act's contract are there; run, chat, asked person, answer and **plan are not**.
+- **The review is ours, and made when the person opens it.** The part that answers hands in no figure and no plan; the pages work out the act from the input, as that person. So a taken-over part cannot show 100.00 and do 1,000.00. The app's words stand apart, at most 300 characters, no links, under "Yard Planner writes:", and only for who may read all that its role reads on the types it names.
+- **The yes** takes the row and runs the act in one transaction on the pages' login, by the person's right alone; the trail says who said yes and which app asked. An app holds only the mark "may ask for this act", so the gateway refuses it the act itself.
+- **It lapses** when the app is off or lost the mark, the contract of the act changed, or after 30 days. A record that changed: said on the page, as for a workflow. Declined or lapsed: the app reads that, not who or why.
+- **Which acts:** those a workflow may prepare today: move, set a field, make a record. Any other: "This act can only be done by a person in 2rain."
+- **Limits:** 100 open for an app, 200 for all apps of a company, 100 new a day. The list narrows by who asks before its own limit, so apps never hide a workflow or a colleague.
+
+## 5. What a programmer gets
+`POST /v1/<app>/do`, `/ask`, `/asks` and `/withdraw`, with the same key, limits and refusals as `/list`. "What apps can ask" gains a row for each act: does or asks, an example with its fields, what comes back. The test sends each example through the door.
+
+## 6. Cost, and what I would measure
+Tried in 1b on this shape: 0.9 ms for each act, nothing for each row. To be measured: a draft by staff with and without the triggers (10,000 changes in one statement), one draft through the door, 200 open asks in the list. A company without apps pays the one test of the login's name.
+
+## 7. Another way, and why not
+The answering part could hand each act to a third process on the pages' login and never write itself. Fewer rules, but that login believes who a setting names, which 1b took away from this door on purpose. Rather a longer list of rights than a wider login.
+
+## 8. Done when
+On two types no code names, by Customize and HTTP: a draft is made once by three equal calls and by two at once; an amount, a move, a released record and a type without stages ask; a field and an act added later wait for a yes; the login itself, past the gateway: another record, field, stage, company, a second record, no trail row, a trail row that says refused, a document that names another record, each undone; words that say another amount than the act; two people press at once; app off, mark lost and design changed while it is asked. One control for each line of sections 2 to 4.
+
+## 9. Questions for the reader
+1. Section 2, "not more than the act": is one trigger for each statement on every record table right, or should the builder write it only for types with an act that is `alone`?
+2. From 1c: PostgreSQL's named locks can be taken by this login. Taken from everybody and given to our logins by name in 2a, or in a packet of its own?
