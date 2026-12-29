@@ -86,7 +86,7 @@ const HISTORY: Answers = {
     bill_clearing_settlements custody_events customer_statement_captures
     docgen_raised_records document_match_evaluations
     document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
-    fixed_asset_run_lines inventory_document_grants ledger_entries
+    fixed_asset_run_lines fixed_asset_wear_changes inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
     open_item_line_accounts
@@ -225,6 +225,7 @@ const NO_RECORD = [
     document_tax_line_rules document_tax_lines document_tax_withdrawals
     document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
+    fixed_asset_wear_choices wear_ways
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
     immutable_release_write_guard inventory_legacy_grants

@@ -53,6 +53,8 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ['platform.ledger_core_roles', 'shared-immutable-catalog'],
   ['platform.ledger_currencies', 'shared-immutable-catalog'],
   ['platform.release_activation_write_guard', 'kernel-integrity-witness'],
+  // WEAR-1: the ways an asset can wear, written by migrations only.
+  ['platform.wear_ways', 'shared-immutable-catalog'],
   // X14-SIGN-4A1 [O4]: deployment-global receipt key history and its operator log.
   ['platform.receipt_key_events', 'kernel-integrity-witness'],
   ['platform.receipt_signing_keys', 'kernel-integrity-witness'],

@@ -196,6 +196,8 @@ LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
 CREATE FUNCTION north_star_internal.fixed_asset_last_month(a platform.fixed_assets, without integer DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE half integer := a.half_months; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.fixed_asset_wear_changes c WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id)
+      = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)) THEN RETURN north_star_internal.wear_length(a.life_months, half); END IF;
   SELECT c.half_months INTO half FROM north_star_internal.fixed_asset_wear_standing(a, without) c ORDER BY c.version DESC LIMIT 1;
   IF NOT FOUND THEN half := a.half_months; END IF;
   RETURN north_star_internal.wear_length(a.life_months, half); END $$;
@@ -203,7 +205,12 @@ DECLARE half integer := a.half_months; BEGIN
 -- THE one answer to what an asset wears in its months first..last.
 CREATE FUNCTION north_star_internal.fixed_asset_months(a platform.fixed_assets, first integer, last integer, without integer DEFAULT NULL) RETURNS bigint[]
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE ends integer := north_star_internal.fixed_asset_last_month(a, without); k integer := first; upto integer; w record; found bigint[] := '{}'; BEGIN
+DECLARE ends integer; k integer := first; upto integer; w record; found bigint[] := '{}'; BEGIN
+  -- Most assets never change: what they were put in service with is the whole answer.
+  IF NOT EXISTS (SELECT FROM platform.fixed_asset_wear_changes c WHERE (c.tenant_id, c.environment_id, c.company_id, c.asset_id)
+      = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)) THEN
+    RETURN north_star_internal.wear_months(a.method, a.rate, a.half_months, a.cost, a.residual, a.life_months, first, last); END IF;
+  ends := north_star_internal.fixed_asset_last_month(a, without);
   WHILE k <= last LOOP
     w := north_star_internal.fixed_asset_wear_at(a, k, without);
     SELECT least(last, min(c.from_period) - 1) INTO upto FROM north_star_internal.fixed_asset_wear_standing(a, without) c
@@ -411,8 +418,10 @@ REVOKE ALL ON FUNCTION north_star_internal.wear_way_named(),
 -- another, found exactly once in the text that stands, or the migration stops.
 DO $do$ DECLARE one record; said text; BEGIN
   FOR one IN SELECT * FROM (VALUES
-    ('platform.fixed_asset_preview(uuid,text,text)', $a$WHEN k > a.life_months THEN$a$, $b$WHEN k > north_star_internal.fixed_asset_last_month(a) THEN$b$),
-    ('platform.fixed_asset_preview(uuid,text,text)', $a$IF k BETWEEN 1 AND a.life_months THEN$a$, $b$IF k BETWEEN 1 AND north_star_internal.fixed_asset_last_month(a) THEN$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$  first_day date := north_star_internal.fixed_asset_month(month);$a$, $b$  first_day date := north_star_internal.fixed_asset_month(month); ends integer;$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$    amount := NULL;$a$, $b$    amount := NULL; ends := north_star_internal.fixed_asset_last_month(a);$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$WHEN k > a.life_months THEN$a$, $b$WHEN k > ends THEN$b$),
+    ('platform.fixed_asset_preview(uuid,text,text)', $a$IF k BETWEEN 1 AND a.life_months THEN$a$, $b$IF k BETWEEN 1 AND ends THEN$b$),
     ('platform.fixed_asset_preview(uuid,text,text)', $a$north_star_internal.fixed_asset_straight_line(a.cost - a.residual, a.life_months, k)$a$,
       $b$north_star_internal.fixed_asset_month_amount(a, k)$b$),
     ('platform.fixed_asset_depreciate(uuid,uuid,text,bigint)', $a$IF k > a.life_months THEN$a$, $b$IF k > north_star_internal.fixed_asset_last_month(a) THEN$b$),

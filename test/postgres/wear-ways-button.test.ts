@@ -309,6 +309,43 @@ test(
               nobody.text,
               'a company without the right is told apart from none',
             );
+            // Who may only book wear there is told no plan by the register either.
+            const books = randomUUID();
+            await w.pool.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'books-wear')",
+              [...scope, books],
+            );
+            await w.pool.query(
+              "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,'northstar.ledger:capability.fixed_assets')",
+              [...scope, books, `${LEDGER}depreciate`],
+            );
+            await w.pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+              [...scope, manager, books, other],
+            );
+            const told = (company: string, kind: string) =>
+              w.asOwner(
+                `SELECT platform.fixed_asset_review($1,p.release_id,p.fence,$2,$3) FROM platform.active_release_pointers p,
+                    (SELECT set_config('north_star.principal_id',$4,true)) s WHERE (p.tenant_id,p.environment_id)=($5,$6)`,
+                [
+                  company,
+                  kind,
+                  JSON.stringify({
+                    wearAccountCode: '1500',
+                    wearWay: 'fallingBalance',
+                    wearRate: '30',
+                  }),
+                  manager,
+                  ...scope,
+                ],
+              );
+            await told(other, 'register');
+            for (const kind of ['wear', 'wearAsked'])
+              await assert.rejects(
+                told(other, kind),
+                /fixedAsset\.permissionDenied/u,
+                'who may only book wear was told how to change it',
+              );
           },
         );
 

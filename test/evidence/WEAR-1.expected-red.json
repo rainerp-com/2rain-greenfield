@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "packet": "WEAR-1",
+  "entries": [
+    {
+      "name": "wear-half-is-half",
+      "claim": "Money: with half in the first year the first financial year takes exactly half of what the way gives in a year, whatever months it has left.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "(div(year * k, 2 * half) - div(year * (k - 1), 2 * half))::bigint; END LOOP;",
+      "replacement": "(div(year * k, 24) - div(year * (k - 1), 24))::bigint; END LOOP;",
+      "test": { "files": ["test/postgres/wear-ways.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-sold-before-it-is-worn",
+      "claim": "Money: an asset whose wear runs past its life is not let go as if it were worn.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_last_month(a))$b$)",
+      "replacement": "('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, a.life_months + 0)$b$)",
+      "test": { "files": ["test/postgres/wear-ways.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-change-on-what-was-read",
+      "claim": "Money, once only: a yes changes only the months that were read; a month booked or a change made meanwhile refuses it.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "  IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'wearSeen') THEN",
+      "replacement": "  IF false THEN",
+      "test": { "files": ["test/postgres/wear-ways.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-booked-change-stays",
+      "claim": "Money: a change under which a month is booked is not taken back.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "    IF k > gone.from_period THEN RAISE",
+      "replacement": "    IF false THEN RAISE",
+      "test": { "files": ["test/postgres/wear-ways.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-new-only",
+      "claim": "Money: an asset that never changed wears by what it was put in service with, not by what its account says now.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "    RETURN north_star_internal.wear_months(a.method, a.rate, a.half_months,",
+      "replacement": "    RETURN north_star_internal.wear_months((SELECT c.way FROM north_star_internal.fixed_asset_wear_chosen(a.company_id, a.asset_account_id) c), (SELECT c.rate FROM north_star_internal.fixed_asset_wear_chosen(a.company_id, a.asset_account_id) c), a.half_months,",
+      "test": { "files": ["test/postgres/wear-ways.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-own-equipment-as-read",
+      "claim": "Money: a piece of stock becomes equipment with the way and the months that were read, or not at all.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "      'wears',CASE WHEN life IS NOT NULL THEN",
+      "replacement": "      'wears',CASE WHEN false THEN",
+      "test": { "files": ["test/postgres/wear-ways-own-equipment.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "wear-plan-needs-the-right",
+      "claim": "Permissions, company separation: how equipment wears and what it would become is told only to who may set up assets in that company.",
+      "file": "db/migrations/0408_ways_of_wear.sql",
+      "original": "$b$  ELSIF kind IN ('wearAsked', 'wear') THEN\n    PERFORM north_star_internal.fixed_asset_require(company, 'assets_configure');",
+      "replacement": "$b$  ELSIF kind IN ('wearAsked', 'wear') THEN",
+      "test": { "files": ["test/postgres/wear-ways-button.test.ts"] },
+      "kills": []
+    }
+  ]
+}
