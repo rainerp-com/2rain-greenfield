@@ -450,6 +450,12 @@ export function fieldFileCell(
   if (typeof value !== 'string') return words;
   if (field?.logical?.logicalType === 'money')
     return figureCell(value, logicalSuffix(field.logical, record));
+  if (field?.logical?.logicalType === 'quantity') {
+    const cell = figureCell(value);
+    return cell?.kind === 'number'
+      ? { ...cell, unit: logicalSuffix(field.logical) ?? '' }
+      : cell;
+  }
   if (
     field &&
     [
