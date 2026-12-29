@@ -68,3 +68,16 @@ Write the design of 1b in your record before you build it, at most 60 lines, wit
 6. Reading no longer switches roles for this login.
 7. The four additions for slice 2 go into the design of slice 2.
 Order: the tie first, then who connects, key and calls. CODE FINAL DOOR-1B.
+
+
+## 1b IS ACCEPTED at 8002dd73b8, 29 December (claude/review-DOOR-1B-code). GO ON: 1c, then slice 2
+What stands at 8002dd73b8 rests for its join; go on in the same branch.
+FIRST, the four small ones of the read: (a) the database lets a manager of connections only pause one; ending it for good is the owner's; (b) two lines for the owner's table (`connection_set_service_principal` is gone; the owner's seat no longer needs "manage connections"); (c) a test that a yes is refused when the ticks changed after it was read; (d) the old comment above `program_never_writes`.
+1c, what makes a door usable, still closed:
+1. The part `program` of a role in Customize, by the general role block: Read, Read what all companies share, and (for slice 2) Do and Ask; the approver reads it in plain words as any role. Closed for staff until its own review.
+2. **CONDITION of the read:** an app that was connected when the page said "Nothing yet" gets nothing by that yes. Ticks given or widened later work only after a new yes of the owner that names them, also at "Turn on again"; fewer hold at once. A test for each way (a new version of the role, another role, turned off and on, a type that gets a new field with a hidden or a confidential class).
+3. **CONDITION:** every report that goes through a function asks for the live call and the tick before it reads anything; a list of all such functions stands in a test, and a new one makes it red. A report over a linked type that is not ticked says so, never blank or zero.
+4. The kit: one page for a company's programmer (address, key, one example of each call, what is told and what not, the errors in words), made from the running design by one general source, not written by hand for a type.
+5. Say in the record what a taken-over answering part can do to the pages (hold a lock, use connections) and bound it: a short lock wait and statement time for that login, measured beside staff pages.
+Push CODE FINAL DOOR-1C; one security read of the difference.
+THEN slice 2 (Do, Ask, once only; what an app may do alone it does alone, as the owner said on 28 December; the rest asks in the one list), its design first, at most 60 lines, with the four additions of your record and the shape of ASK-PERSON-1 (accepted b4af75048e): DESIGN READY DOOR-2. Slice 3 after it.
