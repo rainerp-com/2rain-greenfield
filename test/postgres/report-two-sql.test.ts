@@ -685,7 +685,7 @@ void test('two sides, worked out by hand', async (t) => {
           return at % n;
         };
         const draw = () =>
-          Array.from({ length: below(30) }, () => ({
+          Array.from({ length: below(30) }, (): Tray => ({
             ...cad(
               ['Rye', 'Bun', 'Oat', 'Spelt', null][below(5)]!,
               `${String(below(40) - 12)}.${String(10 + below(80))}`,

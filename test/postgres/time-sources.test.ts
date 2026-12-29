@@ -152,7 +152,7 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
         const page = await w.run(w.ana.actor, (view) =>
           gateway.invokeGrouped(view, {
             company: COMPANY,
-            queryId: String(HOURS.reportId).replace(
+            queryId: String((HOURS as { reportId?: unknown }).reportId).replace(
               ':report.custom_',
               ':query.custom_report_',
             ),
