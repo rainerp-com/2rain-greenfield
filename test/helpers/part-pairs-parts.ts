@@ -1716,6 +1716,17 @@ part(
   { needs: ['posting'] },
 );
 part(
+  'books.bank',
+  'The bank stands on the page of the order',
+  'declareEnginePart',
+  {
+    kind: 'declareEnginePart',
+    part: 'northstar.ledger:part.bank',
+    page: `northstar.app:surface.${ORDER}_detail`,
+    show: true,
+  },
+);
+part(
   'owed.days',
   'Bills are due after the days agreed',
   'declareDueTerms',

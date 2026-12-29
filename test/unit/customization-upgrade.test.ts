@@ -298,6 +298,12 @@ declaration(
   'entityId',
   countsForAssemblies.entity,
 ).lifecycle = 'retired';
+const BANK_PART = {
+  kind: 'declareEnginePart',
+  part: 'northstar.ledger:part.bank',
+  page: id('surface.legal_entity_detail'),
+  show: true,
+};
 interface ReplayCase {
   source?: Base;
   prefix?: unknown[];
@@ -2237,6 +2243,14 @@ const cases = {
     change: COST_LINES,
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
+  },
+  // BOOKS-PARTS-1: on a base whose page has the part already. Only a change
+  // that was never drafted meets this: a stored one says what it writes.
+  declareEnginePart: {
+    conflict: applied(base, [BANK_PART]),
+    change: BANK_PART,
+    code: 'WHOLE_PACKAGE_FAILURE',
+    subject: 'northstar.app:package.application',
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

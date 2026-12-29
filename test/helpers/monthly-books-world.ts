@@ -78,8 +78,9 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
+  /** The same company on another base, as it is before its changes. */
+  authored = booksAuthored(chain),
 ) {
-  const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
     authored as never,
     customPermissionBindings(authored),

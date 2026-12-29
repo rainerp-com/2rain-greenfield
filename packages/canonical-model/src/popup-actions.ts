@@ -42,9 +42,13 @@ export const OWN_RIGHT_ACTION_SURFACE_READER = 289;
 /** SCAN-1: a lower runtime knows no button that a scan starts. The number of the
  * code on a paper, for both come with one release. */
 export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
+/** BOOKS-PARTS-1: more buttons in one place than sixteen, which a lower runtime
+ * refuses to compile again. */
+export const FULL_PAGE_SURFACE_READER = 293;
+const FULL_BEFORE = 16;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
-export const MOST_IN_A_PLACE = 16;
+export const MOST_IN_A_PLACE = 32;
 /**
  * Where a button of a company stands, whatever it starts: a Task, an edit or an
  * act of an engine. Absent is the page of a record. `tickedRows` (over the
@@ -1138,6 +1142,8 @@ export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
   for (const one of buttons)
     if (one.status === 'active' && one.target.kind !== 'tickedRows')
       places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
+  if ([...places.values()].some((count) => count > FULL_BEFORE))
+    return FULL_PAGE_SURFACE_READER;
   return acts.some(
     ({ target }) => target.kind === 'engineAction' && target.needs,
   ) || [...places.values()].some((count) => count > 3)

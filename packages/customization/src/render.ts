@@ -278,6 +278,7 @@ import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
+import { enginePartSentences } from './change-kinds/declare-engine-part.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1192,6 +1193,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // BOOKS-PARTS-1: a part of an engine that comes to a page, or goes.
+  lines.push(
+    ...enginePartSentences(from as unknown as Json, to as unknown as Json),
+  );
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
     ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),
