@@ -116,7 +116,13 @@
     "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
-    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "apps/web/src/own-page.ts | ${h(page.title)} | 1": "test/postgres/own-pages.test.ts",
+    "OWN_PAGE_PARAMETER": "the page block: which page of the company's own design is drawn",
+    "SHOWN_RECORD": "the page block: the record page or empty form of any type that stands beside a page",
+    "'show'": "the page block: the same, as its script keeps it in the address",
+    "HOLDS": "the list block: a stage or choice that a column of any list is kept to",
+    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it"
   },
   "handMadePages": {
     "BOOKS": {

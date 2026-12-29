@@ -435,6 +435,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/drawing-frame.test.ts',
     'test/unit/picture.test.ts',
+    'test/unit/own-page-drawn.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

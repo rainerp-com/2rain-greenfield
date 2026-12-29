@@ -1,13 +1,17 @@
-// postgres-suite: postgres-700 (estimate 260 s)
+// postgres-suite: postgres-745 (estimate 260 s)
 /**
  * PAGES-1 over HTTP: what stands on a company's own page and what does not, in
  * whose company, and what a frame of our own site is answered. The record types
  * are made up; no code names them.
  */
 import assert from 'node:assert/strict';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { secureResponse } from '../../apps/api/src/staff-protocol.js';
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { ownPageChoices } from '../../packages/canonical-model/src/own-page.js';
 import {
   COMPANY,
@@ -365,6 +369,78 @@ test('framed-page-is-bare: a record in a frame of ours, and only there', async (
       /frame-ancestors 'none'/u,
       JSON.stringify(headers),
     );
+});
+
+test('behind the sign-in: a frame of ours is answered, an ended session and the sign-in are not', async () => {
+  const { runtime } = app;
+  let session: 'open' | 'ended' | 'none' = 'open';
+  const identityOrigin = 'https://identity.test';
+  const server = createSurfaceRuntimeServer(
+    runtime.entry,
+    {
+      queryGateway: runtime.queryGateway,
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+      heldRoles: runtime.heldRoles,
+    } as never,
+    undefined,
+    undefined,
+    {
+      // As `erpTransport` answers: every answer of its own refuses each frame.
+      staffTransport: (_request: IncomingMessage, response: ServerResponse) => {
+        secureResponse(response);
+        if (session === 'ended') throw new Error('refused');
+        if (session === 'open')
+          return Promise.resolve({ csrf: 'token-of-the-form', identityOrigin });
+        response.end('<!doctype html><h1>Staff sign-in</h1>');
+        return Promise.resolve(null);
+      },
+    } as never,
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const ask = async (headers: Record<string, string>, body?: string) => {
+    const response = await fetch(base + recordPage(rounds[0]!), {
+      headers: { cookie: 'northstar-demo-actor=buyer', ...headers },
+      ...(body !== undefined && {
+        method: 'POST',
+        body: new URLSearchParams(body),
+      }),
+    });
+    return {
+      status: response.status,
+      policy: response.headers.get('content-security-policy') ?? '',
+      html: await response.text(),
+    };
+  };
+  try {
+    const framed = await ask(FRAMED);
+    assert.equal(framed.status, 200);
+    assert.match(framed.policy, /frame-ancestors 'self'/u);
+    // Every form of the frame has the session's own token.
+    const forms = framed.html.match(/<form\b[^>]*method="post"[^>]*>/gu) ?? [];
+    assert.ok(forms.length > 0);
+    assert.equal(
+      framed.html.match(/name="_csrf" value="token-of-the-form"/gu)?.length,
+      forms.length,
+    );
+    assert.doesNotMatch(framed.html, /signout|Manage sign-in/u);
+    assert.match((await ask({})).policy, /frame-ancestors 'none'/u);
+    // A press without the token is refused, in a frame too.
+    const pressed = await ask(FRAMED, 'compositionAction=x');
+    assert.equal(pressed.status, 403);
+    assert.match(pressed.policy, /frame-ancestors 'none'/u);
+    for (const now of ['ended', 'none'] as const) {
+      session = now;
+      const refused = await ask(FRAMED);
+      assert.match(refused.policy, /frame-ancestors 'none'/u, now);
+      assert.doesNotMatch(refused.html, /North/u);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('what does not belong beside a page opens the whole window', async () => {

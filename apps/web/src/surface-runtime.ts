@@ -12769,6 +12769,9 @@ function renderSelectedSurface(
   > | null = null,
   fragment?: { readonly outcome: string },
 ): SurfaceRuntimeResponse {
+  // PAGES-1: a piece that could not be read is the page's to say.
+  if (drawnAs() === 'piece' && data.status === 'DIAGNOSTIC')
+    throw new PieceUnread(data.code);
   // Compact and full layouts are alternative renderings of these same slots;
   // a responsive implementation must never mount both at once.
   const renderedSlots = selected.slots.map((slot) =>
@@ -19912,7 +19915,7 @@ async function renderOwnPage(
     return {
       statusCode: 404,
       html: shell(
-        '<section class="panel" role="alert" data-own-gone><h1>This page is not available</h1><p>It is not there, or it is not for a role you have in this company.</p></section>',
+        `<div data-own-gone>${pageMessageSection({ code: 'UNKNOWN_SURFACE' })}</div>`,
         'Not available',
       ),
     };
@@ -20192,6 +20195,13 @@ function barFilter(
   return state.size ? state : null;
 }
 
+class PieceUnread extends Error {
+  override readonly name = 'PieceUnread';
+  constructor(readonly unread: string) {
+    super('A list of a page could not be read');
+  }
+}
+
 /**
  * A list as a part of a page: its own page, drawn by its own code, asked for as
  * a piece. Null where it is not this person's to see.
@@ -20239,7 +20249,16 @@ async function listPiece(
       `/?${asked.toString()}`,
       gateways,
     ),
-  );
+  ).catch((error: unknown) => {
+    // What it rests on is not this person's to see: it is not there.
+    if (
+      error instanceof PieceUnread &&
+      error.unread === 'QUERY_PERMISSION_DENIED'
+    )
+      return null;
+    throw error;
+  });
+  if (!answer) return null;
   if (answer.statusCode !== 200) throw new Error('List of a page unavailable');
   const names = readingNames(list);
   const words = narrowedWords(view, at);

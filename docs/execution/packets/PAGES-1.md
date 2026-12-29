@@ -58,7 +58,7 @@ One optional key beside `firstPages`: `ownPages`, a list (at most 64) of `{schem
 - One change is once-only as every change of Customize is. Two people changing the same page: the second reads "the design changed since", as today. Undo: the earlier release, or the change that takes the page off.
 
 ## 6. Rights and companies
-- A page is no right. It is in the menu, and its address answers, only for a person who holds one of its roles in that company; for anybody else it is "not available", the same words as for a page that does not exist.
+- A page is no right. It is in the menu, and its address answers, only for a person who holds one of its roles in that company; for anybody else it is "Page not found", the same words as for a page that does not exist.
 - Each part asks for itself, as its own page does. A part that is not theirs is not there, not by name, not in a number, not in a sum; the filter a tile sets says nothing the list does not.
 - A second company of the same customer sees its own records on the page; another customer has no such page.
 - **The frame.** Today no page of ours may stand in any frame. A page asked for by a frame of our own site (`sec-fetch-dest: iframe` and `sec-fetch-site: same-origin`; a missing header is a no) is answered with `frame-ancestors 'self'`. Every other request keeps `'none'`. No other site can hold a page, so no press can be stolen. Customize, sign-in and roles are not answered in a frame: they give a link that opens the whole window.
@@ -79,7 +79,7 @@ One optional key beside `firstPages`: `ownPages`, a list (at most 64) of `{schem
 | The record cannot be shown | the record page's own words, in the panel |
 | The page cannot be read again after a press | "This page could not be read again. What you see is from before." with "Try again". The press itself is not repeated |
 
-**When the design changes while somebody looks:** the next reading draws the new page; a place that holds another list now drops its old filter. A page that is gone says "not available" and leaves the list or record as it was until then.
+**When the design changes while somebody looks:** the next reading draws the new page; a place that holds another list now drops its old filter. A page that is gone says so and leaves the list or record as it was until then.
 
 ## 8. Limits and cost
 Twelve parts, of them at most 4 lists and 4 charts; a further one is a link, as today. Eight texts of 4,000 characters. One reading of the page asks each part once, in one snapshot, one after the other; the menu's counts are read once, not for each list. Goal on 10,000 records: 4 tiles, 2 charts and 2 lists within the budget of today's list page, measured in `own-pages-speed.test.ts`; if the sum does not fit, tiles over the same list are counted in one question before anything is loosened. The assistant's first call stays under 16,384 bytes: the longer words of this kind are paid for in its own guidance.

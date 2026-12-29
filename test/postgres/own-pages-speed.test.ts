@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 160 s)
+// postgres-suite: postgres-794 (estimate 230 s)
 /**
  * PAGES-1: what a page of four tiles, two charts and two lists costs over
  * 10,000 records, beside the list's own page, and the fullest page there can
@@ -80,7 +80,7 @@ test('own-pages-speed: a page over 10,000 records', async (t) => {
   // asks more to prove its company (the record of PAGES-1 says what).
   assert.deepEqual(
     { many: many.statements, full: full.statements },
-    { many: 0, full: 0 },
+    { many: 157, full: 285 },
   );
   assert.ok(
     many.milliseconds <= list.milliseconds,

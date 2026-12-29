@@ -392,10 +392,12 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         open.href = '/?customize';
       }
       (event.changes || []).forEach((change) => showDid(reply, change));
+      if (event.changes?.length) document.dispatchEvent(new Event('northstar-assistant-did'));
       showSpend(event.spentUsd);
     } else if (event.type === 'error') {
       reply.appendChild(element('p', event.message, 'assistant-error'));
       (event.changes || []).forEach((change) => showDid(reply, change));
+      if (event.changes?.length) document.dispatchEvent(new Event('northstar-assistant-did'));
     }
   };
 
@@ -661,7 +663,8 @@ export function withAssistantPanel<
       )) ||
     result.download !== undefined ||
     !result.html.includes('</body>') ||
-    result.html.includes('data-assistant-panel')
+    // The panel itself: a page's own script may name it.
+    result.html.includes('<aside id="assistant-panel"')
   )
     return result;
   // In the shell the toggle is a top-bar button, so it never floats over a

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-701 (estimate 260 s)
+// postgres-suite: postgres-817 (estimate 290 s)
 /**
  * PAGES-1 by clicking: what is asked before it is lost, whose answer counts,
  * what happens when a reading fails, and the page on a phone and by keyboard.
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { scriptedModel } from '../../packages/operations-agent/src/index.js';
 import {
   firstPageWorld,
   type FirstPageWorld,
@@ -34,6 +35,15 @@ before(async () => {
     port: 0,
     tenantSlug: w.world.tenantSlug,
     compiledApplication: release,
+    assistantModel: () =>
+      Promise.resolve(
+        scriptedModel(
+          [1, 2].map(() => (conversation) => {
+            asked = conversation;
+            return { text: 'Good day.' };
+          }),
+        ),
+      ),
   });
   await w.holdsOnly(w.ben, { key: OFFICE, may: () => true });
   clicks = await clicksOn(app.baseUrl);
@@ -46,6 +56,8 @@ after(async () => {
   await app?.close();
 });
 let on: ReturnType<typeof ownPageClicks>;
+/** What the scripted assistant was given last. */
+let asked: unknown;
 
 test('back-leaves-in-one-press, also after steps inside the panel', async () => {
   const { page } = clicks;
@@ -81,7 +93,7 @@ test('a sent link opens the page with its record, in the page’s own company', 
   await page.goto(link);
   assert.match(
     await page.locator('main').innerText(),
-    /This page is not available/u,
+    /Page not found/u,
   );
   assert.equal(await page.locator('iframe').count(), 0);
   await on.signIn('buyer');
@@ -471,6 +483,45 @@ test('chat-change-shows-on-the-page', async () => {
   );
   await on.row('From the chat').waitFor();
   await w.act(w.ana, ROUND, 'archive', id);
+});
+
+test('the assistant and the record take turns at that side, and a long address loses no conversation', async () => {
+  const { page } = clicks;
+  await on.open(on.yard());
+  await on.row('Round 1').locator('a.record-link').click();
+  await on.beside().getByRole('heading', { name: 'Round 1' }).first().waitFor();
+  const chat = page.locator('[data-assistant-panel]');
+  await page.locator('[data-assistant-toggle]').click();
+  await chat.waitFor();
+  assert.ok(await on.panel().isHidden());
+  await page.getByRole('button', { name: 'Show what was open' }).click();
+  await on.panel().waitFor();
+  assert.ok(await chat.isHidden());
+  // The record is as it was left.
+  await on.beside().getByRole('heading', { name: 'Round 1' }).first().waitFor();
+  await page.locator('[data-assistant-toggle]').click();
+  await chat.locator('textarea').fill('Is anything late?');
+  await chat.getByRole('button', { name: 'Send' }).click();
+  await chat.getByText('Good day.').waitFor();
+  assert.match(JSON.stringify(asked), /Is anything late/u);
+  // An address longer than the assistant takes.
+  for (const list of [0, 1]) {
+    const box = on.lists().nth(list).locator('input[type=search]');
+    await box.fill('%&/ '.repeat(59));
+    await box.press('Enter');
+    await on.lists().nth(list).locator('.own-narrowed').waitFor();
+  }
+  assert.ok(page.url().length > 2000, String(page.url().length));
+  await page.reload();
+  await page.locator('[data-own-ready]').waitFor();
+  await chat.getByText('Good day.').waitFor();
+  await page.waitForTimeout(700);
+  assert.equal(await chat.getByText('Good day.').count(), 1);
+  await chat.locator('textarea').fill('And now?');
+  await chat.getByRole('button', { name: 'Send' }).click();
+  await chat.getByText('Good day.').nth(1).waitFor();
+  assert.match(JSON.stringify(asked), /Is anything late.*And now/su);
+  await chat.getByRole('button', { name: 'Close the assistant' }).click();
 });
 
 test('on a phone the panel is the whole screen, and Back shuts it', async () => {

@@ -118,9 +118,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     clearTimeout(pause);
     tell('');
     place.append(one);
-    const next = here();
-    next.searchParams.set('show', new URL(address, location.href).search.slice(1));
-    put(next);
+    naming(address);
     aside.querySelector('[data-own-whole]').href = address;
     from = focus || from;
     opened();
@@ -133,9 +131,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     tell('');
     aside.hidden = true;
     unfold.hidden = true;
-    const next = here();
-    next.searchParams.delete('show');
-    put(next);
+    naming(null);
     if (back) (from && from.isConnected ? from : focusAgain(from) || page.querySelector('#own-page-title'))?.focus({ preventScroll: true });
     from = null;
     // The entry the panel made on a phone goes with it.
@@ -155,11 +151,18 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     event.preventDefault();
     void close();
   });
-  unfold.addEventListener('click', () => { opened(); (inside(frame) || aside.querySelector('button')).focus(); });
+  // The address names the record while it is in sight.
+  const naming = (address) => {
+    const next = here();
+    if (address) next.searchParams.set('show', new URL(address, location.href).search.slice(1)); else next.searchParams.delete('show');
+    put(next);
+  };
+  unfold.addEventListener('click', () => { naming(aside.querySelector('[data-own-whole]').href); opened(); (inside(frame) || aside.querySelector('button')).focus(); });
   document.addEventListener('northstar-assistant-open', () => {
     if (aside.hidden) return;
     aside.hidden = true;
     unfold.hidden = false;
+    naming(null);
   });
 
   /* ---- what the frame says ---- */
@@ -208,9 +211,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     settle(one);
     const at = view.location;
     if (new URLSearchParams(at.search).has('record')) {
-      const next = here();
-      next.searchParams.set('show', at.search.slice(1));
-      put(next);
+      naming(at.pathname + at.search);
       aside.querySelector('[data-own-whole]').href = at.pathname + at.search;
     }
     opened();

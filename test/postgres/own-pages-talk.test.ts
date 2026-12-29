@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 400 s)
+// postgres-suite: postgres-850 (estimate 560 s)
 /**
  * PAGES-1, done when: a company makes a page over a record type of its own by
  * talking, changes it three times, and a person of a role acts on five rows
@@ -311,7 +311,7 @@ test('it is taken off by hand, and the role opens Today again', async () => {
   await page.goto(app.baseUrl + on.yard());
   assert.match(
     await page.locator('main').innerText(),
-    /This page is not available/u,
+    /Page not found/u,
   );
   await page.goto(app.baseUrl);
   assert.equal(await on.ownPage().count(), 0);
