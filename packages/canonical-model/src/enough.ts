@@ -66,6 +66,8 @@ export interface ItemEnough {
         readonly short: true;
         readonly days: number;
         readonly from: string;
+        /** What left stock since then, though it is too little to go by. */
+        readonly left: string;
       }
     | null;
   /** The company's own day. */
@@ -76,6 +78,14 @@ export interface ItemEnough {
 export interface Coming {
   readonly quantity: string;
   readonly day: string | null;
+  /** The record it is being made on. */
+  readonly made?: string | undefined;
+}
+/** What is being made and there in time, by the record it is made on. */
+export interface BeingMade {
+  readonly quantity: string;
+  readonly made: string;
+  readonly draft: boolean;
 }
 
 const PLACES = 9;
@@ -153,6 +163,8 @@ export interface EnoughSum {
   readonly inStock: string;
   /** On the way and there by that day, or without a day. */
   readonly inTime: string;
+  /** Of `inTime`, what is being made. */
+  readonly making: readonly BeingMade[];
   readonly late: readonly Coming[];
   readonly promised: string;
   /** For what is made of it, by that day. */
@@ -192,10 +204,10 @@ export function sumLines(
   const all = exactDecimal(exactUnits(sum.missing) + exactUnits(sum.later));
   return [
     `In stock: ${count(sum.inStock)}.`,
-    `On the way${by}: ${count(sum.inTime)}.`,
+    `On the way${by}: ${count(sum.inTime)}${madeOnWords(sum.making, unit)}.`,
     ...sum.late.map(
-      ({ quantity, day }) =>
-        `On the way, but too late to count: ${count(quantity)} on ${day!}.`,
+      ({ quantity, day, made: on }) =>
+        `On the way, but too late to count: ${count(quantity)} on ${day!}${on === undefined ? '' : `, being made on “${on}”`}.`,
     ),
     `Promised${by}: ${count(sum.promised)}.`,
     ...(sum.parts === '0'
@@ -205,7 +217,7 @@ export function sumLines(
       ? []
       : 'short' in used
         ? [
-            `Used until it can be here: too little history. Nothing of it moved before ${used.from}, and use is counted over ${String(used.days)} days.`,
+            `Used until it can be here: too little history. Nothing of it moved before ${used.from}, and use is counted over ${String(used.days)} days.${exactUnits(used.left) > 0n ? ` ${count(used.left)} left stock since, which counts for nothing here.` : ''}`,
           ]
         : sum.by === null
           ? [
@@ -233,6 +245,18 @@ export function sumLines(
       : []),
   ];
 }
+const MOST_NAMED = 5;
+const madeOnWords = (making: readonly BeingMade[], unit: string) => {
+  if (!making.length) return '';
+  const named = making
+    .slice(0, MOST_NAMED)
+    .map(
+      ({ quantity, made, draft }) =>
+        `${withUnit(quantity, unit)} being made on ${draft ? 'the draft ' : ''}“${made}”`,
+    );
+  const more = making.length - named.length;
+  return `, of it ${named.join(', ')}${more ? ` and more on ${String(more)} others` : ''}`;
+};
 const usedWords = (
   used: {
     readonly quantity: string;

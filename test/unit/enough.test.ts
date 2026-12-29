@@ -172,6 +172,41 @@ test('the same for what is made, and its parts are for what is really made', () 
   );
 });
 
+test('what is being made in time counts, and the sum names what it is made on', () => {
+  const made = (day: string | null, draft = false) => {
+    const row = plan({
+      items: [{ ...clay, onOrder: '0', comes: [] }],
+      makes: [
+        {
+          itemId: 'Clay',
+          left: '20',
+          day,
+          draft,
+          name: 'Batch 7',
+          parts: 'promised',
+        },
+      ],
+    }).get('Clay')!;
+    return {
+      missing: row.missing,
+      said: sumLines(row.sum!, clay.enough!, clay.sizes!, {
+        unit: 'KG',
+        proposed: row.proposed,
+        made: false,
+      })[1]!,
+    };
+  };
+  assert.deepEqual(made('2027-03-06'), {
+    missing: '0',
+    said: 'On the way by 2027-03-08: 20 KG, of it 20 KG being made on “Batch 7”.',
+  });
+  assert.deepEqual(made('2027-03-10', true), {
+    missing: '0',
+    said: 'On the way by 2027-03-08: 20 KG, of it 20 KG being made on the draft “Batch 7”.',
+  });
+  assert.equal(made('2027-03-10').missing, '18');
+});
+
 test('a late delivery still covers what is promised after it', () => {
   const need = (day: string | null, quantity = '31') =>
     plan({
@@ -217,7 +252,7 @@ test('each figure of the sum adds up to what is missing on that day', () => {
 test('too little history and no delivery days are said and count nothing', () => {
   const short: ItemEnough = {
     ...clay.enough!,
-    used: { short: true, days: 30, from: '2027-01-30' },
+    used: { short: true, days: 30, from: '2027-01-30', left: '200' },
   };
   const young = plan({ items: [{ ...clay, enough: short }] }).get('Clay')!;
   // Five spare are there: 8 are.
@@ -228,7 +263,7 @@ test('too little history and no delivery days are said and count nothing', () =>
       proposed: '0',
       made: false,
     }).join('\n'),
-    /too little history\. Nothing of it moved before 2027-01-30/u,
+    /too little history\. Nothing of it moved before 2027-01-30, and use is counted over 30 days\. 200 KG left stock since, which counts for nothing here\./u,
   );
   const unknown = plan({
     items: [{ ...clay, usable: '1', leadDays: null }],

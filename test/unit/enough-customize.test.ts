@@ -145,7 +145,7 @@ test('what it refuses, each in words', () => {
 
 test('the approver reads what is counted and rounded, and that no permission is added', () => {
   const said = buyingOrdersSentences(plain, changed(plain, ENOUGH));
-  assert.equal(said.length, 6);
+  assert.equal(said.length, 7);
   assert.match(
     said[3]!,
     /to the smallest order \(“At least” of Kiln terms\) and then to whole packs \(“Comes in” of Kiln terms, else “Sold by” of Item/u,
@@ -154,7 +154,12 @@ test('the approver reads what is counted and rounded, and that no permission is 
   assert.match(said[4]!, /in the 30 whole days before today/u);
   assert.match(said[4]!, /keeps the spare amount “Always there”/u);
   assert.match(said[4]!, /“Needed on” of Client orders/u);
-  assert.match(said[5]!, /No permission is added/u);
+  // Who loses the list by it reads that before the yes.
+  assert.match(
+    said[5]!,
+    /rest on the movements of stock as well: whoever may not read all of these loses the whole list, also one they had before/u,
+  );
+  assert.match(said[6]!, /No permission is added/u);
   const enough = changed(plain, ENOUGH);
   for (const key of ['permissions', 'operations'])
     assert.deepEqual(enough[key], plain[key]);

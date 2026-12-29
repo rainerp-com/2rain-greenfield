@@ -7,18 +7,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { BESIDE_SOURCE } from '../../packages/canonical-model/src/buying-needs-source.js';
 import { BUYING, EXPECTED } from '../helpers/buying-orders.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import { ENOUGH, TERMS, withEnough } from '../helpers/enough.js';
+import { enoughSteps } from '../helpers/enough-steps.js';
 import { SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
 import {
   companyDay,
   entity,
-  field,
   JOB,
   ns,
   ORDER,
@@ -49,61 +48,7 @@ test(
           const p = buyingPages(w, pool);
           const plan = buyingPages(w, pool, 'plan');
           const m = madeSteps(w);
-          const custom = (local: string) => `custom_item_${local}`;
-          const { takeOperationId, issueOperationId } = deriveLineStockIds(
-            entity(`${JOB}_lines`),
-          );
-          const movements = w.table(entity('inventory_movement'));
-          const moved = (local: string) =>
-            movements.column(field(`inventory_movement_${local}`));
-          /** What moved of an item until now happened so many days ago. */
-          const ago = async (item: string, days: number, out: boolean) => {
-            const client = await pool.connect();
-            try {
-              await client.query('BEGIN');
-              await client.query(
-                'SET LOCAL session_replication_role = replica',
-              );
-              const { rowCount } = await client.query(
-                `UPDATE ${movements.name} SET ${moved('effective_at')} = now() - make_interval(days => $2),
-                        business_period = north_star_internal.inventory_business_period(tenant_id, now() - make_interval(days => $2))
-                  WHERE ${moved('item_id')}::text = $1 AND ${moved('quantity_delta')} ${out ? '<' : '>'} 0`,
-                [item, days],
-              );
-              assert.ok(rowCount, 'nothing of it moved');
-              await client.query('COMMIT');
-            } finally {
-              client.release();
-            }
-          };
-          /** So many came 40 days ago, and 90 of them were used 10 days ago. */
-          const used = async (item: string, came: string, taken: string) => {
-            await m.stock(item, came);
-            await ago(item, 40, false);
-            const { recordId } = await w.world.create(
-              JOB,
-              { name: `Used ${item.slice(0, 8)}` },
-              { location: w.main },
-            );
-            await w.world.create(
-              `${JOB}_lines`,
-              { line_number: '1', description: 'Part', needed: taken },
-              { parent: recordId, product: item },
-            );
-            await w.move(JOB, recordId, 'open');
-            const slip = w.succeeded(
-              await w.press(takeOperationId, { recordId }),
-            );
-            await w.posted(issueOperationId, slip.recordId);
-            await ago(item, 10, true);
-          };
-          const expectedOn = async (order: string, days: number) => {
-            const orders = w.table(entity(ORDER));
-            await pool.query(
-              `UPDATE ${orders.name} SET ${orders.column(EXPECTED)} = $2 WHERE record_id = $1`,
-              [order, companyDay(days)],
-            );
-          };
+          const { used, expectedOn, set } = enoughSteps(w, pool, m);
           const own = { lead_time_days: '7' };
           const clay = await w.item('CLAY', {
             ...own,
@@ -111,17 +56,7 @@ test(
           });
           const tile = await w.item('TILE', own);
           const sand = await w.item('SAND');
-          const set = async (
-            item: string,
-            values: Readonly<Record<string, string>>,
-          ) => {
-            const items = w.table(entity('item'));
-            for (const [local, value] of Object.entries(values))
-              await pool.query(
-                `UPDATE ${items.name} SET ${items.column(field(custom(local)))} = $2 WHERE record_id = $1`,
-                [item, value],
-              );
-          };
+          await w.item('DUST');
           await set(clay, { sold_by: '10', always_there: '5' });
           await set(tile, { sold_by: '10', always_there: '5' });
           await used(clay, '98', '90');
@@ -152,8 +87,18 @@ test(
               const row = p.row(page, 'CLAY');
               assert.equal(row['To order'], '20 EA', JSON.stringify(row));
               assert.equal(row['How it came about'], SUM.join(' '));
-              // Sand is used by nobody and kept by nobody.
-              assert.doesNotMatch(page.text, /SAND/u);
+              // Dust is used by nobody and kept by nobody. Of sand two go into each
+              // tile that is missing, as the plan for made parts says as well.
+              assert.doesNotMatch(page.text, /DUST/u);
+              assert.equal(p.row(page, 'SAND')['To order'], '40 EA');
+              assert.equal(
+                plan.row(await plan.open(), 'SAND').Missing,
+                '40 EA',
+              );
+              assert.match(
+                p.row(page, 'TILE').Remarks!,
+                /made here too.*not both/u,
+              );
               const asked = await p.ask(page, [clay]);
               assert.equal(asked.fields[`quantity_${clay}`], '20');
               for (const line of SUM)
@@ -207,7 +152,12 @@ test(
             assert.equal(
               row['How it came about'],
               [
-                ...SUM.slice(0, -1),
+                ...SUM.slice(0, -1).map((line) =>
+                  line.replace(
+                    /(too late.*)\.$/u,
+                    '$1, being made on “Tiles”.',
+                  ),
+                ),
                 '18 EA needed, made in batches of 10 EA, so 20 EA.',
               ].join(' '),
             );

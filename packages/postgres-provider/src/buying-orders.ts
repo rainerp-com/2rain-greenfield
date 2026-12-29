@@ -165,6 +165,20 @@ export interface BesideLine {
 const storedTarget = (target: StorageTargetPayloadV1, relationId: string) =>
   target.relations.find((r) => r.relationId === relationId)!.targetEntityId;
 
+/** Whether this field or link stands on the lines, and not on the order. */
+const onTheLine = (
+  target: StorageTargetPayloadV1,
+  shape: Shape,
+  id: string | undefined,
+) =>
+  id !== undefined &&
+  (target.relations.find((r) => r.relationId === id)?.sourceEntityId ??
+    (target.entities
+      .find((e) => e.entityId === shape.lineEntityId)
+      ?.columns.some((c) => c.canonicalFieldId === id)
+      ? shape.lineEntityId
+      : shape.entityId)) === shape.lineEntityId;
+
 interface OrderLine {
   readonly item: string;
   readonly line: string;
@@ -444,7 +458,10 @@ export function buyingOrders(
   pool: Pool,
   queries: Pick<
     SemanticQueryGateway,
-    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+    | 'invoke'
+    | 'previewEligibility'
+    | 'previewOwnRecordsOnly'
+    | 'previewWithheldFields'
   >,
   operations: Pick<
     SemanticOperationGateway,
@@ -529,6 +546,7 @@ export function buyingOrders(
           amountByLine: shape.price !== undefined && shape.amount === undefined,
           currency: shape.currency !== undefined,
           expected: shape.expected !== undefined,
+          expectedOnLine: onTheLine(target, shape, shape.expected),
           enough: shape.enough ?? null,
           createOperationIds: [
             createOf(view, shape.entityId).operationId,
@@ -536,6 +554,26 @@ export function buyingOrders(
           ],
         }
       );
+    },
+
+    /** Every item that is not archived, by id alone: what a person is told of
+     * them comes from their own reads of the stock lists, in portions. */
+    async itemIds(view: RequestRuntimeView): Promise<readonly string[]> {
+      const target = await storageOf(pool, view);
+      const { flow } = buyingOrdersOf(view.projections.surface.payload)!;
+      const itemType = storedTarget(target, flow.itemRelationId);
+      const item = target.entities.find((e) => e.entityId === itemType)!;
+      const { rows } = await moduleRead(pool, view, (client) =>
+        client.query<{ id: string }>(
+          `SELECT record_id::text AS id
+             FROM north_star_module."${item.physicalTableName}"
+            WHERE tenant_id = north_star_internal.trusted_tenant_id()
+              AND environment_id = north_star_internal.trusted_environment_id()
+              AND archived_at IS NULL
+            ORDER BY record_id`,
+        ),
+      );
+      return rows.map(({ id }) => id);
     },
 
     /** BUY-ENOUGH-1: what is enough of every item, where the design says so. */
@@ -1046,14 +1084,6 @@ export function buyingOrders(
               throw new OrderNotMade('An order could not be made.');
           },
         );
-      const lineHolds = (id: string | undefined) =>
-        id !== undefined &&
-        (target.relations.find((r) => r.relationId === id)?.sourceEntityId ??
-          (target.entities
-            .find((e) => e.entityId === shape.lineEntityId)
-            ?.columns.some((c) => c.canonicalFieldId === id)
-            ? shape.lineEntityId
-            : shape.entityId)) === shape.lineEntityId;
       const values = (
         entries: readonly (readonly [string | undefined, string | null])[],
       ) =>
@@ -1102,8 +1132,8 @@ export function buyingOrders(
           });
           for (const [index, order] of orders.entries()) {
             const recordId = recordOf(key, index);
-            const placed = lineHolds(shape.place);
-            const dated = lineHolds(shape.expected);
+            const placed = onTheLine(target, shape, shape.place);
+            const dated = onTheLine(target, shape, shape.expected);
             await create(header.operationId, `order-${String(index)}`, {
               recordId,
               legalEntityId: company,
@@ -1143,7 +1173,7 @@ export function buyingOrders(
                             ),
                           ),
                     ],
-                    [dated ? shape.expected : undefined, order.expected],
+                    [dated ? shape.expected : undefined, one.expected],
                   ]),
                   relations: values([
                     [shape.flow.parentRelationId, recordId],

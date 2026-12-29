@@ -502,7 +502,7 @@ export function buyingOrdersSentences(from: Row, to: Row): string[] {
     rows(to, 'fields').find((f) => f.fieldId === id)?.label;
   const label = labelOf(to);
   return [
-    `Customize then offers the list “What to order” with the button “Order”, under “New list: What must be ordered”: a person ticks items, says how many and from whom, reads one draft “${label}” for each supplier and confirms. All of them are made or none. They stay drafts: nothing is sent, received or posted.`,
+    `Customize then offers the list “What to order” with the button “Order”, under “New list: What must be ordered”: a person ticks items, says how many and from whom, reads one draft “${label}” for each supplier${after.expected && countsNeed(after.enough ?? null) ? ', and for each day goods can be here where that day stands on the order,' : ''} and confirms. All of them are made or none. They stay drafts: nothing is sent, received or posted.`,
     `It offers what brings an item up to its level, or to its minimum without one, or covers open orders; what is on order and what stands on drafts of “${label}” counts already.`,
     `“${relationLabels(to)(after.supplier)}” is the item’s preferred supplier or the last one.${
       after.price
@@ -549,6 +549,18 @@ function enoughSentences(
               ? ` An order needs its goods on ${labelOf(enough.neededOn)}; without that day, now.`
               : ' What is promised counts as needed now, unless the plan for made parts names the day.'
           }`,
+          ...(madePlanDeclared(def) || enough.usedDays
+            ? [
+                `“What to order” and the plan for made parts then rest on ${[
+                  ...(enough.usedDays ? ['the movements of stock'] : []),
+                  ...(madePlanDeclared(def)
+                    ? ['the records that make something and the parts lists']
+                    : []),
+                ].join(
+                  ', ',
+                )} as well: whoever may not read all of these loses the whole list, also one they had before. It says so and shows no smaller number.`,
+              ]
+            : []),
         ]
       : []),
   ];

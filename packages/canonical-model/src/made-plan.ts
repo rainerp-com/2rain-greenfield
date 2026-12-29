@@ -7,6 +7,7 @@ import {
   enoughNeed,
   inSizes,
   NO_SIZES,
+  type BeingMade,
   type Coming,
   type EnoughSum,
   type ItemEnough,
@@ -121,6 +122,8 @@ export interface PlanMake {
   /** How many of it are still to come. */
   readonly left: string;
   readonly draft?: boolean;
+  /** What it is called. */
+  readonly name?: string;
   readonly day: string | null;
   /** Its own lines count as promised already; or they are these; or it has
    * none yet, and the item's parts list stands for them. */
@@ -463,22 +466,33 @@ export function planMade(input: PlanInput): PlanRow[] {
     // is wanted before it is looked at then, and what has no day too.
     const enough = needOf(item);
     const from = enough?.by ?? null;
-    const late =
-      from === null
+    const tooLate = (one: Coming): one is Coming & { readonly day: string } =>
+      from !== null &&
+      one.day !== null &&
+      compareCodeUnits(one.day, from) > 0 &&
+      exactUnits(one.quantity) > 0n;
+    // A draft counts whatever its day: nobody promised one yet.
+    const ready = (makes.get(itemId) ?? []).map((m) => ({
+      quantity: m.left,
+      day: m.draft ? null : m.day,
+      draft: m.draft === true,
+      made: m.name,
+    }));
+    const late = [
+      ...(item.comes ?? []),
+      ...ready.map(({ quantity, day, made }) => ({
+        quantity,
+        day,
+        ...(made !== undefined && { made }),
+      })),
+    ]
+      .filter(tooLate)
+      .sort(byDay);
+    const inTime = ready.flatMap((one): BeingMade[] =>
+      tooLate(one) || one.made === undefined
         ? []
-        : [
-            ...(item.comes ?? []),
-            ...(makes.get(itemId) ?? []).flatMap((m) =>
-              m.draft ? [] : [{ quantity: m.left, day: m.day }],
-            ),
-          ]
-            .filter(
-              (one): one is { quantity: string; day: string } =>
-                one.day !== null &&
-                compareCodeUnits(one.day, from) > 0 &&
-                exactUnits(one.quantity) > 0n,
-            )
-            .sort(byDay);
+        : [{ quantity: one.quantity, made: one.made, draft: one.draft }],
+    );
     const lateTotal = late.reduce(
       (sum, one) => sum + exactUnits(one.quantity),
       0n,
@@ -585,6 +599,7 @@ export function planMade(input: PlanInput): PlanRow[] {
         by: from,
         inStock: exactDecimal(exactUnits(item.usable)),
         inTime: exactDecimal(onTheWay - lateTotal),
+        making: inTime,
         late,
         promised: exactDecimal(wantedNow - insideNow),
         parts: exactDecimal(up(settled(insideNow), 1n)),

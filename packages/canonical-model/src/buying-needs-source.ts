@@ -23,7 +23,8 @@ export const TO_ORDER_SOURCE = `${P}:source.to_order`;
 export const MADE_PLAN_SOURCE = `${P}:source.made_plan`;
 /** BUY-ENOUGH-1: open lines below what an item is sold or made in. */
 export const BESIDE_SOURCE = `${P}:source.beside_sizes`;
-export const BUYING_ROWS_LIMIT = 2_000;
+/** No wall: what is read is read in portions, and the list pages it. */
+export const BUYING_ROWS_LIMIT = 1_000_000;
 const column = (local: string) => `${P}:column.${local}`;
 export const TO_ORDER = {
   item: column('item'),
@@ -192,6 +193,8 @@ registerEngineSourceProvider({
       ...sizeFields,
       ...(enough?.spare ? [enough.spare.field] : []),
     ];
+    /** What is made is planned too, and what is enough counts: one sum. */
+    const joined = counts && types.plan !== null;
     const movements = [...live.keys()].filter((id) =>
       id.endsWith(':query.inventory_movement_list'),
     );
@@ -247,8 +250,8 @@ registerEngineSourceProvider({
         ...both,
         sourceId: TO_ORDER_SOURCE,
         label: 'What must be ordered',
-        row: 'One item that is below its minimum or short for open orders.',
-        explains: `“To order” brings an item up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${orderLabel}” are looked at: what stands on a draft of any other kind of order is not seen here. The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.${enoughWords}`,
+        row: `One item that is below its minimum${counts ? ', short for open orders, or not enough until goods can be here' : ' or short for open orders'}.`,
+        explains: `“To order” brings an item up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${orderLabel}” are looked at: what stands on a draft of any other kind of order is not seen here.${joined ? ` “${workLabel}” that make an item count as on the way, and what they and the parts lists need counts as needed, as in the plan for made parts.` : ''} The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.${enoughWords}`,
         columns: [
           item(TO_ORDER.item, TO_ORDER.title),
           text(TO_ORDER.title, 'Item'),
@@ -274,6 +277,7 @@ registerEngineSourceProvider({
         parts: [
           part(`${P}:part.to_order`, [
             ...own,
+            ...(joined ? [...works, ...promised, ...partsLists] : []),
             ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),
           ]),
         ],

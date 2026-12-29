@@ -242,6 +242,8 @@ export interface OrderToMake {
     readonly unit: string;
     readonly quantity: string;
     readonly price: string | null;
+    /** Its own day, where the day stands on the line. */
+    readonly expected: string | null;
   }[];
 }
 export type BuyingPress =

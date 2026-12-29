@@ -53,7 +53,7 @@ export async function readEnough(
   pool: Pool,
   queries: Pick<
     SemanticQueryGateway,
-    'previewEligibility' | 'previewOwnRecordsOnly'
+    'previewEligibility' | 'previewOwnRecordsOnly' | 'previewWithheldFields'
   >,
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
@@ -98,6 +98,18 @@ export async function readEnough(
     )
       return 'withheld';
   }
+  // A number that is kept from them on the record is not told by a sum either.
+  const numbered = new Set([
+    ...sizes.flatMap(({ smallest, pack }) => [smallest, pack]),
+    spare?.field,
+  ]);
+  for (const type of new Set(places))
+    for (const fieldId of await queries.previewWithheldFields(
+      view as never,
+      queryOf(type),
+      [company],
+    ))
+      if (numbered.has(fieldId)) return 'withheld';
 
   const read = await moduleRead(pool, view, async (client) => {
     /** The numbers of one place, by item and supplier; empty ones are none. */
@@ -252,7 +264,12 @@ export async function readEnough(
     const found = read.used.get(itemId);
     return found?.known
       ? { quantity: found.quantity, days: usedDays, to: read.to }
-      : { short: true, days: usedDays, from: read.from };
+      : {
+          short: true,
+          days: usedDays,
+          from: read.from,
+          left: found?.quantity ?? '0',
+        };
   };
   return {
     itemIds: [

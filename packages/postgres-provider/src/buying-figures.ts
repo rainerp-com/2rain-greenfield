@@ -27,9 +27,6 @@ import {
 } from '../../canonical-model/src/index.js';
 import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
 
-/** Items of one company looked at. More are never left out in silence. */
-export const MOST_ITEMS = 2000;
-
 /** One item of the Buying worklist or of what is short, with its figures. */
 export interface BuyingItem {
   readonly itemId: string;
@@ -50,6 +47,8 @@ export interface BuyingRow extends BuyingItem {
   readonly needed: string;
   /** How it came about, where a company says what is enough. */
   readonly enough?: PlanRow;
+  /** Being made, on drafts too, where the design plans what is made. */
+  readonly making: string;
   /** The supplier it starts with: the preferred one, else the last one. */
   readonly supplierId: string | null;
   /** MADE-PLAN-1: what the plan says of it, where the need comes from there. */
@@ -100,10 +99,15 @@ export function buyingRow(
   // own; here it counts for what it is.
   const more = (figure: string) =>
     exactDecimal(exactUnits(figure) + exactUnits(facts.onOrderMore));
+  const onOrder = more(item.onOrder);
+  // The engine's "on the way" is what is on order and what is being made.
+  const making = enough
+    ? exactUnits(enough.onTheWay) - exactUnits(onOrder)
+    : 0n;
   const counted = {
     ...item,
-    onOrder: more(item.onOrder),
-    projected: more(item.projected),
+    onOrder,
+    projected: exactDecimal(exactUnits(more(item.projected)) + making),
   };
   const supplierId =
     facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null;
@@ -112,7 +116,7 @@ export function buyingRow(
     : '0';
   const needed =
     // Beside a line nobody can count, no quantity is known to be missing.
-    facts.uncounted.length
+    uncountedOf(facts, enough) !== null
       ? '0'
       : enough && exactUnits(enough.missing) > exactUnits(level)
         ? enough.missing
@@ -120,12 +124,20 @@ export function buyingRow(
   return {
     ...counted,
     facts,
+    making: exactDecimal(making),
     needed,
     proposed: inSizes(needed, sizesOf(facts, supplierId)),
     ...(enough && { enough }),
     supplierId,
   };
 }
+/** The line of it that nobody can count in its own unit, or null. */
+const uncountedOf = (facts: BuyingFacts, enough?: PlanRow) =>
+  facts.uncounted.length
+    ? uncountedWords(facts.uncounted)
+    : enough?.unclear?.kind === 'unit'
+      ? enough.unclear.line
+      : null;
 /** What an item is bought in from this supplier, or made in. */
 export const sizesOf = (facts: BuyingFacts, supplierId: string | null) =>
   facts.enough?.sizesOf(supplierId) ?? NO_SIZES;
@@ -135,7 +147,9 @@ export function howLines(
   { facts, needed, proposed, unit, enough, supplierId }: BuyingRow,
   made = false,
 ): readonly string[] {
-  if (!facts.enough || facts.uncounted.length || enough?.unclear) return [];
+  // How many are missing is known, whichever of its parts lists would make it.
+  const unknown = enough?.unclear && (made || enough.unclear.kind !== 'lists');
+  if (!facts.enough || facts.uncounted.length || unknown) return [];
   const sizes = sizesOf(facts, made ? null : supplierId);
   const sum = enough?.sum;
   if (!sum)
@@ -161,9 +175,23 @@ export const lineCount = (line: OrderedLine, unit: string | null) =>
 export const uncountedWords = (lines: readonly OrderedLine[]) =>
   lines.map((l) => `${lineCount(l, l.unit)} on ${l.order}`).join(', ');
 /** Why an item is not proposed, or null. */
-export const notProposed = ({ name, unit, facts }: BuyingRow) =>
-  facts.uncounted.length
-    ? `${name} is not proposed: ${uncountedWords(facts.uncounted)} cannot be counted in ${unit || 'its own unit'}. Change that line, or add a Unit conversion where your business keeps them.`
+export const notProposed = ({ name, unit, facts, enough }: BuyingRow) => {
+  const line = uncountedOf(facts, enough);
+  return line === null
+    ? null
+    : `${name} is not proposed: ${line} cannot be counted in ${unit || 'its own unit'}. Change that line, or add a Unit conversion where your business keeps them.`;
+};
+
+/** BUY-ENOUGH-1: an item that is made here can be bought too; what its parts
+ * need then stands on the same list, so a person is told not to order both. */
+export const madeHereToo = ({
+  name,
+  needed,
+  enough,
+  planned,
+}: BuyingRow): string | null =>
+  planned === undefined && enough?.act === 'make' && needed !== '0'
+    ? `${name} is made here too, and what its parts need counts on this list. Order it or make it, not both`
     : null;
 
 /** Why no price stands beside a line yet. */
@@ -229,8 +257,9 @@ function planItem(
     }),
   };
 }
-/** BUY-ENOUGH-1: what is missing of each item by itself, with no parts lists:
- * for the list of what must be ordered. The engine is the plan's own. */
+/** BUY-ENOUGH-1: what is missing of each item where the design plans nothing
+ * that is made: for the list of what must be ordered. Where it does, that list
+ * takes the rows of the plan itself (`madePage`), so the two never differ. */
 export function enoughRows(
   items: ReadonlyMap<string, Stocked>,
   facts: ReadonlyMap<string, BuyingFacts>,
