@@ -91,10 +91,7 @@ test('a sent link opens the page with its record, in the page’s own company', 
   // To somebody without a role of the page it gives nothing.
   await on.signIn('manager');
   await page.goto(link);
-  assert.match(
-    await page.locator('main').innerText(),
-    /Page not found/u,
-  );
+  assert.match(await page.locator('main').innerText(), /Page not found/u);
   assert.equal(await page.locator('iframe').count(), 0);
   await on.signIn('buyer');
 });

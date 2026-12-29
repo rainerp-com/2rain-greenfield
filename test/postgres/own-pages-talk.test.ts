@@ -309,10 +309,7 @@ test('it is taken off by hand, and the role opens Today again', async () => {
   await publish(/The page “Yard today” is taken off/u);
   await on.signIn('buyer');
   await page.goto(app.baseUrl + on.yard());
-  assert.match(
-    await page.locator('main').innerText(),
-    /Page not found/u,
-  );
+  assert.match(await page.locator('main').innerText(), /Page not found/u);
   await page.goto(app.baseUrl);
   assert.equal(await on.ownPage().count(), 0);
 });
