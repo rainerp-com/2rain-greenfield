@@ -88,6 +88,8 @@ The last row is a fault that nobody was told of, so it has a control.
 
 ## For the owner: everything new in the database (migration `0408_bulk_jobs.sql`)
 
+**Joined: the list that counts now is "FOR THE OWNER" in [AI-JOIN-1](AI-JOIN-1.md); this one stays as it was read.**
+
 Two new tables. No login can read or write them directly. No new login, role, permission or right on a table.
 
 | Table | What is really in it |

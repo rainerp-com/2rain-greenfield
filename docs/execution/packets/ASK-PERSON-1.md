@@ -7,6 +7,8 @@ Branch `packet/ASK-PERSON-1` from `packet/AI-BASE-1` f49789b48, with `packet/BAT
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** One block, the question with an answer: a row of the one list there is (`northstar.workflow:source.open`) and an entry of the step catalogue ("Answer") beside it. A company puts both on a page in Customize, by hand or by the assistant, renames, moves and takes off both. No page, no second list, no second table, no kind of change; no type or trade is named.
 
 ## For the owner: what is new in the database (nothing lands before your yes)
+
+**Joined: the list that counts now is "FOR THE OWNER" in [AI-JOIN-1](AI-JOIN-1.md); this one stays as it was read.**
 No new login, role, permission or right on a table. "Pages" is `north_star_runtime`, "worker" is `north_star_workflow_worker`. Every new function that a login can call: SECURITY DEFINER; all: fixed `search_path`, nothing for PUBLIC, closed behind the real sign-in.
 | Function | Login | Does | What it asks inside | In plain words |
 |---|---|---|---|---|
