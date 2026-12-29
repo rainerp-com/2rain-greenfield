@@ -21,6 +21,11 @@
           "file": "test/unit/button-link.test.ts",
           "name": "somebody of another company is offered nothing of the first one",
           "expected": "cannot be used here"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a phone is spared the empty lines but one, never a line that something is about",
+          "expected": "strictly deep-equal"
         }
       ]
     },
