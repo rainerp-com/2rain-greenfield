@@ -54,3 +54,11 @@ UNIT TESTS run as seven parts since 275 (`test:unit:core:1` to `7`): regen-share
 CLOSED-PART TESTS read the LAST migration that states the function, never a fixed file name.
 
 THE CONTROLS you add or re-point: write their names in one list in the record, ready for a GitHub dispatch, and say which take longer than ten minutes.
+
+
+## THE JOIN READ, 29 December: ACCEPT at c03926e398 (claude/review-BATCH-286). Take along, small, no new read of the whole
+1. THE OWNER'S TABLE, words only: `open_item_sends_read` asks the store and the companies handed to it, the program asks the right before it; `record_codes_of`: batches and units are a parameter that the program decides; `record_code_add`, `_make`, `_move` ask the edit right on the type, the program checks just before that the record is there and that this person may open it; `ledger_turned_back` asks only the ledger's journal right. Baseline: two lines were added to the list of blocks, not one. Add under the table what works in a signed-in store on the day of the merge, from the read.
+2. Write-off beside an approval on Issue (`write-off-step.ts:93`): a sentence that says what to do, or no offer; one test of the two together.
+3. A day with two overlapping job clocks and a break in the overlap (`time-read.ts:55`): "On jobs" is 5 hours in the reader's example, not 4; one test.
+4. A unit taken off a line by lowering the quantity by hand is no longer refused as "on this list already" (`document-editor.ts:268`). What stays, said in the record: on a line with no box for the number, a unit scanned again after a restart counts again in the draft that a person still saves.
+Then the last gates, Status BUILT, push BUILT BATCH-286. I open the pull request; its full run starts after 06:00Z.
