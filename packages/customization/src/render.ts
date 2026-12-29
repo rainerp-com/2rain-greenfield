@@ -501,6 +501,7 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly ruleId: string;
     readonly targetId: string;
     readonly message: string;
+    readonly taken?: true | undefined;
   }[];
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;

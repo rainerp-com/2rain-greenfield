@@ -64,7 +64,9 @@ export function takenLimitRule(
     entity,
     message,
     total,
-  }: Omit<TakenLimitRow, 'ruleId' | 'message'> & { readonly message?: string },
+  }: Omit<TakenLimitRow, 'ruleId' | 'message'> & {
+    readonly message?: string | undefined;
+  },
   guardable: ReadonlySet<string>,
 ): { readonly rule: FormulaValidationRule; readonly problem: string | null } {
   const operand = (fieldId: string) =>
@@ -152,7 +154,8 @@ export function applyTakenLimit(
     (one) => one.entity === patch.entity && one.total === patch.total,
   );
   if (patch.atMost === undefined) {
-    if (!now) return refuse(`“${total}” of “${type}” has no limit to take off.`);
+    if (!now)
+      return refuse(`“${total}” of “${type}” has no limit to take off.`);
     const left = all.filter((rule) => rule.ruleId !== now.ruleId);
     if (left.length) authored.formulaRules = left as never;
     else delete authored.formulaRules;

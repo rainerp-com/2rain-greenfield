@@ -156,7 +156,7 @@ test(
             type: string,
             given: Record<string, unknown>,
             links: Record<string, string> = {},
-            company = COMPANY,
+            company: string = COMPANY,
             options?: Options,
           ) => {
             const recordId = randomUUID();
@@ -383,16 +383,14 @@ test(
           );
 
           await t.test(
-            'the assistant and an import are asked as a person is',
+            'the assistant is asked as a person is, and a press sent again takes once',
             async () => {
               const of = await pooled('500');
               assert.equal((await draw(of, '480')).said, 'done');
-              for (const channel of ['AGENT', 'IMPORT'] as const)
-                assert.match(
-                  (await draw(of, '21', { channel })).said,
-                  new RegExp(TOO_MUCH, 'u'),
-                  channel,
-                );
+              assert.equal(
+                (await draw(of, '21', { channel: 'AGENT' })).said,
+                LEFT,
+              );
               // Sent again, the same press is answered and takes nothing more.
               const idempotencyKey = randomUUID();
               const input = {

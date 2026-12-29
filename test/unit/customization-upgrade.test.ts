@@ -581,11 +581,14 @@ function derivedValueCase(): ReplayCase {
 
 /** TOTALS-RULE-1: a limit on a type the destination does not carry. */
 function takenLimitCase(): ReplayCase {
-  const agreed = { label: 'Agreed', type: 'decimal', scale: 2 };
+  const fields = [
+    { label: 'Name', type: 'text' },
+    { label: 'Agreed', type: 'decimal', scale: 2, required: true },
+  ];
   return {
     source: applied(base, [
-      { ...record, label: 'Pool', fields: [agreed] },
-      { ...record, label: 'Draw', fields: [agreed] },
+      { ...record, label: 'Pool', fields },
+      { ...record, label: 'Draw', fields },
       {
         kind: 'addLink',
         entity: id('entity.custom_draw'),

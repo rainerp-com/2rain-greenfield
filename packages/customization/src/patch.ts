@@ -1312,7 +1312,8 @@ const validationPatch: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
-  rule: FormulaValidationRuleDefinitionSchema,
+  // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
+  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),
