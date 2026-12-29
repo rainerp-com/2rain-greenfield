@@ -46,3 +46,8 @@ Your seven cures, rights, frames, escaping, stored design and rule zero hold. Do
 4. The other small ones of the read, all: a filter pressed while a press is answered is kept; after a lost network the panel says "look whether it was done"; Back on a phone during a press leads to a later reading.
 5. The surface reader number 291 is taken in BATCH-286 (SCAN-1's paper codes) and used by START-1: take 294, provisional.
 Push CODE FINAL AGAIN PAGES-1; the same reader looks only at these.
+
+
+## THE CURES ARE READ, 29 December: one line and one test left at 0f71c9a62 (claude/review-PAGES-1-code-2)
+`listAsSeen` (`surface-runtime.ts` 19217, and the same value at 19401) asks what is hidden in the page's company only; the list and the query door ask over all the person's companies. Jon is Helper in North (does not see Credit) and Foreman in South: a sent page in South says "Credit: On hold. Show all" over 200 customers of a shared type. Cure: ask by the list's own rule, `query.legalEntityScope && company ? [company] : []`, as `launcherMetrics` does; a list over a source keeps the company. Test with `alsoHolds`, with `is` and with `view`. Look with git grep for every other place that asks what is hidden for ONE company over a type that all share, and name them in the record (cure those of this packet; the older ones only listed).
+The two small remarks of the read, if they take minutes. Then push BUILT PAGES-1; I read the lines myself.
