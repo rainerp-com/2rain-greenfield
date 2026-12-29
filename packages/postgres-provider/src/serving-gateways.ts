@@ -152,6 +152,7 @@ import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
+import { matchEngines } from './match-steps.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -1330,6 +1331,7 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...matchEngines({ ...acting, pool: runtimePool, queryGateway }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,

@@ -122,6 +122,8 @@ const STEP_EXEMPT: Exempt = {
   'the next number is no value of a field': 'giveNumbers',
   'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
     'nameStatementAccount bringInStatement takeStatementBack startFromLines',
+  'a match is kept beside the line and the entry; no field of a record is written':
+    'matchLine undoMatch',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };

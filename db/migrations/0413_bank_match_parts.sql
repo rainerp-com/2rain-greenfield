@@ -16,8 +16,9 @@
 --     match turns the entry back on the day of the press.
 --   * An entry that was undone, for whatever reason, nets with its opposite. An entry that
 --     is matched is not undone from elsewhere while its reconciliation is not finished.
--- No permission or table grant is given; no function is new to a login: the match, its
--- review and the readers are the ones of 0199, 0204, 0378 and 0412 with other bodies.
+-- No permission or table grant is given. Two functions are new to a login, and read: what
+-- a person sees before the yes, and the list of matches (at the end). The match, its review
+-- and the other readers are the ones of 0199, 0204, 0378 and 0412 with other bodies.
 --
 -- Lock order: company; the account's lines (bank_account_lock); the reconciliation; the
 -- writer's; the receipt keys; the totals.
@@ -1072,6 +1073,84 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND k.matched IS DISTINCT FROM CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END
         AND l.entry_id NOT IN (SELECT north_star_internal.bank_netted(company, today)); END $$;
 
+-- What a person reads before the yes. {lineId}: the line, what is left of it, what the
+-- company allows, and what is open on its account, the likeliest first (at most 300 of
+-- them, and how many there are). {matchSet}: a match, to undo it. NULL for who may not.
+CREATE FUNCTION platform.bank_match_lookup(company uuid, released uuid, pinned_fence bigint, arguments jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  l platform.bank_lines; s platform.bank_match_sets; k platform.bank_reconciliations; rule jsonb; after integer; told jsonb; BEGIN
+  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN RETURN NULL; END IF;
+  IF jsonb_typeof(arguments) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  IF arguments ? 'matchSet' THEN
+    SELECT * INTO s FROM platform.bank_match_sets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.match_set::text) = (t, e, company, arguments->>'matchSet');
+    IF NOT FOUND THEN RETURN jsonb_build_object('refused', 'bank.matchUnavailable'); END IF;
+    RETURN jsonb_build_object('undone', s.undone_at IS NOT NULL, 'currency', s.currency_code, 'difference', s.difference::text,
+      'minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = s.currency_code),
+      'posted', north_star_internal.bank_match_posted(s),
+      'finished', EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h
+          ON (h.tenant_id, h.environment_id, h.line_id) = (m.tenant_id, m.environment_id, m.line_id) AND h.held
+        JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)
+        WHERE (m.tenant_id, m.environment_id, m.match_set) = (t, e, s.match_set) AND r.state = 'completed'),
+      'parts', (SELECT jsonb_agg(jsonb_build_object('day', to_char(b.day, 'YYYY-MM-DD'), 'words', b.words, 'entry', x.entry_number,
+          'amount', m.amount::text, 'isDifference', m.entry_id = s.difference_entry IS TRUE) ORDER BY b.day, m.line_id, x.entry_number)
+        FROM platform.bank_reconciliation_matches m JOIN platform.bank_lines b ON (b.tenant_id, b.environment_id, b.line_id) = (m.tenant_id, m.environment_id, m.line_id)
+        JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (m.tenant_id, m.environment_id, m.entry_id)
+        WHERE (m.tenant_id, m.environment_id, m.match_set) = (t, e, s.match_set))); END IF;
+  SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.company_id, x.line_id::text) = (t, e, company, arguments->>'lineId') AND x.live;
+  IF NOT FOUND THEN RETURN jsonb_build_object('refused', 'bank.lineUnavailable'); END IF;
+  SELECT r.* INTO k FROM platform.bank_statement_lines h JOIN platform.bank_reconciliations r
+      ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)
+    WHERE (h.tenant_id, h.environment_id, h.line_id) = (t, e, l.line_id) AND h.held;
+  rule := north_star_internal.bank_match_rule(released, company, l.account_id);
+  after := coalesce((rule->>'after')::integer, 5);
+  WITH open AS (SELECT j.entry_id, j.line_number, x.entry_number, x.accounting_date AS day,
+        CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END - coalesce(m.matched, 0) AS remains
+      FROM platform.ledger_lines j JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (j.tenant_id, j.environment_id, j.entry_id)
+      LEFT JOIN platform.bank_entry_totals m ON (m.tenant_id, m.environment_id, m.entry_id, m.entry_line) = (j.tenant_id, j.environment_id, j.entry_id, j.line_number)
+      WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code) = (t, e, company, l.account_id, l.currency_code)
+        AND x.accounting_date <= coalesce(k.period_end, l.day + after)
+        AND CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END - coalesce(m.matched, 0) <> 0
+        AND j.entry_id NOT IN (SELECT north_star_internal.bank_netted(company, coalesce(k.period_end, 'infinity'::date)))),
+    ranked AS (SELECT o.*, row_number() OVER (ORDER BY o.remains = l.amount DESC, sign(o.remains) = sign(l.amount) DESC, abs(o.day - l.day), o.entry_number, o.line_number) AS nth
+      FROM open o)
+  SELECT jsonb_build_object('open', (SELECT count(*) FROM ranked), 'entries', (SELECT coalesce(jsonb_agg(jsonb_build_object('entryId', r.entry_id,
+        'lineNumber', r.line_number, 'number', r.entry_number, 'day', to_char(r.day, 'YYYY-MM-DD'), 'left', r.remains::text,
+        'of', north_star_internal.bank_entry_reference(company, r.entry_id)) ORDER BY r.nth), '[]') FROM ranked r WHERE r.nth <= 300)) INTO told;
+  RETURN told || jsonb_build_object('day', to_char(l.day, 'YYYY-MM-DD'), 'words', l.words, 'amount', l.amount::text, 'left', north_star_internal.bank_line_left(l.line_id)::text,
+    'currency', l.currency_code, 'minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = l.currency_code),
+    'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, l.account_id)),
+    'finished', k.state IS NOT DISTINCT FROM 'completed',
+    'most', CASE WHEN rule#>'{difference,most}' IS NULL THEN '0' ELSE north_star_internal.bank_amount(rule#>'{difference,most}', l.currency_code)::text END,
+    'differenceAccount', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)
+      = (t, e, company, rule#>>'{difference,account}'))); END $$;
+
+-- The matches of a company, for the block that lists any source: one row for each.
+CREATE FUNCTION north_star_internal.bank_source_matches(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
+RETURNS TABLE (row_id text, account text, day date, words text, amount numeric, entries text, difference numeric, currency text, stands text, matched_on date)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::date; RETURN; END IF;
+  RETURN QUERY
+    SELECT s.match_set::text, a.account_code || ' ' || a.label, w.day, w.words, round(w.amount / 10::numeric ^ u.minor_unit, u.minor_unit), n.entries,
+        round(s.difference / 10::numeric ^ u.minor_unit, u.minor_unit), s.currency_code, CASE WHEN s.undone_at IS NULL THEN 'stands' ELSE 'undone' END,
+        north_star_internal.ledger_business_day(company, s.recorded_at)
+      FROM platform.bank_match_sets s
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (s.tenant_id, s.environment_id, s.company_id, s.account_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = s.currency_code
+      -- What the lines of it come to; the first of them names the row.
+      CROSS JOIN LATERAL (SELECT min(b.day) AS day, (array_agg(b.words ORDER BY b.day, b.place))[1] AS words, sum(b.amount) AS amount FROM platform.bank_lines b
+        WHERE (b.tenant_id, b.environment_id) = (s.tenant_id, s.environment_id) AND b.line_id IN (SELECT m.line_id FROM platform.bank_reconciliation_matches m
+          WHERE (m.tenant_id, m.environment_id, m.match_set) = (s.tenant_id, s.environment_id, s.match_set))) w
+      CROSS JOIN LATERAL (SELECT string_agg(x.entry_number::text, ', ' ORDER BY x.entry_number) AS entries FROM platform.ledger_entries x
+        WHERE (x.tenant_id, x.environment_id) = (s.tenant_id, s.environment_id) AND x.entry_id IN (SELECT m.entry_id FROM platform.bank_reconciliation_matches m
+          WHERE (m.tenant_id, m.environment_id, m.match_set) = (s.tenant_id, s.environment_id, s.match_set))) n
+      WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.bank_totals_follow(),
   north_star_internal.bank_match_sets_guard(),
   north_star_internal.bank_totals_guard(),
@@ -1091,4 +1170,9 @@ REVOKE ALL ON FUNCTION north_star_internal.bank_totals_follow(),
   north_star_internal.bank_match_take_back(uuid,uuid,jsonb,boolean,uuid),
   north_star_internal.bank_match_event(platform.bank_match_sets,text,uuid),
   north_star_internal.bank_matches_with(platform.bank_reconciliations),
-  north_star_internal.bank_entry_open_match(uuid,uuid) FROM PUBLIC;
+  north_star_internal.bank_entry_open_match(uuid,uuid),
+  north_star_internal.bank_source_matches(uuid,uuid,bigint,boolean),
+  platform.bank_match_lookup(uuid,uuid,bigint,jsonb) FROM PUBLIC;
+-- The two on the owner's list, for the logins that read the bank today.
+GRANT EXECUTE ON FUNCTION platform.bank_match_lookup(uuid,uuid,bigint,jsonb) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.bank_source_matches(uuid,uuid,bigint,boolean) TO north_star_module_runtime;
