@@ -618,7 +618,7 @@
       "name": "line-totals-s1-maximum-create",
       "claim": "Line N+1 is refused by name on create, counted on live lines under the header lock.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)",
+      "original": "    if (lines >= maximumLines)",
       "replacement": "    if (false)",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
