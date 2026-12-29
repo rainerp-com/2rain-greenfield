@@ -100,13 +100,31 @@
       "replacement": "''",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
-        "namePattern": "^(?:from a line: a linked record of another customer is not available)$"
+        "namePattern": "^(?:from a record: a linked record of another customer is not available)$"
       },
       "kills": [
         {
           "file": "test/postgres/outside-customer.test.ts",
-          "name": "from a line: a linked record of another customer is not available",
+          "name": "from a record: a linked record of another customer is not available",
           "expected": "Family B"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-line-of-another",
+      "claim": "A customer reads no line that names another customer.",
+      "file": "db/migrations/0398_outside_customer.sql",
+      "original": "format('(l.%1$I IS NULL OR l.%1$I = $7)', n)",
+      "replacement": "'true'",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a line that names another customer is left out, and the customer reads that there are more)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a line that names another customer is left out, and the customer reads that there are more",
+          "expected": "Task 4"
         }
       ]
     },

@@ -387,7 +387,7 @@ for (const [where, label] of [
     `from ${where}: a linked record of another customer is not available`,
     async (w) => {
       const door = await w.openFor();
-      const { a, b, machines } = await linkedMachines(w);
+      const { a, machines } = await linkedMachines(w);
       const { session } = await w.person(a);
       const inLine = where === 'a line';
       const parts = async (values: Record<string, unknown>) => {

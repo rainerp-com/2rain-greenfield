@@ -319,7 +319,7 @@ CREATE FUNCTION north_star_internal.outside_read(t uuid, e uuid, company uuid, p
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp SET row_security = on SET "TimeZone" = 'UTC' SET "DateStyle" = 'ISO, YMD' AS $$
 DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; found_rows text;
-  own text; own_links text; of_lines text; line_links text; line_fits text; lines jsonb := CASE WHEN one IS NOT NULL THEN nullif(place->'lines', 'null') END; answer jsonb; BEGIN
+  own text; own_links text; of_lines text; line_links text; line_company text; line_fits text; lines jsonb := CASE WHEN one IS NOT NULL THEN nullif(place->'lines', 'null') END; answer jsonb; BEGIN
   -- Never every record there is; and none without a customer where the view is
   -- for customers, nor for a customer where it says nothing of whose they are.
   IF t IS NULL OR e IS NULL OR company IS NULL OR (place->>'only' IS NULL AND place->>'state' IS NULL AND place->'customer' IS NULL)
@@ -382,6 +382,7 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
   SELECT (SELECT v.said FROM values_ v WHERE NOT v.line), (SELECT j.tables FROM joined j WHERE NOT j.line),
          (SELECT v.said FROM values_ v WHERE v.line), (SELECT j.tables FROM joined j WHERE j.line)
     INTO own, own_links, of_lines, line_links;
+  line_company := CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END;
   -- Of a kind of lines that can name customers: each link is empty, for the
   -- record says whose it is, or names this one.
   IF lines ? 'whose' THEN
@@ -400,10 +401,10 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
             WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.%6$I = r.%7$I AND l.%8$I IS NULL %9$s ORDER BY %4$s LIMIT %3$s + 1) l) l %10$s))',
           lines->>'label', of_lines, lines_at_most, CASE WHEN lines->>'number' IS NULL THEN '' ELSE format('l.%I, ', lines->>'number') END || format('l.%I', lines->>'id'),
           lines->>'table', lines->>'parent', place->>'id', lines->>'archived',
-          CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END || coalesce(' AND ' || line_fits, ''), line_links,
+          line_company || coalesce(' AND ' || line_fits, ''), line_links,
           CASE WHEN line_fits IS NULL THEN '' ELSE format(' OR EXISTS (SELECT FROM north_star_module.%1$I l WHERE l.tenant_id = $1 AND l.environment_id = $2
               AND l.%2$I = r.%3$I AND l.%4$I IS NULL %5$s AND (%6$s) IS NOT TRUE)', lines->>'table', lines->>'parent', place->>'id', lines->>'archived',
-            CASE WHEN lines->>'company' IS NULL THEN '' ELSE format('AND l.%I = $3', lines->>'company') END, line_fits) END) END, own_links)
+            line_company, line_fits) END) END, own_links)
     INTO answer USING t, e, company, ARRAY(SELECT jsonb_array_elements_text(place->'stages')), after, one, whose;
   RETURN answer; END $$;
 ALTER FUNCTION north_star_internal.outside_read(uuid, uuid, uuid, jsonb, uuid, uuid, boolean, uuid) OWNER TO north_star_outside_reader;

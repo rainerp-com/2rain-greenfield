@@ -10,8 +10,10 @@ import {
   costPartsOf,
   costsAfter,
   formerCostsShown,
+  LINES_NOBODY_TELLS,
   newFormerCostProblem,
   NO_FORMER_COSTS,
+  OTHERS_LINES_LEFT_OUT,
   OUTSIDE_VIEW_SURFACE_READER,
   normalizeApplicationPackage,
   outsideTypes,
@@ -19,7 +21,10 @@ import {
   outsideViewsOf,
 } from '../../packages/canonical-model/src/index.js';
 import { outsideViewKind } from '../../packages/customization/src/change-kinds/index.js';
-import type { OutsideViewOffer } from '../../packages/customization/src/change-kinds/declare-outside-view.js';
+import {
+  outsideViewOffers,
+  type OutsideViewOffer,
+} from '../../packages/customization/src/change-kinds/declare-outside-view.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
@@ -1308,6 +1313,55 @@ test('a view for the customer says whose the records are that its links name', (
     outsideViewSentences(made(usedMachine, earlier), made(...steps)).join(' '),
     /; only in the stages Done; a linked record of another customer is not shown\./u,
   );
+});
+
+test('that a line of another customer is left out is said in the form and to the approver, and only where a line can name one', () => {
+  const askedBy = {
+    ...usedMachine,
+    entity: entity(TASK),
+    label: 'Asked by',
+    target: 'northstar.app:entity.party',
+  };
+  const asked = relation(`${TASK}_asked_by`);
+  const withTasks = (now: Json) => ({
+    ...jobs(now),
+    lines: [field(`${TASK}_what`)],
+  });
+  const lines = (...steps: Parameters<typeof made>) =>
+    (
+      pageManifest(...steps).payload.outsideViews as {
+        lines: { whose?: Json };
+      }[]
+    )[0]!.lines;
+  const said = (design: Json) =>
+    outsideViewSentences({}, design).join(' ') +
+    outsideViewOffers(design)
+      .filter((one) => one.entity === entity(JOB))
+      .map((one) => outsideViewKind.builder.note!(one))
+      .join(' ');
+  const names = (text: string) => [
+    text.split(OTHERS_LINES_LEFT_OUT).length - 1,
+    text.split(LINES_NOBODY_TELLS).length - 1,
+  ];
+  assert.ok(!('whose' in lines(withTasks)));
+  assert.deepEqual(names(said(made(withTasks))), [0, 0]);
+  assert.deepEqual(lines(askedBy, withTasks).whose, {
+    [asked]: 'northstar.app:query.party_list',
+  });
+  const design = made(askedBy, withTasks);
+  // Once to the approver, and in the form of a new view and of this one; for
+  // everyone there is no such word.
+  assert.deepEqual(names(said(design)), [3, 0]);
+  for (const one of outsideViewOffers(design))
+    assert.equal(
+      one.leftOut !== undefined,
+      one.entity === entity(JOB) && one.audience === 'customer',
+    );
+  // No list says it: the lines do not go out at all, and that is said.
+  for (const query of design.queries as Json[])
+    if (query.queryId === 'northstar.app:query.party_list')
+      query.lifecycle = 'retired';
+  assert.deepEqual(names(said(design)), [0, 3]);
 });
 
 test('a cost that is copied on is offered nowhere, however often it is passed on', () => {
