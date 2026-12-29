@@ -229,8 +229,8 @@ const cellsOf = ({ w, c }: Pick<RowOfJob, 'w' | 'c'>): readonly string[] =>
 
 /** Rows in one transaction, when they are checked and when they are written. */
 const PIECE = 50;
-/** Of them, rows that are written in one step where names are missing. */
-const NAMING = 5;
+/** So many milliseconds a piece that is written looks for missing names. */
+const NAMING = 500;
 /** Records in one transaction when they are taken back: each asks every table
  * that could name it. */
 const PIECE_BACK = 20;
@@ -1795,154 +1795,148 @@ export function fileImportJobs(parts: FileJobParts): {
     // What is missing by name, as it is now; then what the rows bring that
     // somebody added since, also by hand.
     const names: Names = new Map();
+    const linked = new Map<number, Linked>();
+    const wanted: BulkTaken[] = [];
+    // Looking for a missing name takes long, and a row must not stay behind once
+    // its name is made. So names are looked for a while, and the rows that got
+    // so far are written to their end; the others are the next piece's. The
+    // first row always: a piece that did nothing would come again.
+    const naming = taken.some((one) => {
+      const { k, m } = recordOf(one);
+      return k === 'new' && Object.keys(m ?? {}).length > 0;
+    });
+    const began = performance.now();
+    const some: BulkTaken[] = [];
+    for (const one of taken) {
+      if (naming && some.length && performance.now() - began > NAMING) break;
+      some.push(one);
+      const { k, l, m } = recordOf(one);
+      if (k !== 'new') continue;
+      const more = await namesOf(
+        client,
+        view,
+        t,
+        storage,
+        names,
+        true,
+        m ?? {},
+      );
+      if (typeof more === 'string') mark(one, 'failed', { why: more });
+      else {
+        linked.set(one.ordinal, { ...l, ...more });
+        wanted.push(one);
+      }
+    }
+    const since = await standing(
+      client,
+      view,
+      t,
+      storage,
+      file,
+      wanted.map(asWaiting),
+      linked,
+    );
     /** Rows for which a name is made here. */
     const making = new Set<number>();
     const makes = (fieldId: string, name: string) => {
       const now = names.get(`${fieldId} ${foldedKey(name)}`);
       return now !== undefined && 'make' in now && now.make;
     };
-    const step = async (
-      some: readonly BulkTaken[],
-      goOn: () => boolean,
-    ): Promise<void> => {
-      const linked = new Map<number, Linked>();
-      const wanted: BulkTaken[] = [];
-      for (const one of some) {
-        const { k, l, m } = recordOf(one);
-        if (k !== 'new') continue;
-        const more = await namesOf(
+    const fresh: { one: BulkTaken; links: Linked }[] = [];
+    for (const [at, one] of some.entries()) {
+      if (at > 0 && !naming && !goOn()) break;
+      const record = recordOf(one);
+      if (record.k === 'change') {
+        const came = await rows.replace(client, 'commit', view, t, {
+          row: one.ordinal + 1,
+          id: one.recordId,
+          revision: one.revision,
+          name: '',
+          changes: [],
+          patch: record.p ?? {},
+          before: [],
+          stood: {},
+        });
+        if (typeof came === 'string')
+          mark(one, came === SAYS.changedMeanwhile ? 'skipped' : 'failed', {
+            why: came,
+          });
+        else {
+          mark(one, 'done', { revision: came.revision });
+          origins.push({
+            e: file.entityId,
+            r: one.recordId,
+            n: record.n,
+            w: Object.entries(one.before).map(([f], at) => ({
+              f,
+              l: record.s?.[at]?.[0] ?? f,
+              v: (record.s?.[at]?.[1] ?? '').slice(0, 200),
+            })),
+          });
+        }
+        continue;
+      }
+      const links = linked.get(one.ordinal);
+      if (!links) continue;
+      const is = since.get(one.ordinal)!;
+      if (!('id' in is && is.id === one.recordId)) {
+        mark(one, 'skipped', {
+          why: 'why' in is ? is.why.slice(0, 1990) : SAYS.addedMeanwhile,
+        });
+        continue;
+      }
+      if (record.m) {
+        if (Object.keys(record.m).some((id) => makes(id, record.m![id]!)))
+          making.add(one.ordinal);
+        const made = await makeMissing(
           client,
           view,
           t,
           storage,
+          'commit',
+          job.jobId,
+          one.ordinal,
+          record.m,
           names,
-          true,
-          m ?? {},
         );
-        if (typeof more === 'string') mark(one, 'failed', { why: more });
+        if (typeof made === 'string') {
+          mark(one, 'failed', { why: made });
+          continue;
+        }
+        for (const { e, r } of made) origins.push({ e, r, n: record.n });
+      }
+      fresh.push({ one, links });
+    }
+    if (fresh.length) {
+      const came = await rows.create(client, 'commit', view, t, {
+        jobId: job.jobId,
+        headers: file.headers!,
+        chosen,
+        file: saidOf(file),
+        rows: fresh.map(({ one, links }) => ({
+          ordinal: one.ordinal,
+          id: one.recordId,
+          cells: cellsOf(recordOf(one) as RowOfJob),
+          links,
+          seen: one.seen!,
+        })),
+        ...(!naming && { goOn }),
+      });
+      for (const { one } of fresh) {
+        const is = came.get(one.ordinal);
+        if (!is) continue;
+        if ('why' in is) mark(one, 'failed', { why: is.why });
         else {
-          linked.set(one.ordinal, { ...l, ...more });
-          wanted.push(one);
-        }
-      }
-      const since = await standing(
-        client,
-        view,
-        t,
-        storage,
-        file,
-        wanted.map(asWaiting),
-        linked,
-      );
-      const fresh: { one: BulkTaken; links: Linked }[] = [];
-      for (const [at, one] of some.entries()) {
-        // The first one always: a piece that did nothing would come again.
-        if (at > 0 && !goOn()) break;
-        const record = recordOf(one);
-        if (record.k === 'change') {
-          const came = await rows.replace(client, 'commit', view, t, {
-            row: one.ordinal + 1,
-            id: one.recordId,
-            revision: one.revision,
-            name: '',
-            changes: [],
-            patch: record.p ?? {},
-            before: [],
-            stood: {},
-          });
-          if (typeof came === 'string')
-            mark(one, came === SAYS.changedMeanwhile ? 'skipped' : 'failed', {
-              why: came,
-            });
-          else {
-            mark(one, 'done', { revision: came.revision });
-            origins.push({
-              e: file.entityId,
-              r: one.recordId,
-              n: record.n,
-              w: Object.entries(one.before).map(([f], at) => ({
-                f,
-                l: record.s?.[at]?.[0] ?? f,
-                v: (record.s?.[at]?.[1] ?? '').slice(0, 200),
-              })),
-            });
-          }
-          continue;
-        }
-        const links = linked.get(one.ordinal);
-        if (!links) continue;
-        const is = since.get(one.ordinal)!;
-        if (!('id' in is && is.id === one.recordId)) {
-          mark(one, 'skipped', {
-            why: 'why' in is ? is.why.slice(0, 1990) : SAYS.addedMeanwhile,
-          });
-          continue;
-        }
-        if (record.m) {
-          if (Object.keys(record.m).some((id) => makes(id, record.m![id]!)))
-            making.add(one.ordinal);
-          const made = await makeMissing(
-            client,
-            view,
-            t,
-            storage,
-            'commit',
-            job.jobId,
-            one.ordinal,
-            record.m,
-            names,
+          mark(one, 'done', { revision: is.revision });
+          const { n } = recordOf(one);
+          origins.push(
+            { e: file.entityId, r: one.recordId, n },
+            ...rows
+              .kindIds(one.recordId, file.kindType, file.kinds ?? [])
+              .map(({ e, r }) => ({ e, r, n })),
           );
-          if (typeof made === 'string') {
-            mark(one, 'failed', { why: made });
-            continue;
-          }
-          for (const { e, r } of made) origins.push({ e, r, n: record.n });
-        }
-        fresh.push({ one, links });
-      }
-      if (fresh.length) {
-        const came = await rows.create(client, 'commit', view, t, {
-          jobId: job.jobId,
-          headers: file.headers!,
-          chosen,
-          file: saidOf(file),
-          rows: fresh.map(({ one, links }) => ({
-            ordinal: one.ordinal,
-            id: one.recordId,
-            cells: cellsOf(recordOf(one) as RowOfJob),
-            links,
-            seen: one.seen!,
-          })),
-          goOn,
-        });
-        for (const { one } of fresh) {
-          const is = came.get(one.ordinal);
-          if (!is) continue;
-          if ('why' in is) mark(one, 'failed', { why: is.why });
-          else {
-            mark(one, 'done', { revision: is.revision });
-            const { n } = recordOf(one);
-            origins.push(
-              { e: file.entityId, r: one.recordId, n },
-              ...rows
-                .kindIds(one.recordId, file.kindType, file.kinds ?? [])
-                .map(({ e, r }) => ({ e, r, n })),
-            );
-          }
         }
       }
-    };
-    // A name that is missing is looked for and made, so such rows take longer,
-    // and a row never stays behind once its name is made: a few at a time, each
-    // few to their end, and no more of them when the time of the piece is over.
-    const naming = taken.some((one) => {
-      const { k, m } = recordOf(one);
-      return k === 'new' && Object.keys(m ?? {}).length > 0;
-    });
-    const few = naming ? NAMING : taken.length;
-    for (let at = 0; at < taken.length; at += few) {
-      if (at > 0 && !goOn()) break;
-      await step(taken.slice(at, at + few), naming ? () => true : goOn);
     }
     // A name that was made for a row which then failed was made for nobody.
     const done = new Set(
